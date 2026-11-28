@@ -218,6 +218,7 @@ enum ConsentPurpose {
   MARKETING_SMS
   ANALYTICS
   ADVERTISING
+  FUNCTIONAL
 }
 
 enum ConsentStatus {
@@ -270,7 +271,8 @@ model Customer {
 
 model Consent {
   id                    String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  customerId            String                      @db.Uuid
+  customerId            String?                     @db.Uuid
+  anonymousSubjectHash  Bytes?                      @db.ByteA
   purpose               ConsentPurpose
   status                ConsentStatus
   source                String                      @db.VarChar(100)
@@ -280,7 +282,7 @@ model Consent {
   userAgentHash         Bytes?                      @db.ByteA
   revokesId             String?                     @db.Uuid
   occurredAt            DateTime                    @default(now()) @db.Timestamptz(6)
-  customer              Customer                    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  customer              Customer?                   @relation(fields: [customerId], references: [id], onDelete: Restrict)
   revokes               Consent?                    @relation("ConsentRevocation", fields: [revokesId], references: [id], onDelete: Restrict)
   revokedBy             Consent?                    @relation("ConsentRevocation")
   segmentMemberships    CustomerSegmentMembership[]
@@ -289,6 +291,7 @@ model Consent {
 
   @@unique([revokesId])
   @@index([customerId, purpose, occurredAt])
+  @@index([anonymousSubjectHash, purpose, occurredAt])
   @@map("Consent")
 }
 

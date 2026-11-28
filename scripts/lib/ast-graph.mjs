@@ -158,16 +158,6 @@ export const cacheExceptions = Object.freeze([
     reason: "The sitemap reads build-time help configuration.",
   },
   {
-    tag: "storefront:layout",
-    callsite: "apps/web/app/(storefront)/layout.tsx:StorefrontLayout",
-    reason: "The storefront layout is a static shell.",
-  },
-  {
-    tag: "storefront:header",
-    callsite: "apps/web/components/layout/store-header.tsx:StoreHeader",
-    reason: "The storefront header is a static shell.",
-  },
-  {
     tag: "storefront:footer",
     callsite: "apps/web/components/layout/store-footer.tsx:StoreFooter",
     reason: "The storefront footer is a static shell.",

@@ -1,7 +1,8 @@
 import "server-only";
 
-import { verifyTurnstile } from "@mundonettech/core";
 import { storeConfig } from "@mundonettech/config/store";
+import { verifyTurnstile } from "@mundonettech/core";
+
 import { getTurnstileKeys } from "@/lib/env";
 
 interface TurnstileVerificationOptions {
@@ -10,6 +11,13 @@ interface TurnstileVerificationOptions {
   fetchImpl?: typeof fetch;
   endpoint?: string;
   timeoutMs?: number;
+}
+
+function isLocalTurnstileEnvironment(): boolean {
+  const environment = process.env.INTEGRATION_ENVIRONMENT?.trim().toUpperCase();
+  if (environment === "STG" || environment === "PRD") return false;
+  if (environment === "LOCAL") return true;
+  return process.env.NODE_ENV !== "production";
 }
 
 function testVerificationEndpoint(): string | undefined {
@@ -37,20 +45,17 @@ export async function verifyTurnstileToken(
   options: TurnstileVerificationOptions,
 ): Promise<void> {
   try {
+    const isLocal = isLocalTurnstileEnvironment();
+    const configuredHostname = process.env.TURNSTILE_EXPECTED_HOSTNAME?.trim();
     const expectedHostname =
       options.expectedHostname ??
-      (process.env.NODE_ENV === "production"
-        ? process.env.TURNSTILE_EXPECTED_HOSTNAME?.trim() || storeConfig.domain
-        : undefined);
+      (configuredHostname || (isLocal ? undefined : storeConfig.domain));
     const endpoint = options.endpoint ?? testVerificationEndpoint();
-    const environment = process.env.INTEGRATION_ENVIRONMENT?.trim().toUpperCase();
-    const allowTestingKeyWithoutAction =
-      process.env.NODE_ENV !== "production" && environment !== "STG" && environment !== "PRD";
     await verifyTurnstile(token, {
       ...options,
       ...(expectedHostname ? { expectedHostname } : {}),
       ...(endpoint ? { endpoint } : {}),
-      ...(allowTestingKeyWithoutAction ? { allowTestingKeyWithoutAction: true } : {}),
+      ...(isLocal ? { allowTestingKeyWithoutAction: true } : {}),
       secretKey: getTurnstileKeys().secretKey,
     });
   } catch {

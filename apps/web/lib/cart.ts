@@ -17,6 +17,31 @@ import {
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const cartLifetimeSeconds = 30 * 24 * 60 * 60;
+const cartQtyHintCookie = "mnt_cart_qty";
+
+export async function setCartQuantityHintCookie(itemCount: number): Promise<void> {
+  const store = await cookies();
+  const safeCount = Number.isSafeInteger(itemCount) && itemCount > 0 ? itemCount : 0;
+  if (safeCount === 0) {
+    store.set(cartQtyHintCookie, "", {
+      httpOnly: false,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 0,
+      expires: new Date(0),
+    });
+    return;
+  }
+  store.set(cartQtyHintCookie, String(safeCount), {
+    httpOnly: false,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: cartLifetimeSeconds,
+    expires: new Date(Date.now() + cartLifetimeSeconds * 1000),
+  });
+}
 
 interface OptionalCustomer {
   readonly id: string;
@@ -140,6 +165,8 @@ export async function claimAssistedCart(token: string): Promise<CartSnapshot> {
     customerId: customer?.id ?? null,
   });
   await setCartCookie(generated.token);
+  const count = snapshot.items.reduce((sum, item) => sum + item.quantity, 0);
+  await setCartQuantityHintCookie(count);
   return snapshot;
 }
 
@@ -188,4 +215,5 @@ export async function transferGuestCartToCustomer(customerId: string): Promise<v
 export async function clearCartAccessToken(): Promise<void> {
   const store = await cookies();
   store.set(cartTokenCookie, "", { ...sessionCookieOptions, maxAge: 0, expires: new Date(0) });
+  await setCartQuantityHintCookie(0);
 }

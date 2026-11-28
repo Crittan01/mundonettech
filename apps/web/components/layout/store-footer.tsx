@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { storeConfig } from "@mundonettech/config/store";
 import { BrandWordmark } from "@/components/brand/brand-mark";
+import { CookiePreferencesTrigger } from "@/components/layout/cookie-preferences-trigger";
 
 export async function StoreFooter() {
   "use cache";
@@ -20,7 +21,7 @@ export async function StoreFooter() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-cyan/60 to-transparent"
       />
-      <div className="mx-auto w-full max-w-6xl px-4 py-14 text-sm sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-[1440px] px-4 pt-14 pb-24 text-sm sm:px-6 sm:pb-16 lg:px-8">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-4">
             <Link
@@ -159,6 +160,9 @@ export async function StoreFooter() {
                 <Link href="/legal/cookies" prefetch={false} className={linkClass}>
                   Cookies
                 </Link>
+              </li>
+              <li>
+                <CookiePreferencesTrigger variant="footer" />
               </li>
             </ul>
           </nav>

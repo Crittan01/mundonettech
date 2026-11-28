@@ -24,5 +24,16 @@ export { buildCmsSeo, isValidCmsSeoSlug } from "./seo.js";
 export type { CmsSeoFields, CmsSeoImage, CmsSeoSite } from "./seo.js";
 export { StoreSettingsService } from "./store-settings-service.js";
 export type { StoreSettingsInput } from "./store-settings-service.js";
+export {
+  parseStorefrontConfig,
+  resolveStorefrontConfig,
+  storefrontConfigSchema,
+} from "./storefront-config.js";
+export type {
+  ResolvedAnnouncementBar,
+  ResolvedStorefrontConfig,
+  StorefrontConfigData,
+  StorefrontConfigFallback,
+} from "./storefront-config.js";
 export { CmsMediaService } from "./media-service.js";
 export type { CmsMediaUpload } from "./media-service.js";

@@ -496,9 +496,42 @@ export async function saveStoreSettingsAction(
           formString(formData, "clickAndCollectEnabled"),
         ),
         localDeliveryEnabled: ["on", "true"].includes(formString(formData, "localDeliveryEnabled")),
+        ...(formString(formData, "privacyPolicyVersion").trim()
+          ? {
+              privacyPolicyVersion: z
+                .string()
+                .trim()
+                .min(1)
+                .max(50)
+                .regex(/^[A-Za-z0-9._-]+$/)
+                .parse(formString(formData, "privacyPolicyVersion")),
+            }
+          : {}),
+        ...(formString(formData, "announcementMessage").trim()
+          ? {
+              storefrontConfig: {
+                announcementBar: {
+                  enabled: ["on", "true"].includes(formString(formData, "announcementEnabled")),
+                  id:
+                    formString(formData, "announcementId").trim() ||
+                    storeConfig.storefront.announcementBar.id,
+                  message: formString(formData, "announcementMessage").trim(),
+                  ...(formString(formData, "announcementCtaLabel").trim()
+                    ? { ctaLabel: formString(formData, "announcementCtaLabel").trim() }
+                    : {}),
+                  ...(formString(formData, "announcementCtaHref").trim()
+                    ? { ctaHref: formString(formData, "announcementCtaHref").trim() }
+                    : {}),
+                },
+              },
+            }
+          : {}),
       },
       audit(session, request),
     );
+    updateTag("storefront:settings");
+    updateTag("storefront:header");
+    updateTag("storefront:layout");
     revalidatePath("/admin/configuracion");
     return actionSuccess(
       `Configuración guardada para ${settings.currency} y ${settings.timeZone}.`,

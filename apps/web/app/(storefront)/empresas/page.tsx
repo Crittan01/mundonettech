@@ -32,7 +32,7 @@ export default async function BusinessPage() {
   if (!storeConfig.modules.wholesale) notFound();
   const security = await getAuthPageSecurity();
   return (
-    <div className="mx-auto max-w-4xl space-y-8">
+    <div className="mx-auto w-full max-w-[1440px] space-y-8">
       <div className="relative overflow-hidden rounded-3xl border border-brand-surface-border bg-brand-surface p-7 text-brand-surface-foreground shadow-lg sm:p-10">
         <div aria-hidden="true" className="mnt-hero-glow pointer-events-none absolute inset-0" />
         <div className="relative">

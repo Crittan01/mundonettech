@@ -46,7 +46,7 @@ export default async function LegalIndexPage() {
     { name: "Centro legal", url: canonicalUrl },
   ]);
   return (
-    <div className="space-y-10">
+    <div className="mx-auto w-full max-w-4xl space-y-10">
       <JsonLd data={breadcrumbs} />
       <header className="max-w-3xl space-y-4">
         <p className="text-sm font-semibold text-primary">Cumplimiento colombiano</p>

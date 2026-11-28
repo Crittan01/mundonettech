@@ -12,7 +12,12 @@ import {
   formString,
   type ActionState,
 } from "@/lib/action-state";
-import { cartForMutation, claimAssistedCart, existingCartReference } from "@/lib/cart";
+import {
+  cartForMutation,
+  claimAssistedCart,
+  existingCartReference,
+  setCartQuantityHintCookie,
+} from "@/lib/cart";
 import { cartMutationMessage } from "@/lib/cart-errors";
 import { getDatabase } from "@/lib/db";
 
@@ -29,11 +34,26 @@ function service(): CartService {
 
 async function perform(
   values: Record<string, string>,
-  operation: () => Promise<unknown>,
+  operation: () => Promise<
+    { readonly items: ReadonlyArray<{ readonly quantity: number }> } | unknown
+  >,
   success: string,
 ): Promise<ActionState> {
   try {
-    await operation();
+    const result = await operation();
+    if (
+      typeof result === "object" &&
+      result !== null &&
+      "items" in result &&
+      Array.isArray(result.items)
+    ) {
+      const count = result.items.reduce(
+        (sum: number, item: { readonly quantity?: unknown }) =>
+          sum + (typeof item.quantity === "number" ? item.quantity : 0),
+        0,
+      );
+      await setCartQuantityHintCookie(count);
+    }
     revalidatePath("/carrito");
     return actionSuccess(success);
   } catch (error) {
@@ -56,7 +76,7 @@ export async function addCartVariantAction(
     values,
     async () => {
       const reference = await cartForMutation();
-      await service().addVariant(reference, parsed.data.variantId, parsed.data.quantity);
+      return service().addVariant(reference, parsed.data.variantId, parsed.data.quantity);
     },
     "Producto añadido. Precio y stock se recalcularon en el servidor.",
   );
@@ -77,7 +97,7 @@ export async function addCartBundleAction(
     values,
     async () => {
       const reference = await cartForMutation();
-      await service().addBundle(reference, parsed.data.bundleId, parsed.data.quantity);
+      return service().addBundle(reference, parsed.data.bundleId, parsed.data.quantity);
     },
     "Paquete añadido con todos sus componentes y precio vigente.",
   );
@@ -111,10 +131,9 @@ export async function updateCartQuantityAction(
     async () => {
       const reference = await requiredCartReference();
       if (parsed.data.bundleId) {
-        await service().setBundleQuantity(reference, parsed.data.bundleId, parsed.data.quantity);
-      } else {
-        await service().setVariantQuantity(reference, parsed.data.itemId, parsed.data.quantity);
+        return service().setBundleQuantity(reference, parsed.data.bundleId, parsed.data.quantity);
       }
+      return service().setVariantQuantity(reference, parsed.data.itemId, parsed.data.quantity);
     },
     "Cantidad actualizada y totales recalculados.",
   );

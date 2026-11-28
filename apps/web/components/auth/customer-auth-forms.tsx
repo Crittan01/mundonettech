@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState, useSyncExternalStore } from "react";
 import { useFormStatus } from "react-dom";
 
 import { FieldErrors, FormMessage } from "@/components/auth/form-message";
@@ -137,6 +137,16 @@ function CancelRequestForm() {
   );
 }
 
+const emptySubscribe = () => () => undefined;
+
+function useHydrated() {
+  return useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false,
+  );
+}
+
 export function RegistrationForm({
   siteKey,
   nonce,
@@ -144,8 +154,19 @@ export function RegistrationForm({
 }: SecurityProps & { next?: string | null }) {
   const [state, action, pending] = useActionState(registerCustomerAction, initialActionState);
   const [email, setEmail] = useState("");
+  const hydrated = useHydrated();
   return (
-    <form action={action} className="space-y-5" aria-busy={pending}>
+    <form
+      method="post"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!hydrated || pending) return;
+        const formData = new FormData(event.currentTarget);
+        startTransition(() => action(formData));
+      }}
+      className="space-y-5"
+      aria-busy={pending}
+    >
       {next ? <input type="hidden" name="next" value={next} /> : null}
       <EmailInput
         value={email}
@@ -162,7 +183,7 @@ export function RegistrationForm({
           <Link href="/verificar-correo">Ingresar el código</Link>
         </Button>
       ) : null}
-      <Button type="submit" className="w-full" disabled={pending} aria-busy={pending}>
+      <Button type="submit" className="w-full" disabled={!hydrated || pending} aria-busy={pending}>
         {pending ? "Enviando solicitud…" : "Crear cuenta"}
       </Button>
     </form>
@@ -176,8 +197,19 @@ export function CustomerLoginForm({
 }: SecurityProps & { next: string | null }) {
   const [state, action, pending] = useActionState(requestCustomerOtpAction, initialActionState);
   const [email, setEmail] = useState("");
+  const hydrated = useHydrated();
   return (
-    <form action={action} className="space-y-5" aria-busy={pending}>
+    <form
+      method="post"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!hydrated || pending) return;
+        const formData = new FormData(event.currentTarget);
+        startTransition(() => action(formData));
+      }}
+      className="space-y-5"
+      aria-busy={pending}
+    >
       {next ? <input type="hidden" name="next" value={next} /> : null}
       <EmailInput
         value={email}
@@ -193,7 +225,7 @@ export function CustomerLoginForm({
           <Link href="/verificar-correo">Ingresar el código</Link>
         </Button>
       ) : null}
-      <Button type="submit" className="w-full" disabled={pending} aria-busy={pending}>
+      <Button type="submit" className="w-full" disabled={!hydrated || pending} aria-busy={pending}>
         {pending ? "Enviando código…" : "Enviar código de acceso"}
       </Button>
     </form>
@@ -206,8 +238,19 @@ export function RecoveryRequestForm({ siteKey, nonce }: SecurityProps) {
     initialActionState,
   );
   const [email, setEmail] = useState("");
+  const hydrated = useHydrated();
   return (
-    <form action={action} className="space-y-5" aria-busy={pending}>
+    <form
+      method="post"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!hydrated || pending) return;
+        const formData = new FormData(event.currentTarget);
+        startTransition(() => action(formData));
+      }}
+      className="space-y-5"
+      aria-busy={pending}
+    >
       <EmailInput
         value={email}
         onChange={setEmail}
@@ -222,7 +265,7 @@ export function RecoveryRequestForm({ siteKey, nonce }: SecurityProps) {
           <Link href="/recuperar?code=1">Ingresar código y nueva contraseña</Link>
         </Button>
       ) : null}
-      <Button type="submit" className="w-full" disabled={pending} aria-busy={pending}>
+      <Button type="submit" className="w-full" disabled={!hydrated || pending} aria-busy={pending}>
         {pending ? "Enviando solicitud…" : "Solicitar recuperación"}
       </Button>
     </form>
@@ -232,10 +275,21 @@ export function RecoveryRequestForm({ siteKey, nonce }: SecurityProps) {
 export function OtpVerificationForm({ siteKey, nonce }: SecurityProps) {
   const [state, action, pending] = useActionState(verifyCustomerOtpAction, initialActionState);
   const [code, setCode] = useState("");
+  const hydrated = useHydrated();
   const codeErrors = state.fieldErrors?.code;
   return (
     <div className="space-y-3">
-      <form action={action} className="space-y-5" aria-busy={pending}>
+      <form
+        method="post"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!hydrated || pending) return;
+          const formData = new FormData(event.currentTarget);
+          startTransition(() => action(formData));
+        }}
+        className="space-y-5"
+        aria-busy={pending}
+      >
         <p className="text-sm text-muted-foreground">
           Ingresa el código enviado al correo asociado a esta solicitud. Tu correo permanece
           protegido de forma privada y no se incluye en el enlace.
@@ -261,7 +315,12 @@ export function OtpVerificationForm({ siteKey, nonce }: SecurityProps) {
         </div>
         <TurnstileField siteKey={siteKey} nonce={nonce} action="customer_verify" state={state} />
         <FormMessage state={state} />
-        <Button type="submit" className="w-full" disabled={pending} aria-busy={pending}>
+        <Button
+          type="submit"
+          className="w-full"
+          disabled={!hydrated || pending}
+          aria-busy={pending}
+        >
           {pending ? "Verificando…" : "Verificar código"}
         </Button>
       </form>
@@ -273,10 +332,21 @@ export function OtpVerificationForm({ siteKey, nonce }: SecurityProps) {
 export function PasswordResetForm({ siteKey, nonce }: SecurityProps) {
   const [state, action, pending] = useActionState(resetCustomerPasswordAction, initialActionState);
   const [code, setCode] = useState("");
+  const hydrated = useHydrated();
   const codeErrors = state.fieldErrors?.code;
   return (
     <div className="space-y-3">
-      <form action={action} className="space-y-5" aria-busy={pending}>
+      <form
+        method="post"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!hydrated || pending) return;
+          const formData = new FormData(event.currentTarget);
+          startTransition(() => action(formData));
+        }}
+        className="space-y-5"
+        aria-busy={pending}
+      >
         <p className="text-sm text-muted-foreground">
           Tu correo de recuperación permanece protegido de forma privada y con vencimiento de diez
           minutos mientras defines tu nueva contraseña.
@@ -303,7 +373,12 @@ export function PasswordResetForm({ siteKey, nonce }: SecurityProps) {
         <PasswordFields state={state} idPrefix="recovery-reset" disabled={pending} />
         <TurnstileField siteKey={siteKey} nonce={nonce} action="customer_reset" state={state} />
         <FormMessage state={state} />
-        <Button type="submit" className="w-full" disabled={pending} aria-busy={pending}>
+        <Button
+          type="submit"
+          className="w-full"
+          disabled={!hydrated || pending}
+          aria-busy={pending}
+        >
           {pending ? "Actualizando…" : "Actualizar contraseña e ingresar"}
         </Button>
       </form>

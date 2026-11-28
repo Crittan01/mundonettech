@@ -2,15 +2,19 @@ import { cacheLife, cacheTag } from "next/cache";
 import { Suspense, type ReactNode } from "react";
 
 import { FunnelMetrics } from "@/components/analytics/funnel-metrics";
+import { CookieConsentManager } from "@/components/layout/cookie-consent-manager";
 import { StoreFooter } from "@/components/layout/store-footer";
 import { StoreHeader } from "@/components/layout/store-header";
 import { StoreNavActiveSync } from "@/components/layout/store-nav-active-sync";
+import { getStorefrontPublicSettings } from "@/lib/storefront";
 
 export default async function StorefrontLayout({ children }: Readonly<{ children: ReactNode }>) {
   "use cache";
 
   cacheLife("max");
   cacheTag("storefront:layout");
+
+  const settings = await getStorefrontPublicSettings();
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -24,14 +28,15 @@ export default async function StorefrontLayout({ children }: Readonly<{ children
       <main
         id="contenido-principal"
         tabIndex={-1}
-        className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 outline-hidden sm:px-6 lg:px-8 lg:py-10"
+        className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-8 outline-hidden sm:px-6 lg:px-8 lg:py-10"
       >
         {children}
       </main>
       <StoreFooter />
       <Suspense fallback={null}>
         <StoreNavActiveSync />
-        <FunnelMetrics />
+        <CookieConsentManager privacyPolicyVersion={settings.privacyPolicyVersion} />
+        <FunnelMetrics privacyPolicyVersion={settings.privacyPolicyVersion} />
       </Suspense>
     </div>
   );

@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 
 import { AdminMfaForm } from "@/components/admin/admin-auth-forms";
 import { AuthShell } from "@/components/auth/auth-shell";
@@ -18,7 +19,7 @@ async function sessionOrRedirect() {
   }
 }
 
-export default async function AdminMfaPage() {
+async function AdminMfaContent() {
   const session = await sessionOrRedirect();
   const [security, factors] = await Promise.all([
     getAuthPageSecurity(),
@@ -45,5 +46,24 @@ export default async function AdminMfaPage() {
         canUseRecoveryCode={canUseRecoveryCode}
       />
     </AuthShell>
+  );
+}
+
+export default function AdminMfaPage() {
+  return (
+    <Suspense
+      fallback={
+        <AuthShell
+          title="Verifica tu identidad"
+          description="El panel exige un segundo factor válido y una sesión reciente."
+        >
+          <p role="status" className="text-sm text-muted-foreground">
+            Consultando estado de tu autenticador…
+          </p>
+        </AuthShell>
+      }
+    >
+      <AdminMfaContent />
+    </Suspense>
   );
 }

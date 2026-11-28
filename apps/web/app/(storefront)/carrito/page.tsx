@@ -44,7 +44,7 @@ export default async function CartPage({ searchParams }: PageProps<"/carrito">) 
   await connection();
   const [cart, query] = await Promise.all([readCart(), searchParams]);
   return (
-    <div className="space-y-8">
+    <div className="mx-auto w-full max-w-6xl space-y-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Tu carrito</h1>

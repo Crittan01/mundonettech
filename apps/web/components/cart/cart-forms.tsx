@@ -1,12 +1,13 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
+import { CART_UPDATED_EVENT } from "@/components/layout/header-cart-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { initialActionState } from "@/lib/action-state";
+import { initialActionState, type ActionState } from "@/lib/action-state";
 import {
   applyCartCouponAction,
   clearCartAction,
@@ -15,6 +16,14 @@ import {
   removeCartItemAction,
   updateCartQuantityAction,
 } from "@/lib/actions/cart";
+
+function useCartBadgeSync(state: ActionState) {
+  useEffect(() => {
+    if (state.status === "success") {
+      window.dispatchEvent(new Event(CART_UPDATED_EVENT));
+    }
+  }, [state]);
+}
 
 export function CartQuantityForm({
   itemId,
@@ -28,6 +37,7 @@ export function CartQuantityForm({
   itemName: string;
 }) {
   const [state, action, pending] = useActionState(updateCartQuantityAction, initialActionState);
+  useCartBadgeSync(state);
   const id = bundleId ? `bundle-${bundleId}` : `item-${itemId}`;
   const contextId = `context-${id}`;
   return (
@@ -80,6 +90,7 @@ export function RemoveCartItemForm({
   itemName: string;
 }) {
   const [state, action, pending] = useActionState(removeCartItemAction, initialActionState);
+  useCartBadgeSync(state);
   return (
     <form action={action} className="space-y-1" aria-busy={pending}>
       <input type="hidden" name="itemId" value={itemId} />
@@ -106,6 +117,7 @@ export function RemoveCartItemForm({
 
 export function ClearCartForm() {
   const [state, action, pending] = useActionState(clearCartAction, initialActionState);
+  useCartBadgeSync(state);
   return (
     <form action={action} className="space-y-2" aria-busy={pending}>
       <Button type="submit" variant="outline" disabled={pending} aria-busy={pending}>

@@ -1,9 +1,16 @@
 import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
 
+import { CookieConsentManager } from "@/components/layout/cookie-consent-manager";
 import { StoreFooter } from "@/components/layout/store-footer";
 import { StoreHeader } from "@/components/layout/store-header";
 import { StoreNavActiveSync } from "@/components/layout/store-nav-active-sync";
+import { getStorefrontPublicSettings } from "@/lib/storefront";
+
+async function GuestCookieLayer() {
+  const settings = await getStorefrontPublicSettings();
+  return <CookieConsentManager privacyPolicyVersion={settings.privacyPolicyVersion} />;
+}
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false, nocache: true },
@@ -29,6 +36,7 @@ export default function GuestOrderLayout({ children }: Readonly<{ children: Reac
       <StoreFooter />
       <Suspense fallback={null}>
         <StoreNavActiveSync />
+        <GuestCookieLayer />
       </Suspense>
     </div>
   );

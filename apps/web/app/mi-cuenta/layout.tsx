@@ -2,11 +2,18 @@ import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
 
 import { AccountNav } from "@/components/account/account-nav";
+import { CookieConsentManager } from "@/components/layout/cookie-consent-manager";
 import { StoreFooter } from "@/components/layout/store-footer";
 import { StoreHeader } from "@/components/layout/store-header";
 import { StoreNavActiveSync } from "@/components/layout/store-nav-active-sync";
+import { getStorefrontPublicSettings } from "@/lib/storefront";
 
 import AccountLoading from "./loading";
+
+async function AccountCookieLayer() {
+  const settings = await getStorefrontPublicSettings();
+  return <CookieConsentManager privacyPolicyVersion={settings.privacyPolicyVersion} />;
+}
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false, nocache: true },
@@ -35,6 +42,7 @@ export default function CustomerAccountLayout({ children }: Readonly<{ children:
       <StoreFooter />
       <Suspense fallback={null}>
         <StoreNavActiveSync />
+        <AccountCookieLayer />
       </Suspense>
     </div>
   );

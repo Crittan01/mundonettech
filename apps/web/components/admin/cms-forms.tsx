@@ -620,6 +620,21 @@ export function StoreSettingsForm({ settings }: { settings: StoreSettingsInput }
         const localDeliveryDefault = values
           ? ["on", "true"].includes(values.localDeliveryEnabled ?? "")
           : settings.localDeliveryEnabled;
+        const privacyVersionDefault =
+          values?.privacyPolicyVersion ?? settings.privacyPolicyVersion ?? "1.1.0";
+        const announcementEnabledDefault = values
+          ? ["on", "true"].includes(values.announcementEnabled ?? "")
+          : (settings.storefrontConfig?.announcementBar?.enabled ?? true);
+        const announcementIdDefault =
+          values?.announcementId ?? settings.storefrontConfig?.announcementBar?.id ?? "anuncio-1";
+        const announcementMessageDefault =
+          values?.announcementMessage ?? settings.storefrontConfig?.announcementBar?.message ?? "";
+        const announcementCtaLabelDefault =
+          values?.announcementCtaLabel ??
+          settings.storefrontConfig?.announcementBar?.ctaLabel ??
+          "";
+        const announcementCtaHrefDefault =
+          values?.announcementCtaHref ?? settings.storefrontConfig?.announcementBar?.ctaHref ?? "";
 
         return (
           <>
@@ -776,6 +791,84 @@ export function StoreSettingsForm({ settings }: { settings: StoreSettingsInput }
               />
               Habilitar entrega local Flex
             </label>
+            <div className="space-y-2">
+              <Label htmlFor="settings-privacy-version">Versión de política de privacidad</Label>
+              <Input
+                id="settings-privacy-version"
+                name="privacyPolicyVersion"
+                defaultValue={privacyVersionDefault}
+                maxLength={50}
+                pattern="[A-Za-z0-9._-]+"
+                disabled={pending}
+                required
+              />
+              <p className="text-xs text-muted-foreground">
+                Al incrementar esta versión se solicita automáticamente nuevo consentimiento de
+                cookies Ley 1581.
+              </p>
+            </div>
+            <div className="space-y-4 rounded-xl border border-border bg-secondary/35 p-4 sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold">Barra superior de anuncios (Storefront)</p>
+                <label className="flex min-h-10 items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    name="announcementEnabled"
+                    defaultChecked={announcementEnabledDefault}
+                    disabled={pending}
+                    className="size-4 accent-primary"
+                  />
+                  Mostrar barra de anuncios
+                </label>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="settings-announcement-id">Identificador del anuncio</Label>
+                  <Input
+                    id="settings-announcement-id"
+                    name="announcementId"
+                    defaultValue={announcementIdDefault}
+                    maxLength={64}
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-announcement-message">Mensaje principal</Label>
+                  <Input
+                    id="settings-announcement-message"
+                    name="announcementMessage"
+                    defaultValue={announcementMessageDefault}
+                    maxLength={200}
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-announcement-cta-label">
+                    Texto del enlace (opcional)
+                  </Label>
+                  <Input
+                    id="settings-announcement-cta-label"
+                    name="announcementCtaLabel"
+                    defaultValue={announcementCtaLabelDefault}
+                    maxLength={48}
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-announcement-cta-href">
+                    Destino del enlace (opcional)
+                  </Label>
+                  <Input
+                    id="settings-announcement-cta-href"
+                    name="announcementCtaHref"
+                    defaultValue={announcementCtaHrefDefault}
+                    maxLength={300}
+                    placeholder="/productos"
+                    disabled={pending}
+                  />
+                </div>
+              </div>
+            </div>
           </>
         );
       }}

@@ -2926,6 +2926,18 @@ export const securityPostureManifest = {
     },
     {
       table: "Consent",
+      name: "Consent_subject_exclusive",
+      kind: "c",
+      columns: ["customerId", "anonymousSubjectHash"],
+      referencedTable: null,
+      referencedColumns: [],
+      deleteAction: null,
+      validated: true,
+      definition:
+        'CHECK ("customerId" IS NOT NULL AND "anonymousSubjectHash" IS NULL OR "customerId" IS NULL AND "anonymousSubjectHash" IS NOT NULL AND octet_length("anonymousSubjectHash") = 32)',
+    },
+    {
+      table: "Consent",
       name: "Consent_userAgentHash_length",
       kind: "c",
       columns: ["userAgentHash"],
@@ -9657,6 +9669,18 @@ export const securityPostureManifest = {
     },
     {
       table: "StoreSettings",
+      name: "StoreSettings_privacyPolicyVersion_not_blank",
+      kind: "c",
+      columns: ["privacyPolicyVersion"],
+      referencedTable: null,
+      referencedColumns: [],
+      deleteAction: null,
+      validated: true,
+      definition:
+        'CHECK ("privacyPolicyVersion"::text = btrim("privacyPolicyVersion"::text) AND char_length("privacyPolicyVersion"::text) > 0)',
+    },
+    {
+      table: "StoreSettings",
       name: "StoreSettings_reservation_minutes_valid",
       kind: "c",
       columns: ["reservationMinutes"],
@@ -9687,6 +9711,17 @@ export const securityPostureManifest = {
       deleteAction: null,
       validated: true,
       definition: 'CHECK ("standardShippingCents" >= 0)',
+    },
+    {
+      table: "StoreSettings",
+      name: "StoreSettings_storefrontConfig_object",
+      kind: "c",
+      columns: ["storefrontConfig"],
+      referencedTable: null,
+      referencedColumns: [],
+      deleteAction: null,
+      validated: true,
+      definition: "CHECK (jsonb_typeof(\"storefrontConfig\") = 'object'::text)",
     },
     {
       table: "StoreSettings",
@@ -13501,6 +13536,18 @@ export const securityPostureManifest = {
       predicate: '"deletedAt" IS NULL',
       definition:
         'CREATE UNIQUE INDEX "CompatibilityDevice_slug_active_key" ON public."CompatibilityDevice" USING btree (slug) WHERE ("deletedAt" IS NULL)',
+    },
+    {
+      name: "Consent_anonymousSubjectHash_purpose_occurredAt_idx",
+      table: "Consent",
+      method: "btree",
+      unique: false,
+      valid: true,
+      ready: true,
+      columns: ['"anonymousSubjectHash"', "purpose", '"occurredAt"'],
+      predicate: null,
+      definition:
+        'CREATE INDEX "Consent_anonymousSubjectHash_purpose_occurredAt_idx" ON public."Consent" USING btree ("anonymousSubjectHash", purpose, "occurredAt")',
     },
     {
       name: "Consent_customerId_purpose_occurredAt_idx",
@@ -22565,6 +22612,7 @@ export const securityPostureManifest = {
     "20261125230000_a8_meta_capi_consent_cancellation",
     "20261126120000_a8_audit_hardening",
     "20261126220000_a10_ops_audit_indexes",
+    "20261128150000_p1_settings_and_cookie_consent",
   ],
   signedColumns: [
     {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState, useSyncExternalStore } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
 import { TurnstileField } from "@/components/auth/turnstile-field";
@@ -9,6 +9,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { initialActionState } from "@/lib/action-state";
 import { acceptAdminInvitationAction } from "@/lib/actions/admin-invitation";
+
+const emptySubscribe = () => () => undefined;
+
+function useHydrated() {
+  return useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false,
+  );
+}
 
 export function AdminInvitationForm({
   siteKey,
@@ -22,8 +32,19 @@ export function AdminInvitationForm({
   const [state, action, pending] = useActionState(acceptAdminInvitationAction, initialActionState);
   const [email, setEmail] = useState(defaultEmail);
   const [code, setCode] = useState("");
+  const hydrated = useHydrated();
   return (
-    <form action={action} aria-busy={pending} className="space-y-5">
+    <form
+      method="post"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!hydrated || pending) return;
+        const formData = new FormData(event.currentTarget);
+        startTransition(() => action(formData));
+      }}
+      aria-busy={pending}
+      className="space-y-5"
+    >
       <div className="space-y-2">
         <Label htmlFor="email">Correo invitado</Label>
         <Input
@@ -78,7 +99,7 @@ export function AdminInvitationForm({
       </div>
       <TurnstileField siteKey={siteKey} nonce={nonce} action="admin_invite" state={state} />
       <FormMessage state={state} />
-      <Button type="submit" className="w-full" disabled={pending}>
+      <Button type="submit" className="w-full" disabled={!hydrated || pending}>
         {pending ? "Activando…" : "Activar invitación"}
       </Button>
     </form>

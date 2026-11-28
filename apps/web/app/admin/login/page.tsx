@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 
 import { AdminLoginForm } from "@/components/admin/admin-auth-forms";
 import { AuthShell } from "@/components/auth/auth-shell";
@@ -30,24 +31,28 @@ function reasonNotice(
   return null;
 }
 
-export default async function AdminLoginPage({ searchParams }: PageProps<"/admin/login">) {
+function AdminLoginFooter() {
+  return (
+    <p>
+      ¿Recibiste un código de invitación?{" "}
+      <Link
+        href="/admin/invitacion"
+        className="font-medium text-primary underline underline-offset-4"
+      >
+        Activa tu invitación
+      </Link>
+    </p>
+  );
+}
+
+async function AdminLoginContent({ searchParams }: PageProps<"/admin/login">) {
   const [security, params] = await Promise.all([getAuthPageSecurity(), searchParams]);
   const notice = reasonNotice(typeof params.reason === "string" ? params.reason : undefined);
   return (
     <AuthShell
       title="Acceso administrativo"
       description="Ingresa con tu cuenta autorizada. Después verificaremos tu autenticador."
-      footer={
-        <p>
-          ¿Recibiste un código de invitación?{" "}
-          <Link
-            href="/admin/invitacion"
-            className="font-medium text-primary underline underline-offset-4"
-          >
-            Activa tu invitación
-          </Link>
-        </p>
-      }
+      footer={<AdminLoginFooter />}
     >
       {notice ? (
         <p
@@ -59,5 +64,25 @@ export default async function AdminLoginPage({ searchParams }: PageProps<"/admin
       ) : null}
       <AdminLoginForm {...security} />
     </AuthShell>
+  );
+}
+
+export default function AdminLoginPage(props: PageProps<"/admin/login">) {
+  return (
+    <Suspense
+      fallback={
+        <AuthShell
+          title="Acceso administrativo"
+          description="Ingresa con tu cuenta autorizada. Después verificaremos tu autenticador."
+          footer={<AdminLoginFooter />}
+        >
+          <p role="status" className="text-sm text-muted-foreground">
+            Preparando verificación de acceso…
+          </p>
+        </AuthShell>
+      }
+    >
+      <AdminLoginContent {...props} />
+    </Suspense>
   );
 }

@@ -1,7 +1,9 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+
+import { hasAnalyticsConsent, subscribeCookieConsent } from "@/lib/cookie-consent";
 
 interface PendingCounters {
   pageViews: number;
@@ -17,16 +19,41 @@ const emptyCounters = (): PendingCounters => ({
   checkoutStarts: 0,
 });
 
-export function FunnelMetrics() {
+export function FunnelMetrics({
+  privacyPolicyVersion,
+}: {
+  readonly privacyPolicyVersion?: string;
+}) {
   const pathname = usePathname();
   const previousPath = useRef<string | null>(null);
   const counters = useRef<PendingCounters>(emptyCounters());
   const timer = useRef<number | null>(null);
 
+  const analyticsAllowed = useSyncExternalStore(
+    subscribeCookieConsent,
+    () => hasAnalyticsConsent(privacyPolicyVersion),
+    () => false,
+  );
+
+  useEffect(() => {
+    if (!analyticsAllowed) {
+      if (timer.current !== null) {
+        window.clearTimeout(timer.current);
+        timer.current = null;
+      }
+      counters.current = emptyCounters();
+      previousPath.current = null;
+    }
+  }, [analyticsAllowed]);
+
   const flushPending = useCallback(() => {
     if (timer.current !== null) {
       window.clearTimeout(timer.current);
       timer.current = null;
+    }
+    if (!hasAnalyticsConsent(privacyPolicyVersion)) {
+      counters.current = emptyCounters();
+      return;
     }
     const pending = counters.current;
     if (Object.values(pending).every((value) => value === 0)) return;
@@ -41,9 +68,10 @@ export function FunnelMetrics() {
     })
       .then((response) => response.arrayBuffer())
       .catch(() => undefined);
-  }, []);
+  }, [privacyPolicyVersion]);
 
   const scheduleFlush = useCallback(() => {
+    if (!hasAnalyticsConsent(privacyPolicyVersion)) return;
     const pending = counters.current;
     const total =
       pending.pageViews + pending.productViews + pending.cartAdditions + pending.checkoutStarts;
@@ -59,9 +87,10 @@ export function FunnelMetrics() {
     }
     if (timer.current !== null) return;
     timer.current = window.setTimeout(flushPending, 2_000);
-  }, [flushPending]);
+  }, [flushPending, privacyPolicyVersion]);
 
   useEffect(() => {
+    if (!analyticsAllowed) return;
     function visibility() {
       if (document.visibilityState === "hidden") flushPending();
     }
@@ -72,25 +101,28 @@ export function FunnelMetrics() {
       document.removeEventListener("visibilitychange", visibility);
       flushPending();
     };
-  }, [flushPending]);
+  }, [analyticsAllowed, flushPending]);
 
   useEffect(() => {
+    if (!analyticsAllowed) return;
     if (previousPath.current === pathname) return;
     previousPath.current = pathname;
     counters.current.pageViews += 1;
     if (pathname.startsWith("/producto/")) counters.current.productViews += 1;
     if (pathname === "/checkout") counters.current.checkoutStarts += 1;
     scheduleFlush();
-  }, [pathname, scheduleFlush]);
+  }, [analyticsAllowed, pathname, scheduleFlush]);
 
   useEffect(() => {
+    if (!analyticsAllowed) return;
     function added() {
+      if (!hasAnalyticsConsent(privacyPolicyVersion)) return;
       counters.current.cartAdditions += 1;
       scheduleFlush();
     }
     window.addEventListener("store:cart-add", added);
     return () => window.removeEventListener("store:cart-add", added);
-  }, [scheduleFlush]);
+  }, [analyticsAllowed, privacyPolicyVersion, scheduleFlush]);
 
   return null;
 }

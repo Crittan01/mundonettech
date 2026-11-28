@@ -1,4 +1,4 @@
-import { StoreSettingsService } from "@mundonettech/cms";
+import { resolveStorefrontConfig, StoreSettingsService } from "@mundonettech/cms";
 import { storeConfig } from "@mundonettech/config/store";
 import { formatCopCents, hasAdminPermission } from "@mundonettech/core";
 import Link from "next/link";
@@ -24,6 +24,9 @@ const bogotaFormatter = new Intl.DateTimeFormat("es-CO", {
 export default async function StoreSettingsPage() {
   const session = await requireAdminPage("settings:read");
   const stored = await new StoreSettingsService(getDatabase()).get();
+  const resolvedStorefront = resolveStorefrontConfig(stored?.storefrontConfig, {
+    announcementBar: storeConfig.storefront.announcementBar,
+  });
   const settings = {
     taxRegime: stored?.taxRegime ?? storeConfig.tax.regime,
     annualRevenueAlertUvt: stored?.annualRevenueAlertUvt ?? storeConfig.tax.annualRevenueAlertUvt,
@@ -39,6 +42,21 @@ export default async function StoreSettingsPage() {
     reservationMinutes: stored?.reservationMinutes ?? storeConfig.checkout.reservationMinutes,
     clickAndCollectEnabled: stored?.clickAndCollectEnabled ?? false,
     localDeliveryEnabled: stored?.localDeliveryEnabled ?? false,
+    privacyPolicyVersion:
+      stored?.privacyPolicyVersion ?? storeConfig.storefront.privacyPolicyVersion,
+    storefrontConfig: {
+      announcementBar: {
+        enabled: resolvedStorefront.announcementBar.enabled,
+        id: resolvedStorefront.announcementBar.id,
+        message: resolvedStorefront.announcementBar.message,
+        ...(resolvedStorefront.announcementBar.ctaLabel
+          ? { ctaLabel: resolvedStorefront.announcementBar.ctaLabel }
+          : {}),
+        ...(resolvedStorefront.announcementBar.ctaHref
+          ? { ctaHref: resolvedStorefront.announcementBar.ctaHref }
+          : {}),
+      },
+    },
   };
   const canWrite = hasAdminPermission(session.profile.role, "settings:write");
   const canReadIntegrations = hasAdminPermission(session.profile.role, "integrations:read");
@@ -90,6 +108,10 @@ export default async function StoreSettingsPage() {
               "Reserva de inventario": `${settings.reservationMinutes} minutos`,
               "Recogida en sede": settings.clickAndCollectEnabled ? "Sí" : "No",
               "Entrega local Flex": settings.localDeliveryEnabled ? "Sí" : "No",
+              "Versión política de privacidad": settings.privacyPolicyVersion,
+              "Barra de anuncios": settings.storefrontConfig.announcementBar.enabled
+                ? settings.storefrontConfig.announcementBar.message
+                : "Desactivada",
             }).map(([label, value]) => (
               <div key={label}>
                 <dt className="text-sm text-muted-foreground">{label}</dt>
