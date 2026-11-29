@@ -112,6 +112,9 @@ export class PaymentService {
       }),
     );
     const result = await inInventoryTransaction(this.db, async (tx) => {
+      if (providerCode === PaymentProvider.COD) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('store-settings-default'))`;
+      }
       await acquireOperationLocks(tx, [`order-payment:${input.orderId}`]);
       const order = await lockPaymentOrder(tx, input.orderId);
       if (providerCode === PaymentProvider.COD) {
@@ -269,6 +272,13 @@ export class PaymentService {
         identityHashes,
       });
       if (providerCode === PaymentProvider.COD) {
+        const storeSettings = await tx.storeSettings.findUnique({
+          where: { key: "default" },
+          select: { codEnabled: true },
+        });
+        if (storeSettings && !storeSettings.codEnabled) {
+          throw new PaymentConflictError("Cash on delivery is disabled.", "COD_DISABLED");
+        }
         const blocked = await tx.blockedIdentity.findFirst({
           where: {
             active: true,

@@ -6,14 +6,18 @@ import pg from "pg";
 
 import { CmsValidationError, StoreSettingsService } from "../packages/cms/dist/index.js";
 import {
+  AccountService,
   CatalogService,
+  CrmRetentionService,
   NewsletterError,
   NewsletterService,
+  PaymentProvider,
   PostSaleAdminService,
   PostSaleError,
   PostSaleService,
   createDatabaseClient,
 } from "../packages/db/dist/index.js";
+import { PaymentConflictError, PaymentService } from "../packages/integrations/dist/index.js";
 import { acquireIsolatedTestDatabase } from "../scripts/lib/postgres-test-harness.mjs";
 
 let harness;
@@ -21,6 +25,7 @@ let db;
 let rawPg;
 let superAdmin;
 let cmsEditor;
+let financeAnalyst;
 let customer;
 let newsletter;
 
@@ -192,6 +197,15 @@ before(
         status: "ACTIVE",
       },
     });
+    financeAnalyst = await db.adminUser.create({
+      data: {
+        authUserId: randomUUID(),
+        email: `p2-finance-${randomUUID()}@example.test`,
+        displayName: "Finanzas P2",
+        role: "FINANCE_ANALYST",
+        status: "ACTIVE",
+      },
+    });
     customer = await db.customer.create({
       data: {
         authUserId: randomUUID(),
@@ -321,7 +335,17 @@ describe("P2 PG17 integration — StoreSettings, Newsletter, Review.featured & C
     // Admin listSubscribersPage enforces crm:read and masks emails server-side
     await assert.rejects(
       () => newsletter.listSubscribersPage(cmsEditor.id),
-      (err) => err.name === "AdminActorAuthorizationError",
+      (err) => err instanceof NewsletterError && err.code === "FORBIDDEN",
+    );
+
+    // Admin unsubscribeByAdmin enforces crm:write RBAC before mutating state
+    await assert.rejects(
+      () =>
+        newsletter.unsubscribeByAdmin({
+          contactId: first.contactId,
+          audit: makeAudit(cmsEditor.id),
+        }),
+      (err) => err instanceof NewsletterError && err.code === "FORBIDDEN",
     );
 
     const page = await newsletter.listSubscribersPage(superAdmin.id);
@@ -337,6 +361,21 @@ describe("P2 PG17 integration — StoreSettings, Newsletter, Review.featured & C
     assert.ok(customerRow);
     assert.equal(customerRow.linkedCustomer, true);
 
+    // Inspect valid/forged/cross-contact unsubscribe tokens
+    const inspected = await newsletter.inspectUnsubscribeToken(first.unsubscribeToken);
+    assert.equal(inspected.contactId, first.contactId);
+    assert.equal(inspected.topic, "newsletter");
+
+    const sigOfFirst = first.unsubscribeToken.split(".")[2];
+    await assert.rejects(
+      () => newsletter.inspectUnsubscribeToken(`nl.${customerSub.contactId}.${sigOfFirst}`),
+      (err) => err instanceof NewsletterError && err.code === "VALIDATION",
+    );
+    await assert.rejects(
+      () => newsletter.inspectUnsubscribeToken(`nl.${randomUUID()}.${sigOfFirst}`),
+      (err) => err instanceof NewsletterError && err.code === "NOT_FOUND",
+    );
+
     // Forged unsubscribe token is rejected
     await assert.rejects(
       () =>
@@ -350,6 +389,10 @@ describe("P2 PG17 integration — StoreSettings, Newsletter, Review.featured & C
     const unsub = await newsletter.unsubscribeByToken(first.unsubscribeToken);
     assert.equal(unsub.topic, "newsletter");
     assert.equal(unsub.replayed, false);
+
+    // Idempotent replay produces replayed=true without duplicate REVOKED rows
+    const unsubReplay = await newsletter.unsubscribeByToken(first.unsubscribeToken);
+    assert.equal(unsubReplay.replayed, true);
 
     const afterUnsub = await newsletter.listSubscribersPage(superAdmin.id, {
       status: "UNSUBSCRIBED",
@@ -377,6 +420,171 @@ describe("P2 PG17 integration — StoreSettings, Newsletter, Review.featured & C
       },
     });
     assert.ok(auditEntry);
+
+    // Self-dealing detection when admin unsubscribes their own email
+    const selfSub = await newsletter.subscribe({
+      email: superAdmin.email,
+      source: "footer",
+      consentAccepted: true,
+    });
+    await newsletter.unsubscribeByAdmin({
+      contactId: selfSub.contactId,
+      audit: makeAudit(superAdmin.id),
+    });
+    const selfAudit = await db.adminActionLog.findFirst({
+      where: {
+        action: "NEWSLETTER_SUBSCRIBER_UNSUBSCRIBED",
+        targetId: selfSub.contactId,
+      },
+    });
+    assert.equal(selfAudit?.selfDealing, true);
+
+    // Unauthenticated subscribe MUST NOT forge MARKETING_EMAIL consent on an existing registered Customer
+    const unauthCustomer = await db.customer.create({
+      data: {
+        authUserId: randomUUID(),
+        email: `p2-no-forge-${randomUUID().slice(0, 8)}@example.test`,
+        givenName: "Mateo",
+        familyName: "Rios",
+        status: "ACTIVE",
+      },
+    });
+    const forgedAttempt = await newsletter.subscribe({
+      email: unauthCustomer.email,
+      source: "footer",
+      consentAccepted: true,
+      authenticatedCustomerId: null,
+    });
+    assert.equal(forgedAttempt.status, "SUPPRESSED");
+    const forgedConsent = await db.consent.findFirst({
+      where: { customerId: unauthCustomer.id, purpose: "MARKETING_EMAIL", status: "GRANTED" },
+    });
+    assert.equal(forgedConsent, null);
+
+    // Existing manual CRM contact subscribing appears in SQL listSubscribersPage & CRM suppression revokes consent
+    const manualEmail = `p2-manual-crm-${randomUUID().slice(0, 8)}@example.test`;
+    const manualContact = await db.contact.create({
+      data: {
+        email: manualEmail,
+        givenName: "Sofia",
+        status: "ACTIVE",
+        verificationLevel: "UNVERIFIED",
+        source: "manual",
+        retentionReviewAt: new Date(Date.now() + 86_400_000),
+      },
+    });
+    await newsletter.subscribe({
+      email: manualEmail,
+      source: "footer",
+      consentAccepted: true,
+    });
+    const manualSearch = await newsletter.listSubscribersPage(superAdmin.id, { q: manualEmail });
+    assert.equal(manualSearch.total, 1);
+    assert.equal(manualSearch.items[0]?.contactId, manualContact.id);
+    assert.equal(manualSearch.items[0]?.status, "SUBSCRIBED");
+
+    const updatedManual = await db.contact.findUniqueOrThrow({ where: { id: manualContact.id } });
+    const retention = new CrmRetentionService(db);
+    await retention.suppress(
+      {
+        contactId: manualContact.id,
+        expectedVersion: updatedManual.version,
+        reason: "DATA_SUBJECT_REQUEST",
+        privacyPolicyVersion: "1.2.0",
+      },
+      makeAudit(superAdmin.id),
+    );
+    const postSuppressSub = await newsletter.subscribe({
+      email: manualEmail,
+      source: "footer",
+      consentAccepted: true,
+    });
+    assert.equal(postSuppressSub.status, "SUPPRESSED");
+
+    // Account profile opt-out revokes anonymous newsletter grant for the customer's email
+    const preAccountEmail = `p2-pre-account-${randomUUID().slice(0, 8)}@example.test`;
+    await newsletter.subscribe({
+      email: preAccountEmail,
+      source: "footer",
+      consentAccepted: true,
+    });
+    const newCustomer = await db.customer.create({
+      data: {
+        authUserId: randomUUID(),
+        email: preAccountEmail,
+        givenName: "Elena",
+        familyName: "Diaz",
+        status: "ACTIVE",
+      },
+    });
+    const accountSvc = new AccountService(db, { privacyPolicyVersion: "1.2.0" });
+    await accountSvc.updateProfile(
+      newCustomer.id,
+      {
+        givenName: "Elena",
+        familyName: "Diaz",
+        phoneE164: null,
+        marketingEmail: false,
+        advertising: false,
+      },
+      newCustomer.updatedAt,
+      {
+        ipHash: Uint8Array.from(randomBytes(32)),
+        userAgentHash: Uint8Array.from(randomBytes(32)),
+      },
+    );
+    const afterProfileOptOut = await newsletter.listSubscribersPage(superAdmin.id, {
+      q: preAccountEmail,
+    });
+    assert.equal(afterProfileOptOut.items[0]?.status, "UNSUBSCRIBED");
+  });
+
+  it("blocks PaymentService.start for COD when StoreSettings.codEnabled is false", async () => {
+    const suffixCod = randomUUID().slice(0, 8);
+    const unpaidOrder = await db.order.create({
+      data: {
+        orderNumber: `MNT-2026-C${suffixCod.slice(0, 5).toUpperCase()}`,
+        customerId: customer.id,
+        emailSnapshot: customer.email,
+        recipientNameSnapshot: "Cliente COD",
+        phoneE164Snapshot: "+573001112233",
+        buyerDocumentTypeSnapshot: "13",
+        buyerDocumentNumberSnapshot: "1020304050",
+        orderStatus: "CONFIRMED",
+        paymentStatus: "UNPAID",
+        fulfillmentStatus: "UNFULFILLED",
+        fulfillmentMethod: "HOME_DELIVERY",
+        taxRegime: "NO_RESPONSABLE_IVA",
+        subtotalCents: 199_900_00n,
+        discountCents: 0n,
+        taxCents: 0n,
+        shippingCents: 0n,
+        totalCents: 199_900_00n,
+        confirmedAt: new Date(),
+      },
+    });
+    const payments = new PaymentService(db, {
+      vault: {
+        forSystemProvider: () => ({
+          getActive: async () => null,
+        }),
+      },
+    });
+    await assert.rejects(
+      () =>
+        payments.start({
+          orderId: unpaidOrder.id,
+          provider: PaymentProvider.COD,
+          environment: "LOCAL",
+          idempotencyKey: `cod-disabled-${suffixCod}`,
+          identityHashes: {
+            EMAIL: Uint8Array.from(randomBytes(32)),
+            PHONE: Uint8Array.from(randomBytes(32)),
+            DOCUMENT: Uint8Array.from(randomBytes(32)),
+          },
+        }),
+      (err) => err instanceof PaymentConflictError && err.code === "COD_DISABLED",
+    );
   });
 
   it("enforces Review.featured constraints, Home featured/fallback ordering, and batch CatalogService ratings", async () => {
@@ -454,6 +662,29 @@ describe("P2 PG17 integration — StoreSettings, Newsletter, Review.featured & C
 
     // Mark revA as featured -> Home switches to featured mode showing revA
     const publishedA = await db.review.findUniqueOrThrow({ where: { id: revA.id } });
+
+    // RBAC denial & stale expectedUpdatedAt conflict on setReviewFeatured
+    await assert.rejects(
+      () =>
+        postSaleAdmin.setReviewFeatured({
+          reviewId: revA.id,
+          featured: true,
+          expectedUpdatedAt: publishedA.updatedAt,
+          audit: makeAudit(financeAnalyst.id),
+        }),
+      (err) => err instanceof PostSaleError && err.code === "FORBIDDEN",
+    );
+    await assert.rejects(
+      () =>
+        postSaleAdmin.setReviewFeatured({
+          reviewId: revA.id,
+          featured: true,
+          expectedUpdatedAt: new Date(publishedA.updatedAt.getTime() - 60_000),
+          audit: makeAudit(superAdmin.id),
+        }),
+      (err) => err instanceof PostSaleError && err.code === "CONFLICT",
+    );
+
     const featResult = await postSaleAdmin.setReviewFeatured({
       reviewId: revA.id,
       featured: true,
@@ -461,6 +692,21 @@ describe("P2 PG17 integration — StoreSettings, Newsletter, Review.featured & C
       audit: makeAudit(superAdmin.id),
     });
     assert.equal(featResult.featured, true);
+    assert.equal(featResult.replayed, false);
+
+    const featuredAudit = await db.adminActionLog.findFirst({
+      where: { action: "REVIEW_FEATURED_UPDATED", targetId: revA.id },
+    });
+    assert.ok(featuredAudit);
+
+    const publishedAAfter = await db.review.findUniqueOrThrow({ where: { id: revA.id } });
+    const featReplay = await postSaleAdmin.setReviewFeatured({
+      reviewId: revA.id,
+      featured: true,
+      expectedUpdatedAt: publishedAAfter.updatedAt,
+      audit: makeAudit(superAdmin.id),
+    });
+    assert.equal(featReplay.replayed, true);
 
     const featuredHome = await postSale.homeFeaturedReviews({ limit: 6 });
     assert.equal(featuredHome.mode, "featured");

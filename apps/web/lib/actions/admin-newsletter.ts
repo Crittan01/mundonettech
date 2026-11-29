@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import { NewsletterError } from "@mundonettech/db";
+import { AdminActorAuthorizationError, NewsletterError } from "@mundonettech/db";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -64,7 +64,13 @@ export async function unsubscribeNewsletterSubscriberAction(
       }
       return actionError("No tienes permisos suficientes para esta acción.");
     }
+    if (error instanceof AdminActorAuthorizationError) {
+      return actionError("No tienes permisos suficientes para esta acción.");
+    }
     if (error instanceof NewsletterError) {
+      if (error.code === "FORBIDDEN") {
+        return actionError("No tienes permisos suficientes para esta acción.");
+      }
       if (error.code === "NOT_FOUND") {
         return actionError("El suscriptor ya no está disponible.");
       }

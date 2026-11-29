@@ -41,11 +41,13 @@ export function PaymentMethodBadges({
   codEnabled,
   daneCoverageText,
   variant = "on-dark",
+  testId,
 }: {
   readonly methods: ResolvedPaymentMethodsConfig;
   readonly codEnabled: boolean;
   readonly daneCoverageText?: string;
   readonly variant?: "on-dark" | "on-light";
+  readonly testId?: string;
 }) {
   const activeMethods = paymentDefinitions.filter((item) => methods[item.key]);
   const isDark = variant === "on-dark";
@@ -58,7 +60,7 @@ export function PaymentMethodBadges({
   return (
     <div
       className="flex flex-wrap items-center justify-between gap-4"
-      data-testid={isDark ? "footer-payment-methods" : "pdp-payment-methods"}
+      data-testid={testId ?? (isDark ? "footer-payment-methods" : "pdp-payment-methods")}
       data-cod-enabled={codEnabled ? "1" : "0"}
     >
       <div className="space-y-2">

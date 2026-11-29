@@ -1107,6 +1107,7 @@ export class PostSaleService {
         deletedAt: null,
         brand: { deletedAt: null },
         category: { deletedAt: null },
+        variants: { some: { status: "ACTIVE", deletedAt: null } },
       },
       orderItem: {
         shipmentItems: {

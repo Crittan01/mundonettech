@@ -42,10 +42,26 @@ function methodNotAllowed(): Response {
   );
 }
 
-async function readBoundedText(request: Request, maxBytes: number): Promise<string | null> {
-  const declared = Number(request.headers.get("content-length") ?? 0);
-  if (!Number.isFinite(declared) || declared < 0 || declared > maxBytes) return null;
-  if (!request.body) return "";
+function headMethodNotAllowed(): Response {
+  return new Response(null, { status: 405, headers: { ...responseHeaders, Allow: "POST" } });
+}
+
+async function readBoundedText(
+  request: Request,
+  maxBytes: number,
+): Promise<
+  { readonly ok: true; readonly text: string } | { readonly ok: false; readonly status: 400 | 413 }
+> {
+  const rawLength = request.headers.get("content-length");
+  if (rawLength !== null) {
+    const trimmed = rawLength.trim();
+    if (!/^[0-9]+$/.test(trimmed)) return { ok: false, status: 400 };
+    const declared = Number(trimmed);
+    if (!Number.isSafeInteger(declared) || declared > maxBytes) {
+      return { ok: false, status: 413 };
+    }
+  }
+  if (!request.body) return { ok: true, text: "" };
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -56,14 +72,19 @@ async function readBoundedText(request: Request, maxBytes: number): Promise<stri
       total += value.byteLength;
       if (total > maxBytes) {
         await reader.cancel().catch(() => undefined);
-        return null;
+        return { ok: false, status: 413 };
       }
       chunks.push(value);
     }
   } finally {
     reader.releaseLock();
   }
-  return Buffer.concat(chunks, total).toString("utf8");
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, total));
+    return { ok: true, text };
+  } catch {
+    return { ok: false, status: 400 };
+  }
 }
 
 export async function POST(request: Request) {
@@ -83,17 +104,23 @@ export async function POST(request: Request) {
     );
   }
 
-  const rawBody = await readBoundedText(request, 4096);
-  if (rawBody === null) {
+  const bodyResult = await readBoundedText(request, 4096);
+  if (!bodyResult.ok) {
     return Response.json(
-      { ok: false, error: "La solicitud supera el tamaño permitido." },
-      { status: 413, headers: responseHeaders },
+      {
+        ok: false,
+        error:
+          bodyResult.status === 413
+            ? "La solicitud supera el tamaño permitido."
+            : "Formato de solicitud inválido.",
+      },
+      { status: bodyResult.status, headers: responseHeaders },
     );
   }
 
   let jsonBody: unknown;
   try {
-    jsonBody = JSON.parse(rawBody);
+    jsonBody = JSON.parse(bodyResult.text);
   } catch {
     return Response.json(
       { ok: false, error: "Formato JSON inválido." },
@@ -142,7 +169,10 @@ export async function POST(request: Request) {
     if (error instanceof OperationRateLimitError) {
       return Response.json(
         { ok: false, error: "Demasiados intentos. Espera un momento e inténtalo de nuevo." },
-        { status: 429, headers: responseHeaders },
+        {
+          status: 429,
+          headers: { ...responseHeaders, "Retry-After": String(error.retryAfterSeconds) },
+        },
       );
     }
     return Response.json(
@@ -153,7 +183,7 @@ export async function POST(request: Request) {
 
   try {
     const customerId = await optionalCustomerId();
-    const result = await newsletterService().subscribe({
+    await newsletterService().subscribe({
       email: parsed.data.email,
       ...(parsed.data.givenName ? { givenName: parsed.data.givenName } : {}),
       source: parsed.data.source,
@@ -164,11 +194,11 @@ export async function POST(request: Request) {
       userAgentHash: security.userAgentHash,
     });
 
-    // Non-enumerating public response: never expose unsubscribe tokens publicly
+    // Uniform non-enumerating public response (SUBSCRIBED / ALREADY_SUBSCRIBED / SUPPRESSED).
     return Response.json(
       {
         ok: true,
-        status: result.status === "SUPPRESSED" ? "SUBSCRIBED" : result.status,
+        status: "SUBSCRIBED",
       },
       { status: 200, headers: responseHeaders },
     );
@@ -190,7 +220,7 @@ export async function POST(request: Request) {
 }
 
 export const GET = methodNotAllowed;
-export const HEAD = methodNotAllowed;
+export const HEAD = headMethodNotAllowed;
 export const PUT = methodNotAllowed;
 export const PATCH = methodNotAllowed;
 export const DELETE = methodNotAllowed;

@@ -2,6 +2,7 @@ import "server-only";
 
 import { createHmac } from "node:crypto";
 
+import { resolveStorefrontConfig, type ResolvedPaymentMethodsConfig } from "@mundonettech/cms";
 import { storeConfig } from "@mundonettech/config/store";
 import { OrderService, type CheckoutDefaults, type CheckoutPreview } from "@mundonettech/db";
 
@@ -35,6 +36,8 @@ export interface StorefrontCheckoutPreview extends CheckoutPreview {
     readonly bankTransferEnabled: boolean;
     readonly storeCreditAvailableCents: string | null;
   };
+  readonly storefrontPaymentMethods: ResolvedPaymentMethodsConfig;
+  readonly daneCoverageText: string;
 }
 
 export function checkoutDefaults(): CheckoutDefaults {
@@ -97,10 +100,17 @@ export async function readCheckoutPreview(): Promise<StorefrontCheckoutPreview |
       : Promise.resolve([]),
     getDatabase().storeSettings.findUnique({
       where: { key: "default" },
-      select: { codEnabled: true },
+      select: { codEnabled: true, storefrontConfig: true },
     }),
   ]);
   const codEnabled = storeSettings?.codEnabled ?? storeConfig.storefront.codEnabled;
+  const resolvedStorefront = resolveStorefrontConfig(storeSettings?.storefrontConfig, {
+    announcementBar: storeConfig.storefront.announcementBar,
+    whatsapp: storeConfig.storefront.whatsapp,
+    footer: storeConfig.storefront.footer,
+    paymentMethods: storeConfig.storefront.paymentMethods,
+    promoBanner: storeConfig.storefront.promoBanner,
+  });
   return {
     ...preview,
     savedAddresses,
@@ -116,6 +126,8 @@ export async function readCheckoutPreview(): Promise<StorefrontCheckoutPreview |
       storeCreditAvailableCents:
         credit?.active && BigInt(credit.availableCents) > 0n ? credit.availableCents : null,
     },
+    storefrontPaymentMethods: resolvedStorefront.paymentMethods,
+    daneCoverageText: resolvedStorefront.footer.daneCoverageText,
   };
 }
 

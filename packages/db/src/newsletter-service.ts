@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 import {
   maskEmail,
@@ -7,9 +7,17 @@ import {
   type AdminPermission,
 } from "@mundonettech/core";
 
+import { retryableLockDivergenceError } from "./crm-shared.js";
 import type { Prisma, PrismaClient } from "./generated/client.js";
 import { acquireOperationLocks, assertUuid, inInventoryTransaction } from "./inventory-shared.js";
+import { revokeCustomerLifecycleConsentInTransaction } from "./lifecycle-cancellation.js";
 import {
+  buildNewsletterConsentProof,
+  newsletterAnonymousHash,
+  newsletterRecipientEmailHash,
+} from "./newsletter-shared.js";
+import {
+  AdminActorAuthorizationError,
   assertAdminActorInTransaction,
   isAdminSelfDealingCustomer,
   recordAdminAction,
@@ -84,18 +92,12 @@ const controlCharsPattern = /[\u0000-\u001f\u007f]/;
 const emailPattern = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/;
 const policyVersionPattern = /^[A-Za-z0-9._-]+$/;
 const allowedSources = new Set(["footer", "home", "promo"]);
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function sha256Bytes(value: string): Uint8Array<ArrayBuffer> {
-  return Uint8Array.from(createHash("sha256").update(value, "utf8").digest());
-}
-
-function newsletterAnonymousHash(normalizedEmail: string): Uint8Array<ArrayBuffer> {
-  return sha256Bytes(`newsletter-email:${normalizedEmail}`);
-}
+const canonicalLowerUuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const hmacBase64UrlPattern = /^[A-Za-z0-9_-]{43}$/;
 
 function recipientEmailHash(normalizedEmail: string): Uint8Array<ArrayBuffer> {
-  return sha256Bytes(normalizedEmail);
+  return newsletterRecipientEmailHash(normalizedEmail);
 }
 
 function validateOptionalHash(
@@ -149,13 +151,57 @@ function buildConsentProof(payload: {
   readonly source: string;
   readonly revokesId?: string;
 }): Uint8Array<ArrayBuffer> {
-  return sha256Bytes(JSON.stringify(payload));
+  return buildNewsletterConsentProof(payload);
 }
 
 function addMonthsUtc(date: Date, months: number): Date {
   const next = new Date(date.getTime());
   next.setUTCMonth(next.getUTCMonth() + months);
   return next;
+}
+
+function hasNewIds(previous: readonly string[], current: readonly string[]): boolean {
+  const held = new Set(previous);
+  return current.some((id) => !held.has(id));
+}
+
+async function peekEnteredSegmentIdsForCustomer(
+  tx: Prisma.TransactionClient,
+  customerId: string,
+): Promise<string[]> {
+  const rows = await tx.$queryRaw<Array<{ segmentId: string }>>`
+    WITH latest AS (
+      SELECT DISTINCT ON (membership."segmentId", membership."customerId")
+        membership."segmentId",
+        membership."status"
+      FROM "CustomerSegmentMembership" membership
+      WHERE membership."customerId" = ${customerId}::uuid
+      ORDER BY membership."segmentId", membership."customerId", membership."sequence" DESC
+    )
+    SELECT DISTINCT "segmentId" FROM latest WHERE "status" = 'ENTERED' ORDER BY "segmentId"
+  `;
+  return rows.map((row) => row.segmentId);
+}
+
+interface SqlSubscriberRow {
+  readonly contactId: string;
+  readonly email: string;
+  readonly givenName: string | null;
+  readonly familyName: string | null;
+  readonly contactSource: string;
+  readonly customerId: string | null;
+  readonly createdAt: Date;
+  readonly isSubscribed: boolean;
+  readonly effectiveSource: string;
+  readonly effectivePolicyVersion: string | null;
+  readonly consentedAt: Date | null;
+  readonly unsubscribedAt: Date | null;
+}
+
+interface SqlSubscriberStatsRow {
+  readonly total: bigint;
+  readonly subscribed: bigint;
+  readonly unsubscribed: bigint;
 }
 
 export class NewsletterService {
@@ -183,21 +229,118 @@ export class NewsletterService {
     }
     const contactId = parts[1] ?? "";
     const signature = parts[2] ?? "";
-    if (!uuidPattern.test(contactId) || !/^[A-Za-z0-9_-]{40,64}$/.test(signature)) {
+    if (!canonicalLowerUuidPattern.test(contactId) || !hmacBase64UrlPattern.test(signature)) {
       throw new NewsletterError("VALIDATION", "Newsletter unsubscribe token is malformed.");
     }
     return { contactId, signature };
   }
 
-  private verifyTokenSignature(contactId: string, normalizedEmail: string, signature: string) {
+  private isSignatureValid(contactId: string, normalizedEmail: string, signature: string): boolean {
     const expected = createHmac("sha256", this.options.hmacSecret)
       .update(`newsletter-unsubscribe:${contactId}:${normalizedEmail}`, "utf8")
       .digest("base64url");
     const a = Buffer.from(signature, "utf8");
     const b = Buffer.from(expected, "utf8");
-    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+    return a.length === b.length && timingSafeEqual(a, b);
+  }
+
+  private async resolveActiveTargetFromContact(
+    tx: Prisma.TransactionClient | PrismaClient,
+    startContact: {
+      readonly id: string;
+      readonly status: string;
+      readonly email: string | null;
+      readonly customerId: string | null;
+      readonly mergedIntoContactId: string | null;
+    },
+  ) {
+    if (startContact.status === "ACTIVE") return startContact;
+    let targetId = startContact.mergedIntoContactId;
+    const visited = new Set<string>([startContact.id]);
+    for (let depth = 0; depth < 8 && targetId; depth += 1) {
+      if (visited.has(targetId)) break;
+      visited.add(targetId);
+      const candidate = await tx.contact.findUnique({
+        where: { id: targetId },
+        select: {
+          id: true,
+          status: true,
+          deletedAt: true,
+          email: true,
+          customerId: true,
+          mergedIntoContactId: true,
+        },
+      });
+      if (!candidate || candidate.deletedAt) break;
+      if (candidate.status === "ACTIVE") return candidate;
+      targetId = candidate.mergedIntoContactId;
+    }
+    return null;
+  }
+
+  private async resolveTokenContactAndEmail(
+    tx: Prisma.TransactionClient | PrismaClient,
+    contactId: string,
+    signature: string,
+  ): Promise<{
+    readonly targetContactId: string;
+    readonly normalizedEmail: string;
+    readonly customerId: string | null;
+  }> {
+    const tokenContact = await tx.contact.findFirst({
+      where: {
+        id: contactId,
+        status: { in: ["ACTIVE", "MERGED"] },
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+        status: true,
+        email: true,
+        customerId: true,
+        mergedIntoContactId: true,
+      },
+    });
+    if (!tokenContact) {
+      throw new NewsletterError("NOT_FOUND", "Unsubscribe link is no longer available.");
+    }
+    const activeTarget = await this.resolveActiveTargetFromContact(tx, tokenContact);
+    if (!activeTarget) {
+      throw new NewsletterError("NOT_FOUND", "Unsubscribe link is no longer available.");
+    }
+
+    const candidateEmails: string[] = [];
+    for (const raw of [tokenContact.email, activeTarget.email]) {
+      if (!raw) continue;
+      try {
+        const normalized = normalizeContactIdentity("EMAIL", raw);
+        if (!candidateEmails.includes(normalized)) {
+          candidateEmails.push(normalized);
+        }
+      } catch {
+        continue;
+      }
+    }
+    if (candidateEmails.length === 0) {
+      throw new NewsletterError("NOT_FOUND", "Unsubscribe link is no longer available.");
+    }
+
+    let matchedEmail: string | null = null;
+    for (const candidateEmail of candidateEmails) {
+      if (this.isSignatureValid(contactId, candidateEmail, signature)) {
+        matchedEmail = candidateEmail;
+        break;
+      }
+    }
+    if (!matchedEmail) {
       throw new NewsletterError("VALIDATION", "Newsletter unsubscribe token is invalid.");
     }
+
+    return {
+      targetContactId: activeTarget.id,
+      normalizedEmail: matchedEmail,
+      customerId: activeTarget.customerId ?? tokenContact.customerId,
+    };
   }
 
   private async resolveActiveContactByEmail(
@@ -269,6 +412,7 @@ export class NewsletterService {
     const consentSource = `newsletter:${input.source}`;
 
     return inInventoryTransaction(this.db, async (tx) => {
+      // Lock order (ADR-048): store-settings-default -> growth-customer / newsletter-email -> crm-contact -> Contact FOR UPDATE
       await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('store-settings-default'))`;
       const settings = await tx.storeSettings.findUnique({
         where: { key: "default" },
@@ -276,29 +420,35 @@ export class NewsletterService {
       });
       const policyVersion = settings?.privacyPolicyVersion?.trim() || fallbackPolicy;
 
-      const customer = await tx.customer.findFirst({
-        where: {
-          status: { in: ["ACTIVE", "GUEST"] },
-          deletedAt: null,
-          ...(input.authenticatedCustomerId
-            ? {
-                OR: [
-                  {
-                    id: input.authenticatedCustomerId,
-                    email: { equals: normalizedEmail, mode: "insensitive" },
-                  },
-                  { email: { equals: normalizedEmail, mode: "insensitive" } },
-                ],
-              }
-            : { email: { equals: normalizedEmail, mode: "insensitive" } }),
-        },
-        select: { id: true, givenName: true, familyName: true },
-        orderBy: [{ status: "asc" }, { createdAt: "asc" }],
-      });
+      // Only bind to a Customer account when authenticatedCustomerId matches that ACTIVE customer and email.
+      const authenticatedCustomer = input.authenticatedCustomerId
+        ? await tx.customer.findFirst({
+            where: {
+              id: input.authenticatedCustomerId,
+              status: "ACTIVE",
+              deletedAt: null,
+              email: { equals: normalizedEmail, mode: "insensitive" },
+            },
+            select: { id: true, givenName: true, familyName: true },
+          })
+        : null;
+
+      // Check if an unauthenticated request targets an existing registered ACTIVE customer account.
+      const existingRegisteredCustomer = authenticatedCustomer
+        ? null
+        : await tx.customer.findFirst({
+            where: {
+              status: "ACTIVE",
+              deletedAt: null,
+              email: { equals: normalizedEmail, mode: "insensitive" },
+            },
+            select: { id: true },
+          });
 
       const locks = [`newsletter-email:${emailHashHex}`];
-      if (customer) {
-        locks.push(`growth-customer:${customer.id}`);
+      const lockCustomerId = authenticatedCustomer?.id ?? existingRegisteredCustomer?.id ?? null;
+      if (lockCustomerId) {
+        locks.push(`growth-customer:${lockCustomerId}`);
       }
       await acquireOperationLocks(tx, locks);
 
@@ -306,19 +456,75 @@ export class NewsletterService {
       const now = nowRows[0]!.now;
 
       let contact = await this.resolveActiveContactByEmail(tx, normalizedEmail, emailHash);
-      if (!contact && customer) {
+      if (!contact && authenticatedCustomer) {
         contact = await tx.contact.findFirst({
-          where: { customerId: customer.id, status: "ACTIVE", deletedAt: null },
+          where: { customerId: authenticatedCustomer.id, status: "ACTIVE", deletedAt: null },
           orderBy: [{ createdAt: "asc" }],
         });
+      }
+
+      if (contact) {
+        await acquireOperationLocks(tx, [`crm-contact:${contact.id}`]);
+        const lockedRows = await tx.$queryRaw<
+          Array<{ id: string; status: string; deletedAt: Date | null }>
+        >`
+          SELECT "id", "status", "deletedAt" FROM "Contact" WHERE "id" = ${contact.id}::uuid FOR UPDATE
+        `;
+        const locked = lockedRows[0];
+        if (!locked || locked.status !== "ACTIVE" || locked.deletedAt !== null) {
+          throw retryableLockDivergenceError("Newsletter contact state changed concurrently.");
+        }
+        contact = await tx.contact.findUnique({ where: { id: contact.id } });
+        if (!contact || contact.status !== "ACTIVE" || contact.deletedAt !== null) {
+          throw retryableLockDivergenceError("Newsletter contact state changed concurrently.");
+        }
+      }
+
+      // Respect durable RFC 8058 suppression BEFORE mutating Contact, ContactIdentity, or Consent (ADR-033).
+      const suppression = await tx.emailSuppression.findUnique({
+        where: {
+          recipientHash_topic: {
+            recipientHash: emailHash,
+            topic: NEWSLETTER_TOPIC,
+          },
+        },
+        select: { id: true },
+      });
+      if (suppression) {
+        return {
+          contactId:
+            contact?.id ?? authenticatedCustomer?.id ?? existingRegisteredCustomer?.id ?? "",
+          status: "SUPPRESSED",
+          policyVersion,
+          unsubscribeToken: contact ? this.createUnsubscribeToken(contact.id, normalizedEmail) : "",
+        };
+      }
+
+      // Prevent unauthenticated MARKETING_EMAIL consent forgery or retention extension on registered Customer accounts.
+      if (!authenticatedCustomer && existingRegisteredCustomer) {
+        const activeCustomerGrant = await tx.consent.findFirst({
+          where: {
+            customerId: existingRegisteredCustomer.id,
+            purpose: "MARKETING_EMAIL",
+            status: "GRANTED",
+            revokedBy: null,
+          },
+          select: { id: true },
+        });
+        return {
+          contactId: contact?.id ?? existingRegisteredCustomer.id,
+          status: activeCustomerGrant ? "ALREADY_SUBSCRIBED" : "SUPPRESSED",
+          policyVersion,
+          unsubscribeToken: contact ? this.createUnsubscribeToken(contact.id, normalizedEmail) : "",
+        };
       }
 
       if (!contact) {
         contact = await tx.contact.create({
           data: {
-            customerId: customer?.id ?? null,
-            givenName: givenName ?? customer?.givenName ?? null,
-            familyName: customer?.familyName ?? null,
+            customerId: authenticatedCustomer?.id ?? null,
+            givenName: givenName ?? authenticatedCustomer?.givenName ?? null,
+            familyName: authenticatedCustomer?.familyName ?? null,
             email: normalizedEmail,
             status: "ACTIVE",
             verificationLevel: "UNVERIFIED",
@@ -331,6 +537,7 @@ export class NewsletterService {
         const updateData: Prisma.ContactUpdateInput = {
           lastActivityAt: now,
           retentionReviewAt: addMonthsUtc(now, DEFAULT_RETENTION_MONTHS),
+          version: { increment: 1 },
         };
         if (!contact.email) {
           updateData.email = normalizedEmail;
@@ -338,8 +545,8 @@ export class NewsletterService {
         if (!contact.givenName && givenName) {
           updateData.givenName = givenName;
         }
-        if (!contact.customerId && customer) {
-          updateData.customer = { connect: { id: customer.id } };
+        if (!contact.customerId && authenticatedCustomer) {
+          updateData.customer = { connect: { id: authenticatedCustomer.id } };
         }
         contact = await tx.contact.update({
           where: { id: contact.id },
@@ -365,7 +572,11 @@ export class NewsletterService {
             valueHash: emailHash,
           },
         });
-      } else if (existingIdentity.retiredAt) {
+      } else if (
+        existingIdentity.retiredAt &&
+        contact.email &&
+        normalizeContactIdentity("EMAIL", contact.email) === normalizedEmail
+      ) {
         await tx.contactIdentity.update({
           where: { id: existingIdentity.id },
           data: { retiredAt: null },
@@ -374,30 +585,11 @@ export class NewsletterService {
 
       const unsubscribeToken = this.createUnsubscribeToken(contact.id, normalizedEmail);
 
-      // Respect durable RFC 8058 suppression (ADR-033)
-      const suppression = await tx.emailSuppression.findUnique({
-        where: {
-          recipientHash_topic: {
-            recipientHash: emailHash,
-            topic: NEWSLETTER_TOPIC,
-          },
-        },
-        select: { id: true },
-      });
-      if (suppression) {
-        return {
-          contactId: contact.id,
-          status: "SUPPRESSED",
-          policyVersion,
-          unsubscribeToken,
-        };
-      }
-
-      const subjectWhere: Prisma.ConsentWhereInput = customer
-        ? { customerId: customer.id }
+      const subjectWhere: Prisma.ConsentWhereInput = authenticatedCustomer
+        ? { customerId: authenticatedCustomer.id }
         : { anonymousSubjectHash: anonSubjectHash };
 
-      const latestGrant = await tx.consent.findFirst({
+      const activeGrants = await tx.consent.findMany({
         where: {
           ...subjectWhere,
           purpose: "MARKETING_EMAIL",
@@ -408,6 +600,7 @@ export class NewsletterService {
         select: { id: true, policyVersion: true },
       });
 
+      const latestGrant = activeGrants[0] ?? null;
       if (latestGrant && latestGrant.policyVersion === policyVersion) {
         return {
           contactId: contact.id,
@@ -417,14 +610,38 @@ export class NewsletterService {
         };
       }
 
-      const subjectDescriptor = customer
-        ? `customer:${customer.id}`
+      const subjectDescriptor = authenticatedCustomer
+        ? `customer:${authenticatedCustomer.id}`
         : `newsletter:${Buffer.from(anonSubjectHash).toString("hex")}`;
+
+      // Supersede stale-version active grants before appending the new policy-version grant.
+      for (const staleGrant of activeGrants) {
+        await tx.consent.create({
+          data: {
+            customerId: authenticatedCustomer?.id ?? null,
+            anonymousSubjectHash: authenticatedCustomer ? null : anonSubjectHash,
+            purpose: "MARKETING_EMAIL",
+            status: "REVOKED",
+            source: consentSource,
+            policyVersion,
+            revokesId: staleGrant.id,
+            proofHash: buildConsentProof({
+              subject: subjectDescriptor,
+              status: "REVOKED",
+              policyVersion,
+              source: consentSource,
+              revokesId: staleGrant.id,
+            }),
+            ipHash,
+            userAgentHash,
+          },
+        });
+      }
 
       await tx.consent.create({
         data: {
-          customerId: customer?.id ?? null,
-          anonymousSubjectHash: customer ? null : anonSubjectHash,
+          customerId: authenticatedCustomer?.id ?? null,
+          anonymousSubjectHash: authenticatedCustomer ? null : anonSubjectHash,
           purpose: "MARKETING_EMAIL",
           status: "GRANTED",
           source: consentSource,
@@ -451,16 +668,8 @@ export class NewsletterService {
 
   async inspectUnsubscribeToken(token: string): Promise<{ contactId: string; topic: string }> {
     const { contactId, signature } = this.parseToken(token);
-    const contact = await this.db.contact.findFirst({
-      where: { id: contactId, status: "ACTIVE", deletedAt: null, email: { not: null } },
-      select: { id: true, email: true },
-    });
-    if (!contact?.email) {
-      throw new NewsletterError("NOT_FOUND", "Unsubscribe link is no longer available.");
-    }
-    const normalizedEmail = normalizeContactIdentity("EMAIL", contact.email);
-    this.verifyTokenSignature(contact.id, normalizedEmail, signature);
-    return { contactId: contact.id, topic: NEWSLETTER_TOPIC };
+    const resolved = await this.resolveTokenContactAndEmail(this.db, contactId, signature);
+    return { contactId: resolved.targetContactId, topic: NEWSLETTER_TOPIC };
   }
 
   async unsubscribeByToken(
@@ -475,44 +684,73 @@ export class NewsletterService {
     const userAgentHash = validateOptionalHash(context?.userAgentHash, "userAgentHash");
 
     return inInventoryTransaction(this.db, async (tx) => {
-      const contact = await tx.contact.findFirst({
-        where: { id: contactId, status: "ACTIVE", deletedAt: null, email: { not: null } },
-        select: { id: true, email: true, customerId: true },
+      // Lock order (ADR-048): store-settings-default -> customer-segment -> growth-customer / newsletter-email -> crm-contact -> Contact FOR UPDATE
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('store-settings-default'))`;
+      const settings = await tx.storeSettings.findUnique({
+        where: { key: "default" },
+        select: { privacyPolicyVersion: true },
       });
-      if (!contact?.email) {
-        throw new NewsletterError("NOT_FOUND", "Unsubscribe link is no longer available.");
-      }
-      const normalizedEmail = normalizeContactIdentity("EMAIL", contact.email);
-      this.verifyTokenSignature(contact.id, normalizedEmail, signature);
+      const policyVersion = settings?.privacyPolicyVersion?.trim() || "1.1.0";
 
-      const emailHash = recipientEmailHash(normalizedEmail);
-      const anonSubjectHash = newsletterAnonymousHash(normalizedEmail);
+      const peeked = await this.resolveTokenContactAndEmail(tx, contactId, signature);
+      const peekSegments = peeked.customerId
+        ? await peekEnteredSegmentIdsForCustomer(tx, peeked.customerId)
+        : [];
+      if (peekSegments.length > 0) {
+        await acquireOperationLocks(
+          tx,
+          peekSegments.map((id) => `customer-segment:${id}`),
+        );
+      }
+
+      const emailHash = recipientEmailHash(peeked.normalizedEmail);
+      const anonSubjectHash = newsletterAnonymousHash(peeked.normalizedEmail);
       const emailHashHex = Buffer.from(emailHash).toString("hex");
       const locks = [`newsletter-email:${emailHashHex}`];
-      if (contact.customerId) {
-        locks.push(`growth-customer:${contact.customerId}`);
+      if (peeked.customerId) {
+        locks.push(`growth-customer:${peeked.customerId}`);
       }
       await acquireOperationLocks(tx, locks);
+      await acquireOperationLocks(tx, [`crm-contact:${peeked.targetContactId}`]);
+      await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "Contact" WHERE "id" = ${peeked.targetContactId}::uuid FOR UPDATE
+      `;
+
+      // Re-verify lineage, customerId, email, and entered segments under lock.
+      const verified = await this.resolveTokenContactAndEmail(tx, contactId, signature);
+      if (
+        verified.targetContactId !== peeked.targetContactId ||
+        verified.customerId !== peeked.customerId ||
+        verified.normalizedEmail !== peeked.normalizedEmail
+      ) {
+        throw retryableLockDivergenceError("Newsletter contact lineage changed concurrently.");
+      }
+      if (verified.customerId) {
+        const verifiedSegments = await peekEnteredSegmentIdsForCustomer(tx, verified.customerId);
+        if (hasNewIds(peekSegments, verifiedSegments)) {
+          throw retryableLockDivergenceError("Customer segment membership changed concurrently.");
+        }
+      }
 
       const replayed = await this.revokeAndSuppressInTransaction(tx, {
-        normalizedEmail,
+        policyVersion,
         emailHash,
         anonSubjectHash,
-        customerId: contact.customerId,
+        customerId: verified.customerId,
         reason: "UNSUBSCRIBE",
         source: "newsletter:one_click_unsubscribe",
         ipHash,
         userAgentHash,
       });
 
-      return { contactId: contact.id, topic: NEWSLETTER_TOPIC, replayed };
+      return { contactId: verified.targetContactId, topic: NEWSLETTER_TOPIC, replayed };
     });
   }
 
   private async revokeAndSuppressInTransaction(
     tx: Prisma.TransactionClient,
     params: {
-      readonly normalizedEmail: string;
+      readonly policyVersion: string;
       readonly emailHash: Uint8Array<ArrayBuffer>;
       readonly anonSubjectHash: Uint8Array<ArrayBuffer>;
       readonly customerId: string | null;
@@ -522,12 +760,8 @@ export class NewsletterService {
       readonly userAgentHash: Uint8Array<ArrayBuffer> | null;
     },
   ): Promise<boolean> {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('store-settings-default'))`;
-    const settings = await tx.storeSettings.findUnique({
-      where: { key: "default" },
-      select: { privacyPolicyVersion: true },
-    });
-    const policyVersion = settings?.privacyPolicyVersion?.trim() || "1.1.0";
+    const nowRows = await tx.$queryRaw<Array<{ now: Date }>>`SELECT CURRENT_TIMESTAMP AS now`;
+    const now = nowRows[0]!.now;
 
     const activeGrants = await tx.consent.findMany({
       where: {
@@ -543,7 +777,9 @@ export class NewsletterService {
       select: { id: true, customerId: true, anonymousSubjectHash: true },
     });
 
+    let revokedCustomerGrant = false;
     for (const grant of activeGrants) {
+      if (grant.customerId) revokedCustomerGrant = true;
       const subjectDescriptor = grant.customerId
         ? `customer:${grant.customerId}`
         : `newsletter:${Buffer.from(params.anonSubjectHash).toString("hex")}`;
@@ -554,12 +790,12 @@ export class NewsletterService {
           purpose: "MARKETING_EMAIL",
           status: "REVOKED",
           source: params.source,
-          policyVersion,
+          policyVersion: params.policyVersion,
           revokesId: grant.id,
           proofHash: buildConsentProof({
             subject: subjectDescriptor,
             status: "REVOKED",
-            policyVersion,
+            policyVersion: params.policyVersion,
             source: params.source,
             revokesId: grant.id,
           }),
@@ -567,6 +803,25 @@ export class NewsletterService {
           userAgentHash: params.userAgentHash,
         },
       });
+    }
+
+    // ADR-039 / ADR-040: revoking customer MARKETING_EMAIL cancels Lifecycle enrollments and queued recovery emails.
+    if (params.customerId && revokedCustomerGrant) {
+      await tx.emailEvent.updateMany({
+        where: {
+          customerId: params.customerId,
+          templateKey: "cart.recovery",
+          status: { in: ["QUEUED", "SENDING"] },
+        },
+        data: { status: "SUPPRESSED", statusRank: 70, finalAt: now, nextAttemptAt: null },
+      });
+      await tx.$executeRaw`
+        UPDATE "AbandonedCart" SET
+          "lastReminderActivityAt" = "lastActivityAt",
+          "lastReminderOutcome" = 'NO_CONSENT'
+        WHERE "customerId" = ${params.customerId}::uuid AND "status" = 'DETECTED'
+      `;
+      await revokeCustomerLifecycleConsentInTransaction(tx, params.customerId, now);
     }
 
     const inserted = await tx.$queryRaw<Array<{ id: string }>>`
@@ -610,180 +865,242 @@ export class NewsletterService {
       .trim()
       .toLowerCase()
       .slice(0, 120);
+    const likePattern = q ? `%${q.replace(/[\\%_]/g, (match) => `\\${match}`)}%` : null;
 
-    return inInventoryTransaction(this.db, async (tx) => {
-      await assertAdminActorInTransaction(tx, actorAdminUserId, "crm:read" as AdminPermission);
+    try {
+      return await inInventoryTransaction(this.db, async (tx) => {
+        await assertAdminActorInTransaction(tx, actorAdminUserId, "crm:read" as AdminPermission);
 
-      const contacts = await tx.contact.findMany({
-        where: {
-          status: "ACTIVE",
-          deletedAt: null,
-          email: { not: null },
-          OR: [
-            { source: { startsWith: "newsletter" } },
-            {
-              customer: {
-                consents: {
-                  some: { purpose: "MARKETING_EMAIL" },
-                },
-              },
-            },
-          ],
-          ...(q
-            ? {
-                AND: [
-                  {
-                    OR: [
-                      { givenName: { contains: q, mode: "insensitive" } },
-                      { familyName: { contains: q, mode: "insensitive" } },
-                      { source: { contains: q, mode: "insensitive" } },
-                      { email: { contains: q, mode: "insensitive" } },
-                    ],
-                  },
-                ],
-              }
-            : {}),
-        },
-        select: {
-          id: true,
-          email: true,
-          givenName: true,
-          familyName: true,
-          source: true,
-          customerId: true,
-          createdAt: true,
-        },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: 1000,
-      });
+        // Real PG17 SQL evaluation, stats aggregation, count, and LIMIT/OFFSET pagination (ADR-054).
+        const statsRows = await tx.$queryRaw<SqlSubscriberStatsRow[]>`
+          WITH candidates AS (
+            SELECT
+              c."id" AS "contactId",
+              c."customerId",
+              pg_catalog.sha256(convert_to(lower(trim(c."email")), 'UTF8')) AS "emailHash",
+              pg_catalog.sha256(convert_to('newsletter-email:' || lower(trim(c."email")), 'UTF8')) AS "anonHash"
+            FROM "Contact" c
+            WHERE c."status" = 'ACTIVE'
+              AND c."deletedAt" IS NULL
+              AND c."email" IS NOT NULL
+              AND (
+                ${likePattern}::text IS NULL
+                OR lower(COALESCE(c."givenName", '')) LIKE ${likePattern} ESCAPE '\\'
+                OR lower(COALESCE(c."familyName", '')) LIKE ${likePattern} ESCAPE '\\'
+                OR lower(c."source") LIKE ${likePattern} ESCAPE '\\'
+                OR lower(c."email") LIKE ${likePattern} ESCAPE '\\'
+              )
+              AND (
+                c."source" LIKE 'newsletter%'
+                OR EXISTS (
+                  SELECT 1 FROM "Consent" cs
+                  WHERE cs."purpose" = 'MARKETING_EMAIL'
+                    AND (
+                      (c."customerId" IS NOT NULL AND cs."customerId" = c."customerId")
+                      OR cs."anonymousSubjectHash" = pg_catalog.sha256(convert_to('newsletter-email:' || lower(trim(c."email")), 'UTF8'))
+                    )
+                )
+              )
+          ),
+          evaluated AS (
+            SELECT
+              cand."contactId",
+              (
+                EXISTS (
+                  SELECT 1 FROM "Consent" g
+                  WHERE g."purpose" = 'MARKETING_EMAIL'
+                    AND g."status" = 'GRANTED'
+                    AND NOT EXISTS (SELECT 1 FROM "Consent" r WHERE r."revokesId" = g."id")
+                    AND (
+                      (cand."customerId" IS NOT NULL AND g."customerId" = cand."customerId")
+                      OR g."anonymousSubjectHash" = cand."anonHash"
+                    )
+                )
+                AND NOT EXISTS (
+                  SELECT 1 FROM "EmailSuppression" s
+                  WHERE s."topic" = ${NEWSLETTER_TOPIC}
+                    AND s."recipientHash" = cand."emailHash"
+                )
+              ) AS "isSubscribed"
+            FROM candidates cand
+          )
+          SELECT
+            COUNT(*)::bigint AS "total",
+            COUNT(*) FILTER (WHERE "isSubscribed")::bigint AS "subscribed",
+            COUNT(*) FILTER (WHERE NOT "isSubscribed")::bigint AS "unsubscribed"
+          FROM evaluated
+        `;
 
-      const normalizedByContact = new Map<
-        string,
-        {
-          readonly email: string;
-          readonly emailHash: Uint8Array<ArrayBuffer>;
-          readonly anonHash: Uint8Array<ArrayBuffer>;
+        const statsRow = statsRows[0];
+        const stats = {
+          total: Number(statsRow?.total ?? 0n),
+          subscribed: Number(statsRow?.subscribed ?? 0n),
+          unsubscribed: Number(statsRow?.unsubscribed ?? 0n),
+        };
+
+        const total =
+          statusFilter === "ALL"
+            ? stats.total
+            : statusFilter === "SUBSCRIBED"
+              ? stats.subscribed
+              : stats.unsubscribed;
+        const totalPages = Math.max(1, Math.ceil(total / pageSize));
+        const page = Math.min(requestedPage, totalPages);
+        const offset = (page - 1) * pageSize;
+
+        if (total === 0) {
+          return { items: [], total: 0, page: 1, pageSize, totalPages: 1, stats };
         }
-      >();
-      const emailHashes: Uint8Array<ArrayBuffer>[] = [];
-      const anonHashes: Uint8Array<ArrayBuffer>[] = [];
-      const customerIds: string[] = [];
 
-      for (const contact of contacts) {
-        if (!contact.email) continue;
-        const normalized = normalizeContactIdentity("EMAIL", contact.email);
-        const eHash = recipientEmailHash(normalized);
-        const aHash = newsletterAnonymousHash(normalized);
-        normalizedByContact.set(contact.id, {
-          email: normalized,
-          emailHash: eHash,
-          anonHash: aHash,
+        const rows = await tx.$queryRaw<SqlSubscriberRow[]>`
+          WITH candidates AS (
+            SELECT
+              c."id" AS "contactId",
+              c."email",
+              c."givenName",
+              c."familyName",
+              c."source" AS "contactSource",
+              c."customerId",
+              c."createdAt",
+              pg_catalog.sha256(convert_to(lower(trim(c."email")), 'UTF8')) AS "emailHash",
+              pg_catalog.sha256(convert_to('newsletter-email:' || lower(trim(c."email")), 'UTF8')) AS "anonHash"
+            FROM "Contact" c
+            WHERE c."status" = 'ACTIVE'
+              AND c."deletedAt" IS NULL
+              AND c."email" IS NOT NULL
+              AND (
+                ${likePattern}::text IS NULL
+                OR lower(COALESCE(c."givenName", '')) LIKE ${likePattern} ESCAPE '\\'
+                OR lower(COALESCE(c."familyName", '')) LIKE ${likePattern} ESCAPE '\\'
+                OR lower(c."source") LIKE ${likePattern} ESCAPE '\\'
+                OR lower(c."email") LIKE ${likePattern} ESCAPE '\\'
+              )
+              AND (
+                c."source" LIKE 'newsletter%'
+                OR EXISTS (
+                  SELECT 1 FROM "Consent" cs
+                  WHERE cs."purpose" = 'MARKETING_EMAIL'
+                    AND (
+                      (c."customerId" IS NOT NULL AND cs."customerId" = c."customerId")
+                      OR cs."anonymousSubjectHash" = pg_catalog.sha256(convert_to('newsletter-email:' || lower(trim(c."email")), 'UTF8'))
+                    )
+                )
+              )
+          ),
+          evaluated AS (
+            SELECT
+              cand."contactId",
+              cand."email",
+              cand."givenName",
+              cand."familyName",
+              cand."contactSource",
+              cand."customerId",
+              cand."createdAt",
+              (active_grant."id" IS NOT NULL AND supp."createdAt" IS NULL) AS "isSubscribed",
+              COALESCE(latest_consent."source", cand."contactSource") AS "effectiveSource",
+              COALESCE(active_grant."policyVersion", latest_consent."policyVersion") AS "effectivePolicyVersion",
+              COALESCE(active_grant."occurredAt", latest_consent."occurredAt") AS "consentedAt",
+              COALESCE(supp."createdAt", latest_revocation."occurredAt") AS "unsubscribedAt"
+            FROM candidates cand
+            LEFT JOIN LATERAL (
+              SELECT g."id", g."policyVersion", g."occurredAt"
+              FROM "Consent" g
+              WHERE g."purpose" = 'MARKETING_EMAIL'
+                AND g."status" = 'GRANTED'
+                AND NOT EXISTS (SELECT 1 FROM "Consent" r WHERE r."revokesId" = g."id")
+                AND (
+                  (cand."customerId" IS NOT NULL AND g."customerId" = cand."customerId")
+                  OR g."anonymousSubjectHash" = cand."anonHash"
+                )
+              ORDER BY g."occurredAt" DESC, g."id" DESC
+              LIMIT 1
+            ) active_grant ON true
+            LEFT JOIN LATERAL (
+              SELECT cs."source", cs."policyVersion", cs."occurredAt"
+              FROM "Consent" cs
+              WHERE cs."purpose" = 'MARKETING_EMAIL'
+                AND (
+                  (cand."customerId" IS NOT NULL AND cs."customerId" = cand."customerId")
+                  OR cs."anonymousSubjectHash" = cand."anonHash"
+                )
+              ORDER BY cs."occurredAt" DESC, cs."id" DESC
+              LIMIT 1
+            ) latest_consent ON true
+            LEFT JOIN LATERAL (
+              SELECT rv."occurredAt"
+              FROM "Consent" rv
+              WHERE rv."purpose" = 'MARKETING_EMAIL'
+                AND rv."status" = 'REVOKED'
+                AND (
+                  (cand."customerId" IS NOT NULL AND rv."customerId" = cand."customerId")
+                  OR rv."anonymousSubjectHash" = cand."anonHash"
+                )
+              ORDER BY rv."occurredAt" DESC, rv."id" DESC
+              LIMIT 1
+            ) latest_revocation ON true
+            LEFT JOIN "EmailSuppression" supp
+              ON supp."topic" = ${NEWSLETTER_TOPIC}
+              AND supp."recipientHash" = cand."emailHash"
+          )
+          SELECT
+            "contactId",
+            "email",
+            "givenName",
+            "familyName",
+            "contactSource",
+            "customerId",
+            "createdAt",
+            "isSubscribed",
+            "effectiveSource",
+            "effectivePolicyVersion",
+            "consentedAt",
+            "unsubscribedAt"
+          FROM evaluated
+          WHERE (
+            ${statusFilter} = 'ALL'
+            OR (${statusFilter} = 'SUBSCRIBED' AND "isSubscribed")
+            OR (${statusFilter} = 'UNSUBSCRIBED' AND NOT "isSubscribed")
+          )
+          ORDER BY "createdAt" DESC, "contactId" DESC
+          LIMIT ${pageSize} OFFSET ${offset}
+        `;
+
+        const items: NewsletterSubscriberItem[] = rows.map((row) => {
+          const normalized = normalizeContactIdentity("EMAIL", row.email);
+          const fullName = [row.givenName, row.familyName].filter(Boolean).join(" ").trim();
+          return {
+            contactId: row.contactId,
+            maskedEmail: maskEmail(normalized),
+            maskedName: fullName ? maskName(fullName) : null,
+            status: row.isSubscribed ? "SUBSCRIBED" : "UNSUBSCRIBED",
+            source: row.effectiveSource,
+            policyVersion: row.effectivePolicyVersion,
+            linkedCustomer: row.customerId !== null,
+            consentedAt: row.consentedAt ? row.consentedAt.toISOString() : null,
+            unsubscribedAt: row.isSubscribed
+              ? null
+              : row.unsubscribedAt
+                ? row.unsubscribedAt.toISOString()
+                : null,
+            createdAt: row.createdAt.toISOString(),
+          };
         });
-        emailHashes.push(eHash);
-        anonHashes.push(aHash);
-        if (contact.customerId) customerIds.push(contact.customerId);
+
+        return {
+          items,
+          total,
+          page,
+          pageSize,
+          totalPages,
+          stats,
+        };
+      });
+    } catch (error) {
+      if (error instanceof AdminActorAuthorizationError) {
+        throw new NewsletterError("FORBIDDEN", "Admin actor is not authorized for this action.");
       }
-
-      const [consents, suppressions] = await Promise.all([
-        contacts.length === 0
-          ? Promise.resolve([])
-          : tx.consent.findMany({
-              where: {
-                purpose: "MARKETING_EMAIL",
-                OR: [
-                  ...(anonHashes.length > 0 ? [{ anonymousSubjectHash: { in: anonHashes } }] : []),
-                  ...(customerIds.length > 0 ? [{ customerId: { in: customerIds } }] : []),
-                ],
-              },
-              select: {
-                id: true,
-                customerId: true,
-                anonymousSubjectHash: true,
-                status: true,
-                policyVersion: true,
-                source: true,
-                occurredAt: true,
-                revokedBy: { select: { id: true, occurredAt: true } },
-              },
-              orderBy: [{ occurredAt: "desc" }],
-            }),
-        emailHashes.length === 0
-          ? Promise.resolve([])
-          : tx.emailSuppression.findMany({
-              where: {
-                topic: NEWSLETTER_TOPIC,
-                recipientHash: { in: emailHashes },
-              },
-              select: { recipientHash: true, createdAt: true },
-            }),
-      ]);
-
-      const suppressionByHex = new Map<string, Date>();
-      for (const row of suppressions) {
-        suppressionByHex.set(Buffer.from(row.recipientHash).toString("hex"), row.createdAt);
-      }
-
-      const evaluated: NewsletterSubscriberItem[] = [];
-      for (const contact of contacts) {
-        const meta = normalizedByContact.get(contact.id);
-        if (!meta) continue;
-        const emailHex = Buffer.from(meta.emailHash).toString("hex");
-        const anonHex = Buffer.from(meta.anonHash).toString("hex");
-        const relevantConsents = consents.filter(
-          (entry) =>
-            (contact.customerId !== null && entry.customerId === contact.customerId) ||
-            (entry.anonymousSubjectHash !== null &&
-              Buffer.from(entry.anonymousSubjectHash).toString("hex") === anonHex),
-        );
-        const activeGrant = relevantConsents.find(
-          (entry) => entry.status === "GRANTED" && entry.revokedBy === null,
-        );
-        const latestConsent = relevantConsents[0] ?? null;
-        const suppressedAt = suppressionByHex.get(emailHex) ?? null;
-        const latestRevocation = relevantConsents.find((entry) => entry.status === "REVOKED");
-        const isSubscribed = Boolean(activeGrant) && suppressedAt === null;
-        const unsubscribedAt = suppressedAt ?? latestRevocation?.occurredAt ?? null;
-        const fullName = [contact.givenName, contact.familyName].filter(Boolean).join(" ").trim();
-
-        evaluated.push({
-          contactId: contact.id,
-          maskedEmail: maskEmail(meta.email),
-          maskedName: fullName ? maskName(fullName) : null,
-          status: isSubscribed ? "SUBSCRIBED" : "UNSUBSCRIBED",
-          source: latestConsent?.source ?? contact.source,
-          policyVersion: activeGrant?.policyVersion ?? latestConsent?.policyVersion ?? null,
-          linkedCustomer: contact.customerId !== null,
-          consentedAt: (activeGrant ?? latestConsent)?.occurredAt.toISOString() ?? null,
-          unsubscribedAt: isSubscribed ? null : (unsubscribedAt?.toISOString() ?? null),
-          createdAt: contact.createdAt.toISOString(),
-        });
-      }
-
-      const stats = {
-        total: evaluated.length,
-        subscribed: evaluated.filter((item) => item.status === "SUBSCRIBED").length,
-        unsubscribed: evaluated.filter((item) => item.status === "UNSUBSCRIBED").length,
-      };
-
-      const filtered =
-        statusFilter === "ALL"
-          ? evaluated
-          : evaluated.filter((item) => item.status === statusFilter);
-
-      const total = filtered.length;
-      const totalPages = Math.max(1, Math.ceil(total / pageSize));
-      const page = Math.min(requestedPage, totalPages);
-      const start = (page - 1) * pageSize;
-
-      return {
-        items: filtered.slice(start, start + pageSize),
-        total,
-        page,
-        pageSize,
-        totalPages,
-        stats,
-      };
-    });
+      throw error;
+    }
   }
 
   async unsubscribeByAdmin(input: {
@@ -801,64 +1118,111 @@ export class NewsletterService {
     }
     const userAgentHash = validateOptionalHash(input.audit.userAgentHash, "userAgentHash");
 
-    return inInventoryTransaction(this.db, async (tx) => {
-      const actor = await assertAdminActorInTransaction(
-        tx,
-        input.audit.actorAdminUserId,
-        "crm:write" as AdminPermission,
-      );
-      const contact = await tx.contact.findFirst({
-        where: { id: input.contactId, status: "ACTIVE", deletedAt: null, email: { not: null } },
-        select: { id: true, email: true, customerId: true },
-      });
-      if (!contact?.email) {
-        throw new NewsletterError("NOT_FOUND", "Newsletter contact not found.");
-      }
-      const normalizedEmail = normalizeContactIdentity("EMAIL", contact.email);
-      const emailHash = recipientEmailHash(normalizedEmail);
-      const anonSubjectHash = newsletterAnonymousHash(normalizedEmail);
-      const emailHashHex = Buffer.from(emailHash).toString("hex");
-      const locks = [`newsletter-email:${emailHashHex}`];
-      if (contact.customerId) {
-        locks.push(`growth-customer:${contact.customerId}`);
-      }
-      await acquireOperationLocks(tx, locks);
+    try {
+      return await inInventoryTransaction(this.db, async (tx) => {
+        const actor = await assertAdminActorInTransaction(
+          tx,
+          input.audit.actorAdminUserId,
+          "crm:write" as AdminPermission,
+        );
+        // Lock order (ADR-048): AdminUser FOR SHARE -> store-settings-default -> customer-segment -> growth-customer / newsletter-email -> crm-contact -> Contact FOR UPDATE
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('store-settings-default'))`;
+        const settings = await tx.storeSettings.findUnique({
+          where: { key: "default" },
+          select: { privacyPolicyVersion: true },
+        });
+        const policyVersion = settings?.privacyPolicyVersion?.trim() || "1.1.0";
 
-      const replayed = await this.revokeAndSuppressInTransaction(tx, {
-        normalizedEmail,
-        emailHash,
-        anonSubjectHash,
-        customerId: contact.customerId,
-        reason: "MANUAL",
-        source: "newsletter:admin_unsubscribe",
-        ipHash,
-        userAgentHash,
-      });
+        const peeked = await tx.contact.findFirst({
+          where: { id: input.contactId, status: "ACTIVE", deletedAt: null, email: { not: null } },
+          select: { id: true, email: true, customerId: true },
+        });
+        if (!peeked?.email) {
+          throw new NewsletterError("NOT_FOUND", "Newsletter contact not found.");
+        }
+        const normalizedEmail = normalizeContactIdentity("EMAIL", peeked.email);
+        const peekSegments = peeked.customerId
+          ? await peekEnteredSegmentIdsForCustomer(tx, peeked.customerId)
+          : [];
+        if (peekSegments.length > 0) {
+          await acquireOperationLocks(
+            tx,
+            peekSegments.map((id) => `customer-segment:${id}`),
+          );
+        }
 
-      const selfDealing = await isAdminSelfDealingCustomer(tx, actor, {
-        customerId: contact.customerId,
-        email: normalizedEmail,
-      });
+        const emailHash = recipientEmailHash(normalizedEmail);
+        const anonSubjectHash = newsletterAnonymousHash(normalizedEmail);
+        const emailHashHex = Buffer.from(emailHash).toString("hex");
+        const locks = [`newsletter-email:${emailHashHex}`];
+        if (peeked.customerId) {
+          locks.push(`growth-customer:${peeked.customerId}`);
+        }
+        await acquireOperationLocks(tx, locks);
+        await acquireOperationLocks(tx, [`crm-contact:${peeked.id}`]);
+        await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "Contact" WHERE "id" = ${peeked.id}::uuid FOR UPDATE
+        `;
 
-      await recordAdminAction(
-        tx,
-        {
-          actorAdminUserId: input.audit.actorAdminUserId,
-          ...(input.audit.requestId ? { requestId: input.audit.requestId } : {}),
+        const verified = await tx.contact.findFirst({
+          where: { id: input.contactId, status: "ACTIVE", deletedAt: null, email: { not: null } },
+          select: { id: true, email: true, customerId: true },
+        });
+        if (!verified?.email) {
+          throw new NewsletterError("NOT_FOUND", "Newsletter contact not found.");
+        }
+        const verifiedEmail = normalizeContactIdentity("EMAIL", verified.email);
+        if (verifiedEmail !== normalizedEmail || verified.customerId !== peeked.customerId) {
+          throw retryableLockDivergenceError("Newsletter contact changed concurrently.");
+        }
+        if (verified.customerId) {
+          const verifiedSegments = await peekEnteredSegmentIdsForCustomer(tx, verified.customerId);
+          if (hasNewIds(peekSegments, verifiedSegments)) {
+            throw retryableLockDivergenceError("Customer segment membership changed concurrently.");
+          }
+        }
+
+        const replayed = await this.revokeAndSuppressInTransaction(tx, {
+          policyVersion,
+          emailHash,
+          anonSubjectHash,
+          customerId: verified.customerId,
+          reason: "MANUAL",
+          source: "newsletter:admin_unsubscribe",
           ipHash,
           userAgentHash,
-        },
-        "NEWSLETTER_SUBSCRIBER_UNSUBSCRIBED",
-        "Contact",
-        contact.id,
-        {
-          topic: NEWSLETTER_TOPIC,
-          replayed,
-        },
-        { selfDealing },
-      );
+        });
 
-      return { contactId: contact.id, replayed };
-    });
+        const selfDealing = await isAdminSelfDealingCustomer(tx, actor, {
+          customerId: verified.customerId,
+          email: verifiedEmail,
+        });
+
+        await recordAdminAction(
+          tx,
+          {
+            actorAdminUserId: input.audit.actorAdminUserId,
+            ...(input.audit.requestId ? { requestId: input.audit.requestId } : {}),
+            ipHash,
+            userAgentHash,
+          },
+          "NEWSLETTER_SUBSCRIBER_UNSUBSCRIBED",
+          "Contact",
+          verified.id,
+          {
+            topic: NEWSLETTER_TOPIC,
+            replayed,
+          },
+          { selfDealing },
+        );
+
+        return { contactId: verified.id, replayed };
+      });
+    } catch (error) {
+      if (error instanceof AdminActorAuthorizationError) {
+        throw new NewsletterError("FORBIDDEN", "Admin actor is not authorized for this action.");
+      }
+      throw error;
+    }
   }
 }

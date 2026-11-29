@@ -13,6 +13,7 @@ import {
 import { storeConfig } from "@mundonettech/config/store";
 import { cacheLife, cacheTag } from "next/cache";
 
+import { getDatabaseClock } from "@/lib/database-clock";
 import { getDatabase } from "@/lib/db";
 
 const storefrontLife = { stale: 30, revalidate: 60, expire: 3600 } as const;
@@ -94,7 +95,14 @@ export async function getStorefrontPublicSettings(): Promise<StorefrontPublicSet
   const privacyPolicyVersion =
     stored?.privacyPolicyVersion?.trim() || storeConfig.storefront.privacyPolicyVersion;
   const codEnabled = stored?.codEnabled ?? storeConfig.storefront.codEnabled;
-  const whatsappE164 = stored?.whatsappE164?.trim() || storeConfig.storefront.whatsappE164;
+  const hasExplicitWhatsAppConfig =
+    typeof stored?.storefrontConfig === "object" &&
+    stored.storefrontConfig !== null &&
+    !Array.isArray(stored.storefrontConfig) &&
+    Object.hasOwn(stored.storefrontConfig, "whatsapp");
+  const whatsappE164 =
+    stored?.whatsappE164?.trim() ||
+    (hasExplicitWhatsAppConfig ? null : storeConfig.storefront.whatsappE164);
   const resolved = resolveStorefrontConfig(stored?.storefrontConfig, storefrontFallback());
 
   return {
@@ -122,7 +130,7 @@ export async function getHomePromoBanner(): Promise<ResolvedHomePromoBanner | nu
 
   if (promo.cmsPageSlug) {
     const db = getDatabase();
-    const now = new Date();
+    const now = await getDatabaseClock(db);
     const cmsPage = await db.cmsPage.findFirst({
       where: {
         slug: promo.cmsPageSlug,

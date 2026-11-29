@@ -48,6 +48,7 @@ const mocks = {
   optionalCustomerId: vi.fn(),
   clearCartAccessToken: vi.fn(),
   orderFindUnique: vi.fn(),
+  storeSettingsFindUnique: vi.fn(),
   attemptFindMany: vi.fn(),
   transactionFindFirst: vi.fn(),
   attemptFindFirst: vi.fn(),
@@ -98,7 +99,7 @@ const moduleMocks: Record<string, unknown> = {
       paymentTransaction: { findFirst: mocks.transactionFindFirst },
       shipment: { findFirst: vi.fn(async () => null) },
       shipmentPackage: { findFirst: vi.fn(async () => null) },
-      storeSettings: { findUnique: vi.fn(async () => ({ codEnabled: true })) },
+      storeSettings: { findUnique: mocks.storeSettingsFindUnique },
     }),
   },
   "@/lib/env": { getSecurityEventPepper: () => new Uint8Array(32).fill(9) },
@@ -230,6 +231,7 @@ beforeEach(() => {
     phoneE164Snapshot: "+573001234567",
   });
   mocks.orderFindUnique.mockResolvedValue({ customerId, buyerDocumentNumberSnapshot: "abc" });
+  mocks.storeSettingsFindUnique.mockResolvedValue({ codEnabled: true });
   mocks.attemptFindMany.mockResolvedValue([]);
   mocks.optionalCustomerId.mockResolvedValue(customerId);
   mocks.creditGet.mockResolvedValue({ active: true, availableCents: "5000" });
@@ -316,9 +318,40 @@ describe("A2 — identidades COD y autoridad de checkout", () => {
     expect(mocks.paymentStart).not.toHaveBeenCalled();
     expect(result.message).toContain("no está disponible");
   });
+
+  it("rechaza COD en servidor cuando StoreSettings.codEnabled es false sin reservar stock ni iniciar pago", async () => {
+    mocks.storeSettingsFindUnique.mockResolvedValueOnce({ codEnabled: false });
+
+    const result = await confirmCheckoutAction(idle, checkoutForm());
+
+    expect(result.status).toBe("error");
+    expect(result.message).toContain("contraentrega");
+    expect(mocks.checkout).not.toHaveBeenCalled();
+    expect(mocks.paymentStart).not.toHaveBeenCalled();
+  });
+
+  it("aplica Golden Fallback de COD cuando aún no existe fila StoreSettings", async () => {
+    mocks.storeSettingsFindUnique.mockResolvedValueOnce(null);
+
+    await expect(confirmCheckoutAction(idle, checkoutForm())).rejects.toMatchObject({
+      digest: expect.stringContaining("NEXT_REDIRECT"),
+    });
+    expect(mocks.checkout).toHaveBeenCalledTimes(1);
+    expect(mocks.paymentStart).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("A2 — pagos desde comprobante y titularidad", () => {
+  it("rechaza COD desde /recibo/[token] cuando StoreSettings.codEnabled es false sin crear intento", async () => {
+    mocks.storeSettingsFindUnique.mockResolvedValueOnce({ codEnabled: false });
+
+    const result = await startReceiptPaymentAction(idle, receiptPaymentForm("COD"));
+
+    expect(result.status).toBe("error");
+    expect(result.message).toContain("contraentrega");
+    expect(mocks.paymentStart).not.toHaveBeenCalled();
+  });
+
   it("usa el documento sellado en la orden y nunca un monto enviado por el cliente", async () => {
     await expect(startReceiptPaymentAction(idle, receiptPaymentForm("COD"))).rejects.toMatchObject({
       digest: expect.stringContaining("NEXT_REDIRECT"),

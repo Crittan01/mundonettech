@@ -129,7 +129,7 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
           defaultValue={q}
           maxLength={120}
           placeholder="Título, autor, producto o número de pedido"
-          className="min-w-60 flex-1"
+          className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-60"
         />
         <Select
           name="estado"

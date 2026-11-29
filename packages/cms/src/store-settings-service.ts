@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { maskEmail, maskName, sanitizeAuditValue } from "@mundonettech/core";
 import {
   assertAdminActorInTransaction,
+  inInventoryTransaction,
   Prisma,
   PrismaClient,
   type StoreSettings,
@@ -108,7 +109,11 @@ function validateSettings(input: StoreSettingsInput) {
   }
   let whatsappE164: string | null | undefined;
   if (input.whatsappE164 !== undefined) {
-    if (input.whatsappE164 === null || input.whatsappE164.trim() === "") {
+    if (input.whatsappE164 === null) {
+      whatsappE164 = null;
+    } else if (typeof input.whatsappE164 !== "string") {
+      throw new CmsValidationError("WhatsApp number must be a string or null.");
+    } else if (input.whatsappE164.trim() === "") {
       whatsappE164 = null;
     } else {
       const cleaned = input.whatsappE164.trim().replace(/[\s()-]/g, "");
@@ -120,6 +125,9 @@ function validateSettings(input: StoreSettingsInput) {
   }
   let privacyPolicyVersion: string | undefined;
   if (input.privacyPolicyVersion !== undefined) {
+    if (typeof input.privacyPolicyVersion !== "string") {
+      throw new CmsValidationError("Invalid privacy policy version.");
+    }
     const trimmed = input.privacyPolicyVersion.trim();
     if (!trimmed || trimmed.length > 50 || !/^[A-Za-z0-9._-]+$/.test(trimmed)) {
       throw new CmsValidationError("Invalid privacy policy version.");
@@ -211,9 +219,9 @@ export class StoreSettingsService {
       throw new CmsValidationError("requestId must be a canonical UUID.");
     }
     const settings = validateSettings(input);
-    return this.db.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('store-settings-default'))`;
+    return inInventoryTransaction(this.db, async (tx) => {
       await assertAdminActorInTransaction(tx, audit.actorAdminUserId, "settings:write");
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('store-settings-default'))`;
       const timeZone = await tx.$queryRaw<Array<{ supported: boolean }>>`
         SELECT EXISTS (
           SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name = ${settings.timeZone}

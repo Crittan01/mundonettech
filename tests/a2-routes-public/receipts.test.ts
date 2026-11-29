@@ -52,6 +52,7 @@ vi.mock("@/lib/db", () => ({
     paymentAttempt: { findMany: mocks.paymentAttemptFindMany },
     shipment: { findFirst: mocks.shipmentFindFirst },
     shipmentPackage: { findFirst: mocks.packageFindFirst },
+    storeSettings: { findUnique: vi.fn(async () => ({ codEnabled: true })) },
     taxInvoice: { findFirst: mocks.invoiceFindFirst },
   }),
 }));

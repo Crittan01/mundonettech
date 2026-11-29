@@ -74,9 +74,56 @@ describe("P2 storefrontConfig, WhatsApp helpers, and Admin Newsletter RBAC", () 
 
     expect(() =>
       parseStorefrontConfig({
+        promoBanner: {
+          enabled: true,
+          id: "promo-1",
+          title: "Oferta",
+          body: "Detalle",
+          ctaLabel: "Ver",
+          ctaHref: "javascript:alert(1)",
+        },
+      }),
+    ).toThrow();
+
+    expect(() =>
+      parseStorefrontConfig({
+        promoBanner: {
+          enabled: true,
+          id: "promo-1",
+          title: "Oferta",
+          body: "Detalle",
+          ctaLabel: "Ver",
+          ctaHref: "//evil.example/promo",
+        },
+      }),
+    ).toThrow();
+
+    expect(() =>
+      parseStorefrontConfig({
+        promoBanner: {
+          enabled: true,
+          id: "promo-1",
+          title: "",
+          body: "",
+        },
+      }),
+    ).toThrow();
+
+    expect(() =>
+      parseStorefrontConfig({
         extraSection: {},
       }),
     ).toThrow();
+
+    const validSocial = parseStorefrontConfig({
+      footer: {
+        socialLinks: {
+          instagram: "https://instagram.com/mundonettech",
+          linkedin: "https://linkedin.com/company/mundonettech",
+        },
+      },
+    });
+    expect(validSocial.footer?.socialLinks?.instagram).toBe("https://instagram.com/mundonettech");
   });
 
   it("builds valid WhatsApp URLs and formats product templates safely", () => {

@@ -26,7 +26,7 @@ async function readFirstPublicReviewsPage(productSlug: string) {
 export async function getHomeFeaturedReviews(limit = 6) {
   "use cache";
   cacheLife({ stale: 30, revalidate: 120, expire: 1800 });
-  cacheTag("reviews", "storefront:reviews");
+  cacheTag("reviews", "storefront:reviews", "catalog");
   return postSaleService().homeFeaturedReviews({ limit });
 }
 

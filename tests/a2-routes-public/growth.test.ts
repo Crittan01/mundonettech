@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { OperationRateLimitError } from "../../packages/db/dist/index.js";
+import { NewsletterError, OperationRateLimitError } from "../../packages/db/dist/index.js";
 import {
   EmailNotFoundError,
   EmailValidationError,
@@ -12,11 +12,13 @@ const mocks = vi.hoisted(() => ({
   findReferral: vi.fn(),
   getPublicSiteUrl: vi.fn(() => "https://mundonettech.co"),
   getRequestSecurityContext: vi.fn(),
+  optionalCustomerId: vi.fn(),
   storeReferralCode: vi.fn(),
   unsubscribe: vi.fn(),
   unsubscribeTopic: vi.fn(),
   inspectNewsletterToken: vi.fn(),
   unsubscribeNewsletterToken: vi.fn(),
+  subscribeNewsletter: vi.fn(),
 }));
 
 vi.mock("@mundonettech/db", async () => {
@@ -28,6 +30,9 @@ vi.mock("@mundonettech/db", async () => {
     consumeOperationRateLimit: mocks.consumeOperationRateLimit,
   };
 });
+vi.mock("@/lib/cart", () => ({
+  optionalCustomerId: mocks.optionalCustomerId,
+}));
 vi.mock("@/lib/db", () => ({
   getDatabase: () => ({ referralCode: { findFirst: mocks.findReferral } }),
 }));
@@ -42,6 +47,7 @@ vi.mock("@/lib/newsletter", () => ({
   newsletterService: () => ({
     inspectUnsubscribeToken: mocks.inspectNewsletterToken,
     unsubscribeByToken: mocks.unsubscribeNewsletterToken,
+    subscribe: mocks.subscribeNewsletter,
   }),
 }));
 vi.mock("@/lib/security/referral", () => ({ storeReferralCode: mocks.storeReferralCode }));
@@ -49,6 +55,7 @@ vi.mock("@/lib/security/request-context", () => ({
   getRequestSecurityContext: mocks.getRequestSecurityContext,
 }));
 
+import * as newsletterSubscribeRoute from "../../apps/web/app/api/newsletter/subscribe/route";
 import * as unsubscribeRoute from "../../apps/web/app/email/baja/[token]/route";
 import * as referralRoute from "../../apps/web/app/referido/[code]/route";
 
@@ -284,7 +291,216 @@ describe("email unsubscribe route", () => {
 
   it("rejects methods outside GET and POST without reading a body or mutating state", async () => {
     await expectMethodAllowlist(unsubscribeRoute, "GET, POST");
+    const headResponse = await unsubscribeRoute.HEAD();
+    expect(headResponse.status).toBe(405);
+    expect(await headResponse.text()).toBe("");
     expect(mocks.unsubscribe).not.toHaveBeenCalled();
     expect(mocks.unsubscribeTopic).not.toHaveBeenCalled();
+  });
+
+  it("handles nl.* newsletter tokens on GET and RFC 8058 POST without calling emailService", async () => {
+    const nlToken =
+      "nl.12345678-1234-4123-8123-123456789abc.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk012345";
+    mocks.inspectNewsletterToken.mockResolvedValueOnce({
+      contactId: "12345678-1234-4123-8123-123456789abc",
+      topic: "newsletter",
+    });
+    const getResp = await unsubscribeGet(nlToken);
+    expect(getResp.status).toBe(200);
+    expectNoStoreNoIndex(getResp);
+    expect(getResp.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(await getResp.text()).toContain("boletín informativo");
+    expect(mocks.unsubscribeTopic).not.toHaveBeenCalled();
+
+    mocks.unsubscribeNewsletterToken.mockResolvedValueOnce({
+      contactId: "12345678-1234-4123-8123-123456789abc",
+      topic: "newsletter",
+      replayed: false,
+    });
+    const postResp = await unsubscribePost(
+      "List-Unsubscribe=One-Click",
+      "application/x-www-form-urlencoded",
+      nlToken,
+    );
+    expect(postResp.status).toBe(200);
+    expectNoStoreNoIndex(postResp);
+    expect(postResp.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(await postResp.text()).toContain("Baja confirmada");
+    expect(mocks.unsubscribe).not.toHaveBeenCalled();
+    expect(mocks.unsubscribeNewsletterToken).toHaveBeenCalledWith(
+      nlToken,
+      expect.objectContaining({ ipHash: expect.any(Uint8Array) }),
+    );
+  });
+
+  it("maps nl.* NewsletterError VALIDATION/NOT_FOUND to 404 and unexpected failures to 500", async () => {
+    const nlToken =
+      "nl.12345678-1234-4123-8123-123456789abc.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk012345";
+    for (const err of [
+      new NewsletterError("VALIDATION", "bad"),
+      new NewsletterError("NOT_FOUND", "missing"),
+    ]) {
+      mocks.inspectNewsletterToken.mockRejectedValueOnce(err);
+      const getResp = await unsubscribeGet(nlToken);
+      expect(getResp.status).toBe(404);
+      expectNoStoreNoIndex(getResp);
+
+      mocks.unsubscribeNewsletterToken.mockRejectedValueOnce(err);
+      const postResp = await unsubscribePost(
+        "List-Unsubscribe=One-Click",
+        "application/x-www-form-urlencoded",
+        nlToken,
+      );
+      expect(postResp.status).toBe(404);
+      expectNoStoreNoIndex(postResp);
+    }
+
+    mocks.unsubscribeNewsletterToken.mockRejectedValueOnce(new Error("db down"));
+    const failResp = await unsubscribePost(
+      "List-Unsubscribe=One-Click",
+      "application/x-www-form-urlencoded",
+      nlToken,
+    );
+    expect(failResp.status).toBe(500);
+    expectNoStoreNoIndex(failResp);
+  });
+});
+
+describe("newsletter subscribe route (POST /api/newsletter/subscribe)", () => {
+  function newsletterPost(
+    body: BodyInit,
+    headers: Record<string, string> = {
+      Host: "mundonettech.co",
+      Origin: "https://mundonettech.co",
+      "Content-Type": "application/json",
+    },
+  ): Promise<Response> {
+    return newsletterSubscribeRoute.POST(
+      new Request("https://mundonettech.co/api/newsletter/subscribe", {
+        method: "POST",
+        headers,
+        body,
+      }),
+    );
+  }
+
+  beforeEach(() => {
+    mocks.optionalCustomerId.mockResolvedValue(null);
+    mocks.subscribeNewsletter.mockResolvedValue({
+      contactId: "12345678-1234-4123-8123-123456789abc",
+      status: "SUBSCRIBED",
+      policyVersion: "1.1.0",
+      unsubscribeToken: "nl.secret.token",
+    });
+  });
+
+  it("returns uniform non-enumerating 200 SUBSCRIBED for SUBSCRIBED, ALREADY_SUBSCRIBED, and SUPPRESSED without leaking tokens", async () => {
+    for (const status of ["SUBSCRIBED", "ALREADY_SUBSCRIBED", "SUPPRESSED"] as const) {
+      mocks.subscribeNewsletter.mockResolvedValueOnce({
+        contactId: "12345678-1234-4123-8123-123456789abc",
+        status,
+        policyVersion: "1.1.0",
+        unsubscribeToken: "nl.must-never-leak.token",
+      });
+      const response = await newsletterPost(
+        JSON.stringify({ email: "cliente@example.test", consentAccepted: true, source: "footer" }),
+      );
+      expect(response.status).toBe(200);
+      expectNoStoreNoIndex(response);
+      const payload = await response.json();
+      expect(payload).toEqual({ ok: true, status: "SUBSCRIBED" });
+      expect(JSON.stringify(payload)).not.toContain("must-never-leak");
+    }
+  });
+
+  it("silently accepts honeypot submissions without touching rate limit or DB", async () => {
+    const response = await newsletterPost(
+      JSON.stringify({
+        email: "bot@example.test",
+        consentAccepted: true,
+        website: "https://spam.example",
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, status: "SUBSCRIBED" });
+    expect(mocks.consumeOperationRateLimit).not.toHaveBeenCalled();
+    expect(mocks.subscribeNewsletter).not.toHaveBeenCalled();
+  });
+
+  it("enforces rate limit with 429 and Retry-After header", async () => {
+    mocks.consumeOperationRateLimit.mockRejectedValueOnce(new OperationRateLimitError(45, 0));
+    const response = await newsletterPost(
+      JSON.stringify({ email: "cliente@example.test", consentAccepted: true }),
+    );
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("45");
+    expectNoStoreNoIndex(response);
+    expect(mocks.subscribeNewsletter).not.toHaveBeenCalled();
+  });
+
+  it("rejects missing Origin, cross-origin, wrong Content-Type, oversized payloads, invalid JSON, extra fields, and context outages", async () => {
+    const noOrigin = await newsletterPost(
+      JSON.stringify({ email: "cliente@example.test", consentAccepted: true }),
+      { "Content-Type": "application/json" },
+    );
+    expect(noOrigin.status).toBe(403);
+
+    const crossOrigin = await newsletterPost(
+      JSON.stringify({ email: "cliente@example.test", consentAccepted: true }),
+      { Origin: "https://evil.example", "Content-Type": "application/json" },
+    );
+    expect(crossOrigin.status).toBe(403);
+
+    const wrongType = await newsletterPost("{}", {
+      Host: "mundonettech.co",
+      Origin: "https://mundonettech.co",
+      "Content-Type": "text/plain",
+    });
+    expect(wrongType.status).toBe(415);
+
+    const oversized = await newsletterPost(
+      JSON.stringify({
+        email: "cliente@example.test",
+        consentAccepted: true,
+        pad: "a".repeat(4100),
+      }),
+    );
+    expect(oversized.status).toBe(413);
+
+    const badJson = await newsletterPost("{invalid");
+    expect(badJson.status).toBe(400);
+
+    const extraField = await newsletterPost(
+      JSON.stringify({ email: "cliente@example.test", consentAccepted: true, extra: 1 }),
+    );
+    expect(extraField.status).toBe(400);
+
+    mocks.getRequestSecurityContext.mockRejectedValueOnce(new Error("proxy error"));
+    const unavailable = await newsletterPost(
+      JSON.stringify({ email: "cliente@example.test", consentAccepted: true }),
+    );
+    expect(unavailable.status).toBe(503);
+
+    expect(mocks.subscribeNewsletter).not.toHaveBeenCalled();
+  });
+
+  it("rejects GET/HEAD/PUT/PATCH/DELETE/OPTIONS with 405 Allow: POST and empty HEAD body", async () => {
+    const handlers = [
+      ["GET", newsletterSubscribeRoute.GET],
+      ["HEAD", newsletterSubscribeRoute.HEAD],
+      ["PUT", newsletterSubscribeRoute.PUT],
+      ["PATCH", newsletterSubscribeRoute.PATCH],
+      ["DELETE", newsletterSubscribeRoute.DELETE],
+      ["OPTIONS", newsletterSubscribeRoute.OPTIONS],
+    ] as const;
+    for (const [method, handler] of handlers) {
+      const response = await handler();
+      expect(response.status).toBe(405);
+      expect(response.headers.get("allow")).toBe("POST");
+      expectNoStoreNoIndex(response);
+      if (method === "HEAD") {
+        expect(await response.text()).toBe("");
+      }
+    }
   });
 });

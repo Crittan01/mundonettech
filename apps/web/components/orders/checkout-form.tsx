@@ -5,6 +5,7 @@ import Link from "next/link";
 import { startTransition, useActionState, useEffect, useMemo, useRef, useState } from "react";
 
 import { FieldErrors, FormMessage } from "@/components/auth/form-message";
+import { PaymentMethodBadges } from "@/components/layout/payment-method-badges";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -135,6 +136,11 @@ export function CheckoutForm({
       preview.pickupLocations.find((location) => location.available)?.id ??
       "",
   );
+  const hasAnyPaymentMethod =
+    preview.paymentMethods.codEnabled ||
+    preview.paymentMethods.wompiAccounts.length > 0 ||
+    preview.paymentMethods.bankTransferEnabled ||
+    Boolean(preview.paymentMethods.storeCreditAvailableCents);
   const defaultPaymentMethod: "WOMPI" | "COD" | "BANK_TRANSFER" | "STORE_CREDIT" = preview
     .paymentMethods.codEnabled
     ? "COD"
@@ -409,7 +415,7 @@ export function CheckoutForm({
   }
 
   function completeCheckout() {
-    if (pending || !submissionId || !reviewFingerprint) return;
+    if (pending || !submissionId || !reviewFingerprint || !hasAnyPaymentMethod) return;
     setLocalError("");
     if (method !== "CLICK_COLLECT") {
       const missingFields = findMissingStepOneDeliveryFields();
@@ -1450,7 +1456,7 @@ export function CheckoutForm({
             <Button
               key="submit"
               type="submit"
-              disabled={pending || !submissionId || !reviewFingerprint}
+              disabled={pending || !submissionId || !reviewFingerprint || !hasAnyPaymentMethod}
               aria-busy={pending}
               aria-describedby="checkout-confirmation-note"
             >
@@ -1523,6 +1529,15 @@ export function CheckoutForm({
           UVT {preview.uvtYear}: {formatCopCents(preview.uvtValueCents)}. Los topes tecnológicos se
           evalúan por unidad neta después de descuentos.
         </p>
+        <div className="border-t border-border pt-4">
+          <PaymentMethodBadges
+            methods={preview.storefrontPaymentMethods}
+            codEnabled={preview.paymentMethods.codEnabled}
+            daneCoverageText={preview.daneCoverageText}
+            variant="on-light"
+            testId="checkout-payment-methods"
+          />
+        </div>
       </aside>
     </div>
   );

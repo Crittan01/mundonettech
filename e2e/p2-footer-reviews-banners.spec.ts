@@ -17,6 +17,8 @@ const runSuffix = randomUUID().slice(0, 8).toLowerCase();
 let db: ReturnType<typeof createDatabaseClient>;
 let adminProfile: { id: string; authUserId: string; email: string };
 let seededProductSlug = "";
+let seededCategorySlug = "";
+let seededReviewId = "";
 
 async function authenticateAdmin(page: Page, profile: { authUserId: string; email: string }) {
   const secret = process.env.SESSION_TIMEOUT_SECRET;
@@ -104,15 +106,25 @@ test.beforeAll(async () => {
     where: {
       status: "ACTIVE",
       deletedAt: null,
+      category: { deletedAt: null },
       variants: { some: { status: "ACTIVE", deletedAt: null } },
     },
     include: {
+      category: { select: { slug: true } },
       variants: { where: { status: "ACTIVE", deletedAt: null }, take: 1 },
     },
   });
 
-  if (activeProduct && activeProduct.variants[0]) {
-    seededProductSlug = activeProduct.slug;
+  expect(activeProduct, "E2E requires at least one active seeded product").not.toBeNull();
+  const activeVariant = activeProduct?.variants[0];
+  expect(activeVariant, "Active product must have an active variant").toBeDefined();
+  if (!activeProduct || !activeVariant) {
+    throw new Error("E2E requires at least one active seeded product with an active variant.");
+  }
+
+  seededProductSlug = activeProduct.slug;
+  seededCategorySlug = activeProduct.category.slug;
+  {
     const buyer = await db.customer.create({
       data: {
         authUserId: randomUUID(),
@@ -136,11 +148,11 @@ test.beforeAll(async () => {
         fulfillmentStatus: "FULFILLED",
         fulfillmentMethod: "HOME_DELIVERY",
         taxRegime: "NO_RESPONSABLE_IVA",
-        subtotalCents: activeProduct.variants[0].priceCents,
+        subtotalCents: activeVariant.priceCents,
         discountCents: 0n,
         taxCents: 0n,
         shippingCents: 0n,
-        totalCents: activeProduct.variants[0].priceCents,
+        totalCents: activeVariant.priceCents,
         confirmedAt: new Date(),
       },
     });
@@ -154,16 +166,16 @@ test.beforeAll(async () => {
     const orderItem = await db.orderItem.create({
       data: {
         orderId: order.id,
-        variantId: activeProduct.variants[0].id,
+        variantId: activeVariant.id,
         titleSnapshot: activeProduct.name,
         productSlugSnapshot: activeProduct.slug,
-        skuSnapshot: activeProduct.variants[0].sku,
+        skuSnapshot: activeVariant.sku,
         quantity: 1,
-        unitPriceCents: activeProduct.variants[0].priceCents,
-        unitCostWacCents: activeProduct.variants[0].costCents,
+        unitPriceCents: activeVariant.priceCents,
+        unitCostWacCents: activeVariant.costCents,
         discountCents: 0n,
         taxCents: 0n,
-        lineTotalCents: activeProduct.variants[0].priceCents,
+        lineTotalCents: activeVariant.priceCents,
       },
     });
     const deliveredAt = new Date();
@@ -182,10 +194,10 @@ test.beforeAll(async () => {
         shipmentId: shipment.id,
         orderItemId: orderItem.id,
         quantity: 1,
-        declaredValueCents: activeProduct.variants[0].priceCents,
+        declaredValueCents: activeVariant.priceCents,
       },
     });
-    await db.review.create({
+    const createdReview = await db.review.create({
       data: {
         orderItemId: orderItem.id,
         productId: activeProduct.id,
@@ -202,11 +214,17 @@ test.beforeAll(async () => {
         moderatedAt: new Date(),
       },
     });
+    seededReviewId = createdReview.id;
   }
 });
 
 test.afterAll(async () => {
   if (!db) return;
+  if (seededReviewId) {
+    await db.review
+      .update({ where: { id: seededReviewId }, data: { featured: false } })
+      .catch(() => undefined);
+  }
   await db.$disconnect();
 });
 
@@ -260,6 +278,11 @@ test("P2 Footer 4 columns, Newsletter Ley 1581 + /admin/newsletter + 1-click RFC
   });
   expect(contact).not.toBeNull();
 
+  // Anonymous access to /admin/newsletter redirects cleanly to /admin/login
+  await page.context().clearCookies();
+  await page.goto("/admin/newsletter", { waitUntil: "domcontentloaded" });
+  expect(new URL(page.url()).pathname).toBe("/admin/login");
+
   await page.setViewportSize({ width: 1440, height: 900 });
   await authenticateAdmin(page, adminProfile);
   await page.goto("/admin/newsletter", { waitUntil: "domcontentloaded" });
@@ -269,6 +292,9 @@ test("P2 Footer 4 columns, Newsletter Ley 1581 + /admin/newsletter + 1-click RFC
   const adminHtml = await page.content();
   expect(adminHtml).not.toContain(subscriberEmail);
   await expectAccessibleAndNoOverflow(page, "Admin Newsletter 1440px");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expectAccessibleAndNoOverflow(page, "Admin Newsletter 375px");
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // Exercise 1-click RFC 8058 unsubscribe endpoint (/email/baja/nl.<contactId>.<sig>)
   const secret = process.env.SESSION_TIMEOUT_SECRET;
@@ -312,23 +338,47 @@ test("P2 WhatsApp floating button is exclusive to catalog/PDP and repositions cl
       return waBox.y + waBox.height <= bannerBox.y - 4;
     })
     .toBe(true);
+  await expectAccessibleAndNoOverflow(page, "Catalog 375px P2");
+
+  // Also check repositioned WhatsApp and a11y/overflow on 1440px desktop
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(waButton).toHaveAttribute("data-repositioned", "1");
+  await expect
+    .poll(async () => {
+      const bannerBox = await cookieBanner.boundingBox();
+      const waBox = await waButton.boundingBox();
+      if (!bannerBox || !waBox) return false;
+      return waBox.y + waBox.height <= bannerBox.y - 4;
+    })
+    .toBe(true);
+  await expectAccessibleAndNoOverflow(page, "Catalog 1440px P2");
 
   // After resolving cookies, WhatsApp button returns to normal bottom position
   await cookieBanner.getByRole("button", { name: "Solo necesarias" }).click();
   await expect(cookieBanner).toBeHidden();
   await expect(waButton).toHaveAttribute("data-repositioned", "0");
 
-  // Visible on PDP with product-specific message and synchronized payment badges
-  if (seededProductSlug) {
-    await page.goto(`/producto/${seededProductSlug}`, { waitUntil: "domcontentloaded" });
-    await expect(page.getByTestId("whatsapp-floating-button")).toBeVisible();
-    await expect(page.getByTestId("pdp-whatsapp-link")).toHaveAttribute("href", /wa\.me/);
-    await expect(page.getByTestId("pdp-payment-methods")).toBeVisible();
-    await expectAccessibleAndNoOverflow(page, "PDP 375px P2");
-  }
+  // Visible on category page (/categoria/[slug])
+  await page.goto(`/categoria/${seededCategorySlug}`, { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("whatsapp-floating-button")).toBeVisible();
+
+  // Visible on PDP with product-specific message and synchronized payment badges (desktop & mobile)
+  await page.goto(`/producto/${seededProductSlug}`, { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("whatsapp-floating-button")).toBeVisible();
+  await expect(page.getByTestId("pdp-whatsapp-link")).toHaveAttribute("href", /wa\.me/);
+  await expect(page.getByTestId("pdp-payment-methods")).toBeVisible();
+  await expectAccessibleAndNoOverflow(page, "PDP 1440px P2");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expectAccessibleAndNoOverflow(page, "PDP 375px P2");
 
   // Hidden on /checkout and /admin
   await page.goto("/checkout", { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("whatsapp-floating-button")).toHaveCount(0);
+  await expect(page.getByTestId("home-promo-banner")).toHaveCount(0);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await authenticateAdmin(page, adminProfile);
+  await page.goto("/admin/hoy", { waitUntil: "domcontentloaded" });
   await expect(page.getByTestId("whatsapp-floating-button")).toHaveCount(0);
   await expect(page.getByTestId("home-promo-banner")).toHaveCount(0);
 });
@@ -340,33 +390,29 @@ test("P2 Verified reviews propagate from /admin/resenas to Home & ProductCard an
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // Feature the seeded published review from /admin/resenas -> triggers immediate updateTag("storefront:reviews", "storefront:home", "reviews")
-  if (seededProductSlug) {
-    await authenticateAdmin(page, adminProfile);
-    await page.goto("/admin/resenas?estado=PUBLISHED", { waitUntil: "domcontentloaded" });
-    const featureBtn = page.getByRole("button", { name: "Destacar en Home (MFA)" }).first();
-    await expect(featureBtn).toBeVisible();
-    await featureBtn.click();
-    await expect(
-      page.getByRole("button", { name: "Quitar de destacadas (MFA)" }).first(),
-    ).toBeVisible();
-  }
+  await authenticateAdmin(page, adminProfile);
+  await page.goto("/admin/resenas?estado=PUBLISHED", { waitUntil: "domcontentloaded" });
+  const featureBtn = page.getByRole("button", { name: "Destacar en Home (MFA)" }).first();
+  await expect(featureBtn).toBeVisible();
+  await featureBtn.click();
+  await expect(
+    page.getByRole("button", { name: "Quitar de destacadas (MFA)" }).first(),
+  ).toBeVisible();
 
   await page.context().clearCookies();
   await page.goto("/", { waitUntil: "domcontentloaded" });
 
-  // Verified reviews section visible on Home (and ProductCard star rating visible if seeded)
+  // Verified reviews section visible on Home and ProductCard star rating visible
   const reviewsSection = page.getByTestId("home-verified-reviews");
   await expect(reviewsSection).toBeVisible();
-  if (seededProductSlug) {
-    await expect(page.getByTestId("home-review-card").first()).toBeVisible();
-    await expect(page.getByTestId("home-review-card").first()).toHaveAttribute(
-      "data-review-featured",
-      "1",
-    );
-    await page.goto("/productos", { waitUntil: "domcontentloaded" });
-    await expect(page.getByTestId("product-card-rating").first()).toBeVisible();
-    await page.goto("/", { waitUntil: "domcontentloaded" });
-  }
+  await expect(page.getByTestId("home-review-card").first()).toBeVisible();
+  await expect(page.getByTestId("home-review-card").first()).toHaveAttribute(
+    "data-review-featured",
+    "1",
+  );
+  await page.goto("/productos", { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("product-card-rating").first()).toBeVisible();
+  await page.goto("/", { waitUntil: "domcontentloaded" });
 
   // Before resolving cookies: promo banner MUST NOT collide with cookie banner
   const cookieBanner = page.getByTestId("cookie-consent-banner");

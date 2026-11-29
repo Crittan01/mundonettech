@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { storeConfig } from "@mundonettech/config/store";
 import { formatCopCents } from "@mundonettech/core";
 import { ReceiptBalanceError, type OrderStatus, type PaymentStatus } from "@mundonettech/db";
 import Link from "next/link";
@@ -109,6 +110,7 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
     fulfillmentStarted,
     shipmentStarted,
     packageStarted,
+    storeSettings,
   ] = await Promise.all([
     paymentService().listOrderPayments(receipt.orderId),
     getDatabase().paymentAttempt.findMany({
@@ -155,7 +157,12 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
       where: { shipment: { orderId: receipt.orderId, status: { not: "CANCELLED" } } },
       select: { id: true },
     }),
+    getDatabase().storeSettings.findUnique({
+      where: { key: "default" },
+      select: { codEnabled: true },
+    }),
   ]);
+  const codEnabled = storeSettings?.codEnabled ?? storeConfig.storefront.codEnabled;
   const codSealed = Boolean(fulfillmentStarted || shipmentStarted || packageStarted);
   const credit =
     customerId && order?.customerId === customerId
@@ -262,6 +269,7 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
             id: credential.id,
             accountName: `Cuenta Wompi ${index + 1}`,
           }))}
+        codEnabled={codEnabled}
         bankTransferInstructions={getBankTransferInstructions()}
         storeCreditAvailableCents={
           credit?.active && BigInt(credit.availableCents) > 0n ? credit.availableCents : null

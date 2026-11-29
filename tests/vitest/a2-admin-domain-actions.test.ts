@@ -98,6 +98,8 @@ const effects = {
   replySupport: vi.fn(),
   closeSupport: vi.fn(),
   moderateReview: vi.fn(),
+  setReviewFeatured: vi.fn(),
+  unsubscribeByAdmin: vi.fn(),
 };
 
 function formEntries(formData: FormData): [string, FormDataEntryValue][] {
@@ -172,6 +174,7 @@ const mocks: Record<string, unknown> = {
       replySupport = effects.replySupport;
       closeSupport = effects.closeSupport;
       moderateReview = effects.moderateReview;
+      setReviewFeatured = effects.setReviewFeatured;
     },
   },
   "@mundonettech/integrations": integrations,
@@ -225,6 +228,9 @@ const mocks: Record<string, unknown> = {
     segmentationService: () => segments,
     lifecycleService: () => journeys,
   },
+  "@/lib/newsletter": {
+    newsletterService: () => ({ unsubscribeByAdmin: effects.unsubscribeByAdmin }),
+  },
 };
 
 const moduleNames = [
@@ -240,6 +246,7 @@ const moduleNames = [
   "admin-postsale",
   "admin-crm",
   "admin-lifecycle",
+  "admin-newsletter",
 ] as const;
 const modules = Object.fromEntries(
   moduleNames.map((name) => [name, loadActionModule<ActionModule>(name, mocks)]),
@@ -258,6 +265,7 @@ const modulePermissions: Record<(typeof moduleNames)[number], string> = {
   "admin-postsale": "postsale:write",
   "admin-crm": "crm:write",
   "admin-lifecycle": "crm:write",
+  "admin-newsletter": "crm:write",
 };
 const specialPermissions: Record<string, string> = {
   saveStoreSettingsAction: "settings:write",
@@ -280,7 +288,7 @@ beforeEach(() => {
   });
 });
 
-describe("A2/A4 — autorización y cierre de los 82 actions administrativos asignados", () => {
+describe("A2/A4/P2 — autorización y cierre de los 84 actions administrativos asignados", () => {
   it("exige el permiso exacto y MFA antes de rechazar campos desconocidos sin tocar servicios", async () => {
     let count = 0;
     for (const [moduleName, actions] of Object.entries(modules) as [
@@ -305,7 +313,7 @@ describe("A2/A4 — autorización y cierre de los 82 actions administrativos asi
         expect(options.requireRecentMfa, actionName).toBe(true);
       }
     }
-    expect(count).toBe(83);
+    expect(count).toBe(84);
     for (const [name, effect] of Object.entries(effects)) {
       expect(effect, name).not.toHaveBeenCalled();
     }
@@ -654,16 +662,96 @@ describe("A6 — acciones administrativas de posventa y reseñas", () => {
     const form = new FormData();
     form.set("reviewId", reviewId);
     form.set("status", "PUBLISHED");
+    form.set("featured", "false");
     form.set("note", "Contenido verificado");
     form.set("expectedUpdatedAt", "2026-11-25T12:00:00.000Z");
 
     const result = await modules["admin-postsale"].moderateReviewAction!(idle, form);
 
     expect(result.status).toBe("success");
-    expect(effects.moderateReview).toHaveBeenCalledTimes(1);
+    expect(effects.moderateReview).toHaveBeenCalledWith(
+      expect.objectContaining({ reviewId, status: "PUBLISHED", featured: false }),
+    );
     expect(updateTag).toHaveBeenCalledWith("reviews");
+    expect(updateTag).toHaveBeenCalledWith("storefront:reviews");
+    expect(updateTag).toHaveBeenCalledWith("storefront:home");
     expect(updateTag).toHaveBeenCalledWith("reviews:teclado-confirmado");
+    expect(updateTag).toHaveBeenCalledWith("catalog");
+    expect(updateTag).toHaveBeenCalledWith("catalog:search");
+    expect(updateTag).toHaveBeenCalledWith("catalog:cms-grid");
+    expect(updateTag).toHaveBeenCalledWith("catalog:product:teclado-confirmado");
     expect(revalidatePath).toHaveBeenCalledWith("/producto/teclado-confirmado");
+  });
+
+  it("toggleReviewFeaturedAction exige MFA reciente, invalida tags del Home y mapea conflictos", async () => {
+    const reviewId = randomUUID();
+    effects.setReviewFeatured.mockResolvedValueOnce({
+      id: reviewId,
+      featured: true,
+      productSlug: "monitor-pro",
+      replayed: false,
+    });
+    const form = new FormData();
+    form.set("reviewId", reviewId);
+    form.set("featured", "true");
+    form.set("expectedUpdatedAt", "2026-11-25T12:00:00.000Z");
+
+    const ok = await modules["admin-postsale"].toggleReviewFeaturedAction!(idle, form);
+    expect(ok.status).toBe("success");
+    expect(updateTag).toHaveBeenCalledWith("reviews");
+    expect(updateTag).toHaveBeenCalledWith("storefront:reviews");
+    expect(updateTag).toHaveBeenCalledWith("storefront:home");
+    expect(updateTag).toHaveBeenCalledWith("reviews:monitor-pro");
+    expect(revalidatePath).toHaveBeenCalledWith("/admin/resenas");
+
+    updateTag.mockClear();
+    effects.setReviewFeatured.mockRejectedValueOnce(
+      new db.PostSaleError("CONFLICT", "Only published reviews can be featured"),
+    );
+    const conflict = await modules["admin-postsale"].toggleReviewFeaturedAction!(idle, form);
+    expect(conflict.status).toBe("error");
+    expect(updateTag).not.toHaveBeenCalled();
+
+    getAdminSession.mockRejectedValueOnce(new AdminAuthorizationError("MFA_STALE"));
+    const stale = await modules["admin-postsale"].toggleReviewFeaturedAction!(idle, form);
+    expect(stale.status).toBe("error");
+    expect(stale.message).toContain("autenticador");
+  });
+
+  it("unsubscribeNewsletterSubscriberAction aplica crm:write + MFA reciente, revalida /admin/newsletter y mapea errores", async () => {
+    const contactId = randomUUID();
+    effects.unsubscribeByAdmin.mockResolvedValueOnce({ contactId, replayed: false });
+    const form = new FormData();
+    form.set("contactId", contactId);
+
+    const ok = await modules["admin-newsletter"].unsubscribeNewsletterSubscriberAction!(idle, form);
+    expect(ok.status).toBe("success");
+    expect(effects.unsubscribeByAdmin).toHaveBeenCalledWith(expect.objectContaining({ contactId }));
+    expect(revalidatePath).toHaveBeenCalledWith("/admin/newsletter");
+
+    effects.unsubscribeByAdmin.mockRejectedValueOnce(new db.NewsletterError("NOT_FOUND", "gone"));
+    const notFound = await modules["admin-newsletter"].unsubscribeNewsletterSubscriberAction!(
+      idle,
+      form,
+    );
+    expect(notFound.status).toBe("error");
+    expect(notFound.message).toContain("disponible");
+
+    effects.unsubscribeByAdmin.mockRejectedValueOnce(new db.NewsletterError("FORBIDDEN", "denied"));
+    const forbidden = await modules["admin-newsletter"].unsubscribeNewsletterSubscriberAction!(
+      idle,
+      form,
+    );
+    expect(forbidden.status).toBe("error");
+    expect(forbidden.message).toContain("permisos");
+
+    getAdminSession.mockRejectedValueOnce(new AdminAuthorizationError("MFA_STALE"));
+    const stale = await modules["admin-newsletter"].unsubscribeNewsletterSubscriberAction!(
+      idle,
+      form,
+    );
+    expect(stale.status).toBe("error");
+    expect(stale.message).toContain("TOTP");
   });
 
   it("no refleja notas personales cuando la moderación falla", async () => {

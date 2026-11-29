@@ -1,6 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useState, type FormEvent } from "react";
+
+import { useHydrated } from "@/lib/use-hydrated";
 
 export function NewsletterForm({
   storeName,
@@ -9,8 +12,10 @@ export function NewsletterForm({
   readonly storeName: string;
   readonly source?: "footer" | "home" | "promo";
 }) {
+  const hydrated = useHydrated();
   const emailId = useId();
   const consentId = useId();
+  const errorId = useId();
   const [email, setEmail] = useState("");
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [website, setWebsite] = useState("");
@@ -19,7 +24,7 @@ export function NewsletterForm({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (status === "submitting") return;
+    if (!hydrated || status === "submitting") return;
 
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !consentAccepted) {
@@ -106,12 +111,14 @@ export function NewsletterForm({
           value={email}
           onChange={(event) => setEmail(event.target.value)}
           disabled={status === "submitting"}
+          aria-invalid={status === "error" ? true : undefined}
+          aria-describedby={status === "error" ? errorId : undefined}
           placeholder="tu@correo.com"
           className="min-h-11 flex-1 rounded-xl border border-brand-surface-input bg-brand-surface px-4 text-base text-brand-surface-foreground outline-hidden placeholder:text-brand-surface-muted focus-visible:ring-2 focus-visible:ring-brand-cyan sm:text-sm"
         />
         <button
           type="submit"
-          disabled={status === "submitting"}
+          disabled={!hydrated || status === "submitting"}
           className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-brand-cyan px-5 text-sm font-semibold text-brand-cyan-foreground outline-hidden transition-colors hover:bg-brand-cyan/90 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface disabled:cursor-wait"
         >
           {status === "submitting" ? "Registrando…" : "Suscribirme"}
@@ -129,24 +136,28 @@ export function NewsletterForm({
           checked={consentAccepted}
           onChange={(event) => setConsentAccepted(event.target.checked)}
           disabled={status === "submitting"}
+          aria-invalid={status === "error" && !consentAccepted ? true : undefined}
+          aria-describedby={status === "error" ? errorId : undefined}
           required
-          className="mt-0.5 size-4 shrink-0 accent-brand-cyan"
+          className="mt-0.5 size-4 shrink-0 rounded-xs accent-brand-cyan outline-hidden focus-visible:ring-2 focus-visible:ring-brand-cyan"
         />
         <span>
           Autorizo el envío de comunicaciones comerciales según la{" "}
-          <a
+          <Link
             href="/legal/tratamiento-datos-personales"
-            className="text-brand-cyan underline underline-offset-2 hover:opacity-90"
+            prefetch={false}
+            className="rounded-sm text-brand-cyan underline underline-offset-2 outline-hidden hover:opacity-90 focus-visible:ring-2 focus-visible:ring-brand-cyan"
           >
             política de datos personales (Ley 1581)
-          </a>{" "}
+          </Link>{" "}
           y el{" "}
-          <a
+          <Link
             href="/legal/privacidad"
-            className="text-brand-cyan underline underline-offset-2 hover:opacity-90"
+            prefetch={false}
+            className="rounded-sm text-brand-cyan underline underline-offset-2 outline-hidden hover:opacity-90 focus-visible:ring-2 focus-visible:ring-brand-cyan"
           >
             aviso de privacidad
-          </a>
+          </Link>
           .
         </span>
       </label>
@@ -164,6 +175,7 @@ export function NewsletterForm({
 
       {status === "error" ? (
         <p
+          id={errorId}
           role="alert"
           data-testid="newsletter-error"
           className="rounded-lg border border-destructive/50 bg-destructive/15 px-3 py-2 text-xs font-medium text-brand-surface-foreground"

@@ -42,7 +42,7 @@ import {
 
 type ServerAction = (previous: ActionState, formData: FormData) => Promise<ActionState>;
 const inputClass =
-  "w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
+  "w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
 const blockTypeLabels: Record<CmsBlockType, string> = {
   HERO: "HERO · Portada principal",
@@ -691,9 +691,7 @@ export function StoreSettingsForm({ settings }: { settings: StoreSettingsInput }
         const promoIdDefault =
           values?.promoId ?? settings.storefrontConfig?.promoBanner?.id ?? "promo-colombia-2026";
         const promoCmsPageSlugDefault =
-          values?.promoCmsPageSlug ??
-          settings.storefrontConfig?.promoBanner?.cmsPageSlug ??
-          "promo-home";
+          values?.promoCmsPageSlug ?? settings.storefrontConfig?.promoBanner?.cmsPageSlug ?? "";
         const promoBadgeDefault =
           values?.promoBadge ?? settings.storefrontConfig?.promoBanner?.badge ?? "";
         const promoTitleDefault =

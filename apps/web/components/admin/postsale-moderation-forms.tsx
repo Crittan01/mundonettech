@@ -17,6 +17,7 @@ import {
   transitionWarrantyAction,
 } from "@/lib/actions/admin-postsale";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { useHydrated } from "@/lib/use-hydrated";
 
 type ReturnTransition = "APPROVE" | "REJECT" | "RECEIVE" | "COMPLETE" | "CANCEL";
 type WarrantyTransition = "UNDER_REVIEW" | "APPROVE" | "REJECT" | "RESOLVE" | "CANCEL";
@@ -316,8 +317,14 @@ export function ReviewModerationForm({
   readonly currentStatus: "PENDING" | "PUBLISHED" | "REJECTED";
   readonly currentFeatured: boolean;
 }) {
+  const hydrated = useHydrated();
   const [status, setStatus] = useState("PUBLISHED");
+  const [prevFeatured, setPrevFeatured] = useState(currentFeatured);
   const [featured, setFeatured] = useState(currentFeatured);
+  if (prevFeatured !== currentFeatured) {
+    setPrevFeatured(currentFeatured);
+    setFeatured(currentFeatured);
+  }
   const [note, setNote] = useState("");
   const [state, action, pending] = useActionState(
     async (previous: ActionState, formData: FormData) => {
@@ -339,7 +346,6 @@ export function ReviewModerationForm({
       {currentStatus === "PUBLISHED" ? (
         <form
           action={featuredAction}
-          method="post"
           aria-busy={featuredPending}
           className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-secondary/40 px-4 py-3"
         >
@@ -351,25 +357,31 @@ export function ReviewModerationForm({
               ? "Esta reseña aparece destacada en el Home."
               : "Reseña publicada (estándar). Puedes destacarla en el Home."}
           </span>
-          <Button type="submit" variant="outline" size="sm" disabled={featuredPending}>
+          <Button type="submit" variant="outline" size="sm" disabled={!hydrated || featuredPending}>
             {featuredPending
               ? "Actualizando…"
               : currentFeatured
                 ? "Quitar de destacadas (MFA)"
                 : "Destacar en Home (MFA)"}
           </Button>
-          <FormMessage state={featuredState} />
+          <div className="w-full">
+            <FormMessage state={featuredState} />
+          </div>
         </form>
       ) : null}
 
       <form
         action={action}
-        method="post"
         aria-busy={pending}
         className="space-y-3 rounded-lg border border-border p-4"
       >
         <input type="hidden" name="reviewId" value={id} />
         <input type="hidden" name="expectedUpdatedAt" value={expectedUpdatedAt} />
+        <input
+          type="hidden"
+          name="featured"
+          value={status === "PUBLISHED" && featured ? "true" : "false"}
+        />
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor={`review-status-${id}`}>Decisión con MFA</Label>
@@ -409,7 +421,6 @@ export function ReviewModerationForm({
           <label className="flex min-h-10 items-center gap-2 text-sm font-medium">
             <input
               type="checkbox"
-              name="featured"
               checked={featured}
               onChange={(event) => setFeatured(event.target.checked)}
               disabled={pending}
@@ -418,7 +429,7 @@ export function ReviewModerationForm({
             Destacar en la sección de reseñas del Home
           </label>
         ) : null}
-        <Button type="submit" size="sm" disabled={pending}>
+        <Button type="submit" size="sm" disabled={!hydrated || pending}>
           {pending ? "Moderando…" : "Aplicar decisión"}
         </Button>
         <FormMessage state={state} />

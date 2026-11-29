@@ -631,4 +631,73 @@ describe("A6 — posventa admin con RBAC transaccional y mínima exposición", (
     ).rejects.toMatchObject({ code: "CONFLICT" });
     expect(update).not.toHaveBeenCalled();
   });
+
+  it("setReviewFeatured exige reviews:write, registra selfDealing y controla concurrencia optimista", async () => {
+    const expectedUpdatedAt = new Date("2026-11-25T12:00:00.000Z");
+    const current = {
+      id: reviewId,
+      status: "PUBLISHED",
+      featured: false,
+      updatedAt: expectedUpdatedAt,
+      requesterCustomerId: null,
+      product: { slug: "teclado-moderado" },
+      orderItem: {
+        order: { customerId: null, emailSnapshot: "admin@example.test" },
+        shipmentItems: [{ id: "ffffffff-ffff-4fff-8fff-ffffffffffff" }],
+      },
+    };
+    const update = vi.fn(async () => ({ id: reviewId, featured: true }));
+    postSaleMocks.tx = {
+      review: { findUnique: vi.fn(async () => current), update },
+      $queryRaw: vi.fn(async () => [{ now: new Date("2026-11-25T12:30:00.000Z") }]),
+    };
+    postSaleMocks.selfDealing.mockResolvedValue(true);
+
+    const updated = await createService().setReviewFeatured({
+      reviewId,
+      featured: true,
+      expectedUpdatedAt,
+      audit,
+    });
+    expect(updated).toEqual({
+      id: reviewId,
+      featured: true,
+      productSlug: "teclado-moderado",
+      replayed: false,
+    });
+    expect(postSaleMocks.assertActor).toHaveBeenCalledWith(
+      postSaleMocks.tx,
+      adminId,
+      "reviews:write",
+    );
+    expect(postSaleMocks.recordAction).toHaveBeenCalledWith(
+      postSaleMocks.tx,
+      audit,
+      "REVIEW_FEATURED_UPDATED",
+      "Review",
+      reviewId,
+      expect.objectContaining({ previousFeatured: false, featured: true }),
+      { selfDealing: true },
+    );
+
+    update.mockClear();
+    current.featured = true;
+    const replayed = await createService().setReviewFeatured({
+      reviewId,
+      featured: true,
+      expectedUpdatedAt,
+      audit,
+    });
+    expect(replayed.replayed).toBe(true);
+    expect(update).not.toHaveBeenCalled();
+
+    await expect(
+      createService().setReviewFeatured({
+        reviewId,
+        featured: false,
+        expectedUpdatedAt: new Date("2026-11-25T11:00:00.000Z"),
+        audit,
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+  });
 });

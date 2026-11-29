@@ -47,7 +47,14 @@ export default async function StoreSettingsPage() {
     clickAndCollectEnabled: stored?.clickAndCollectEnabled ?? false,
     localDeliveryEnabled: stored?.localDeliveryEnabled ?? false,
     codEnabled: stored?.codEnabled ?? storeConfig.storefront.codEnabled,
-    whatsappE164: stored?.whatsappE164?.trim() || storeConfig.storefront.whatsappE164,
+    whatsappE164:
+      stored?.whatsappE164?.trim() ||
+      (typeof stored?.storefrontConfig === "object" &&
+      stored.storefrontConfig !== null &&
+      !Array.isArray(stored.storefrontConfig) &&
+      Object.hasOwn(stored.storefrontConfig, "whatsapp")
+        ? null
+        : storeConfig.storefront.whatsappE164),
     privacyPolicyVersion:
       stored?.privacyPolicyVersion ?? storeConfig.storefront.privacyPolicyVersion,
     storefrontConfig: {

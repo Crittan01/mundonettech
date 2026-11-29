@@ -57,10 +57,15 @@ export function HomePromoBanner({
       setOpen(true);
     }
 
+    let timerId: number | null = null;
     evaluateEligibility();
 
     const unsubscribe = subscribeCookieConsent(() => {
-      window.setTimeout(evaluateEligibility, 50);
+      if (timerId !== null) window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        timerId = null;
+        evaluateEligibility();
+      }, 50);
     });
 
     const observer = new MutationObserver(() => {
@@ -77,6 +82,7 @@ export function HomePromoBanner({
     });
 
     return () => {
+      if (timerId !== null) window.clearTimeout(timerId);
       unsubscribe();
       observer.disconnect();
     };

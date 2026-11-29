@@ -26,8 +26,7 @@ export default function HomePromoBannerCard({
   const isExternalCta = promo.ctaHref ? /^https:\/\//i.test(promo.ctaHref) : false;
 
   return (
-    <aside
-      role="region"
+    <section
       aria-label="Promoción destacada"
       data-testid="home-promo-banner"
       data-promo-campaign={promo.campaignId}
@@ -50,13 +49,15 @@ export default function HomePromoBannerCard({
           type="button"
           onClick={onClose}
           aria-label="Cerrar promoción destacada"
-          className="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-brand-surface-border bg-brand-surface-elevated text-brand-surface-muted outline-hidden transition-colors hover:border-brand-cyan hover:text-brand-surface-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan"
+          className="inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-brand-surface-border bg-brand-surface-elevated text-brand-surface-muted outline-hidden transition-colors hover:border-brand-cyan hover:text-brand-surface-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan"
         >
           <X className="size-4" aria-hidden="true" />
         </button>
       </div>
 
-      <p className="mt-2 text-xs leading-5 text-brand-surface-muted">{promo.body}</p>
+      {promo.body.trim() ? (
+        <p className="mt-2 text-xs leading-5 text-brand-surface-muted">{promo.body}</p>
+      ) : null}
 
       {promo.ctaLabel && promo.ctaHref ? (
         <div className="mt-4 flex items-center justify-between gap-2">
@@ -70,6 +71,7 @@ export default function HomePromoBannerCard({
             >
               <span>{promo.ctaLabel}</span>
               <ArrowRight className="size-3.5" aria-hidden="true" />
+              <span className="sr-only"> (se abre en una nueva pestaña)</span>
             </a>
           ) : (
             <Link
@@ -90,6 +92,6 @@ export default function HomePromoBannerCard({
           </button>
         </div>
       ) : null}
-    </aside>
+    </section>
   );
 }
