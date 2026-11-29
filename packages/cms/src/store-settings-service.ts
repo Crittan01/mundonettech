@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { maskEmail, maskName, sanitizeAuditValue } from "@mundonettech/core";
 import {
   assertAdminActorInTransaction,
+  inInventoryTransaction,
   Prisma,
   PrismaClient,
   type StoreSettings,
@@ -26,12 +27,15 @@ export interface StoreSettingsInput {
   readonly reservationMinutes: number;
   readonly clickAndCollectEnabled: boolean;
   readonly localDeliveryEnabled: boolean;
+  readonly codEnabled?: boolean;
+  readonly whatsappE164?: string | null;
   readonly privacyPolicyVersion?: string;
   readonly storefrontConfig?: StorefrontConfigData;
 }
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ianaTimeZonePattern = /^(?:UTC|[A-Za-z]+(?:\/[A-Za-z0-9_+-]+){1,2})$/;
+const whatsappE164Pattern = /^\+[1-9][0-9]{7,14}$/;
 
 function cents(value: string, field: string, positive: boolean): bigint {
   if (typeof value !== "string" || !/^[0-9]{1,20}$/.test(value.trim())) {
@@ -98,12 +102,32 @@ function validateSettings(input: StoreSettingsInput) {
   }
   if (
     typeof input.clickAndCollectEnabled !== "boolean" ||
-    typeof input.localDeliveryEnabled !== "boolean"
+    typeof input.localDeliveryEnabled !== "boolean" ||
+    (input.codEnabled !== undefined && typeof input.codEnabled !== "boolean")
   ) {
     throw new CmsValidationError("Operational feature flags must be boolean.");
   }
+  let whatsappE164: string | null | undefined;
+  if (input.whatsappE164 !== undefined) {
+    if (input.whatsappE164 === null) {
+      whatsappE164 = null;
+    } else if (typeof input.whatsappE164 !== "string") {
+      throw new CmsValidationError("WhatsApp number must be a string or null.");
+    } else if (input.whatsappE164.trim() === "") {
+      whatsappE164 = null;
+    } else {
+      const cleaned = input.whatsappE164.trim().replace(/[\s()-]/g, "");
+      if (!whatsappE164Pattern.test(cleaned)) {
+        throw new CmsValidationError("WhatsApp number must use international E.164 format.");
+      }
+      whatsappE164 = cleaned;
+    }
+  }
   let privacyPolicyVersion: string | undefined;
   if (input.privacyPolicyVersion !== undefined) {
+    if (typeof input.privacyPolicyVersion !== "string") {
+      throw new CmsValidationError("Invalid privacy policy version.");
+    }
     const trimmed = input.privacyPolicyVersion.trim();
     if (!trimmed || trimmed.length > 50 || !/^[A-Za-z0-9._-]+$/.test(trimmed)) {
       throw new CmsValidationError("Invalid privacy policy version.");
@@ -132,6 +156,8 @@ function validateSettings(input: StoreSettingsInput) {
     reservationMinutes: input.reservationMinutes,
     clickAndCollectEnabled: input.clickAndCollectEnabled,
     localDeliveryEnabled: input.localDeliveryEnabled,
+    ...(input.codEnabled !== undefined ? { codEnabled: input.codEnabled } : {}),
+    ...(whatsappE164 !== undefined ? { whatsappE164 } : {}),
     ...(privacyPolicyVersion !== undefined ? { privacyPolicyVersion } : {}),
     ...(storefrontConfig !== undefined ? { storefrontConfig } : {}),
   };
@@ -157,6 +183,8 @@ function settingsAuditState(settings: StoreSettings): Prisma.JsonObject {
     reservationMinutes: settings.reservationMinutes,
     clickAndCollectEnabled: settings.clickAndCollectEnabled,
     localDeliveryEnabled: settings.localDeliveryEnabled,
+    codEnabled: settings.codEnabled,
+    whatsappConfigured: settings.whatsappE164 !== null,
     privacyPolicyVersion: settings.privacyPolicyVersion,
     storefrontConfig: settings.storefrontConfig,
   };
@@ -191,9 +219,9 @@ export class StoreSettingsService {
       throw new CmsValidationError("requestId must be a canonical UUID.");
     }
     const settings = validateSettings(input);
-    return this.db.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('store-settings-default'))`;
+    return inInventoryTransaction(this.db, async (tx) => {
       await assertAdminActorInTransaction(tx, audit.actorAdminUserId, "settings:write");
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('store-settings-default'))`;
       const timeZone = await tx.$queryRaw<Array<{ supported: boolean }>>`
         SELECT EXISTS (
           SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name = ${settings.timeZone}

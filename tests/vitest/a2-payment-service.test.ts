@@ -50,6 +50,7 @@ function harness(
       update: paymentAttemptUpdate,
     },
     blockedIdentity: { findFirst: blockedIdentityFindFirst },
+    storeSettings: { findUnique: vi.fn(async () => ({ codEnabled: true })) },
     codReconciliation: { create: vi.fn(async () => ({})) },
     orderFulfillment: {
       findFirst: vi.fn(async () => (distribution === "fulfillment" ? { id: randomUUID() } : null)),

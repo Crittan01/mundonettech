@@ -12,10 +12,12 @@ import {
   closeSupportAdminAction,
   moderateReviewAction,
   replySupportAdminAction,
+  toggleReviewFeaturedAction,
   transitionReturnAction,
   transitionWarrantyAction,
 } from "@/lib/actions/admin-postsale";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { useHydrated } from "@/lib/use-hydrated";
 
 type ReturnTransition = "APPROVE" | "REJECT" | "RECEIVE" | "COMPLETE" | "CANCEL";
 type WarrantyTransition = "UNDER_REVIEW" | "APPROVE" | "REJECT" | "RESOLVE" | "CANCEL";
@@ -307,11 +309,22 @@ export function SupportAdminForm({
 export function ReviewModerationForm({
   id,
   expectedUpdatedAt,
+  currentStatus,
+  currentFeatured,
 }: {
   readonly id: string;
   readonly expectedUpdatedAt: string;
+  readonly currentStatus: "PENDING" | "PUBLISHED" | "REJECTED";
+  readonly currentFeatured: boolean;
 }) {
+  const hydrated = useHydrated();
   const [status, setStatus] = useState("PUBLISHED");
+  const [prevFeatured, setPrevFeatured] = useState(currentFeatured);
+  const [featured, setFeatured] = useState(currentFeatured);
+  if (prevFeatured !== currentFeatured) {
+    setPrevFeatured(currentFeatured);
+    setFeatured(currentFeatured);
+  }
   const [note, setNote] = useState("");
   const [state, action, pending] = useActionState(
     async (previous: ActionState, formData: FormData) => {
@@ -323,50 +336,104 @@ export function ReviewModerationForm({
     },
     initialActionState,
   );
+  const [featuredState, featuredAction, featuredPending] = useActionState(
+    toggleReviewFeaturedAction,
+    initialActionState,
+  );
   const noteRequired = status === "REJECTED";
   return (
-    <form
-      action={action}
-      aria-busy={pending}
-      className="space-y-3 rounded-lg border border-border p-4"
-    >
-      <input type="hidden" name="reviewId" value={id} />
-      <input type="hidden" name="expectedUpdatedAt" value={expectedUpdatedAt} />
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor={`review-status-${id}`}>Decisión con MFA</Label>
-          <Select
-            id={`review-status-${id}`}
-            name="status"
-            value={status}
-            onChange={(event) => setStatus(event.target.value)}
-            className="disabled:opacity-50"
-            disabled={pending}
-          >
-            <option value="PUBLISHED">Publicar</option>
-            <option value="REJECTED">Rechazar</option>
-          </Select>
+    <div className="space-y-3">
+      {currentStatus === "PUBLISHED" ? (
+        <form
+          action={featuredAction}
+          aria-busy={featuredPending}
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-secondary/40 px-4 py-3"
+        >
+          <input type="hidden" name="reviewId" value={id} />
+          <input type="hidden" name="expectedUpdatedAt" value={expectedUpdatedAt} />
+          <input type="hidden" name="featured" value={currentFeatured ? "false" : "true"} />
+          <span className="text-sm font-medium text-foreground">
+            {currentFeatured
+              ? "Esta reseña aparece destacada en el Home."
+              : "Reseña publicada (estándar). Puedes destacarla en el Home."}
+          </span>
+          <Button type="submit" variant="outline" size="sm" disabled={!hydrated || featuredPending}>
+            {featuredPending
+              ? "Actualizando…"
+              : currentFeatured
+                ? "Quitar de destacadas (MFA)"
+                : "Destacar en Home (MFA)"}
+          </Button>
+          <div className="w-full">
+            <FormMessage state={featuredState} />
+          </div>
+        </form>
+      ) : null}
+
+      <form
+        action={action}
+        aria-busy={pending}
+        className="space-y-3 rounded-lg border border-border p-4"
+      >
+        <input type="hidden" name="reviewId" value={id} />
+        <input type="hidden" name="expectedUpdatedAt" value={expectedUpdatedAt} />
+        <input
+          type="hidden"
+          name="featured"
+          value={status === "PUBLISHED" && featured ? "true" : "false"}
+        />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor={`review-status-${id}`}>Decisión con MFA</Label>
+            <Select
+              id={`review-status-${id}`}
+              name="status"
+              value={status}
+              onChange={(event) => {
+                const nextStatus = event.target.value;
+                setStatus(nextStatus);
+                if (nextStatus === "REJECTED") setFeatured(false);
+              }}
+              className="disabled:opacity-50"
+              disabled={pending}
+            >
+              <option value="PUBLISHED">Publicar</option>
+              <option value="REJECTED">Rechazar</option>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor={`review-note-${id}`}>
+              {noteRequired ? "Nota de moderación (mínimo 10 caracteres)" : "Nota de moderación"}
+            </Label>
+            <Input
+              id={`review-note-${id}`}
+              name="note"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              required={noteRequired}
+              minLength={noteRequired ? 10 : undefined}
+              maxLength={500}
+              disabled={pending}
+            />
+          </div>
         </div>
-        <div className="space-y-2">
-          <Label htmlFor={`review-note-${id}`}>
-            {noteRequired ? "Nota de moderación (mínimo 10 caracteres)" : "Nota de moderación"}
-          </Label>
-          <Input
-            id={`review-note-${id}`}
-            name="note"
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            required={noteRequired}
-            minLength={noteRequired ? 10 : undefined}
-            maxLength={500}
-            disabled={pending}
-          />
-        </div>
-      </div>
-      <Button type="submit" size="sm" disabled={pending}>
-        {pending ? "Moderando…" : "Aplicar decisión"}
-      </Button>
-      <FormMessage state={state} />
-    </form>
+        {status === "PUBLISHED" ? (
+          <label className="flex min-h-10 items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              checked={featured}
+              onChange={(event) => setFeatured(event.target.checked)}
+              disabled={pending}
+              className="size-4 accent-primary"
+            />
+            Destacar en la sección de reseñas del Home
+          </label>
+        ) : null}
+        <Button type="submit" size="sm" disabled={!hydrated || pending}>
+          {pending ? "Moderando…" : "Aplicar decisión"}
+        </Button>
+        <FormMessage state={state} />
+      </form>
+    </div>
   );
 }

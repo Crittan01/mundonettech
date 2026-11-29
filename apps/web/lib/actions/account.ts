@@ -319,6 +319,8 @@ export async function anonymizeAccountAction(
     return failure(error, values);
   }
   updateTag("reviews");
+  updateTag("storefront:reviews");
+  updateTag("storefront:home");
   for (const slug of affectedReviewProductSlugs) {
     updateTag(`reviews:${slug}`);
     revalidatePath(`/producto/${slug}`);

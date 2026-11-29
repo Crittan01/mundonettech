@@ -496,6 +496,8 @@ export async function verifyWebSecurity(
   for (const [routePath, expected] of [
     ["/admin", "/admin/login"],
     ["/admin/crm", "/admin/login"],
+    ["/admin/newsletter", "/admin/login"],
+    ["/admin/newsletter?next=https%3A%2F%2Fevil.example", "/admin/login"],
     ["/admin/fidelizacion", "/admin/login"],
     ["/admin/segmentos", "/admin/login"],
     ["/admin/lifecycle", "/admin/login"],
@@ -1123,6 +1125,7 @@ export async function verifyWebSecurity(
     "/api/webhooks/mercado-libre",
     "/api/metrics/funnel",
     "/api/consent/cookies",
+    "/api/newsletter/subscribe",
   ]) {
     for (const method of ["HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
       await requestMethodNotAllowed(origin, postOnlyPath, method, "POST");
@@ -1207,6 +1210,126 @@ export async function verifyWebSecurity(
     "POST /api/consent/cookies must reject stale/forged policyVersion with 409.",
   );
   verifyNoStoreNoIndexNosniff(consentVersionMismatch, "POST /api/consent/cookies version mismatch");
+
+  await requestMethodNotAllowed(origin, "/api/newsletter/subscribe", "GET", "POST");
+
+  const newsletterCrossOrigin = await request(origin, "/api/newsletter/subscribe", {
+    method: "POST",
+    headers: { Origin: "https://evil.example", "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "owasp@example.test", consentAccepted: true }),
+  });
+  requireCondition(
+    newsletterCrossOrigin.status === 403,
+    "POST /api/newsletter/subscribe must reject cross-origin requests with 403.",
+  );
+  verifyNoStoreNoIndexNosniff(newsletterCrossOrigin, "POST /api/newsletter/subscribe cross-origin");
+
+  const newsletterMissingOrigin = await request(origin, "/api/newsletter/subscribe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "owasp@example.test", consentAccepted: true }),
+  });
+  requireCondition(
+    newsletterMissingOrigin.status === 403,
+    "POST /api/newsletter/subscribe must reject requests without Origin with 403.",
+  );
+  verifyNoStoreNoIndexNosniff(
+    newsletterMissingOrigin,
+    "POST /api/newsletter/subscribe missing-origin",
+  );
+
+  const newsletterWrongType = await request(origin, "/api/newsletter/subscribe", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "text/plain" },
+    body: "{}",
+  });
+  requireCondition(
+    newsletterWrongType.status === 415,
+    "POST /api/newsletter/subscribe must require application/json (415).",
+  );
+  verifyNoStoreNoIndexNosniff(newsletterWrongType, "POST /api/newsletter/subscribe wrong-type");
+
+  const newsletterOversized = await request(origin, "/api/newsletter/subscribe", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: "owasp@example.test",
+      consentAccepted: true,
+      pad: "x".repeat(5_000),
+    }),
+  });
+  requireCondition(
+    newsletterOversized.status === 413,
+    "POST /api/newsletter/subscribe must reject payloads > 4 KiB with 413.",
+  );
+  verifyNoStoreNoIndexNosniff(newsletterOversized, "POST /api/newsletter/subscribe oversized");
+
+  const newsletterBadJson = await request(origin, "/api/newsletter/subscribe", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: "{not-json",
+  });
+  requireCondition(
+    newsletterBadJson.status === 400,
+    "POST /api/newsletter/subscribe must reject malformed JSON with 400.",
+  );
+  verifyNoStoreNoIndexNosniff(newsletterBadJson, "POST /api/newsletter/subscribe bad-json");
+
+  const newsletterExtraField = await request(origin, "/api/newsletter/subscribe", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: "owasp@example.test",
+      consentAccepted: true,
+      unexpected: "blocked",
+    }),
+  });
+  requireCondition(
+    newsletterExtraField.status === 400,
+    "POST /api/newsletter/subscribe must reject unknown fields (.strict) with 400.",
+  );
+  verifyNoStoreNoIndexNosniff(newsletterExtraField, "POST /api/newsletter/subscribe extra-field");
+
+  const newsletterNoConsent = await request(origin, "/api/newsletter/subscribe", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "owasp@example.test", consentAccepted: false }),
+  });
+  requireCondition(
+    newsletterNoConsent.status === 400,
+    "POST /api/newsletter/subscribe must require explicit Ley 1581 consent (400).",
+  );
+  verifyNoStoreNoIndexNosniff(newsletterNoConsent, "POST /api/newsletter/subscribe no-consent");
+
+  const newsletterInvalidTokenPath =
+    "/email/baja/nl.00000000-0000-4000-8000-000000000000.invalidtokenvalue00000000000000000000000000";
+  const newsletterInvalidToken = await request(
+    origin,
+    newsletterInvalidTokenPath,
+    {},
+    unsubscribeHeaderOptions,
+  );
+  requireCondition(
+    newsletterInvalidToken.status === 404,
+    "GET /email/baja/nl.* with invalid token must return 404.",
+  );
+  verifyNoStoreNoIndexNosniff(newsletterInvalidToken, "GET /email/baja/nl.* invalid");
+
+  const newsletterInvalidPost = await request(
+    origin,
+    newsletterInvalidTokenPath,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: "List-Unsubscribe=One-Click",
+    },
+    unsubscribeHeaderOptions,
+  );
+  requireCondition(
+    newsletterInvalidPost.status === 404,
+    "POST /email/baja/nl.* RFC 8058 with invalid token must return 404.",
+  );
+  verifyNoStoreNoIndexNosniff(newsletterInvalidPost, "POST /email/baja/nl.* invalid");
 
   const trackPage = await request(origin, "/rastrear");
   requireCondition(trackPage.status === 200, "GET /rastrear must return 200.");

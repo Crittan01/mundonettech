@@ -1,8 +1,11 @@
 import { storeConfig } from "@mundonettech/config/store";
 import { themeConfig } from "@mundonettech/config/theme";
+import { NewsletterError } from "@mundonettech/db";
 import { EmailNotFoundError, EmailValidationError } from "@mundonettech/integrations";
 
 import { emailService } from "@/lib/integrations";
+import { newsletterService } from "@/lib/newsletter";
+import { getRequestSecurityContext } from "@/lib/security/request-context";
 
 const headers = {
   "Cache-Control": "no-store",
@@ -22,6 +25,7 @@ const topicLabels: Record<string, string> = {
   carts: "recordatorios de carrito",
   "cart-recovery": "recordatorios de carrito",
   lifecycle: "comunicaciones comerciales",
+  newsletter: "boletín informativo",
   support: "avisos de soporte y PQR",
 };
 
@@ -66,15 +70,26 @@ function methodNotAllowed(): Response {
   );
 }
 
+function headMethodNotAllowed(): Response {
+  return new Response(null, { status: 405, headers: { ...headers, Allow: "GET, POST" } });
+}
+
 export async function GET(_request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   try {
-    const topic = await emailService().unsubscribeTopic(token);
+    const topic = token.startsWith("nl.")
+      ? (await newsletterService().inspectUnsubscribeToken(token)).topic
+      : await emailService().unsubscribeTopic(token);
     return new Response(page(token, topic, false), {
       headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
     });
   } catch (error) {
-    if (error instanceof EmailValidationError || error instanceof EmailNotFoundError) {
+    if (
+      error instanceof EmailValidationError ||
+      error instanceof EmailNotFoundError ||
+      (error instanceof NewsletterError &&
+        (error.code === "VALIDATION" || error.code === "NOT_FOUND"))
+    ) {
       return new Response(
         errorPage(
           "Enlace no disponible",
@@ -99,10 +114,22 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
   }
 }
 
-async function readBoundedText(request: Request, maxBytes: number): Promise<string | null> {
-  const declared = Number(request.headers.get("content-length") ?? 0);
-  if (!Number.isFinite(declared) || declared < 0 || declared > maxBytes) return null;
-  if (!request.body) return "";
+async function readBoundedText(
+  request: Request,
+  maxBytes: number,
+): Promise<
+  { readonly ok: true; readonly text: string } | { readonly ok: false; readonly status: 400 | 413 }
+> {
+  const rawLength = request.headers.get("content-length");
+  if (rawLength !== null) {
+    const trimmed = rawLength.trim();
+    if (!/^[0-9]+$/.test(trimmed)) return { ok: false, status: 400 };
+    const declared = Number(trimmed);
+    if (!Number.isSafeInteger(declared) || declared > maxBytes) {
+      return { ok: false, status: 413 };
+    }
+  }
+  if (!request.body) return { ok: true, text: "" };
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -113,14 +140,19 @@ async function readBoundedText(request: Request, maxBytes: number): Promise<stri
       total += value.byteLength;
       if (total > maxBytes) {
         await reader.cancel().catch(() => undefined);
-        return null;
+        return { ok: false, status: 413 };
       }
       chunks.push(value);
     }
   } finally {
     reader.releaseLock();
   }
-  return Buffer.concat(chunks, total).toString("utf8");
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, total));
+    return { ok: true, text };
+  } catch {
+    return { ok: false, status: 400 };
+  }
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ token: string }> }) {
@@ -129,14 +161,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   if (mediaType !== "application/x-www-form-urlencoded" && mediaType !== "multipart/form-data") {
     return new Response(null, { status: 415, headers });
   }
-  const raw = await readBoundedText(request, 4096);
-  if (raw === null) return new Response(null, { status: 413, headers });
+  const bodyResult = await readBoundedText(request, 4096);
+  if (!bodyResult.ok) return new Response(null, { status: bodyResult.status, headers });
   let form: FormData;
   try {
     form = await new Request(request.url, {
       method: "POST",
       headers: { "Content-Type": contentType },
-      body: raw,
+      body: bodyResult.text,
     }).formData();
   } catch {
     return new Response(null, { status: 400, headers });
@@ -151,13 +183,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   }
   const { token } = await params;
   try {
-    const result = await emailService().unsubscribe(token);
+    const result = token.startsWith("nl.")
+      ? await newsletterService().unsubscribeByToken(
+          token,
+          await getRequestSecurityContext().catch(() => ({ ipHash: null, userAgentHash: null })),
+        )
+      : await emailService().unsubscribe(token);
     return new Response(page(token, result.topic, true), {
       status: 200,
       headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
     });
   } catch (error) {
-    if (error instanceof EmailValidationError || error instanceof EmailNotFoundError) {
+    if (
+      error instanceof EmailValidationError ||
+      error instanceof EmailNotFoundError ||
+      (error instanceof NewsletterError &&
+        (error.code === "VALIDATION" || error.code === "NOT_FOUND"))
+    ) {
       return new Response(
         errorPage(
           "Enlace no disponible",
@@ -182,7 +224,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   }
 }
 
-export const HEAD = methodNotAllowed;
+export const HEAD = headMethodNotAllowed;
 export const PUT = methodNotAllowed;
 export const PATCH = methodNotAllowed;
 export const DELETE = methodNotAllowed;

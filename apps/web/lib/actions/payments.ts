@@ -1,5 +1,6 @@
 "use server";
 
+import { storeConfig } from "@mundonettech/config/store";
 import {
   consumeOperationRateLimit,
   OperationRateLimitError,
@@ -86,6 +87,8 @@ function verificationFailure(error: unknown): ActionState & { retryAfterSeconds?
 function failure(error: unknown): ActionState {
   if (error instanceof PaymentConflictError) {
     const messages = {
+      COD_DISABLED:
+        "El pago contraentrega no está habilitado en este momento. Elige otro método de pago.",
       BLOCKED_IDENTITY:
         "El pago contraentrega no está disponible para esta identidad. Elige otro método.",
       INSUFFICIENT_CREDIT:
@@ -145,6 +148,18 @@ export async function startReceiptPaymentAction(
       );
     }
     const db = getDatabase();
+    if (paymentMethod === "COD") {
+      const storeSettings = await db.storeSettings.findUnique({
+        where: { key: "default" },
+        select: { codEnabled: true },
+      });
+      const codEnabled = storeSettings?.codEnabled ?? storeConfig.storefront.codEnabled;
+      if (!codEnabled) {
+        return actionError(
+          "El pago contraentrega no está habilitado en este momento. Elige otro método de pago.",
+        );
+      }
+    }
     const [order, attempts, fulfillmentStarted, shipmentStarted, packageStarted, now] =
       await Promise.all([
         db.order.findUnique({

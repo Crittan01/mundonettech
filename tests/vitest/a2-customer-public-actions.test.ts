@@ -423,6 +423,8 @@ describe("A2 — carrito, cuenta y crecimiento", () => {
     });
     expect(mocks.updateTag.mock.calls.map(([tag]) => tag)).toEqual([
       "reviews",
+      "storefront:reviews",
+      "storefront:home",
       "reviews:producto-a",
       "reviews:producto-b",
     ]);

@@ -6,6 +6,7 @@ import { CookieConsentManager } from "@/components/layout/cookie-consent-manager
 import { StoreFooter } from "@/components/layout/store-footer";
 import { StoreHeader } from "@/components/layout/store-header";
 import { StoreNavActiveSync } from "@/components/layout/store-nav-active-sync";
+import { WhatsAppFloatingButton } from "@/components/layout/whatsapp-floating-button";
 import { getStorefrontPublicSettings } from "@/lib/storefront";
 
 export default async function StorefrontLayout({ children }: Readonly<{ children: ReactNode }>) {
@@ -35,7 +36,19 @@ export default async function StorefrontLayout({ children }: Readonly<{ children
       <StoreFooter />
       <Suspense fallback={null}>
         <StoreNavActiveSync />
+      </Suspense>
+      <Suspense fallback={null}>
         <CookieConsentManager privacyPolicyVersion={settings.privacyPolicyVersion} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <WhatsAppFloatingButton
+          whatsappE164={settings.whatsappE164}
+          enabled={settings.whatsapp.floatingEnabled}
+          defaultMessage={settings.whatsapp.defaultMessage}
+          productMessageTemplate={settings.whatsapp.productMessageTemplate}
+        />
+      </Suspense>
+      <Suspense fallback={null}>
         <FunnelMetrics privacyPolicyVersion={settings.privacyPolicyVersion} />
       </Suspense>
     </div>

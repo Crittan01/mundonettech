@@ -178,6 +178,36 @@ const cmsSnapshotFields = new Set([
   "reservationMinutes",
   "clickAndCollectEnabled",
   "localDeliveryEnabled",
+  "codEnabled",
+  "whatsappE164",
+  "whatsappFloatingEnabled",
+  "whatsappDefaultMessage",
+  "whatsappProductMessageTemplate",
+  "whatsappB2bMessage",
+  "whatsappSupportMessage",
+  "footerSupportEmail",
+  "footerBusinessHours",
+  "footerDaneCoverageText",
+  "socialInstagram",
+  "socialFacebook",
+  "socialYoutube",
+  "socialTiktok",
+  "socialLinkedin",
+  "payWompi",
+  "payVisa",
+  "payMastercard",
+  "payPse",
+  "payNequi",
+  "payBancolombia",
+  "payDaviplata",
+  "promoEnabled",
+  "promoId",
+  "promoCmsPageSlug",
+  "promoBadge",
+  "promoTitle",
+  "promoBody",
+  "promoCtaLabel",
+  "promoCtaHref",
   "privacyPolicyVersion",
   "announcementEnabled",
   "announcementId",
@@ -202,6 +232,36 @@ const storeSettingsAllowedFields = [
   "reservationMinutes",
   "clickAndCollectEnabled",
   "localDeliveryEnabled",
+  "codEnabled",
+  "whatsappE164",
+  "whatsappFloatingEnabled",
+  "whatsappDefaultMessage",
+  "whatsappProductMessageTemplate",
+  "whatsappB2bMessage",
+  "whatsappSupportMessage",
+  "footerSupportEmail",
+  "footerBusinessHours",
+  "footerDaneCoverageText",
+  "socialInstagram",
+  "socialFacebook",
+  "socialYoutube",
+  "socialTiktok",
+  "socialLinkedin",
+  "payWompi",
+  "payVisa",
+  "payMastercard",
+  "payPse",
+  "payNequi",
+  "payBancolombia",
+  "payDaviplata",
+  "promoEnabled",
+  "promoId",
+  "promoCmsPageSlug",
+  "promoBadge",
+  "promoTitle",
+  "promoBody",
+  "promoCtaLabel",
+  "promoCtaHref",
   "privacyPolicyVersion",
   "announcementEnabled",
   "announcementId",
@@ -218,6 +278,7 @@ function cmsSnapshot(formData: FormData): Record<string, string> {
 
 function invalidateCms(options: { pageId?: string; slugs?: readonly (string | undefined)[] } = {}) {
   updateTag("cms");
+  updateTag("storefront:home");
   updateTag("seo");
   updateTag("sitemap");
   for (const slug of new Set(options.slugs ?? [])) {
@@ -499,6 +560,38 @@ export async function saveStoreSettingsAction(
     const announcementCtaLabel = (fields.announcementCtaLabel ?? "").trim();
     const announcementCtaHref = (fields.announcementCtaHref ?? "").trim();
 
+    const codEnabled = ["on", "true"].includes(fields.codEnabled ?? "");
+    const whatsappE164 = (fields.whatsappE164 ?? "").trim() || null;
+    const whatsappFloatingEnabled = ["on", "true"].includes(fields.whatsappFloatingEnabled ?? "");
+    const whatsappDefaultMessage =
+      (fields.whatsappDefaultMessage ?? "").trim() ||
+      storeConfig.storefront.whatsapp.defaultMessage;
+    const whatsappProductMessageTemplate =
+      (fields.whatsappProductMessageTemplate ?? "").trim() ||
+      storeConfig.storefront.whatsapp.productMessageTemplate;
+    const whatsappB2bMessage =
+      (fields.whatsappB2bMessage ?? "").trim() || storeConfig.storefront.whatsapp.b2bMessage;
+    const whatsappSupportMessage =
+      (fields.whatsappSupportMessage ?? "").trim() ||
+      storeConfig.storefront.whatsapp.supportMessage;
+
+    const footerSupportEmail =
+      (fields.footerSupportEmail ?? "").trim() || storeConfig.storefront.footer.supportEmail;
+    const footerBusinessHours =
+      (fields.footerBusinessHours ?? "").trim() || storeConfig.storefront.footer.businessHours;
+    const footerDaneCoverageText =
+      (fields.footerDaneCoverageText ?? "").trim() ||
+      storeConfig.storefront.footer.daneCoverageText;
+
+    const promoEnabled = ["on", "true"].includes(fields.promoEnabled ?? "");
+    const promoId = (fields.promoId ?? "").trim() || storeConfig.storefront.promoBanner.id;
+    const promoCmsPageSlug = (fields.promoCmsPageSlug ?? "").trim();
+    const promoBadge = (fields.promoBadge ?? "").trim();
+    const promoTitle = (fields.promoTitle ?? "").trim();
+    const promoBody = (fields.promoBody ?? "").trim();
+    const promoCtaLabel = (fields.promoCtaLabel ?? "").trim();
+    const promoCtaHref = (fields.promoCtaHref ?? "").trim();
+
     const settings = await new StoreSettingsService(getDatabase()).save(
       {
         taxRegime: z.enum(["NO_RESPONSABLE_IVA", "RESPONSABLE_IVA"]).parse(fields.taxRegime ?? ""),
@@ -544,6 +637,8 @@ export async function saveStoreSettingsAction(
           .parse(fields.reservationMinutes ?? ""),
         clickAndCollectEnabled: ["on", "true"].includes(fields.clickAndCollectEnabled ?? ""),
         localDeliveryEnabled: ["on", "true"].includes(fields.localDeliveryEnabled ?? ""),
+        codEnabled,
+        whatsappE164,
         privacyPolicyVersion,
         storefrontConfig: {
           announcementBar: {
@@ -553,14 +648,55 @@ export async function saveStoreSettingsAction(
             ...(announcementCtaLabel ? { ctaLabel: announcementCtaLabel } : {}),
             ...(announcementCtaHref ? { ctaHref: announcementCtaHref } : {}),
           },
+          whatsapp: {
+            floatingEnabled: whatsappFloatingEnabled,
+            defaultMessage: whatsappDefaultMessage,
+            productMessageTemplate: whatsappProductMessageTemplate,
+            b2bMessage: whatsappB2bMessage,
+            supportMessage: whatsappSupportMessage,
+          },
+          footer: {
+            supportEmail: footerSupportEmail,
+            businessHours: footerBusinessHours,
+            daneCoverageText: footerDaneCoverageText,
+            socialLinks: {
+              instagram: (fields.socialInstagram ?? "").trim() || null,
+              facebook: (fields.socialFacebook ?? "").trim() || null,
+              youtube: (fields.socialYoutube ?? "").trim() || null,
+              tiktok: (fields.socialTiktok ?? "").trim() || null,
+              linkedin: (fields.socialLinkedin ?? "").trim() || null,
+            },
+          },
+          paymentMethods: {
+            wompi: ["on", "true"].includes(fields.payWompi ?? ""),
+            visa: ["on", "true"].includes(fields.payVisa ?? ""),
+            mastercard: ["on", "true"].includes(fields.payMastercard ?? ""),
+            pse: ["on", "true"].includes(fields.payPse ?? ""),
+            nequi: ["on", "true"].includes(fields.payNequi ?? ""),
+            bancolombia: ["on", "true"].includes(fields.payBancolombia ?? ""),
+            daviplata: ["on", "true"].includes(fields.payDaviplata ?? ""),
+          },
+          promoBanner: {
+            enabled: promoEnabled,
+            id: promoId,
+            ...(promoCmsPageSlug ? { cmsPageSlug: promoCmsPageSlug } : {}),
+            ...(promoBadge ? { badge: promoBadge } : {}),
+            title: promoTitle,
+            body: promoBody,
+            ...(promoCtaLabel ? { ctaLabel: promoCtaLabel } : {}),
+            ...(promoCtaHref ? { ctaHref: promoCtaHref } : {}),
+          },
         },
       },
       audit(session, request),
     );
     updateTag("storefront:settings");
     updateTag("storefront:header");
+    updateTag("storefront:footer");
     updateTag("storefront:layout");
+    updateTag("storefront:home");
     revalidatePath("/admin/configuracion");
+    revalidatePath("/checkout");
     return actionSuccess(
       `Configuración guardada para ${settings.currency} y ${settings.timeZone}.`,
     );

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { startTransition, useActionState, useEffect, useMemo, useRef, useState } from "react";
 
 import { FieldErrors, FormMessage } from "@/components/auth/form-message";
+import { PaymentMethodBadges } from "@/components/layout/payment-method-badges";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -135,12 +136,29 @@ export function CheckoutForm({
       preview.pickupLocations.find((location) => location.available)?.id ??
       "",
   );
+  const hasAnyPaymentMethod =
+    preview.paymentMethods.codEnabled ||
+    preview.paymentMethods.wompiAccounts.length > 0 ||
+    preview.paymentMethods.bankTransferEnabled ||
+    Boolean(preview.paymentMethods.storeCreditAvailableCents);
+  const defaultPaymentMethod: "WOMPI" | "COD" | "BANK_TRANSFER" | "STORE_CREDIT" = preview
+    .paymentMethods.codEnabled
+    ? "COD"
+    : preview.paymentMethods.wompiAccounts.length > 0
+      ? "WOMPI"
+      : preview.paymentMethods.bankTransferEnabled
+        ? "BANK_TRANSFER"
+        : preview.paymentMethods.storeCreditAvailableCents
+          ? "STORE_CREDIT"
+          : "COD";
   const [paymentMethod, setPaymentMethod] = useState<
     "WOMPI" | "COD" | "BANK_TRANSFER" | "STORE_CREDIT"
   >(
     ["WOMPI", "BANK_TRANSFER", "STORE_CREDIT"].includes(values?.paymentMethod ?? "")
       ? (values?.paymentMethod as "WOMPI" | "BANK_TRANSFER" | "STORE_CREDIT")
-      : "COD",
+      : values?.paymentMethod === "COD" && preview.paymentMethods.codEnabled
+        ? "COD"
+        : defaultPaymentMethod,
   );
   const [wompiCredentialId, setWompiCredentialId] = useState(
     values?.wompiCredentialId ?? preview.paymentMethods.wompiAccounts[0]?.id ?? "",
@@ -397,7 +415,7 @@ export function CheckoutForm({
   }
 
   function completeCheckout() {
-    if (pending || !submissionId || !reviewFingerprint) return;
+    if (pending || !submissionId || !reviewFingerprint || !hasAnyPaymentMethod) return;
     setLocalError("");
     if (method !== "CLICK_COLLECT") {
       const missingFields = findMissingStepOneDeliveryFields();
@@ -1222,24 +1240,38 @@ export function CheckoutForm({
             ) : (
               <input type="hidden" name="wompiCredentialId" value={wompiCredentialId} />
             )}
-            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-4 has-checked:border-primary">
-              <input
-                type="radio"
-                name="paymentMethod"
-                value="COD"
-                checked={paymentMethod === "COD"}
-                onChange={() => setPaymentMethod("COD")}
-                className="mt-1 size-4 shrink-0 accent-primary"
-                required
-              />
-              <span>
-                <span className="block font-semibold">Pago contraentrega</span>
-                <span className="mt-1 block text-sm text-muted-foreground">
-                  Reservamos el inventario durante la operación logística. El cobro se acredita
-                  únicamente cuando la recaudación y la remesa coinciden con el total.
+            {preview.paymentMethods.codEnabled ? (
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-4 has-checked:border-primary">
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="COD"
+                  checked={paymentMethod === "COD"}
+                  onChange={() => setPaymentMethod("COD")}
+                  className="mt-1 size-4 shrink-0 accent-primary"
+                  required
+                />
+                <span>
+                  <span className="block font-semibold">Pago contraentrega</span>
+                  <span className="mt-1 block text-sm text-muted-foreground">
+                    Reservamos el inventario durante la operación logística. El cobro se acredita
+                    únicamente cuando la recaudación y la remesa coinciden con el total.
+                  </span>
                 </span>
-              </span>
-            </label>
+              </label>
+            ) : null}
+            {!preview.paymentMethods.codEnabled &&
+            preview.paymentMethods.wompiAccounts.length === 0 &&
+            !preview.paymentMethods.bankTransferEnabled &&
+            !preview.paymentMethods.storeCreditAvailableCents ? (
+              <p
+                role="alert"
+                className="rounded-xl border border-warning bg-card p-4 text-sm text-foreground"
+              >
+                No hay métodos de pago activos en este momento. Inténtalo más tarde o contáctanos
+                para asistencia.
+              </p>
+            ) : null}
             {preview.paymentMethods.bankTransferEnabled ? (
               <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-4 has-checked:border-primary">
                 <input
@@ -1424,7 +1456,7 @@ export function CheckoutForm({
             <Button
               key="submit"
               type="submit"
-              disabled={pending || !submissionId || !reviewFingerprint}
+              disabled={pending || !submissionId || !reviewFingerprint || !hasAnyPaymentMethod}
               aria-busy={pending}
               aria-describedby="checkout-confirmation-note"
             >
@@ -1497,6 +1529,15 @@ export function CheckoutForm({
           UVT {preview.uvtYear}: {formatCopCents(preview.uvtValueCents)}. Los topes tecnológicos se
           evalúan por unidad neta después de descuentos.
         </p>
+        <div className="border-t border-border pt-4">
+          <PaymentMethodBadges
+            methods={preview.storefrontPaymentMethods}
+            codEnabled={preview.paymentMethods.codEnabled}
+            daneCoverageText={preview.daneCoverageText}
+            variant="on-light"
+            testId="checkout-payment-methods"
+          />
+        </div>
       </aside>
     </div>
   );

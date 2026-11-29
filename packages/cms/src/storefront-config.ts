@@ -2,6 +2,8 @@ import { z } from "zod";
 
 const controlCharsPattern = /[\u0000-\u001f\u007f]/;
 const htmlTagOrCommentPattern = /<(?:[a-zA-Z!/])/;
+const e164Pattern = /^\+[1-9][0-9]{7,14}$/;
+const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 function isSafePlainText(value: string): boolean {
   return !controlCharsPattern.test(value) && !htmlTagOrCommentPattern.test(value);
@@ -23,6 +25,33 @@ function isSafeStorefrontHref(value: string): boolean {
     return false;
   }
 }
+
+function isSafeHttpsUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 300) return false;
+  if (/[\s\\\u0000-\u001f\u007f]/.test(trimmed) || htmlTagOrCommentPattern.test(trimmed)) {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
+const optionalHttpsUrlSchema = z
+  .union([
+    z
+      .string()
+      .trim()
+      .max(300)
+      .refine((value) => value === "" || isSafeHttpsUrl(value), {
+        message: "Social URL must be a safe HTTPS URL without embedded credentials.",
+      }),
+    z.null(),
+  ])
+  .optional();
 
 const announcementBarSchema = z
   .object({
@@ -73,9 +102,166 @@ const announcementBarSchema = z
     }
   });
 
+const whatsappConfigSchema = z
+  .object({
+    floatingEnabled: z.boolean().optional(),
+    defaultMessage: z
+      .string()
+      .trim()
+      .min(1)
+      .max(300)
+      .refine(isSafePlainText, "WhatsApp message cannot include HTML or control characters.")
+      .optional(),
+    productMessageTemplate: z
+      .string()
+      .trim()
+      .min(1)
+      .max(300)
+      .refine(isSafePlainText, "WhatsApp template cannot include HTML or control characters.")
+      .optional(),
+    b2bMessage: z
+      .string()
+      .trim()
+      .min(1)
+      .max(300)
+      .refine(isSafePlainText, "WhatsApp B2B message cannot include HTML or control characters.")
+      .optional(),
+    supportMessage: z
+      .string()
+      .trim()
+      .min(1)
+      .max(300)
+      .refine(
+        isSafePlainText,
+        "WhatsApp support message cannot include HTML or control characters.",
+      )
+      .optional(),
+  })
+  .strict();
+
+const socialLinksSchema = z
+  .object({
+    instagram: optionalHttpsUrlSchema,
+    facebook: optionalHttpsUrlSchema,
+    youtube: optionalHttpsUrlSchema,
+    tiktok: optionalHttpsUrlSchema,
+    linkedin: optionalHttpsUrlSchema,
+  })
+  .strict();
+
+const footerConfigSchema = z
+  .object({
+    supportEmail: z.string().trim().email().max(320).optional(),
+    businessHours: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .refine(isSafePlainText, "Business hours cannot include HTML or control characters.")
+      .optional(),
+    daneCoverageText: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .refine(isSafePlainText, "DANE coverage text cannot include HTML or control characters.")
+      .optional(),
+    socialLinks: socialLinksSchema.optional(),
+  })
+  .strict();
+
+const paymentMethodsSchema = z
+  .object({
+    wompi: z.boolean().optional(),
+    visa: z.boolean().optional(),
+    mastercard: z.boolean().optional(),
+    pse: z.boolean().optional(),
+    nequi: z.boolean().optional(),
+    bancolombia: z.boolean().optional(),
+    daviplata: z.boolean().optional(),
+  })
+  .strict();
+
+const promoBannerSchema = z
+  .object({
+    enabled: z.boolean(),
+    id: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .regex(/^[a-z0-9][a-z0-9_-]*$/i),
+    cmsPageSlug: z
+      .string()
+      .trim()
+      .max(160)
+      .refine((value) => value === "" || slugPattern.test(value), {
+        message: "CMS page slug must contain lowercase letters, digits, and hyphens.",
+      })
+      .optional(),
+    badge: z
+      .string()
+      .trim()
+      .max(48)
+      .refine(isSafePlainText, "Promo badge cannot include HTML or control characters.")
+      .optional(),
+    title: z
+      .string()
+      .trim()
+      .max(120)
+      .refine(isSafePlainText, "Promo title cannot include HTML or control characters."),
+    body: z
+      .string()
+      .trim()
+      .max(300)
+      .refine(isSafePlainText, "Promo body cannot include HTML or control characters."),
+    ctaLabel: z
+      .string()
+      .trim()
+      .max(48)
+      .refine(isSafePlainText, "Promo CTA label cannot include HTML or control characters.")
+      .optional(),
+    ctaHref: z
+      .string()
+      .trim()
+      .max(300)
+      .refine((value) => value === "" || isSafeStorefrontHref(value), {
+        message: "Promo CTA link must be a safe local path or HTTPS URL.",
+      })
+      .optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const hasLabel = Boolean(value.ctaLabel && value.ctaLabel.length > 0);
+    const hasHref = Boolean(value.ctaHref && value.ctaHref.length > 0);
+    if (hasLabel !== hasHref) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [hasLabel ? "ctaHref" : "ctaLabel"],
+        message: "Promo CTA label and link must both be provided or both left empty.",
+      });
+    }
+    if (
+      value.enabled &&
+      !(value.cmsPageSlug && value.cmsPageSlug.length > 0) &&
+      value.title.length === 0 &&
+      value.body.length === 0
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["title"],
+        message: "Enabled promo banner requires a CMS page slug, title, or body.",
+      });
+    }
+  });
+
 export const storefrontConfigSchema = z
   .object({
     announcementBar: announcementBarSchema.optional(),
+    whatsapp: whatsappConfigSchema.optional(),
+    footer: footerConfigSchema.optional(),
+    paymentMethods: paymentMethodsSchema.optional(),
+    promoBanner: promoBannerSchema.optional(),
   })
   .strict();
 
@@ -89,6 +275,50 @@ export interface ResolvedAnnouncementBar {
   readonly ctaHref: string | null;
 }
 
+export interface ResolvedWhatsAppConfig {
+  readonly floatingEnabled: boolean;
+  readonly defaultMessage: string;
+  readonly productMessageTemplate: string;
+  readonly b2bMessage: string;
+  readonly supportMessage: string;
+}
+
+export interface ResolvedSocialLinks {
+  readonly instagram: string | null;
+  readonly facebook: string | null;
+  readonly youtube: string | null;
+  readonly tiktok: string | null;
+  readonly linkedin: string | null;
+}
+
+export interface ResolvedFooterConfig {
+  readonly supportEmail: string;
+  readonly businessHours: string;
+  readonly daneCoverageText: string;
+  readonly socialLinks: ResolvedSocialLinks;
+}
+
+export interface ResolvedPaymentMethodsConfig {
+  readonly wompi: boolean;
+  readonly visa: boolean;
+  readonly mastercard: boolean;
+  readonly pse: boolean;
+  readonly nequi: boolean;
+  readonly bancolombia: boolean;
+  readonly daviplata: boolean;
+}
+
+export interface ResolvedPromoBannerConfig {
+  readonly enabled: boolean;
+  readonly id: string;
+  readonly cmsPageSlug: string | null;
+  readonly badge: string | null;
+  readonly title: string;
+  readonly body: string;
+  readonly ctaLabel: string | null;
+  readonly ctaHref: string | null;
+}
+
 export interface StorefrontConfigFallback {
   readonly announcementBar: {
     readonly enabled: boolean;
@@ -97,10 +327,37 @@ export interface StorefrontConfigFallback {
     readonly ctaLabel?: string | null;
     readonly ctaHref?: string | null;
   };
+  readonly whatsapp?: Partial<ResolvedWhatsAppConfig>;
+  readonly footer?: {
+    readonly supportEmail?: string;
+    readonly businessHours?: string;
+    readonly daneCoverageText?: string;
+    readonly socialLinks?: Partial<ResolvedSocialLinks>;
+  };
+  readonly paymentMethods?: Partial<ResolvedPaymentMethodsConfig>;
+  readonly promoBanner?: {
+    readonly enabled: boolean;
+    readonly id: string;
+    readonly cmsPageSlug?: string | null;
+    readonly badge?: string | null;
+    readonly title: string;
+    readonly body: string;
+    readonly ctaLabel?: string | null;
+    readonly ctaHref?: string | null;
+  };
 }
 
 export interface ResolvedStorefrontConfig {
   readonly announcementBar: ResolvedAnnouncementBar;
+  readonly whatsapp: ResolvedWhatsAppConfig;
+  readonly footer: ResolvedFooterConfig;
+  readonly paymentMethods: ResolvedPaymentMethodsConfig;
+  readonly promoBanner: ResolvedPromoBannerConfig;
+}
+
+function cleanOptionalUrl(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? "";
+  return trimmed && isSafeHttpsUrl(trimmed) ? trimmed : null;
 }
 
 export function parseStorefrontConfig(raw: unknown): StorefrontConfigData {
@@ -113,17 +370,139 @@ export function resolveStorefrontConfig(
   fallback: StorefrontConfigFallback,
 ): ResolvedStorefrontConfig {
   const parsed = storefrontConfigSchema.safeParse(raw);
-  const bar = parsed.success ? parsed.data.announcementBar : undefined;
-  const source = bar ?? fallback.announcementBar;
-  const ctaLabel = source.ctaLabel?.trim() || null;
-  const ctaHref = source.ctaHref?.trim() || null;
+  const data = parsed.success ? parsed.data : {};
+
+  const barSource = data.announcementBar ?? fallback.announcementBar;
+  const barCtaLabel = barSource.ctaLabel?.trim() || null;
+  const barCtaHref = barSource.ctaHref?.trim() || null;
+
+  const waData = data.whatsapp;
+  const waFallback = fallback.whatsapp;
+
+  const footerData = data.footer;
+  const footerFallback = fallback.footer;
+  const socialData = footerData?.socialLinks;
+  const socialFallback = footerFallback?.socialLinks;
+
+  const payData = data.paymentMethods;
+  const payFallback = fallback.paymentMethods;
+
+  const promoSource = data.promoBanner ??
+    fallback.promoBanner ?? {
+      enabled: false,
+      id: "promo-default",
+      cmsPageSlug: "promo-home",
+      badge: null,
+      title: "",
+      body: "",
+      ctaLabel: null,
+      ctaHref: null,
+    };
+  const promoCtaLabel = promoSource.ctaLabel?.trim() || null;
+  const promoCtaHref = promoSource.ctaHref?.trim() || null;
+
   return {
     announcementBar: {
-      enabled: source.enabled,
-      id: source.id,
-      message: source.message,
-      ctaLabel: ctaLabel && ctaHref ? ctaLabel : null,
-      ctaHref: ctaLabel && ctaHref ? ctaHref : null,
+      enabled: barSource.enabled,
+      id: barSource.id,
+      message: barSource.message,
+      ctaLabel: barCtaLabel && barCtaHref ? barCtaLabel : null,
+      ctaHref: barCtaLabel && barCtaHref ? barCtaHref : null,
+    },
+    whatsapp: {
+      floatingEnabled: waData?.floatingEnabled ?? waFallback?.floatingEnabled ?? true,
+      defaultMessage:
+        waData?.defaultMessage?.trim() ||
+        waFallback?.defaultMessage?.trim() ||
+        "Hola, necesito asesoría sobre productos disponibles.",
+      productMessageTemplate:
+        waData?.productMessageTemplate?.trim() ||
+        waFallback?.productMessageTemplate?.trim() ||
+        "Hola, quiero consultar disponibilidad y detalles de {{productName}}.",
+      b2bMessage:
+        waData?.b2bMessage?.trim() ||
+        waFallback?.b2bMessage?.trim() ||
+        "Hola, necesito una cotización corporativa para mi empresa.",
+      supportMessage:
+        waData?.supportMessage?.trim() ||
+        waFallback?.supportMessage?.trim() ||
+        "Hola, necesito ayuda con mi pedido o garantía.",
+    },
+    footer: {
+      supportEmail: footerData?.supportEmail?.trim() || footerFallback?.supportEmail?.trim() || "",
+      businessHours:
+        footerData?.businessHours?.trim() || footerFallback?.businessHours?.trim() || "",
+      daneCoverageText:
+        footerData?.daneCoverageText?.trim() ||
+        footerFallback?.daneCoverageText?.trim() ||
+        "Envíos verificados DANE en Colombia",
+      socialLinks: {
+        instagram:
+          socialData && "instagram" in socialData
+            ? cleanOptionalUrl(socialData.instagram)
+            : cleanOptionalUrl(socialFallback?.instagram),
+        facebook:
+          socialData && "facebook" in socialData
+            ? cleanOptionalUrl(socialData.facebook)
+            : cleanOptionalUrl(socialFallback?.facebook),
+        youtube:
+          socialData && "youtube" in socialData
+            ? cleanOptionalUrl(socialData.youtube)
+            : cleanOptionalUrl(socialFallback?.youtube),
+        tiktok:
+          socialData && "tiktok" in socialData
+            ? cleanOptionalUrl(socialData.tiktok)
+            : cleanOptionalUrl(socialFallback?.tiktok),
+        linkedin:
+          socialData && "linkedin" in socialData
+            ? cleanOptionalUrl(socialData.linkedin)
+            : cleanOptionalUrl(socialFallback?.linkedin),
+      },
+    },
+    paymentMethods: {
+      wompi: payData?.wompi ?? payFallback?.wompi ?? true,
+      visa: payData?.visa ?? payFallback?.visa ?? true,
+      mastercard: payData?.mastercard ?? payFallback?.mastercard ?? true,
+      pse: payData?.pse ?? payFallback?.pse ?? true,
+      nequi: payData?.nequi ?? payFallback?.nequi ?? true,
+      bancolombia: payData?.bancolombia ?? payFallback?.bancolombia ?? true,
+      daviplata: payData?.daviplata ?? payFallback?.daviplata ?? true,
+    },
+    promoBanner: {
+      enabled: promoSource.enabled,
+      id: promoSource.id,
+      cmsPageSlug: promoSource.cmsPageSlug?.trim() || null,
+      badge: promoSource.badge?.trim() || null,
+      title: promoSource.title,
+      body: promoSource.body,
+      ctaLabel: promoCtaLabel && promoCtaHref ? promoCtaLabel : null,
+      ctaHref: promoCtaLabel && promoCtaHref ? promoCtaHref : null,
     },
   };
+}
+
+export function buildWhatsAppUrl(
+  whatsappE164: string | null | undefined,
+  message: string,
+): string | null {
+  const trimmed = whatsappE164?.trim() ?? "";
+  if (!e164Pattern.test(trimmed)) return null;
+  const digits = trimmed.slice(1);
+  const cleanMessage = message
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .trim()
+    .slice(0, 500);
+  if (!cleanMessage) return `https://wa.me/${digits}`;
+  return `https://wa.me/${digits}?text=${encodeURIComponent(cleanMessage)}`;
+}
+
+export function formatProductWhatsAppMessage(template: string, productName: string): string {
+  const safeName = productName
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .trim()
+    .slice(0, 140);
+  if (template.includes("{{productName}}")) {
+    return template.replaceAll("{{productName}}", safeName);
+  }
+  return safeName ? `${template} (${safeName})` : template;
 }

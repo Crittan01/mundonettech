@@ -42,7 +42,7 @@ import {
 
 type ServerAction = (previous: ActionState, formData: FormData) => Promise<ActionState>;
 const inputClass =
-  "w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
+  "w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
 const blockTypeLabels: Record<CmsBlockType, string> = {
   HERO: "HERO · Portada principal",
@@ -623,6 +623,85 @@ export function StoreSettingsForm({ settings }: { settings: StoreSettingsInput }
         const localDeliveryDefault = values
           ? ["on", "true"].includes(values.localDeliveryEnabled ?? "")
           : settings.localDeliveryEnabled;
+        const codDefault = values
+          ? ["on", "true"].includes(values.codEnabled ?? "")
+          : (settings.codEnabled ?? true);
+        const whatsappE164Default = values?.whatsappE164 ?? settings.whatsappE164 ?? "";
+        const whatsappFloatingDefault = values
+          ? ["on", "true"].includes(values.whatsappFloatingEnabled ?? "")
+          : (settings.storefrontConfig?.whatsapp?.floatingEnabled ?? true);
+        const whatsappDefaultMsg =
+          values?.whatsappDefaultMessage ??
+          settings.storefrontConfig?.whatsapp?.defaultMessage ??
+          "";
+        const whatsappProductTpl =
+          values?.whatsappProductMessageTemplate ??
+          settings.storefrontConfig?.whatsapp?.productMessageTemplate ??
+          "";
+        const whatsappB2bMsg =
+          values?.whatsappB2bMessage ?? settings.storefrontConfig?.whatsapp?.b2bMessage ?? "";
+        const whatsappSupportMsg =
+          values?.whatsappSupportMessage ??
+          settings.storefrontConfig?.whatsapp?.supportMessage ??
+          "";
+        const footerSupportEmailDefault =
+          values?.footerSupportEmail ?? settings.storefrontConfig?.footer?.supportEmail ?? "";
+        const footerBusinessHoursDefault =
+          values?.footerBusinessHours ?? settings.storefrontConfig?.footer?.businessHours ?? "";
+        const footerDaneCoverageDefault =
+          values?.footerDaneCoverageText ??
+          settings.storefrontConfig?.footer?.daneCoverageText ??
+          "";
+        const socialInstagramDefault =
+          values?.socialInstagram ??
+          settings.storefrontConfig?.footer?.socialLinks?.instagram ??
+          "";
+        const socialFacebookDefault =
+          values?.socialFacebook ?? settings.storefrontConfig?.footer?.socialLinks?.facebook ?? "";
+        const socialYoutubeDefault =
+          values?.socialYoutube ?? settings.storefrontConfig?.footer?.socialLinks?.youtube ?? "";
+        const socialTiktokDefault =
+          values?.socialTiktok ?? settings.storefrontConfig?.footer?.socialLinks?.tiktok ?? "";
+        const socialLinkedinDefault =
+          values?.socialLinkedin ?? settings.storefrontConfig?.footer?.socialLinks?.linkedin ?? "";
+        const payWompiDefault = values
+          ? ["on", "true"].includes(values.payWompi ?? "")
+          : (settings.storefrontConfig?.paymentMethods?.wompi ?? true);
+        const payVisaDefault = values
+          ? ["on", "true"].includes(values.payVisa ?? "")
+          : (settings.storefrontConfig?.paymentMethods?.visa ?? true);
+        const payMastercardDefault = values
+          ? ["on", "true"].includes(values.payMastercard ?? "")
+          : (settings.storefrontConfig?.paymentMethods?.mastercard ?? true);
+        const payPseDefault = values
+          ? ["on", "true"].includes(values.payPse ?? "")
+          : (settings.storefrontConfig?.paymentMethods?.pse ?? true);
+        const payNequiDefault = values
+          ? ["on", "true"].includes(values.payNequi ?? "")
+          : (settings.storefrontConfig?.paymentMethods?.nequi ?? true);
+        const payBancolombiaDefault = values
+          ? ["on", "true"].includes(values.payBancolombia ?? "")
+          : (settings.storefrontConfig?.paymentMethods?.bancolombia ?? true);
+        const payDaviplataDefault = values
+          ? ["on", "true"].includes(values.payDaviplata ?? "")
+          : (settings.storefrontConfig?.paymentMethods?.daviplata ?? true);
+        const promoEnabledDefault = values
+          ? ["on", "true"].includes(values.promoEnabled ?? "")
+          : (settings.storefrontConfig?.promoBanner?.enabled ?? false);
+        const promoIdDefault =
+          values?.promoId ?? settings.storefrontConfig?.promoBanner?.id ?? "promo-colombia-2026";
+        const promoCmsPageSlugDefault =
+          values?.promoCmsPageSlug ?? settings.storefrontConfig?.promoBanner?.cmsPageSlug ?? "";
+        const promoBadgeDefault =
+          values?.promoBadge ?? settings.storefrontConfig?.promoBanner?.badge ?? "";
+        const promoTitleDefault =
+          values?.promoTitle ?? settings.storefrontConfig?.promoBanner?.title ?? "";
+        const promoBodyDefault =
+          values?.promoBody ?? settings.storefrontConfig?.promoBanner?.body ?? "";
+        const promoCtaLabelDefault =
+          values?.promoCtaLabel ?? settings.storefrontConfig?.promoBanner?.ctaLabel ?? "";
+        const promoCtaHrefDefault =
+          values?.promoCtaHref ?? settings.storefrontConfig?.promoBanner?.ctaHref ?? "";
         const privacyVersionDefault =
           values?.privacyPolicyVersion ?? settings.privacyPolicyVersion ?? "1.1.0";
         const announcementEnabledDefault = values
@@ -866,6 +945,306 @@ export function StoreSettingsForm({ settings }: { settings: StoreSettingsInput }
                     id="settings-announcement-cta-href"
                     name="announcementCtaHref"
                     defaultValue={announcementCtaHrefDefault}
+                    maxLength={300}
+                    placeholder="/productos"
+                    disabled={pending}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-4 rounded-xl border border-border bg-secondary/35 p-4 sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold">
+                  Medios de pago visibles y Contraentrega (Footer, PDP y Checkout)
+                </p>
+                <label className="flex min-h-10 items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    name="codEnabled"
+                    defaultChecked={codDefault}
+                    disabled={pending}
+                    className="size-4 accent-primary"
+                  />
+                  Habilitar pago contraentrega (COD)
+                </label>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                {[
+                  { name: "payWompi", label: "Wompi", checked: payWompiDefault },
+                  { name: "payVisa", label: "Visa", checked: payVisaDefault },
+                  { name: "payMastercard", label: "Mastercard", checked: payMastercardDefault },
+                  { name: "payPse", label: "PSE", checked: payPseDefault },
+                  { name: "payNequi", label: "Nequi", checked: payNequiDefault },
+                  { name: "payBancolombia", label: "Bancolombia", checked: payBancolombiaDefault },
+                  { name: "payDaviplata", label: "Daviplata", checked: payDaviplataDefault },
+                ].map((item) => (
+                  <label key={item.name} className="flex min-h-10 items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      name={item.name}
+                      defaultChecked={item.checked}
+                      disabled={pending}
+                      className="size-4 accent-primary"
+                    />
+                    {item.label}
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-4 rounded-xl border border-border bg-secondary/35 p-4 sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold">WhatsApp comercial y botón flotante</p>
+                <label className="flex min-h-10 items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    name="whatsappFloatingEnabled"
+                    defaultChecked={whatsappFloatingDefault}
+                    disabled={pending}
+                    className="size-4 accent-primary"
+                  />
+                  Mostrar botón flotante en catálogo y PDP
+                </label>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="settings-whatsapp-e164">Número WhatsApp (E.164)</Label>
+                  <Input
+                    id="settings-whatsapp-e164"
+                    name="whatsappE164"
+                    defaultValue={whatsappE164Default}
+                    maxLength={16}
+                    placeholder="+573001112233"
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-whatsapp-default">
+                    Mensaje general (Footer/catálogo)
+                  </Label>
+                  <Input
+                    id="settings-whatsapp-default"
+                    name="whatsappDefaultMessage"
+                    defaultValue={whatsappDefaultMsg}
+                    maxLength={300}
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-whatsapp-product">
+                    Plantilla PDP (usa {"{{productName}}"})
+                  </Label>
+                  <Input
+                    id="settings-whatsapp-product"
+                    name="whatsappProductMessageTemplate"
+                    defaultValue={whatsappProductTpl}
+                    maxLength={300}
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-whatsapp-b2b">Mensaje canal B2B</Label>
+                  <Input
+                    id="settings-whatsapp-b2b"
+                    name="whatsappB2bMessage"
+                    defaultValue={whatsappB2bMsg}
+                    maxLength={300}
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="settings-whatsapp-support">Mensaje soporte y ayuda</Label>
+                  <Input
+                    id="settings-whatsapp-support"
+                    name="whatsappSupportMessage"
+                    defaultValue={whatsappSupportMsg}
+                    maxLength={300}
+                    disabled={pending}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-4 rounded-xl border border-border bg-secondary/35 p-4 sm:col-span-2">
+              <p className="text-sm font-semibold">Footer, horarios, DANE y redes oficiales</p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="settings-footer-email">Correo visible de atención</Label>
+                  <Input
+                    id="settings-footer-email"
+                    name="footerSupportEmail"
+                    type="email"
+                    defaultValue={footerSupportEmailDefault}
+                    maxLength={320}
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-footer-hours">Horarios de atención</Label>
+                  <Input
+                    id="settings-footer-hours"
+                    name="footerBusinessHours"
+                    defaultValue={footerBusinessHoursDefault}
+                    maxLength={200}
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="settings-footer-dane">Texto de cobertura DANE</Label>
+                  <Input
+                    id="settings-footer-dane"
+                    name="footerDaneCoverageText"
+                    defaultValue={footerDaneCoverageDefault}
+                    maxLength={200}
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-social-instagram">Instagram (HTTPS opcional)</Label>
+                  <Input
+                    id="settings-social-instagram"
+                    name="socialInstagram"
+                    defaultValue={socialInstagramDefault}
+                    maxLength={300}
+                    placeholder="https://instagram.com/..."
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-social-facebook">Facebook (HTTPS opcional)</Label>
+                  <Input
+                    id="settings-social-facebook"
+                    name="socialFacebook"
+                    defaultValue={socialFacebookDefault}
+                    maxLength={300}
+                    placeholder="https://facebook.com/..."
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-social-youtube">YouTube (HTTPS opcional)</Label>
+                  <Input
+                    id="settings-social-youtube"
+                    name="socialYoutube"
+                    defaultValue={socialYoutubeDefault}
+                    maxLength={300}
+                    placeholder="https://youtube.com/..."
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-social-tiktok">TikTok (HTTPS opcional)</Label>
+                  <Input
+                    id="settings-social-tiktok"
+                    name="socialTiktok"
+                    defaultValue={socialTiktokDefault}
+                    maxLength={300}
+                    placeholder="https://tiktok.com/..."
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="settings-social-linkedin">LinkedIn (HTTPS opcional)</Label>
+                  <Input
+                    id="settings-social-linkedin"
+                    name="socialLinkedin"
+                    defaultValue={socialLinkedinDefault}
+                    maxLength={300}
+                    placeholder="https://linkedin.com/..."
+                    disabled={pending}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-4 rounded-xl border border-border bg-secondary/35 p-4 sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold">
+                  Banner promocional Home (post-cookies, máx. 1 vez/sesión)
+                </p>
+                <label className="flex min-h-10 items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    name="promoEnabled"
+                    defaultChecked={promoEnabledDefault}
+                    disabled={pending}
+                    className="size-4 accent-primary"
+                  />
+                  Habilitar banner promocional en Home
+                </label>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="settings-promo-id">Identificador de campaña</Label>
+                  <Input
+                    id="settings-promo-id"
+                    name="promoId"
+                    defaultValue={promoIdDefault}
+                    maxLength={64}
+                    pattern="[A-Za-z0-9][A-Za-z0-9_-]*"
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-promo-cms-slug">
+                    Slug de página CMS (prioritario si está publicada)
+                  </Label>
+                  <Input
+                    id="settings-promo-cms-slug"
+                    name="promoCmsPageSlug"
+                    defaultValue={promoCmsPageSlugDefault}
+                    maxLength={160}
+                    placeholder="promo-home"
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-promo-badge">Etiqueta superior (opcional)</Label>
+                  <Input
+                    id="settings-promo-badge"
+                    name="promoBadge"
+                    defaultValue={promoBadgeDefault}
+                    maxLength={48}
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-promo-title">Título respaldo</Label>
+                  <Input
+                    id="settings-promo-title"
+                    name="promoTitle"
+                    defaultValue={promoTitleDefault}
+                    maxLength={120}
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="settings-promo-body">Descripción respaldo</Label>
+                  <Input
+                    id="settings-promo-body"
+                    name="promoBody"
+                    defaultValue={promoBodyDefault}
+                    maxLength={300}
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-promo-cta-label">Texto del enlace (opcional)</Label>
+                  <Input
+                    id="settings-promo-cta-label"
+                    name="promoCtaLabel"
+                    defaultValue={promoCtaLabelDefault}
+                    maxLength={48}
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-promo-cta-href">Destino del enlace (opcional)</Label>
+                  <Input
+                    id="settings-promo-cta-href"
+                    name="promoCtaHref"
+                    defaultValue={promoCtaHrefDefault}
                     maxLength={300}
                     placeholder="/productos"
                     disabled={pending}

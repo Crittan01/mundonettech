@@ -40,6 +40,7 @@ export function ReceiptPaymentPanel({
   orderNumber,
   attempts,
   wompiAccounts,
+  codEnabled,
   bankTransferInstructions,
   storeCreditAvailableCents,
   allowNewPayment,
@@ -53,6 +54,7 @@ export function ReceiptPaymentPanel({
   orderNumber: string;
   attempts: readonly PaymentAttemptSnapshot[];
   wompiAccounts: readonly { id: string; accountName: string }[];
+  codEnabled: boolean;
   bankTransferInstructions: string | null;
   storeCreditAvailableCents: string | null;
   allowNewPayment: boolean;
@@ -70,9 +72,24 @@ export function ReceiptPaymentPanel({
     verifyWompiPaymentAction,
     initialActionState,
   );
+  const defaultPaymentMethod: "WOMPI" | "COD" | "BANK_TRANSFER" | "STORE_CREDIT" =
+    wompiAccounts.length > 0
+      ? "WOMPI"
+      : codEnabled
+        ? "COD"
+        : bankTransferInstructions
+          ? "BANK_TRANSFER"
+          : storeCreditAvailableCents
+            ? "STORE_CREDIT"
+            : "WOMPI";
+  const hasAnyPaymentMethod =
+    wompiAccounts.length > 0 ||
+    codEnabled ||
+    Boolean(bankTransferInstructions) ||
+    Boolean(storeCreditAvailableCents);
   const [paymentMethod, setPaymentMethod] = useState<
     "WOMPI" | "COD" | "BANK_TRANSFER" | "STORE_CREDIT"
-  >("COD");
+  >(defaultPaymentMethod);
   const [credentialId, setCredentialId] = useState(wompiAccounts[0]?.id ?? "");
   const hasWompi = attempts.some((attempt) => attempt.provider === "WOMPI");
   const activeBankTransfer = attempts.find(
@@ -169,18 +186,29 @@ export function ReceiptPaymentPanel({
                 Wompi · Pago seguro en línea
               </label>
             ) : null}
-            <label className="flex min-h-11 items-center gap-3 text-sm">
-              <input
-                type="radio"
-                name="paymentMethod"
-                value="COD"
-                checked={paymentMethod === "COD"}
-                onChange={() => setPaymentMethod("COD")}
-                className="size-4 shrink-0 accent-primary"
-                required
-              />
-              Pago contraentrega · pendiente de recaudo y remesa
-            </label>
+            {codEnabled ? (
+              <label className="flex min-h-11 items-center gap-3 text-sm">
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="COD"
+                  checked={paymentMethod === "COD"}
+                  onChange={() => setPaymentMethod("COD")}
+                  className="size-4 shrink-0 accent-primary"
+                  required
+                />
+                Pago contraentrega · pendiente de recaudo y remesa
+              </label>
+            ) : null}
+            {!hasAnyPaymentMethod ? (
+              <p
+                role="alert"
+                className="rounded-lg border border-warning bg-secondary/40 p-3 text-sm"
+              >
+                No hay métodos de pago activos en este momento. Contáctanos por soporte para
+                completar tu pedido.
+              </p>
+            ) : null}
             {bankTransferInstructions ? (
               <label className="flex min-h-11 items-center gap-3 text-sm">
                 <input
@@ -243,7 +271,7 @@ export function ReceiptPaymentPanel({
               </p>
             </div>
           ) : null}
-          <Button type="submit" disabled={pending} aria-busy={pending}>
+          <Button type="submit" disabled={pending || !hasAnyPaymentMethod} aria-busy={pending}>
             {pending ? "Iniciando…" : "Iniciar pago"}
           </Button>
           <FormMessage state={state} />

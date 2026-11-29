@@ -33,6 +33,7 @@ interface PostSaleQueueOptions {
 interface ReviewQueueOptions {
   readonly q?: string;
   readonly status?: "ALL" | "PENDING" | "PUBLISHED" | "REJECTED";
+  readonly featured?: "ALL" | "FEATURED" | "STANDARD";
   readonly skip?: number;
   readonly take?: number;
 }
@@ -142,11 +143,24 @@ export class PostSaleAdminService {
       options?.status && options.status !== "ALL"
         ? (options.status as "PENDING" | "PUBLISHED" | "REJECTED")
         : undefined;
+    if (
+      options?.featured !== undefined &&
+      !["ALL", "FEATURED", "STANDARD"].includes(options.featured)
+    ) {
+      throw new PostSaleError("VALIDATION", "Review featured filter is invalid.");
+    }
+    const featuredFilter =
+      options?.featured === "FEATURED"
+        ? true
+        : options?.featured === "STANDARD"
+          ? false
+          : undefined;
     const { skip, take } = validateQueuePagination(options);
     const where: Prisma.ReviewWhereInput | undefined =
-      q || status
+      q || status || featuredFilter !== undefined
         ? {
             ...(status ? { status } : {}),
+            ...(featuredFilter !== undefined ? { featured: featuredFilter } : {}),
             ...(q
               ? {
                   OR: [
@@ -177,6 +191,7 @@ export class PostSaleAdminService {
           body: true,
           authorDisplayName: true,
           status: true,
+          featured: true,
           moderationNote: true,
           createdAt: true,
           updatedAt: true,
@@ -188,7 +203,7 @@ export class PostSaleAdminService {
             },
           },
         },
-        orderBy: [{ status: "asc" }, { createdAt: "desc" }, { id: "desc" }],
+        orderBy: [{ status: "asc" }, { featured: "desc" }, { createdAt: "desc" }, { id: "desc" }],
         ...(skip > 0 ? { skip } : {}),
         take,
       });
@@ -907,12 +922,16 @@ export class PostSaleAdminService {
   async moderateReview(input: {
     reviewId: string;
     status: "PUBLISHED" | "REJECTED";
+    featured?: boolean;
     note?: string | null;
     expectedUpdatedAt: Date;
     audit: PostSaleAdminAudit;
   }) {
     assertUuid(input.reviewId, "reviewId");
     validateAudit(input.audit);
+    if (input.featured !== undefined && typeof input.featured !== "boolean") {
+      throw new PostSaleError("VALIDATION", "featured must be a boolean.");
+    }
     const moderationNote = note(input.note, input.status === "REJECTED");
     if (
       !(input.expectedUpdatedAt instanceof Date) ||
@@ -944,14 +963,18 @@ export class PostSaleAdminService {
       if (input.status === "PUBLISHED" && current.orderItem.shipmentItems.length === 0) {
         throw new PostSaleError("CONFLICT", "Reviews require a delivered order item.");
       }
+      const nextFeatured =
+        input.status === "REJECTED" ? false : (input.featured ?? current.featured);
       if (
         current.status === input.status &&
+        current.featured === nextFeatured &&
         current.moderatedByAdminUserId === input.audit.actorAdminUserId
       ) {
         return {
           id: current.id,
           orderId: current.orderItem.orderId,
           status: current.status,
+          featured: current.featured,
           productSlug: current.product.slug,
           replayed: true,
         };
@@ -964,6 +987,7 @@ export class PostSaleAdminService {
         where: { id: current.id },
         data: {
           status: input.status,
+          featured: nextFeatured,
           moderationNote,
           moderatedByAdminUserId: input.audit.actorAdminUserId,
           moderatedAt: nowRows[0]!.now,
@@ -983,6 +1007,8 @@ export class PostSaleAdminService {
           productId: current.productId,
           previousStatus: current.status,
           status: input.status,
+          previousFeatured: current.featured,
+          featured: updated.featured,
         },
         selfDealing,
       );
@@ -990,6 +1016,94 @@ export class PostSaleAdminService {
         id: updated.id,
         orderId: current.orderItem.orderId,
         status: updated.status,
+        featured: updated.featured,
+        productSlug: current.product.slug,
+        replayed: false,
+      };
+    });
+  }
+
+  async setReviewFeatured(input: {
+    reviewId: string;
+    featured: boolean;
+    expectedUpdatedAt: Date;
+    audit: PostSaleAdminAudit;
+  }) {
+    assertUuid(input.reviewId, "reviewId");
+    validateAudit(input.audit);
+    if (typeof input.featured !== "boolean") {
+      throw new PostSaleError("VALIDATION", "featured must be a boolean.");
+    }
+    if (
+      !(input.expectedUpdatedAt instanceof Date) ||
+      Number.isNaN(input.expectedUpdatedAt.getTime())
+    ) {
+      throw new PostSaleError("VALIDATION", "expectedUpdatedAt is invalid.");
+    }
+    return inInventoryTransaction(this.db, async (tx) => {
+      const actor = await this.actor(tx, input.audit.actorAdminUserId, "reviews:write");
+      await acquireOperationLocks(tx, [`review:${input.reviewId}`]);
+      const current = await tx.review.findUnique({
+        where: { id: input.reviewId },
+        include: {
+          product: { select: { slug: true } },
+          orderItem: {
+            select: {
+              orderId: true,
+              order: { select: { customerId: true, emailSnapshot: true } },
+              shipmentItems: {
+                where: { shipment: { status: "DELIVERED", deliveredAt: { not: null } } },
+                select: { id: true },
+                take: 1,
+              },
+            },
+          },
+        },
+      });
+      if (!current) throw new PostSaleError("NOT_FOUND", "Review not found.");
+      if (input.featured && current.status !== "PUBLISHED") {
+        throw new PostSaleError("CONFLICT", "Only published reviews can be featured.");
+      }
+      if (input.featured && current.orderItem.shipmentItems.length === 0) {
+        throw new PostSaleError("CONFLICT", "Reviews require a delivered order item.");
+      }
+      if (current.featured === input.featured) {
+        return {
+          id: current.id,
+          orderId: current.orderItem.orderId,
+          featured: current.featured,
+          productSlug: current.product.slug,
+          replayed: true,
+        };
+      }
+      if (current.updatedAt.getTime() !== input.expectedUpdatedAt.getTime()) {
+        throw new PostSaleError("CONFLICT", "The review changed in another session.");
+      }
+      const updated = await tx.review.update({
+        where: { id: current.id },
+        data: { featured: input.featured },
+      });
+      const selfDealing = await isAdminSelfDealingCustomer(tx, actor, {
+        customerId: current.orderItem.order.customerId ?? current.requesterCustomerId,
+        email: current.orderItem.order.emailSnapshot,
+      });
+      await this.log(
+        tx,
+        input.audit,
+        "REVIEW_FEATURED_UPDATED",
+        "Review",
+        current.id,
+        {
+          productId: current.productId,
+          previousFeatured: current.featured,
+          featured: updated.featured,
+        },
+        selfDealing,
+      );
+      return {
+        id: updated.id,
+        orderId: current.orderItem.orderId,
+        featured: updated.featured,
         productSlug: current.product.slug,
         replayed: false,
       };

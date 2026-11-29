@@ -18,6 +18,10 @@ import {
 } from "./inventory-shared.js";
 import { revokeCustomerLifecycleConsentInTransaction } from "./lifecycle-cancellation.js";
 import { cancelPendingMetaCapiForCustomerInTransaction } from "./meta-capi.js";
+import {
+  newsletterAnonymousHash,
+  revokeNewsletterConsentForEmailsInTransaction,
+} from "./newsletter-shared.js";
 
 export interface CustomerAnonymizationLockScope {
   readonly cartIds: readonly string[];
@@ -496,35 +500,54 @@ export class AccountService {
           throw retryableLockDivergenceError("Customer segment membership changed concurrently.");
         }
       }
-      const [activeMarketingConsents, activeAdvertisingConsents] = await Promise.all([
-        tx.consent.findMany({
-          where: {
-            customerId,
-            purpose: "MARKETING_EMAIL",
-            status: "GRANTED",
-            revokedBy: null,
-          },
-          select: { id: true },
-          orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
-        }),
-        tx.consent.findMany({
-          where: {
-            customerId,
-            purpose: "ADVERTISING",
-            status: "GRANTED",
-            revokedBy: null,
-          },
-          select: { id: true },
-          orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
-        }),
-      ]);
+      const customerAnonNewsletterHash =
+        typeof customer.email === "string" && customer.email.trim().length > 0
+          ? newsletterAnonymousHash(normalizeEmail(customer.email))
+          : null;
+      const [activeMarketingConsents, activeAnonNewsletterConsents, activeAdvertisingConsents] =
+        await Promise.all([
+          tx.consent.findMany({
+            where: {
+              customerId,
+              purpose: "MARKETING_EMAIL",
+              status: "GRANTED",
+              revokedBy: null,
+            },
+            select: { id: true },
+            orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+          }),
+          customerAnonNewsletterHash
+            ? tx.consent.findMany({
+                where: {
+                  anonymousSubjectHash: customerAnonNewsletterHash,
+                  purpose: "MARKETING_EMAIL",
+                  status: "GRANTED",
+                  revokedBy: null,
+                },
+                select: { id: true },
+                orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+              })
+            : Promise.resolve([]),
+          tx.consent.findMany({
+            where: {
+              customerId,
+              purpose: "ADVERTISING",
+              status: "GRANTED",
+              revokedBy: null,
+            },
+            select: { id: true },
+            orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+          }),
+        ]);
       const currentlyGranted = activeMarketingConsents.length > 0;
+      const hasActiveAnonNewsletterGrant = activeAnonNewsletterConsents.length > 0;
       const currentlyAdvertisingGranted = activeAdvertisingConsents.length > 0;
       if (
         customer.givenName === values.givenName &&
         customer.familyName === values.familyName &&
         customer.phoneE164 === values.phoneE164 &&
         currentlyGranted === values.marketingEmail &&
+        !(hasActiveAnonNewsletterGrant && !values.marketingEmail) &&
         currentlyAdvertisingGranted === values.advertising
       ) {
         return customer;
@@ -585,6 +608,16 @@ export class AccountService {
             });
           }
         }
+      }
+      if (!values.marketingEmail && hasActiveAnonNewsletterGrant) {
+        await revokeNewsletterConsentForEmailsInTransaction(tx, [customer.email], {
+          source: "customer-account",
+          policyVersion: this.options.privacyPolicyVersion,
+          reason: "UNSUBSCRIBE",
+          suppress: false,
+          ipHash: audit.ipHash,
+          userAgentHash: audit.userAgentHash,
+        });
       }
       if (currentlyAdvertisingGranted !== values.advertising) {
         if (values.advertising) {
@@ -1116,6 +1149,14 @@ export class AccountService {
         },
       });
     }
+    await revokeNewsletterConsentForEmailsInTransaction(tx, [previousEmail], {
+      source: "customer-anonymization",
+      policyVersion: this.options.privacyPolicyVersion,
+      reason: "UNSUBSCRIBE",
+      suppress: true,
+      ipHash: audit.ipHash,
+      userAgentHash: audit.userAgentHash,
+    });
     await cancelPendingMetaCapiForCustomerInTransaction(tx, customerId, now);
     await tx.address.deleteMany({ where: { customerId } });
     await tx.wishlistItem.deleteMany({ where: { customerId } });

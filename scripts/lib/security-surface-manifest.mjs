@@ -161,6 +161,15 @@ export const securitySurfaceManifest = {
     DELETE: [],
     OPTIONS: [],
   },
+  "apps/web/app/api/newsletter/subscribe/route.ts": {
+    GET: [],
+    HEAD: [],
+    POST: ["hasValidOrigin", "consumeOperationRateLimit"],
+    PUT: [],
+    PATCH: [],
+    DELETE: [],
+    OPTIONS: [],
+  },
   "apps/web/app/api/recibos/[token]/descargar/route.ts": {
     GET: [],
     HEAD: [],
@@ -392,6 +401,9 @@ export const securitySurfaceManifest = {
     reconcileMetaCapiAction: [],
     refreshMetaCatalogFeedAction: [],
   },
+  "apps/web/lib/actions/admin-newsletter.ts": {
+    unsubscribeNewsletterSubscriberAction: [],
+  },
   "apps/web/lib/actions/admin-operational-credentials.ts": {
     createOperationalCredentialAction: [],
     rotateOperationalCredentialAction: [],
@@ -417,6 +429,7 @@ export const securitySurfaceManifest = {
     replySupportAdminAction: [],
     closeSupportAdminAction: [],
     moderateReviewAction: [],
+    toggleReviewFeaturedAction: [],
   },
   "apps/web/lib/actions/admin-pricing.ts": {
     saveWholesaleTierAction: [],

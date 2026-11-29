@@ -27,6 +27,7 @@ import {
   retryableLockDivergenceError,
   type CrmAudit,
 } from "./crm-shared.js";
+import { revokeNewsletterConsentForEmailsInTransaction } from "./newsletter-shared.js";
 
 async function findContactLineageIds(
   tx: Prisma.TransactionClient,
@@ -269,6 +270,25 @@ export class CrmRetentionService {
         },
       });
       await redactCrmOpportunitiesInTransaction(tx, lineageIds, now);
+      const emailIdentities = await tx.contactIdentity.findMany({
+        where: { contactId: { in: lineageIds }, kind: "EMAIL" },
+        select: { normalizedValue: true },
+      });
+      await revokeNewsletterConsentForEmailsInTransaction(
+        tx,
+        [
+          ...contacts.map((contact) => contact.email),
+          ...emailIdentities.map((identity) => identity.normalizedValue),
+        ],
+        {
+          source: "crm-retention-suppression",
+          policyVersion: "1.1.0",
+          reason: "MANUAL",
+          suppress: true,
+          ipHash: Uint8Array.from(audit.ipHash),
+          userAgentHash: audit.userAgentHash ? Uint8Array.from(audit.userAgentHash) : null,
+        },
+      );
       for (const contact of contacts) {
         if (contact.status === "ANONYMIZED") continue;
         await tx.contact.update({

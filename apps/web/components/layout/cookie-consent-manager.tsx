@@ -101,6 +101,18 @@ export function CookieConsentManager({
     };
   }, [isClient, showBanner]);
 
+  useEffect(() => {
+    if (!isClient) return;
+    if (modalOpen) {
+      document.documentElement.dataset.cookieModalOpen = "1";
+    } else {
+      delete document.documentElement.dataset.cookieModalOpen;
+    }
+    return () => {
+      delete document.documentElement.dataset.cookieModalOpen;
+    };
+  }, [isClient, modalOpen]);
+
   const openModal = useCallback(() => {
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;

@@ -104,6 +104,8 @@ export async function POST(request: Request) {
       );
       if (crmRetention.suppressed.length > 0) {
         revalidateTag("reviews", { expire: 0 });
+        revalidateTag("storefront:reviews", { expire: 0 });
+        revalidateTag("storefront:home", { expire: 0 });
         for (const slug of crmRetention.affectedReviewProductSlugs ?? []) {
           revalidateTag(`reviews:${slug}`, { expire: 0 });
           revalidatePath(`/producto/${slug}`);
@@ -111,6 +113,8 @@ export async function POST(request: Request) {
       }
     } catch (error) {
       revalidateTag("reviews", { expire: 0 });
+      revalidateTag("storefront:reviews", { expire: 0 });
+      revalidateTag("storefront:home", { expire: 0 });
       throw error;
     }
     const purgedIdempotencyKeys = await purgeExpiredIdempotencyKeys(db, { limit: 500 });

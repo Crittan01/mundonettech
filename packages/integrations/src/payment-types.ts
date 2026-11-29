@@ -29,6 +29,7 @@ export class PaymentConflictError extends Error {
       | "INVALID_STATE"
       | "AMOUNT_EXCEEDED"
       | "BLOCKED_IDENTITY"
+      | "COD_DISABLED"
       | "INSUFFICIENT_CREDIT"
       | "PROVIDER_UNCERTAIN"
       | "DUPLICATE_REFERENCE" = "INVALID_STATE",

@@ -12,6 +12,7 @@ import {
 
 import type { AdminUser, Contact, Prisma } from "./generated/client.js";
 import { acquireOperationLocks, assertUuid } from "./inventory-shared.js";
+import { revokeNewsletterConsentForEmailsInTransaction } from "./newsletter-shared.js";
 import { databaseNow, isAdminSelfDealingCustomer, recordAdminAction } from "./primitives.js";
 
 export type CrmErrorCode = "NOT_FOUND" | "CONFLICT" | "VALIDATION" | "FORBIDDEN";
@@ -558,6 +559,23 @@ export async function suppressCustomerCrmLineageInTransaction(
     },
   });
   await redactCrmOpportunitiesInTransaction(tx, lineageIds, now);
+  const emailIdentities = await tx.contactIdentity.findMany({
+    where: { contactId: { in: lineageIds }, kind: "EMAIL" },
+    select: { normalizedValue: true },
+  });
+  await revokeNewsletterConsentForEmailsInTransaction(
+    tx,
+    [
+      ...contacts.map((contact) => contact.email),
+      ...emailIdentities.map((identity) => identity.normalizedValue),
+    ],
+    {
+      source: "customer-anonymization",
+      policyVersion: "1.1.0",
+      reason: "UNSUBSCRIBE",
+      suppress: true,
+    },
+  );
   for (const contact of contacts) {
     if (contact.status === "ANONYMIZED") continue;
     await tx.contact.update({

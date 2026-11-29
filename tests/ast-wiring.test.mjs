@@ -426,8 +426,8 @@ test("does not extend exceptions to store settings, redirects or other callsites
   assert.match(parity, /other\.ts.*"legal"/);
 });
 
-test("allows the home shell callsite only when its entry also tags mutable catalog data", () => {
-  const files = {
+test("requires explicit invalidation for storefront:home now that Home is dynamically configurable", () => {
+  const withoutHomeInvalidator = audit({
     "apps/web/app/(storefront)/page.tsx": `
       export default async function HomePage() {
         "use cache";
@@ -437,19 +437,21 @@ test("allows the home shell callsite only when its entry also tags mutable catal
     `,
     "apps/web/lib/actions.ts":
       '"use server"; export async function mutate() { updateTag("catalog"); }',
-  };
-  assert.equal(findings(audit(files), "cache-parity").length, 0);
+  });
+  assert.match(messages(withoutHomeInvalidator, "cache-parity").join("\n"), /"storefront:home"/);
 
-  const withoutCatalog = audit({
-    ...files,
+  const withHomeInvalidator = audit({
     "apps/web/app/(storefront)/page.tsx": `
       export default async function HomePage() {
         "use cache";
         cacheTag("storefront:home");
+        cacheTag("catalog");
       }
     `,
+    "apps/web/lib/actions.ts":
+      '"use server"; export async function mutate() { updateTag("catalog"); updateTag("storefront:home"); }',
   });
-  assert.match(messages(withoutCatalog, "cache-parity").join("\n"), /"storefront:home"/);
+  assert.equal(findings(withHomeInvalidator, "cache-parity").length, 0);
 });
 
 test("tracks env dot, bracket, destructuring, injected records and credential templates", () => {

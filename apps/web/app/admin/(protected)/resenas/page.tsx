@@ -24,6 +24,9 @@ const numberFormatter = new Intl.NumberFormat("es-CO");
 const allowedStates = ["ALL", "PENDING", "PUBLISHED", "REJECTED"] as const;
 type ReviewFilterState = (typeof allowedStates)[number];
 
+const allowedFeatured = ["ALL", "FEATURED", "STANDARD"] as const;
+type ReviewFeaturedFilter = (typeof allowedFeatured)[number];
+
 const pageSize = 20;
 const maxPage = Math.floor(100_000 / pageSize) + 1;
 
@@ -35,10 +38,16 @@ function parsePositivePage(value: string | undefined): number {
   return Math.max(1, Math.min(maxPage, parsed));
 }
 
-function reviewsHref(q: string, estado: ReviewFilterState, pagina: number): string {
+function reviewsHref(
+  q: string,
+  estado: ReviewFilterState,
+  destacada: ReviewFeaturedFilter,
+  pagina: number,
+): string {
   const params = new URLSearchParams();
   if (q) params.set("q", q);
   if (estado !== "ALL") params.set("estado", estado);
+  if (destacada !== "ALL") params.set("destacada", destacada);
   if (pagina > 1) params.set("pagina", String(pagina));
   const qs = params.toString();
   return qs ? `/admin/resenas?${qs}` : "/admin/resenas";
@@ -55,6 +64,12 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
   const estado: ReviewFilterState = allowedStates.includes(rawEstado as ReviewFilterState)
     ? (rawEstado as ReviewFilterState)
     : "ALL";
+  const rawDestacada = single(raw.destacada) ?? "ALL";
+  const destacada: ReviewFeaturedFilter = allowedFeatured.includes(
+    rawDestacada as ReviewFeaturedFilter,
+  )
+    ? (rawDestacada as ReviewFeaturedFilter)
+    : "ALL";
   const requestedPage = parsePositivePage(single(raw.pagina) ?? single(raw.page));
 
   const canWrite = hasAdminPermission(session.profile.role, "reviews:write");
@@ -65,6 +80,7 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
   const firstResult = await service.reviewQueuePage(session.profile.id, {
     ...(q ? { q } : {}),
     status: estado,
+    featured: destacada,
     skip: (requestedPage - 1) * pageSize,
     take: pageSize,
   });
@@ -75,12 +91,13 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
       ? await service.reviewQueuePage(session.profile.id, {
           ...(q ? { q } : {}),
           status: estado,
+          featured: destacada,
           skip: (page - 1) * pageSize,
           take: pageSize,
         })
       : firstResult;
   const reviews = result.items;
-  const hasFilters = Boolean(q || estado !== "ALL");
+  const hasFilters = Boolean(q || estado !== "ALL" || destacada !== "ALL");
 
   return (
     <div className="space-y-8">
@@ -99,7 +116,7 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
         </p>
       )}
       <form
-        key={`${q}|${estado}`}
+        key={`${q}|${estado}|${destacada}`}
         action="/admin/resenas"
         className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4"
       >
@@ -112,7 +129,7 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
           defaultValue={q}
           maxLength={120}
           placeholder="Título, autor, producto o número de pedido"
-          className="min-w-60 flex-1"
+          className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-60"
         />
         <Select
           name="estado"
@@ -124,6 +141,16 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
           <option value="PENDING">{reviewStatusLabels.PENDING}</option>
           <option value="PUBLISHED">{reviewStatusLabels.PUBLISHED}</option>
           <option value="REJECTED">{reviewStatusLabels.REJECTED}</option>
+        </Select>
+        <Select
+          name="destacada"
+          defaultValue={destacada}
+          aria-label="Filtrar por destacada en Home"
+          fullWidth={false}
+        >
+          <option value="ALL">Todas (destacadas y estándar)</option>
+          <option value="FEATURED">Destacadas en Home</option>
+          <option value="STANDARD">No destacadas</option>
         </Select>
         <Button type="submit" variant="outline">
           Filtrar
@@ -149,10 +176,17 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
               className="space-y-4 rounded-xl border border-border bg-card p-5"
             >
               <div>
-                <h2 className="text-xl font-semibold">
-                  {review.title} · {review.rating}/5 ·{" "}
-                  {reviewStatusLabels[review.status] ?? review.status}
-                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-xl font-semibold">
+                    {review.title} · {review.rating}/5 ·{" "}
+                    {reviewStatusLabels[review.status] ?? review.status}
+                  </h2>
+                  {review.featured ? (
+                    <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-semibold text-primary">
+                      Destacada en Home
+                    </span>
+                  ) : null}
+                </div>
                 <p className="mt-1 text-sm text-muted-foreground">
                   {review.product.status === "ACTIVE" ? (
                     <Link href={`/producto/${review.product.slug}`} className="underline">
@@ -196,6 +230,8 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
                 <ReviewModerationForm
                   id={review.id}
                   expectedUpdatedAt={review.updatedAt.toISOString()}
+                  currentStatus={review.status}
+                  currentFeatured={review.featured}
                 />
               ) : null}
             </article>
@@ -214,12 +250,12 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
           <div className="flex gap-2">
             {page > 1 ? (
               <Button asChild variant="outline" size="sm">
-                <Link href={reviewsHref(q, estado, page - 1)}>Anterior</Link>
+                <Link href={reviewsHref(q, estado, destacada, page - 1)}>Anterior</Link>
               </Button>
             ) : null}
             {page < totalPages ? (
               <Button asChild variant="outline" size="sm">
-                <Link href={reviewsHref(q, estado, page + 1)}>Siguiente</Link>
+                <Link href={reviewsHref(q, estado, destacada, page + 1)}>Siguiente</Link>
               </Button>
             ) : null}
           </div>

@@ -56,6 +56,8 @@ export interface CatalogProductSummary {
   readonly available: number;
   readonly variantCount: number;
   readonly defaultVariantId: string;
+  readonly reviewCount: number;
+  readonly averageRating: number | null;
   readonly media: CatalogMedia[];
 }
 

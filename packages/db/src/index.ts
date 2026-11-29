@@ -411,6 +411,15 @@ export type {
   CookiePreferencesAuditInput,
   CookiePreferencesAuditResult,
 } from "./cookie-consent-service.js";
+export { NewsletterError, NewsletterService } from "./newsletter-service.js";
+export type {
+  NewsletterAdminAudit,
+  NewsletterErrorCode,
+  NewsletterSubscribeInput,
+  NewsletterSubscribeResult,
+  NewsletterSubscriberItem,
+  NewsletterSubscribersPage,
+} from "./newsletter-service.js";
 export type {
   AccountAudit,
   AccountErrorCode,
