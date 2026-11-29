@@ -8,7 +8,19 @@ import {
 } from "@mundonettech/core";
 import Link from "next/link";
 
-import { EmptyState } from "@/components/admin/empty-state";
+import {
+  AdminCard,
+  AdminDataTable,
+  AdminEmptyState,
+  AdminKpiCard,
+  AdminLinkTabs,
+  AdminPageHeader,
+  AdminStatusBadge,
+  type AdminDataTableColumn,
+  type AdminDataTableRow,
+  type AdminLinkTabItem,
+  type AdminStatusTone,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { single } from "@/lib/admin-search-params";
 import { growthService } from "@/lib/growth";
@@ -30,6 +42,46 @@ const abandonedStatusLabels = {
 
 const allowedSections = ["ALL", "LOYALTY", "REFERRALS", "CARTS"] as const;
 type GrowthSection = (typeof allowedSections)[number];
+
+const loyaltyColumns: readonly AdminDataTableColumn[] = [
+  { key: "createdAt", header: "Fecha", sortable: true },
+  { key: "customerEmail", header: "Cliente", hideOnMobile: true },
+  { key: "orderNumber", header: "Pedido", mono: true },
+  { key: "type", header: "Movimiento", hideOnMobile: true },
+  { key: "points", header: "Puntos", align: "right", mono: true, sortable: true },
+  { key: "balanceAfter", header: "Saldo", align: "right", mono: true, sortable: true },
+];
+
+const referralColumns: readonly AdminDataTableColumn[] = [
+  { key: "code", header: "Código", mono: true, hideOnMobile: true },
+  { key: "referrerEmail", header: "Referidor" },
+  { key: "referredEmail", header: "Referido" },
+  { key: "status", header: "Estado", hideOnMobile: true },
+  { key: "orderNumber", header: "Pedido", mono: true },
+  { key: "createdAt", header: "Atribución", sortable: true },
+];
+
+const cartColumns: readonly AdminDataTableColumn[] = [
+  { key: "detectedAt", header: "Detectado", sortable: true },
+  { key: "customerEmail", header: "Cliente", hideOnMobile: true },
+  { key: "cart", header: "Carrito" },
+  { key: "status", header: "Estado", hideOnMobile: true },
+  { key: "outcome", header: "Último resultado" },
+  { key: "reminderCount", header: "Recordatorios", align: "right", mono: true, sortable: true },
+];
+
+function referralTone(status: string): AdminStatusTone {
+  if (status === "REWARDED") return "success";
+  if (status === "REJECTED" || status === "EXPIRED") return "destructive";
+  if (status === "QUALIFIED") return "info";
+  return "warning";
+}
+
+function abandonedTone(status: string): AdminStatusTone {
+  if (status === "RECOVERED") return "success";
+  if (status === "EXPIRED") return "destructive";
+  return "warning";
+}
 
 function parsePositivePage(value: string | undefined, maxPage = 10_000): number {
   const trimmed = value?.trim() ?? "";
@@ -66,294 +118,249 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
   const showReferrals = seccion === "ALL" || seccion === "REFERRALS";
   const showCarts = seccion === "ALL" || seccion === "CARTS";
 
-  const sectionTabs: Array<readonly [GrowthSection, string]> = [
-    ["ALL", "Todas las secciones"],
-    ["LOYALTY", `Movimientos (${numberFormatter.format(overview.totals.loyaltyTxns)})`],
-    ["REFERRALS", `Referidos (${numberFormatter.format(overview.totals.totalReferrals)})`],
-    ["CARTS", `Carritos (${numberFormatter.format(overview.totals.abandonedCarts)})`],
+  const sectionTabItems: AdminLinkTabItem[] = [
+    {
+      href: growthHref("ALL", 1),
+      label: "Todas las secciones",
+      active: seccion === "ALL",
+    },
+    {
+      href: growthHref("LOYALTY", 1),
+      label: `Movimientos (${numberFormatter.format(overview.totals.loyaltyTxns)})`,
+      active: seccion === "LOYALTY",
+    },
+    {
+      href: growthHref("REFERRALS", 1),
+      label: `Referidos (${numberFormatter.format(overview.totals.totalReferrals)})`,
+      active: seccion === "REFERRALS",
+    },
+    {
+      href: growthHref("CARTS", 1),
+      label: `Carritos (${numberFormatter.format(overview.totals.abandonedCarts)})`,
+      active: seccion === "CARTS",
+    },
   ];
 
+  const loyaltyRows: AdminDataTableRow[] = overview.ledger.map((entry) => ({
+    id: entry.id,
+    sortValues: {
+      createdAt: entry.createdAt.getTime(),
+      points: entry.points,
+      balanceAfter: entry.balanceAfter,
+    },
+    mobileTitle: entry.customerEmail,
+    mobileSubtitle: dateFormatter.format(entry.createdAt),
+    mobileBadge: (
+      <AdminStatusBadge
+        tone={entry.points >= 0 ? "success" : "warning"}
+        label={loyaltyTxnTypeLabels[entry.type]}
+      />
+    ),
+    cells: {
+      createdAt: dateFormatter.format(entry.createdAt),
+      customerEmail: entry.customerEmail,
+      orderNumber: entry.orderNumber,
+      type: (
+        <AdminStatusBadge
+          tone={entry.points >= 0 ? "success" : "warning"}
+          label={loyaltyTxnTypeLabels[entry.type]}
+        />
+      ),
+      points: `${entry.points > 0 ? "+" : ""}${entry.points}`,
+      balanceAfter: entry.balanceAfter,
+    },
+  }));
+
+  const referralRows: AdminDataTableRow[] = overview.referrals.map((referral) => {
+    const statusLabel = `${referralStatusLabels[referral.status]}${
+      referral.rejectionReason
+        ? ` · ${referralRejectionReasonLabels[referral.rejectionReason]}`
+        : ""
+    }`;
+    const badge = <AdminStatusBadge tone={referralTone(referral.status)} label={statusLabel} dot />;
+    return {
+      id: referral.id,
+      sortValues: { createdAt: referral.createdAt.getTime() },
+      mobileTitle: <span className="font-mono">{referral.code}</span>,
+      mobileSubtitle: dateFormatter.format(referral.createdAt),
+      mobileBadge: badge,
+      cells: {
+        code: <span className="font-medium">{referral.code}</span>,
+        referrerEmail: referral.referrerEmail,
+        referredEmail: referral.referredEmail,
+        status: badge,
+        orderNumber: referral.orderNumber ?? "—",
+        createdAt: dateFormatter.format(referral.createdAt),
+      },
+    };
+  });
+
+  const cartRows: AdminDataTableRow[] = overview.abandonedCarts.map((abandoned) => {
+    const badge = (
+      <AdminStatusBadge
+        tone={abandonedTone(abandoned.status)}
+        label={abandonedStatusLabels[abandoned.status]}
+        dot
+      />
+    );
+    return {
+      id: abandoned.id,
+      sortValues: {
+        detectedAt: abandoned.detectedAt.getTime(),
+        reminderCount: abandoned.reminderCount,
+      },
+      mobileTitle: abandoned.customerEmail,
+      mobileSubtitle: dateFormatter.format(abandoned.detectedAt),
+      mobileBadge: badge,
+      cells: {
+        detectedAt: dateFormatter.format(abandoned.detectedAt),
+        customerEmail: abandoned.customerEmail,
+        cart: `${abandoned.itemCount} unidades · ${formatCopCents(abandoned.totalCents)}`,
+        status: badge,
+        outcome: abandoned.lastReminderOutcome
+          ? abandonedCartReminderOutcomeLabels[abandoned.lastReminderOutcome]
+          : "Sin intento",
+        reminderCount: abandoned.reminderCount,
+      },
+    };
+  });
+
   return (
-    <div className="space-y-10">
-      <div>
-        <h1 className="text-3xl font-bold">Fidelización y recuperación</h1>
-        <p className="mt-2 max-w-3xl text-muted-foreground">
-          Libro de puntos, referidos verificados y recuperación de carritos. Vista protegida por MFA
-          y permisos CRM; los correos permanecen enmascarados en el DTO de servidor.
-        </p>
-        <div className="mt-4 flex flex-wrap gap-4 text-sm">
-          <Link className="text-primary underline" href="/admin/crm">
-            Abrir consola CRM 360°
-          </Link>
-          <Link className="text-primary underline" href="/admin/segmentos">
-            Administrar segmentos
-          </Link>
-          <Link className="text-primary underline" href="/admin/lifecycle">
-            Administrar recorridos de ciclo de vida
-          </Link>
-          {canReadFinance ? (
-            <Link className="text-primary underline" href="/admin/analitica-rfm">
-              Ver analítica RFM/LTV
-            </Link>
-          ) : null}
-        </div>
+    <div className="space-y-8">
+      <AdminPageHeader
+        eyebrow="Retención y crecimiento"
+        title="Fidelización y recuperación"
+        description="Libro de puntos, referidos verificados y recuperación de carritos. Vista protegida por MFA y permisos CRM; los correos permanecen enmascarados en el DTO de servidor."
+        links={
+          <>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/crm">Abrir consola CRM 360°</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/segmentos">Administrar segmentos</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/lifecycle">Administrar recorridos de ciclo de vida</Link>
+            </Button>
+            {canReadFinance ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href="/admin/analitica-rfm">Ver analítica RFM/LTV</Link>
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <AdminKpiCard
+          label="Puntos vigentes"
+          value={numberFormatter.format(BigInt(overview.totals.points))}
+          tone="primary"
+        />
+        <AdminKpiCard
+          label="Cuentas con saldo"
+          value={numberFormatter.format(overview.totals.customers)}
+          tone="info"
+        />
+        <AdminKpiCard
+          label="Referidos con recompensa vigente"
+          value={numberFormatter.format(overview.totals.referrals)}
+          tone="success"
+        />
       </div>
-      <dl className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-border bg-card p-5">
-          <dt className="text-sm text-muted-foreground">Puntos vigentes</dt>
-          <dd className="mt-2 text-2xl font-bold">
-            {numberFormatter.format(BigInt(overview.totals.points))}
-          </dd>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-5">
-          <dt className="text-sm text-muted-foreground">Cuentas con saldo</dt>
-          <dd className="mt-2 text-2xl font-bold">
-            {numberFormatter.format(overview.totals.customers)}
-          </dd>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-5">
-          <dt className="text-sm text-muted-foreground">Referidos con recompensa vigente</dt>
-          <dd className="mt-2 text-2xl font-bold">
-            {numberFormatter.format(overview.totals.referrals)}
-          </dd>
-        </div>
-      </dl>
-      <nav aria-label="Filtrar secciones de fidelización" className="flex flex-wrap gap-2">
-        {sectionTabs.map(([tabKey, label]) => {
-          const active = seccion === tabKey;
-          return (
-            <Link
-              key={tabKey}
-              href={growthHref(tabKey, 1)}
-              aria-current={active ? "page" : undefined}
-              className={
-                active
-                  ? "inline-flex min-h-11 items-center rounded-md border border-primary bg-primary px-4 text-sm font-medium text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
-                  : "inline-flex min-h-11 items-center rounded-md border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
-              }
-            >
-              {label}
-            </Link>
-          );
-        })}
-      </nav>
+
+      <AdminLinkTabs ariaLabel="Filtrar secciones de fidelización" items={sectionTabItems} />
+
       {showLoyalty ? (
-        <section aria-labelledby="admin-ledger" className="space-y-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="admin-ledger" className="text-2xl font-semibold">
-              Movimientos recientes ({numberFormatter.format(overview.totals.loyaltyTxns)})
-            </h2>
-            {overview.totals.loyaltyTxns > 0 ? (
-              <p className="text-sm text-muted-foreground">
-                Mostrando {numberFormatter.format(overview.ledger.length)} de{" "}
-                {numberFormatter.format(overview.totals.loyaltyTxns)}
-              </p>
-            ) : null}
-          </div>
+        <AdminCard
+          headingId="admin-ledger"
+          title={`Movimientos recientes (${numberFormatter.format(overview.totals.loyaltyTxns)})`}
+          description={
+            overview.totals.loyaltyTxns > 0
+              ? `Mostrando ${numberFormatter.format(overview.ledger.length)} de ${numberFormatter.format(overview.totals.loyaltyTxns)}`
+              : undefined
+          }
+        >
           {overview.ledger.length === 0 ? (
-            <EmptyState>
-              {overview.totals.loyaltyTxns > 0
-                ? `No hay más movimientos de lealtad en la página ${pagination.page} (${numberFormatter.format(overview.totals.loyaltyTxns)} en total).`
-                : "No hay movimientos de lealtad registrados todavía."}
-            </EmptyState>
+            <AdminEmptyState
+              description={
+                overview.totals.loyaltyTxns > 0
+                  ? `No hay más movimientos de lealtad en la página ${pagination.page} (${numberFormatter.format(overview.totals.loyaltyTxns)} en total).`
+                  : "No hay movimientos de lealtad registrados todavía."
+              }
+            />
           ) : (
-            <div
-              role="region"
-              aria-label="Tabla de movimientos recientes de lealtad"
-              tabIndex={0}
-              className="overflow-x-auto rounded-xl border border-border bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            >
-              <table className="w-full min-w-[58rem] text-left text-sm">
-                <caption className="sr-only">Últimos movimientos del libro de lealtad</caption>
-                <thead className="border-b border-border">
-                  <tr>
-                    <th scope="col" className="p-3">
-                      Fecha
-                    </th>
-                    <th scope="col" className="p-3">
-                      Cliente
-                    </th>
-                    <th scope="col" className="p-3">
-                      Pedido
-                    </th>
-                    <th scope="col" className="p-3">
-                      Movimiento
-                    </th>
-                    <th scope="col" className="p-3 text-right">
-                      Puntos
-                    </th>
-                    <th scope="col" className="p-3 text-right">
-                      Saldo
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {overview.ledger.map((entry) => (
-                    <tr key={entry.id} className="border-b border-border last:border-0">
-                      <td className="p-3">{dateFormatter.format(entry.createdAt)}</td>
-                      <td className="p-3">{entry.customerEmail}</td>
-                      <td className="p-3">{entry.orderNumber}</td>
-                      <td className="p-3">{loyaltyTxnTypeLabels[entry.type]}</td>
-                      <td className="p-3 text-right">
-                        {entry.points > 0 ? "+" : ""}
-                        {entry.points}
-                      </td>
-                      <td className="p-3 text-right">{entry.balanceAfter}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <AdminDataTable
+              caption="Últimos movimientos del libro de lealtad"
+              ariaLabel="Tabla de movimientos recientes de lealtad"
+              columns={loyaltyColumns}
+              rows={loyaltyRows}
+              minWidthClass="min-w-[58rem]"
+            />
           )}
-        </section>
+        </AdminCard>
       ) : null}
+
       {showReferrals ? (
-        <section aria-labelledby="admin-referrals" className="space-y-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="admin-referrals" className="text-2xl font-semibold">
-              Referidos verificables ({numberFormatter.format(overview.totals.totalReferrals)})
-            </h2>
-            {overview.totals.totalReferrals > 0 ? (
-              <p className="text-sm text-muted-foreground">
-                Mostrando {numberFormatter.format(overview.referrals.length)} de{" "}
-                {numberFormatter.format(overview.totals.totalReferrals)}
-              </p>
-            ) : null}
-          </div>
+        <AdminCard
+          headingId="admin-referrals"
+          title={`Referidos verificables (${numberFormatter.format(overview.totals.totalReferrals)})`}
+          description={
+            overview.totals.totalReferrals > 0
+              ? `Mostrando ${numberFormatter.format(overview.referrals.length)} de ${numberFormatter.format(overview.totals.totalReferrals)}`
+              : undefined
+          }
+        >
           {overview.referrals.length === 0 ? (
-            <EmptyState>
-              {overview.totals.totalReferrals > 0
-                ? `No hay más referidos en la página ${pagination.page} (${numberFormatter.format(overview.totals.totalReferrals)} en total).`
-                : "No hay atribuciones de referidos registradas."}
-            </EmptyState>
+            <AdminEmptyState
+              description={
+                overview.totals.totalReferrals > 0
+                  ? `No hay más referidos en la página ${pagination.page} (${numberFormatter.format(overview.totals.totalReferrals)} en total).`
+                  : "No hay atribuciones de referidos registradas."
+              }
+            />
           ) : (
-            <div
-              role="region"
-              aria-label="Tabla de referidos verificables"
-              tabIndex={0}
-              className="overflow-x-auto rounded-xl border border-border bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            >
-              <table className="w-full min-w-[58rem] text-left text-sm">
-                <caption className="sr-only">
-                  Atribuciones y recompensas del programa de referidos
-                </caption>
-                <thead className="border-b border-border">
-                  <tr>
-                    <th scope="col" className="p-3">
-                      Código
-                    </th>
-                    <th scope="col" className="p-3">
-                      Referidor
-                    </th>
-                    <th scope="col" className="p-3">
-                      Referido
-                    </th>
-                    <th scope="col" className="p-3">
-                      Estado
-                    </th>
-                    <th scope="col" className="p-3">
-                      Pedido
-                    </th>
-                    <th scope="col" className="p-3">
-                      Atribución
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {overview.referrals.map((referral) => (
-                    <tr key={referral.id} className="border-b border-border last:border-0">
-                      <td className="p-3 font-medium">{referral.code}</td>
-                      <td className="p-3">{referral.referrerEmail}</td>
-                      <td className="p-3">{referral.referredEmail}</td>
-                      <td className="p-3">
-                        {referralStatusLabels[referral.status]}
-                        {referral.rejectionReason
-                          ? ` · ${referralRejectionReasonLabels[referral.rejectionReason]}`
-                          : ""}
-                      </td>
-                      <td className="p-3">{referral.orderNumber ?? "—"}</td>
-                      <td className="p-3">{dateFormatter.format(referral.createdAt)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <AdminDataTable
+              caption="Atribuciones y recompensas del programa de referidos"
+              ariaLabel="Tabla de referidos verificables"
+              columns={referralColumns}
+              rows={referralRows}
+              minWidthClass="min-w-[58rem]"
+            />
           )}
-        </section>
+        </AdminCard>
       ) : null}
+
       {showCarts ? (
-        <section aria-labelledby="admin-abandoned" className="space-y-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="admin-abandoned" className="text-2xl font-semibold">
-              Carritos y recordatorios ({numberFormatter.format(overview.totals.abandonedCarts)})
-            </h2>
-            {overview.totals.abandonedCarts > 0 ? (
-              <p className="text-sm text-muted-foreground">
-                Mostrando {numberFormatter.format(overview.abandonedCarts.length)} de{" "}
-                {numberFormatter.format(overview.totals.abandonedCarts)}
-              </p>
-            ) : null}
-          </div>
+        <AdminCard
+          headingId="admin-abandoned"
+          title={`Carritos y recordatorios (${numberFormatter.format(overview.totals.abandonedCarts)})`}
+          description={
+            overview.totals.abandonedCarts > 0
+              ? `Mostrando ${numberFormatter.format(overview.abandonedCarts.length)} de ${numberFormatter.format(overview.totals.abandonedCarts)}`
+              : undefined
+          }
+        >
           {overview.abandonedCarts.length === 0 ? (
-            <EmptyState>
-              {overview.totals.abandonedCarts > 0
-                ? `No hay más carritos en la página ${pagination.page} (${numberFormatter.format(overview.totals.abandonedCarts)} en total).`
-                : "No hay carritos abandonados o recuperados registrados."}
-            </EmptyState>
+            <AdminEmptyState
+              description={
+                overview.totals.abandonedCarts > 0
+                  ? `No hay más carritos en la página ${pagination.page} (${numberFormatter.format(overview.totals.abandonedCarts)} en total).`
+                  : "No hay carritos abandonados o recuperados registrados."
+              }
+            />
           ) : (
-            <div
-              role="region"
-              aria-label="Tabla de carritos y recordatorios"
-              tabIndex={0}
-              className="overflow-x-auto rounded-xl border border-border bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            >
-              <table className="w-full min-w-[62rem] text-left text-sm">
-                <caption className="sr-only">Estado de carritos y recuperación por correo</caption>
-                <thead className="border-b border-border">
-                  <tr>
-                    <th scope="col" className="p-3">
-                      Detectado
-                    </th>
-                    <th scope="col" className="p-3">
-                      Cliente
-                    </th>
-                    <th scope="col" className="p-3">
-                      Carrito
-                    </th>
-                    <th scope="col" className="p-3">
-                      Estado
-                    </th>
-                    <th scope="col" className="p-3">
-                      Último resultado
-                    </th>
-                    <th scope="col" className="p-3 text-right">
-                      Recordatorios
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {overview.abandonedCarts.map((abandoned) => (
-                    <tr key={abandoned.id} className="border-b border-border last:border-0">
-                      <td className="p-3">{dateFormatter.format(abandoned.detectedAt)}</td>
-                      <td className="p-3">{abandoned.customerEmail}</td>
-                      <td className="p-3">
-                        {abandoned.itemCount} unidades · {formatCopCents(abandoned.totalCents)}
-                      </td>
-                      <td className="p-3">{abandonedStatusLabels[abandoned.status]}</td>
-                      <td className="p-3">
-                        {abandoned.lastReminderOutcome
-                          ? abandonedCartReminderOutcomeLabels[abandoned.lastReminderOutcome]
-                          : "Sin intento"}
-                      </td>
-                      <td className="p-3 text-right">{abandoned.reminderCount}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <AdminDataTable
+              caption="Estado de carritos y recuperación por correo"
+              ariaLabel="Tabla de carritos y recordatorios"
+              columns={cartColumns}
+              rows={cartRows}
+              minWidthClass="min-w-[62rem]"
+            />
           )}
-        </section>
+        </AdminCard>
       ) : null}
+
       {pagination.total > 0 ? (
         <nav
           aria-label="Paginación de fidelización"

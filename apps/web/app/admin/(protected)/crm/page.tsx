@@ -16,6 +16,17 @@ import {
   CrmMergeForm,
   CrmOrganizationForm,
 } from "@/components/admin/crm-forms";
+import {
+  AdminCard,
+  AdminDataTable,
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminKpiCard,
+  AdminPageHeader,
+  AdminStatusBadge,
+  type AdminDataTableColumn,
+  type AdminDataTableRow,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,6 +49,14 @@ const qSchema = z.string().trim().max(320).optional();
 const statusSchema = z.enum(["ACTIVE", "MERGED", "ANONYMIZED"]).optional();
 const tasksSchema = z.enum(["all", "mine"]).optional();
 const cursorSchema = z.string().uuid().optional();
+
+const contactColumns: readonly AdminDataTableColumn[] = [
+  { key: "contact", header: "Contacto", hideOnMobile: true },
+  { key: "organization", header: "Organización" },
+  { key: "verification", header: "Verificación", hideOnMobile: true },
+  { key: "activity", header: "Actividad" },
+  { key: "retention", header: "Revisión retención" },
+];
 
 function parsePositivePage(value: string | undefined, maxPage = 10_000): number {
   const trimmed = value?.trim() ?? "";
@@ -64,6 +83,19 @@ function crmHref(options: {
   }
   const qs = params.toString();
   return qs ? `/admin/crm?${qs}` : "/admin/crm";
+}
+
+function verificationTone(level: string): "success" | "info" | "warning" {
+  if (level === "FULLY_VERIFIED") return "success";
+  if (level === "EMAIL_VERIFIED" || level === "PHONE_VERIFIED") return "info";
+  return "warning";
+}
+
+function taskPriorityTone(priority: string): "destructive" | "warning" | "info" | "neutral" {
+  if (priority === "URGENT") return "destructive";
+  if (priority === "HIGH") return "warning";
+  if (priority === "NORMAL") return "info";
+  return "neutral";
 }
 
 export default async function CrmPage({ searchParams }: PageProps<"/admin/crm">) {
@@ -139,179 +171,276 @@ export default async function CrmPage({ searchParams }: PageProps<"/admin/crm">)
     (query.tasks !== undefined && query.tasks !== "all") ||
     Boolean(rawCursor) ||
     !filterValid;
-  return (
-    <div className="space-y-10">
-      <div>
-        <h1 className="text-3xl font-bold">CRM 360°</h1>
-        <p className="mt-2 max-w-3xl text-muted-foreground">
-          Identidades, compradores, organizaciones, actividades y tareas con PII enmascarada, fusión
-          humana reversible y retención Hábeas Data.
-        </p>
-        <div className="mt-4 flex flex-wrap gap-4 text-sm">
-          <Link className="text-primary underline" href="/admin/fidelizacion">
-            Ver fidelización y referidos
-          </Link>
-          <Link className="text-primary underline" href="/admin/segmentos">
-            Administrar segmentos
-          </Link>
-          <Link className="text-primary underline" href="/admin/lifecycle">
-            Administrar recorridos de ciclo de vida
-          </Link>
-          {canReadFinance ? (
-            <Link className="text-primary underline" href="/admin/analitica-rfm">
-              Ver analítica RFM/LTV
+
+  const reversibleMerges = merged.filter((candidate) => candidate.reversible);
+
+  const contactRows: AdminDataTableRow[] = contacts.items.map((contact) => {
+    const fullName = `${contact.givenName} ${contact.familyName}`.trim();
+    const verificationLabel = crmVerificationLevelLabels[contact.verificationLevel];
+    return {
+      id: contact.id,
+      mobileTitle: (
+        <Link
+          href={`/admin/crm/${contact.id}`}
+          className="text-primary underline underline-offset-4"
+        >
+          {fullName}
+        </Link>
+      ),
+      mobileSubtitle: (
+        <span className="break-all">
+          {contact.email} · {contact.phoneE164}
+        </span>
+      ),
+      mobileBadge: (
+        <AdminStatusBadge
+          tone={verificationTone(contact.verificationLevel)}
+          label={verificationLabel}
+          dot
+        />
+      ),
+      cells: {
+        contact: (
+          <div className="min-w-0 space-y-1">
+            <Link
+              href={`/admin/crm/${contact.id}`}
+              className="font-semibold text-primary underline underline-offset-4"
+            >
+              {fullName}
             </Link>
-          ) : null}
-        </div>
-      </div>
+            <p className="font-mono text-xs break-all text-muted-foreground">
+              {contact.email} · {contact.phoneE164}
+            </p>
+          </div>
+        ),
+        organization: contact.organization?.legalName ?? "Sin organización",
+        verification: (
+          <AdminStatusBadge
+            tone={verificationTone(contact.verificationLevel)}
+            label={verificationLabel}
+            dot
+          />
+        ),
+        activity: (
+          <span className="text-xs text-muted-foreground">
+            {contact.counts.activities} actividades · {contact.counts.tasks} tareas
+          </span>
+        ),
+        retention: (
+          <span className="text-xs text-muted-foreground">
+            {dateFormatter.format(contact.retentionReviewAt)}
+          </span>
+        ),
+      },
+    };
+  });
+
+  return (
+    <div className="space-y-8">
+      <AdminPageHeader
+        eyebrow="Relación con clientes"
+        title="CRM 360°"
+        description="Identidades, compradores, organizaciones, actividades y tareas con PII enmascarada, fusión humana reversible y retención Hábeas Data."
+        links={
+          <>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/fidelizacion">Ver fidelización y referidos</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/segmentos">Administrar segmentos</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/lifecycle">Administrar recorridos de ciclo de vida</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/newsletter">Newsletter</Link>
+            </Button>
+            {canReadFinance ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href="/admin/analitica-rfm">Ver analítica RFM/LTV</Link>
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+
+      <section
+        aria-label="Resumen operativo CRM"
+        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        <AdminKpiCard
+          label="Contactos en vista"
+          value={numberFormatter.format(contacts.items.length)}
+          tone="primary"
+          hint={contacts.nextCursor ? "Hay más páginas disponibles" : "Lote actual completo"}
+        />
+        <AdminKpiCard
+          label="Tareas abiertas"
+          value={numberFormatter.format(tasksResult.total)}
+          tone={tasksResult.total > 0 ? "warning" : "success"}
+          hint={query.tasks === "mine" ? "Asignadas a ti" : "Toda la cola abierta"}
+        />
+        <AdminKpiCard
+          label="Organizaciones"
+          value={numberFormatter.format(organizations.length)}
+          tone="info"
+          hint="Cuentas jurídicas activas"
+        />
+        <AdminKpiCard
+          label="Duplicados pendientes"
+          value={canMerge ? numberFormatter.format(pending.length) : "Solo Anillo 1"}
+          tone={canMerge && pending.length > 0 ? "warning" : "neutral"}
+          hint={
+            canMerge
+              ? `${reversibleMerges.length} fusiones reversibles`
+              : "Requiere permiso de fusión"
+          }
+        />
+      </section>
+
       {canWrite || canMerge ? (
         <CmsStepUp session={session} />
       ) : (
-        <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
-          Vista de solo lectura para tu rol actual.
-        </p>
+        <AdminCard padding="compact">
+          <p className="text-sm text-muted-foreground">Vista de solo lectura para tu rol actual.</p>
+        </AdminCard>
       )}
-      <section aria-labelledby="crm-search" className="space-y-4">
-        <h2 id="crm-search" className="text-2xl font-semibold">
-          Contactos
-        </h2>
-        <form
-          key={`${query.q ?? ""}|${query.status ?? "ACTIVE"}|${query.tasks ?? "all"}`}
-          className="flex flex-wrap items-end gap-3"
-          action="/admin/crm"
-        >
-          <div className="w-full space-y-2 sm:w-auto sm:min-w-64">
-            <Label htmlFor="crm-q">Buscar</Label>
-            <Input
-              id="crm-q"
-              name="q"
-              defaultValue={query.q ?? ""}
-              maxLength={320}
-              placeholder="Nombre, organización, correo, teléfono o documento"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="crm-status">Estado</Label>
-            <Select
-              id="crm-status"
-              name="status"
-              fullWidth={false}
-              defaultValue={query.status ?? "ACTIVE"}
-            >
-              <option value="ACTIVE">Activos</option>
-              <option value="MERGED">Fusionados</option>
-              <option value="ANONYMIZED">Anonimizados</option>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="crm-tasks">Cola de tareas</Label>
-            <Select
-              id="crm-tasks"
-              name="tasks"
-              fullWidth={false}
-              defaultValue={query.tasks ?? "all"}
-            >
-              <option value="all">Todas las abiertas</option>
-              <option value="mine">Asignadas a mí</option>
-            </Select>
-          </div>
-          <Button type="submit" variant="outline">
-            Filtrar
-          </Button>
-          {hasActiveFilters ? (
-            <Link
-              href="/admin/crm"
-              className="inline-flex min-h-11 items-center px-2 text-sm text-primary underline"
-            >
-              Limpiar filtros
-            </Link>
-          ) : null}
-        </form>
-        {!filterValid ? (
-          <p role="alert" className="text-sm text-destructive">
-            Los filtros o el cursor no son válidos.
-          </p>
-        ) : null}
-        {filterValid && contacts.items.length === 0 ? (
-          <p className="rounded-xl border border-border bg-card p-5 text-muted-foreground">
-            No hay contactos para estos filtros.
-          </p>
-        ) : null}
-        <div className="grid gap-4 lg:grid-cols-2">
-          {contacts.items.map((contact) => (
-            <article key={contact.id} className="rounded-xl border border-border bg-card p-5">
-              <h3 className="text-lg font-semibold">
-                <Link className="underline" href={`/admin/crm/${contact.id}`}>
-                  {contact.givenName} {contact.familyName}
-                </Link>
-              </h3>
-              <p className="mt-1 text-sm break-all text-muted-foreground">
-                {contact.email} · {contact.phoneE164}
-              </p>
-              <p className="mt-2 text-sm">
-                {contact.organization?.legalName ?? "Sin organización"} ·{" "}
-                {crmVerificationLevelLabels[contact.verificationLevel]}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {contact.counts.activities} actividades · {contact.counts.tasks} tareas · retención{" "}
-                {dateFormatter.format(contact.retentionReviewAt)}
-              </p>
-            </article>
-          ))}
-        </div>
-        {rawCursor || contacts.nextCursor ? (
-          <nav
-            aria-label="Paginación de contactos CRM"
-            className="flex flex-wrap items-center gap-4"
+
+      <AdminCard headingId="crm-search" title="Contactos">
+        <div className="space-y-4">
+          <AdminFilterBar
+            action="/admin/crm"
+            formKey={`${query.q ?? ""}|${query.status ?? "ACTIVE"}|${query.tasks ?? "all"}`}
+            clearHref={hasActiveFilters ? "/admin/crm" : undefined}
           >
-            {rawCursor ? (
-              <Link className="text-sm text-primary underline" href={firstPageHref}>
-                Primera página
-              </Link>
-            ) : null}
-            {contacts.nextCursor ? (
-              <Link
-                className="text-sm text-primary underline"
-                href={crmHref({
-                  ...(query.q ? { q: query.q } : {}),
-                  ...(query.status ? { status: query.status } : {}),
-                  ...(query.tasks ? { tasks: query.tasks } : {}),
-                  cursor: contacts.nextCursor,
-                  tareasPagina: tasksResult.page,
-                })}
+            <div className="w-full space-y-2 sm:w-auto sm:min-w-64 sm:flex-1">
+              <Label htmlFor="crm-q">Buscar</Label>
+              <Input
+                id="crm-q"
+                name="q"
+                defaultValue={query.q ?? ""}
+                maxLength={320}
+                placeholder="Nombre, organización, correo, teléfono o documento"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="crm-status">Estado</Label>
+              <Select
+                id="crm-status"
+                name="status"
+                fullWidth={false}
+                defaultValue={query.status ?? "ACTIVE"}
               >
-                Página siguiente
-              </Link>
-            ) : null}
-          </nav>
-        ) : null}
-      </section>
-      <section aria-labelledby="crm-task-queue" className="space-y-4">
-        <h2 id="crm-task-queue" className="text-2xl font-semibold">
-          Cola operativa de tareas ({numberFormatter.format(tasksResult.total)})
-        </h2>
+                <option value="ACTIVE">Activos</option>
+                <option value="MERGED">Fusionados</option>
+                <option value="ANONYMIZED">Anonimizados</option>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="crm-tasks">Cola de tareas</Label>
+              <Select
+                id="crm-tasks"
+                name="tasks"
+                fullWidth={false}
+                defaultValue={query.tasks ?? "all"}
+              >
+                <option value="all">Todas las abiertas</option>
+                <option value="mine">Asignadas a mí</option>
+              </Select>
+            </div>
+            <Button type="submit" variant="outline">
+              Filtrar
+            </Button>
+          </AdminFilterBar>
+
+          {!filterValid ? (
+            <p role="alert" className="text-sm text-destructive">
+              Los filtros o el cursor no son válidos.
+            </p>
+          ) : null}
+
+          {filterValid && contacts.items.length === 0 ? (
+            <AdminEmptyState
+              title="Sin contactos"
+              description="No hay contactos para estos filtros."
+            />
+          ) : filterValid ? (
+            <AdminDataTable
+              caption="Listado de contactos CRM con PII enmascarada"
+              ariaLabel="Tabla de contactos CRM"
+              columns={contactColumns}
+              rows={contactRows}
+            />
+          ) : null}
+
+          {rawCursor || contacts.nextCursor ? (
+            <nav
+              aria-label="Paginación de contactos CRM"
+              className="flex flex-wrap items-center gap-3"
+            >
+              {rawCursor ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={firstPageHref}>Primera página</Link>
+                </Button>
+              ) : null}
+              {contacts.nextCursor ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link
+                    href={crmHref({
+                      ...(query.q ? { q: query.q } : {}),
+                      ...(query.status ? { status: query.status } : {}),
+                      ...(query.tasks ? { tasks: query.tasks } : {}),
+                      cursor: contacts.nextCursor,
+                      tareasPagina: tasksResult.page,
+                    })}
+                  >
+                    Página siguiente
+                  </Link>
+                </Button>
+              ) : null}
+            </nav>
+          ) : null}
+        </div>
+      </AdminCard>
+
+      <AdminCard
+        headingId="crm-task-queue"
+        title={`Cola operativa de tareas (${numberFormatter.format(tasksResult.total)})`}
+      >
         {tasksResult.items.length === 0 ? (
-          <p className="rounded-xl border border-border bg-card p-5 text-muted-foreground">
-            No hay tareas pendientes o en curso para este filtro.
-          </p>
+          <AdminEmptyState
+            title="Cola de tareas al día"
+            description="No hay tareas pendientes o en curso para este filtro."
+          />
         ) : (
-          <>
+          <div className="space-y-4">
             <div className="grid gap-3 lg:grid-cols-2">
               {tasksResult.items.map((task) => (
                 <article key={task.id} className="rounded-xl border border-border bg-card p-4">
-                  <h3 className="font-semibold">
-                    <Link className="underline" href={`/admin/crm/${task.contactId}`}>
-                      {task.title}
-                    </Link>
-                  </h3>
-                  <p className="mt-1 text-sm">
-                    {crmTaskStatusLabels[task.status]} · Prioridad{" "}
-                    {crmTaskPriorityLabels[task.priority]}
-                    {task.isOverdue ? (
-                      <span className="ml-2 font-semibold text-destructive">· Vencida</span>
-                    ) : null}
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <h3 className="font-semibold">
+                      <Link
+                        className="text-primary underline underline-offset-4"
+                        href={`/admin/crm/${task.contactId}`}
+                      >
+                        {task.title}
+                      </Link>
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <AdminStatusBadge
+                        status={task.status}
+                        label={crmTaskStatusLabels[task.status]}
+                      />
+                      <AdminStatusBadge
+                        tone={taskPriorityTone(task.priority)}
+                        label={`Prioridad ${crmTaskPriorityLabels[task.priority]}`}
+                      />
+                      {task.isOverdue ? (
+                        <AdminStatusBadge tone="destructive" label="Vencida" dot />
+                      ) : null}
+                    </div>
+                  </div>
+                  <p className="mt-2 text-xs text-muted-foreground">
                     Contacto: {task.contact.givenName} {task.contact.familyName} · Vence{" "}
                     {dateFormatter.format(task.dueAt)} ·{" "}
                     {task.assignedTo?.displayName ?? "Sin asignar"}
@@ -361,112 +490,128 @@ export default async function CrmPage({ searchParams }: PageProps<"/admin/crm">)
                 ) : null}
               </div>
             </nav>
-          </>
-        )}
-      </section>
-      {canWrite ? (
-        <section aria-labelledby="crm-create" className="space-y-4">
-          <h2 id="crm-create" className="text-2xl font-semibold">
-            Gestión comercial
-          </h2>
-          <details className="rounded-xl border border-border bg-card p-5">
-            <summary className="cursor-pointer font-semibold">Crear contacto</summary>
-            <div className="mt-4">
-              <CrmContactForm organizations={organizations} />
-            </div>
-          </details>
-          <details className="rounded-xl border border-border bg-card p-5">
-            <summary className="cursor-pointer font-semibold">Organizaciones</summary>
-            <div className="mt-4">
-              <CrmOrganizationForm organizations={organizations} />
-            </div>
-          </details>
-        </section>
-      ) : null}
-      {canMerge ? (
-        <section aria-labelledby="crm-duplicates" className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 id="crm-duplicates" className="text-2xl font-semibold">
-                Duplicados e identidad
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                La fusión y la reversa exigen Anillo 1 y MFA reciente.
-              </p>
-            </div>
-            {canWrite ? <CrmDetectDuplicatesForm /> : null}
           </div>
-          {pending.length === 0 ? (
-            <p className="rounded-xl border border-border bg-card p-5 text-muted-foreground">
-              No hay candidatas de duplicado pendientes.
-            </p>
-          ) : null}
-          {pending.map((candidate) => (
-            <article
-              key={candidate.id}
-              className="space-y-4 rounded-xl border border-border bg-card p-5"
-            >
-              <h3 className="font-semibold">
-                Coincidencia {candidate.matchScore / 100}% ·{" "}
-                {formatCrmMatchReasons(candidate.matchReasons)}
-              </h3>
-              <div className="grid gap-3 text-sm sm:grid-cols-2">
-                <p>
-                  <Link className="underline" href={`/admin/crm/${candidate.sourceContact.id}`}>
-                    Origen: {candidate.sourceContact.givenName} {candidate.sourceContact.familyName}
-                  </Link>
-                  <br />
-                  {candidate.sourceContact.email} · {candidate.sourceContact.phoneE164}
-                </p>
-                <p>
-                  <Link className="underline" href={`/admin/crm/${candidate.targetContact.id}`}>
-                    Destino: {candidate.targetContact.givenName}{" "}
-                    {candidate.targetContact.familyName}
-                  </Link>
-                  <br />
-                  {candidate.targetContact.email} · {candidate.targetContact.phoneE164}
-                </p>
+        )}
+      </AdminCard>
+
+      {canWrite ? (
+        <AdminCard headingId="crm-create" title="Gestión comercial">
+          <div className="space-y-4">
+            <details className="rounded-xl border border-border bg-secondary/35 p-4">
+              <summary className="cursor-pointer font-semibold">Crear contacto</summary>
+              <div className="mt-4">
+                <CrmContactForm organizations={organizations} />
               </div>
-              {canMerge ? (
-                <CrmMergeForm
-                  candidateId={candidate.id}
-                  version={candidate.version}
-                  sourceVersion={candidate.sourceContact.version}
-                  targetVersion={candidate.targetContact.version}
-                  status="PENDING"
-                />
-              ) : null}
-            </article>
-          ))}
-          {merged.some((candidate) => candidate.reversible) ? (
-            <h3 className="pt-4 text-xl font-semibold">Fusiones reversibles</h3>
-          ) : null}
-          {merged
-            .filter((candidate) => candidate.reversible)
-            .map((candidate) => (
-              <article
-                key={candidate.id}
-                className="space-y-3 rounded-xl border border-border bg-card p-5"
-              >
-                <p className="text-sm">
-                  <Link className="underline" href={`/admin/crm/${candidate.targetContact.id}`}>
-                    {candidate.targetContact.givenName} {candidate.targetContact.familyName}
-                  </Link>{" "}
-                  conserva el linaje de {candidate.sourceContact.givenName}{" "}
-                  {candidate.sourceContact.familyName} · {candidate.resolutionNote}
-                </p>
-                {canMerge ? (
-                  <CrmMergeForm
-                    candidateId={candidate.id}
-                    version={candidate.version}
-                    sourceVersion={candidate.sourceContact.version}
-                    targetVersion={candidate.targetContact.version}
-                    status="MERGED"
-                  />
-                ) : null}
-              </article>
-            ))}
-        </section>
+            </details>
+            <details className="rounded-xl border border-border bg-secondary/35 p-4">
+              <summary className="cursor-pointer font-semibold">Organizaciones</summary>
+              <div className="mt-4">
+                <CrmOrganizationForm organizations={organizations} />
+              </div>
+            </details>
+          </div>
+        </AdminCard>
+      ) : null}
+
+      {canMerge ? (
+        <AdminCard
+          headingId="crm-duplicates"
+          title="Duplicados e identidad"
+          description="La fusión y la reversa exigen Anillo 1 y MFA reciente."
+          actions={canWrite ? <CrmDetectDuplicatesForm /> : undefined}
+        >
+          <div className="space-y-4">
+            {pending.length === 0 ? (
+              <AdminEmptyState
+                title="Sin duplicados pendientes"
+                description="No hay candidatas de duplicado pendientes."
+              />
+            ) : (
+              pending.map((candidate) => (
+                <article
+                  key={candidate.id}
+                  className="space-y-4 rounded-xl border border-border bg-card p-5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-semibold">
+                      Coincidencia {candidate.matchScore / 100}% ·{" "}
+                      {formatCrmMatchReasons(candidate.matchReasons)}
+                    </h3>
+                    <AdminStatusBadge status="PENDING" label="Pendiente de revisión" dot />
+                  </div>
+                  <div className="grid gap-3 text-sm sm:grid-cols-2">
+                    <p>
+                      <Link
+                        className="font-medium text-primary underline underline-offset-4"
+                        href={`/admin/crm/${candidate.sourceContact.id}`}
+                      >
+                        Origen: {candidate.sourceContact.givenName}{" "}
+                        {candidate.sourceContact.familyName}
+                      </Link>
+                      <br />
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {candidate.sourceContact.email} · {candidate.sourceContact.phoneE164}
+                      </span>
+                    </p>
+                    <p>
+                      <Link
+                        className="font-medium text-primary underline underline-offset-4"
+                        href={`/admin/crm/${candidate.targetContact.id}`}
+                      >
+                        Destino: {candidate.targetContact.givenName}{" "}
+                        {candidate.targetContact.familyName}
+                      </Link>
+                      <br />
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {candidate.targetContact.email} · {candidate.targetContact.phoneE164}
+                      </span>
+                    </p>
+                  </div>
+                  {canMerge ? (
+                    <CrmMergeForm
+                      candidateId={candidate.id}
+                      version={candidate.version}
+                      sourceVersion={candidate.sourceContact.version}
+                      targetVersion={candidate.targetContact.version}
+                      status="PENDING"
+                    />
+                  ) : null}
+                </article>
+              ))
+            )}
+            {reversibleMerges.length > 0 ? (
+              <div className="space-y-3 pt-2">
+                <h3 className="text-xl font-semibold">Fusiones reversibles</h3>
+                {reversibleMerges.map((candidate) => (
+                  <article
+                    key={candidate.id}
+                    className="space-y-3 rounded-xl border border-border bg-card p-5"
+                  >
+                    <p className="text-sm">
+                      <Link
+                        className="font-medium text-primary underline underline-offset-4"
+                        href={`/admin/crm/${candidate.targetContact.id}`}
+                      >
+                        {candidate.targetContact.givenName} {candidate.targetContact.familyName}
+                      </Link>{" "}
+                      conserva el linaje de {candidate.sourceContact.givenName}{" "}
+                      {candidate.sourceContact.familyName} · {candidate.resolutionNote}
+                    </p>
+                    {canMerge ? (
+                      <CrmMergeForm
+                        candidateId={candidate.id}
+                        version={candidate.version}
+                        sourceVersion={candidate.sourceContact.version}
+                        targetVersion={candidate.targetContact.version}
+                        status="MERGED"
+                      />
+                    ) : null}
+                  </article>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        </AdminCard>
       ) : null}
     </div>
   );

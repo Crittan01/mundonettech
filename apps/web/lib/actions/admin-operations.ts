@@ -70,7 +70,10 @@ async function financialAudit(formData: FormData, allowedFields: readonly string
 
 function failure(error: unknown, values: Record<string, string>): ActionState {
   if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {
-    return actionError("Confirma tu autenticador antes de gestionar el reembolso.", values);
+    return {
+      ...actionError("Confirma tu autenticador antes de gestionar el reembolso.", values),
+      mfaStale: true,
+    };
   }
   if (error instanceof AdminAuthorizationError) {
     return actionError("Tu sesión no está autorizada para esta operación financiera.", values);
@@ -120,7 +123,10 @@ export async function markNotificationReadAction(
     return actionSuccess("Notificación marcada como leída solo para tu usuario.");
   } catch (error) {
     if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {
-      return actionError("Confirma tu autenticador antes de marcar esta notificación.", values);
+      return {
+        ...actionError("Confirma tu autenticador antes de marcar esta notificación.", values),
+        mfaStale: true,
+      };
     }
     if (error instanceof AdminAuthorizationError) {
       return actionError("Tu sesión no está autorizada para marcar esta notificación.", values);

@@ -1,6 +1,5 @@
 import { formatCopCents, hasAdminPermission } from "@mundonettech/core";
 import { CatalogService } from "@mundonettech/db";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import {
@@ -13,12 +12,28 @@ import {
 } from "@/components/admin/catalog-forms";
 import { CmsStepUp } from "@/components/admin/cms-step-up";
 import { ProductMediaAdmin } from "@/components/admin/product-media-admin";
+import {
+  AdminCard,
+  AdminDataTable,
+  AdminEmptyState,
+  AdminKpiCard,
+  AdminLinkTabs,
+  AdminPageHeader,
+  AdminStatusBadge,
+  AdminTabs,
+  CompactStockEditor,
+  StorefrontVisibilityChip,
+  resolveProductStorefrontVisibility,
+  type AdminTabItem,
+} from "@/components/admin/ui";
 import { productStatusLabels, variantStatusLabels } from "@/lib/admin-presenters";
-import { getPublicMediaOrigin } from "@/lib/env";
 import { getDatabase } from "@/lib/db";
+import { getPublicMediaOrigin } from "@/lib/env";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 
 export const metadata = { title: "Editar producto" };
+
+const numberFormatter = new Intl.NumberFormat("es-CO");
 
 const fitLabels = {
   EXACT: "Compatibilidad directa",
@@ -56,28 +71,105 @@ export default async function AdminCatalogProductPage({
     product.taxGroup.code;
   const justCreated = query.created === "1";
 
+  const activeVariantCount = product.variants.filter((v) => v.status === "ACTIVE").length;
+  const totalAvailableStock = product.variants
+    .filter((v) => v.status === "ACTIVE")
+    .reduce((sum, variant) => {
+      const variantAvailable = variant.stockLevels.reduce(
+        (levelSum, level) =>
+          levelSum + Math.max(0, level.onHand - level.committed - level.safetyStock),
+        0,
+      );
+      return sum + variantAvailable;
+    }, 0);
+  const totalOnHandStock = product.variants.reduce(
+    (sum, variant) =>
+      sum + variant.stockLevels.reduce((levelSum, level) => levelSum + level.onHand, 0),
+    0,
+  );
+  const totalCommittedStock = product.variants.reduce(
+    (sum, variant) =>
+      sum + variant.stockLevels.reduce((levelSum, level) => levelSum + level.committed, 0),
+    0,
+  );
+  const activeMedia = product.media.filter((item) => item.deletedAt === null);
+  const readyMediaCount = activeMedia.filter((item) => item.status === "READY").length;
+  const visibilityState = resolveProductStorefrontVisibility({
+    status: product.status,
+    activeVariantCount,
+    availableStock: totalAvailableStock,
+  });
+
   return (
-    <div className="space-y-8">
-      <div>
-        <div className="flex flex-wrap items-center gap-4 text-sm">
-          <Link href="/admin/catalogo" className="text-primary hover:underline">
-            Volver al catálogo
-          </Link>
-          {product.status === "ACTIVE" ? (
-            <Link href={`/producto/${product.slug}`} className="text-primary hover:underline">
-              Ver ficha pública
-            </Link>
-          ) : null}
-        </div>
-        <h1 className="mt-3 text-3xl font-bold">{product.name}</h1>
-        <p className="mt-2 text-muted-foreground">
-          {product.brand.name} · {product.category.name} · {taxGroupLabel}
-        </p>
+    <div className="space-y-6">
+      <AdminPageHeader
+        eyebrow="Ficha de producto"
+        title={product.name}
+        backHref="/admin/catalogo"
+        backLabel="Volver al catálogo"
+        badge={
+          <>
+            <AdminStatusBadge
+              status={product.status}
+              label={labelFor(productStatusLabels, product.status)}
+              dot
+            />
+            <StorefrontVisibilityChip
+              state={visibilityState}
+              publicHref={`/producto/${product.slug}`}
+              publicLabel="Ver ficha pública"
+            />
+          </>
+        }
+        description={`${product.brand.name} · ${product.category.name} · ${taxGroupLabel}`}
+        meta={
+          <>
+            Slug: <span className="font-mono">{product.slug}</span>
+          </>
+        }
+      />
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <AdminKpiCard
+          label="Variantes activas"
+          value={`${activeVariantCount} / ${product.variants.length}`}
+          hint={
+            product.variants.find((v) => v.isDefault)?.sku
+              ? `Principal: ${product.variants.find((v) => v.isDefault)?.sku}`
+              : "Variantes registradas"
+          }
+          tone={activeVariantCount > 0 ? "success" : "warning"}
+        />
+        <AdminKpiCard
+          label="Stock disponible total"
+          value={numberFormatter.format(totalAvailableStock)}
+          hint={
+            product.trackSerial
+              ? "Control por serial/IMEI"
+              : `${numberFormatter.format(totalOnHandStock)} físicos · ${numberFormatter.format(totalCommittedStock)} reservados`
+          }
+          tone={totalAvailableStock > 0 ? "success" : "warning"}
+        />
+        <AdminKpiCard
+          label="Medios activos"
+          value={numberFormatter.format(activeMedia.length)}
+          hint={`${numberFormatter.format(readyMediaCount)} listos para tienda`}
+          tone={readyMediaCount > 0 ? "primary" : "neutral"}
+        />
+        <AdminKpiCard
+          label="Ficha y compatibilidad"
+          value={numberFormatter.format(
+            product.formattedAttributes.length + product.compatibility.length,
+          )}
+          hint={`${product.formattedAttributes.length} atributos · ${product.compatibility.length} equipos`}
+          tone="info"
+        />
       </div>
+
       {justCreated ? (
         <p
           role="status"
-          className="rounded-xl border border-border bg-card p-4 text-sm font-medium text-foreground"
+          className="rounded-2xl border border-success/40 bg-card p-4 text-sm font-medium text-foreground shadow-xs"
         >
           Producto creado con su variante inicial y cambio registrado en auditoría. Ahora puedes
           completar variantes adicionales, ficha técnica y compatibilidad.
@@ -86,213 +178,378 @@ export default async function AdminCatalogProductPage({
       {query.mediaArchived === "1" ? (
         <p
           role="status"
-          className="rounded-xl border border-border bg-card p-4 text-sm font-medium text-foreground"
+          className="rounded-2xl border border-border bg-card p-4 text-sm font-medium text-foreground shadow-xs"
         >
           Medio archivado. Se retiró de la ficha pública sin borrar su objeto ni su historial.
         </p>
       ) : null}
+
       {canWrite ? <CmsStepUp session={session} /> : null}
-      {canWrite && references ? (
-        <CatalogProductForm
-          references={references}
-          product={{
-            id: product.id,
-            slug: product.slug,
-            name: product.name,
-            shortDescription: product.shortDescription ?? "",
-            description: product.description ?? "",
-            brandId: product.brandId,
-            categoryId: product.categoryId,
-            taxGroupId: product.taxGroupId,
-            status: product.status,
-            authenticity: product.authenticity,
-            retractPolicy: product.retractPolicy,
-            warrantyMonths: product.warrantyMonths,
-            trackSerial: product.trackSerial,
-            hasInventoryHistory: product.hasInventoryHistory,
-            seoTitle: product.seoTitle ?? "",
-            seoDescription: product.seoDescription ?? "",
-          }}
-        />
-      ) : (
-        <section className="rounded-xl border border-border bg-card p-5">
-          <h2 className="font-semibold">Vista de solo lectura</h2>
-          <p className="mt-2 text-muted-foreground">
-            Tu rol permite consultar el catálogo, pero no modificarlo.
-          </p>
-          <p className="mt-4 text-sm">
-            Slug: <span className="font-mono">{product.slug}</span> · Estado:{" "}
-            {labelFor(productStatusLabels, product.status)}
-          </p>
-        </section>
-      )}
 
-      <section aria-labelledby="admin-variants" className="space-y-4">
-        <div>
-          <h2 id="admin-variants" className="text-2xl font-bold">
-            Variantes
-          </h2>
-          <p className="mt-2 text-muted-foreground">
-            SKU, precios, identificadores GS1 y configuración logística.
-          </p>
-        </div>
-        {product.variants.map((variant) =>
-          canWrite ? (
-            <CatalogVariantForm
-              key={variant.id}
-              productId={product.id}
-              variant={{
-                id: variant.id,
-                sku: variant.sku,
-                priceCents: variant.priceCents.toString(),
-                costCents: variant.costCents?.toString() ?? "",
-                compareAtPriceCents: variant.compareAtPriceCents?.toString() ?? "",
-                gtin: variant.gtin ?? "",
-                ean: variant.ean ?? "",
-                mpn: variant.mpn ?? "",
-                weightGrams: variant.weightGrams,
-                lengthMillimeters: variant.lengthMillimeters,
-                widthMillimeters: variant.widthMillimeters,
-                heightMillimeters: variant.heightMillimeters,
-                isDefault: variant.isDefault,
-                status: variant.status,
-              }}
-            />
-          ) : (
-            <article
-              key={variant.id}
-              className="rounded-xl border border-border bg-card p-4 text-sm"
-            >
-              <span className="font-mono">{variant.sku}</span> ·{" "}
-              {formatCopCents(variant.priceCents.toString())} ·{" "}
-              {labelFor(variantStatusLabels, variant.status)}
-            </article>
-          ),
-        )}
-        {canWrite ? (
-          <details className="rounded-xl border border-border bg-card">
-            <summary className="cursor-pointer p-4 font-semibold">Añadir otra variante</summary>
-            <div className="p-4 pt-0">
-              <CatalogVariantForm productId={product.id} />
-            </div>
-          </details>
-        ) : null}
-      </section>
-
-      <ProductMediaAdmin
-        productId={product.id}
-        productName={product.name}
-        media={product.media}
-        variants={product.variants.map((variant) => ({ id: variant.id, sku: variant.sku }))}
-        origin={getPublicMediaOrigin()}
-        canWrite={canWrite}
-      />
-
-      <section aria-labelledby="admin-attributes" className="space-y-4">
-        <div>
-          <h2 id="admin-attributes" className="text-2xl font-bold">
-            Ficha técnica
-          </h2>
-          <p className="mt-2 text-muted-foreground">
-            Especificaciones tipadas para facetas de búsqueda, ficha pública y comparador.
-          </p>
-        </div>
-        {product.formattedAttributes.length > 0 ? (
-          <div className="space-y-3">
-            {product.formattedAttributes.map((attr) =>
-              canWrite && references ? (
-                <div key={attr.id} className="space-y-2">
-                  <CatalogAttributeForm
-                    productId={product.id}
-                    attributes={references.attributes}
-                    entry={{
-                      id: attr.id,
-                      attributeId: attr.attributeId,
-                      rawValue: attr.rawValue,
-                    }}
+      <AdminTabs
+        ariaLabel="Modos de vista del producto"
+        tabs={
+          [
+            {
+              id: "editor",
+              label: "Editor completo",
+              content: (
+                <div className="space-y-6">
+                  <AdminLinkTabs
+                    ariaLabel="Secciones del producto"
+                    items={[
+                      { href: "#general", label: "General" },
+                      {
+                        href: "#variantes",
+                        label: "Variantes",
+                        badge: <AdminStatusBadge label={product.variants.length} tone="neutral" />,
+                      },
+                      {
+                        href: "#medios",
+                        label: "Medios",
+                        badge: <AdminStatusBadge label={activeMedia.length} tone="neutral" />,
+                      },
+                      {
+                        href: "#ficha-tecnica",
+                        label: "Ficha técnica",
+                        badge: (
+                          <AdminStatusBadge
+                            label={product.formattedAttributes.length}
+                            tone="neutral"
+                          />
+                        ),
+                      },
+                      {
+                        href: "#compatibilidad",
+                        label: "Compatibilidad",
+                        badge: (
+                          <AdminStatusBadge label={product.compatibility.length} tone="neutral" />
+                        ),
+                      },
+                    ]}
                   />
-                  <div className="flex justify-end">
-                    <CatalogAttributeRemoveForm
-                      productId={product.id}
-                      attributeValueId={attr.id}
-                      label={attr.name}
-                    />
-                  </div>
-                </div>
-              ) : (
-                <article
-                  key={attr.id}
-                  className="rounded-xl border border-border bg-card p-4 text-sm"
-                >
-                  <span className="font-semibold">
-                    {attr.name}
-                    {attr.unit ? ` (${attr.unit})` : ""}:
-                  </span>{" "}
-                  {attr.displayValue}
-                </article>
-              ),
-            )}
-          </div>
-        ) : (
-          <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
-            Este producto aún no tiene especificaciones técnicas registradas.
-          </p>
-        )}
-        {canWrite && references ? (
-          <CatalogAttributeForm productId={product.id} attributes={references.attributes} />
-        ) : null}
-      </section>
 
-      <section aria-labelledby="admin-compatibility" className="space-y-4">
-        <div>
-          <h2 id="admin-compatibility" className="text-2xl font-bold">
-            Compatibilidad de dispositivos
-          </h2>
-          <p className="mt-2 text-muted-foreground">
-            Equipos compatibles verificados para orientar la compra y prevenir devoluciones.
-          </p>
-        </div>
-        {product.compatibility.length > 0 ? (
-          <ul className="space-y-3">
-            {product.compatibility.map((link) => {
-              const deviceLabel = `${link.device.brand.name} ${link.device.model}${
-                link.device.generation ? ` (${link.device.generation})` : ""
-              }`;
-              return (
-                <li
-                  key={link.id}
-                  className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card p-4 text-sm"
-                >
-                  <div>
-                    <p className="font-semibold">{deviceLabel}</p>
-                    <p className="text-muted-foreground">
-                      {fitLabels[link.fit]}
-                      {link.notes ? ` · ${link.notes}` : ""}
-                    </p>
-                  </div>
-                  {canWrite ? (
-                    <CatalogCompatibilityRemoveForm
+                  <AdminCard
+                    id="general"
+                    headingId="admin-general"
+                    title={canWrite && references ? "Información general" : "Vista de solo lectura"}
+                    description={
+                      canWrite && references
+                        ? "Taxonomía, estado comercial, garantía, serialización y metadatos SEO."
+                        : "Tu rol permite consultar el catálogo, pero no modificarlo."
+                    }
+                  >
+                    {canWrite && references ? (
+                      <CatalogProductForm
+                        references={references}
+                        product={{
+                          id: product.id,
+                          slug: product.slug,
+                          name: product.name,
+                          shortDescription: product.shortDescription ?? "",
+                          description: product.description ?? "",
+                          brandId: product.brandId,
+                          categoryId: product.categoryId,
+                          taxGroupId: product.taxGroupId,
+                          status: product.status,
+                          authenticity: product.authenticity,
+                          retractPolicy: product.retractPolicy,
+                          warrantyMonths: product.warrantyMonths,
+                          trackSerial: product.trackSerial,
+                          hasInventoryHistory: product.hasInventoryHistory,
+                          seoTitle: product.seoTitle ?? "",
+                          seoDescription: product.seoDescription ?? "",
+                        }}
+                      />
+                    ) : (
+                      <p className="text-sm text-foreground">
+                        Slug: <span className="font-mono">{product.slug}</span> · Estado:{" "}
+                        {labelFor(productStatusLabels, product.status)}
+                      </p>
+                    )}
+                  </AdminCard>
+
+                  <AdminCard
+                    id="variantes"
+                    headingId="admin-variants"
+                    title="Variantes"
+                    description="SKU, precios, identificadores GS1, configuración logística y ajuste rápido de inventario."
+                  >
+                    <div className="space-y-6">
+                      {product.variants.map((variant) => {
+                        const primaryLevel = variant.stockLevels[0];
+                        const locationId =
+                          primaryLevel?.locationId ?? product.defaultStockLocation?.id ?? null;
+                        const locationName =
+                          primaryLevel?.locationName ?? product.defaultStockLocation?.name ?? null;
+
+                        return (
+                          <div key={variant.id} className="space-y-3">
+                            <CompactStockEditor
+                              productId={product.id}
+                              variantId={variant.id}
+                              sku={variant.sku}
+                              trackSerial={product.trackSerial}
+                              locationId={locationId}
+                              locationName={locationName}
+                              onHand={primaryLevel?.onHand ?? 0}
+                              committed={primaryLevel?.committed ?? 0}
+                              safetyStock={primaryLevel?.safetyStock ?? 0}
+                              canWrite={canWrite}
+                            />
+                            {canWrite ? (
+                              <CatalogVariantForm
+                                productId={product.id}
+                                variant={{
+                                  id: variant.id,
+                                  sku: variant.sku,
+                                  priceCents: variant.priceCents.toString(),
+                                  costCents: variant.costCents?.toString() ?? "",
+                                  compareAtPriceCents:
+                                    variant.compareAtPriceCents?.toString() ?? "",
+                                  gtin: variant.gtin ?? "",
+                                  ean: variant.ean ?? "",
+                                  mpn: variant.mpn ?? "",
+                                  weightGrams: variant.weightGrams,
+                                  lengthMillimeters: variant.lengthMillimeters,
+                                  widthMillimeters: variant.widthMillimeters,
+                                  heightMillimeters: variant.heightMillimeters,
+                                  isDefault: variant.isDefault,
+                                  status: variant.status,
+                                }}
+                              />
+                            ) : (
+                              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/35 p-4 text-sm">
+                                <div>
+                                  <span className="font-mono font-semibold text-foreground">
+                                    {variant.sku}
+                                  </span>{" "}
+                                  · {formatCopCents(variant.priceCents.toString())}
+                                </div>
+                                <AdminStatusBadge
+                                  status={variant.status}
+                                  label={labelFor(variantStatusLabels, variant.status)}
+                                  dot
+                                />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                      {canWrite ? (
+                        <details className="rounded-xl border border-border bg-secondary/30">
+                          <summary className="cursor-pointer p-4 text-sm font-semibold text-foreground">
+                            Añadir otra variante
+                          </summary>
+                          <div className="p-4 pt-0">
+                            <CatalogVariantForm productId={product.id} />
+                          </div>
+                        </details>
+                      ) : null}
+                    </div>
+                  </AdminCard>
+
+                  <AdminCard id="medios">
+                    <ProductMediaAdmin
                       productId={product.id}
-                      compatibilityId={link.id}
-                      label={deviceLabel}
+                      productName={product.name}
+                      media={product.media}
+                      variants={product.variants.map((variant) => ({
+                        id: variant.id,
+                        sku: variant.sku,
+                      }))}
+                      origin={getPublicMediaOrigin()}
+                      canWrite={canWrite}
                     />
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
-            No se han asociado dispositivos de compatibilidad todavía.
-          </p>
-        )}
-        {canWrite && references ? (
-          <CatalogCompatibilityForm
-            productId={product.id}
-            devices={references.compatibilityDevices}
-          />
-        ) : null}
-      </section>
+                  </AdminCard>
+
+                  <AdminCard
+                    id="ficha-tecnica"
+                    headingId="admin-attributes"
+                    title="Ficha técnica"
+                    description="Especificaciones tipadas para facetas de búsqueda, ficha pública y comparador."
+                  >
+                    <div className="space-y-4">
+                      {product.formattedAttributes.length > 0 ? (
+                        <div className="space-y-3">
+                          {product.formattedAttributes.map((attr) =>
+                            canWrite && references ? (
+                              <div key={attr.id} className="space-y-2">
+                                <CatalogAttributeForm
+                                  productId={product.id}
+                                  attributes={references.attributes}
+                                  entry={{
+                                    id: attr.id,
+                                    attributeId: attr.attributeId,
+                                    rawValue: attr.rawValue,
+                                  }}
+                                />
+                                <div className="flex justify-end">
+                                  <CatalogAttributeRemoveForm
+                                    productId={product.id}
+                                    attributeValueId={attr.id}
+                                    label={attr.name}
+                                  />
+                                </div>
+                              </div>
+                            ) : (
+                              <article
+                                key={attr.id}
+                                className="rounded-xl border border-border bg-secondary/35 p-4 text-sm"
+                              >
+                                <span className="font-semibold text-foreground">
+                                  {attr.name}
+                                  {attr.unit ? ` (${attr.unit})` : ""}:
+                                </span>{" "}
+                                <span className="text-muted-foreground">{attr.displayValue}</span>
+                              </article>
+                            ),
+                          )}
+                        </div>
+                      ) : (
+                        <AdminEmptyState
+                          title="Sin especificaciones técnicas"
+                          description="Este producto aún no tiene especificaciones técnicas registradas."
+                        />
+                      )}
+                      {canWrite && references ? (
+                        <CatalogAttributeForm
+                          productId={product.id}
+                          attributes={references.attributes}
+                        />
+                      ) : null}
+                    </div>
+                  </AdminCard>
+
+                  <AdminCard
+                    id="compatibilidad"
+                    headingId="admin-compatibility"
+                    title="Compatibilidad de dispositivos"
+                    description="Equipos compatibles verificados para orientar la compra y prevenir devoluciones."
+                  >
+                    <div className="space-y-4">
+                      {product.compatibility.length > 0 ? (
+                        <ul className="space-y-3">
+                          {product.compatibility.map((link) => {
+                            const deviceLabel = `${link.device.brand.name} ${link.device.model}${
+                              link.device.generation ? ` (${link.device.generation})` : ""
+                            }`;
+                            return (
+                              <li
+                                key={link.id}
+                                className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-secondary/35 p-4 text-sm"
+                              >
+                                <div>
+                                  <p className="font-semibold text-foreground">{deviceLabel}</p>
+                                  <p className="text-muted-foreground">
+                                    {fitLabels[link.fit]}
+                                    {link.notes ? ` · ${link.notes}` : ""}
+                                  </p>
+                                </div>
+                                {canWrite ? (
+                                  <CatalogCompatibilityRemoveForm
+                                    productId={product.id}
+                                    compatibilityId={link.id}
+                                    label={deviceLabel}
+                                  />
+                                ) : null}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : (
+                        <AdminEmptyState
+                          title="Sin compatibilidades registradas"
+                          description="No se han asociado dispositivos de compatibilidad todavía."
+                        />
+                      )}
+                      {canWrite && references ? (
+                        <CatalogCompatibilityForm
+                          productId={product.id}
+                          devices={references.compatibilityDevices}
+                        />
+                      ) : null}
+                    </div>
+                  </AdminCard>
+                </div>
+              ),
+            },
+            {
+              id: "inventario",
+              label: "Resumen de variantes",
+              badge: <AdminStatusBadge label={product.variants.length} tone="neutral" />,
+              content: (
+                <AdminDataTable
+                  ariaLabel="Resumen de precios e inventario por variante"
+                  caption="Variantes del producto con precio, estado y stock disponible"
+                  columns={[
+                    { key: "sku", header: "SKU", sortable: true, mono: true },
+                    { key: "status", header: "Estado", sortable: true },
+                    { key: "price", header: "Precio", align: "right", sortable: true, mono: true },
+                    {
+                      key: "available",
+                      header: "Disponible",
+                      align: "right",
+                      sortable: true,
+                      mono: true,
+                    },
+                    {
+                      key: "onHand",
+                      header: "Físico",
+                      align: "right",
+                      sortable: true,
+                      mono: true,
+                    },
+                  ]}
+                  rows={product.variants.map((variant) => {
+                    const available = variant.stockLevels.reduce(
+                      (sum, level) =>
+                        sum + Math.max(0, level.onHand - level.committed - level.safetyStock),
+                      0,
+                    );
+                    const onHand = variant.stockLevels.reduce(
+                      (sum, level) => sum + level.onHand,
+                      0,
+                    );
+                    const statusLabel = labelFor(variantStatusLabels, variant.status);
+                    return {
+                      id: variant.id,
+                      mobileTitle: <span className="font-mono">{variant.sku}</span>,
+                      mobileSubtitle: variant.isDefault ? "Variante principal" : undefined,
+                      mobileBadge: (
+                        <AdminStatusBadge status={variant.status} label={statusLabel} dot />
+                      ),
+                      sortValues: {
+                        sku: variant.sku,
+                        status: statusLabel,
+                        price: Number(variant.priceCents),
+                        available,
+                        onHand,
+                      },
+                      cells: {
+                        sku: (
+                          <span className="inline-flex items-center gap-2">
+                            <span>{variant.sku}</span>
+                            {variant.isDefault ? (
+                              <AdminStatusBadge label="Principal" tone="primary" />
+                            ) : null}
+                          </span>
+                        ),
+                        status: (
+                          <AdminStatusBadge status={variant.status} label={statusLabel} dot />
+                        ),
+                        price: formatCopCents(variant.priceCents.toString()),
+                        available: numberFormatter.format(available),
+                        onHand: numberFormatter.format(onHand),
+                      },
+                    };
+                  })}
+                />
+              ),
+            },
+          ] satisfies readonly AdminTabItem[]
+        }
+      />
     </div>
   );
 }

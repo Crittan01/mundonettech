@@ -73,12 +73,13 @@ type LifecycleAuditContext = Awaited<ReturnType<typeof audit>>;
 
 function failure(error: unknown, values: Record<string, string>): ActionState {
   if (error instanceof AdminAuthorizationError) {
-    return actionError(
-      error.code === "MFA_STALE"
-        ? "Confirma tu autenticador antes de ejecutar esta operación."
-        : "Tu sesión no está autorizada para administrar lifecycle.",
-      values,
-    );
+    if (error.code === "MFA_STALE") {
+      return {
+        ...actionError("Confirma tu autenticador antes de ejecutar esta operación.", values),
+        mfaStale: true,
+      };
+    }
+    return actionError("Tu sesión no está autorizada para administrar lifecycle.", values);
   }
   if (error instanceof LifecycleError) {
     const messages = {

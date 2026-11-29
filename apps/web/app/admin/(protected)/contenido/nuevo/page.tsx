@@ -1,7 +1,6 @@
-import Link from "next/link";
-
 import { CmsPageForm } from "@/components/admin/cms-forms";
 import { CmsStepUp } from "@/components/admin/cms-step-up";
+import { AdminCard, AdminPageHeader } from "@/components/admin/ui";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 
 export const metadata = { title: "Crear página editorial" };
@@ -9,18 +8,18 @@ export const metadata = { title: "Crear página editorial" };
 export default async function NewCmsPage() {
   const session = await requireAdminPage("content:write");
   return (
-    <div className="space-y-6">
-      <div>
-        <Link href="/admin/contenido" className="text-sm text-primary underline underline-offset-4">
-          Volver al contenido
-        </Link>
-        <h1 className="mt-3 text-3xl font-bold">Crear página</h1>
-        <p className="mt-2 text-muted-foreground">
-          Define metadatos y el primer bloque. Todo contenido inicia como borrador versionado.
-        </p>
-      </div>
+    <div className="space-y-8">
+      <AdminPageHeader
+        backHref="/admin/contenido"
+        backLabel="Volver al contenido"
+        eyebrow="CMS editorial"
+        title="Crear página"
+        description="Define metadatos y el primer bloque. Todo contenido inicia como borrador versionado."
+      />
       <CmsStepUp session={session} />
-      <CmsPageForm />
+      <AdminCard headingId="cms-new-page" title="Metadatos y bloque inicial">
+        <CmsPageForm />
+      </AdminCard>
     </div>
   );
 }

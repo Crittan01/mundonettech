@@ -3,7 +3,15 @@ import { AdminOrderService, bogotaDayStart, type AdminOrderPage } from "@mundone
 import Link from "next/link";
 import { z } from "zod";
 
-import { EmptyState as Empty } from "@/components/admin/empty-state";
+import {
+  AdminDataTable,
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminPageHeader,
+  AdminStatusBadge,
+  type AdminDataTableColumn,
+  type AdminDataTableRow,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -63,6 +71,16 @@ function parseBogotaDateParam(value: string): Date | null {
 function labelFor<T extends string>(map: Record<T, string>, value: string): string {
   return (map as Record<string, string | undefined>)[value] ?? value;
 }
+
+const orderColumns: readonly AdminDataTableColumn[] = [
+  { key: "orderNumber", header: "Pedido", sortable: true },
+  { key: "customer", header: "Cliente", sortable: true, hideOnMobile: true },
+  { key: "createdAt", header: "Creado", sortable: true },
+  { key: "orderStatus", header: "Comercial", sortable: true },
+  { key: "paymentStatus", header: "Pago", sortable: true },
+  { key: "fulfillmentStatus", header: "Logística", sortable: true },
+  { key: "total", header: "Total", align: "right", sortable: true, mono: true },
+];
 
 export default async function OrdersPage({ searchParams }: PageProps<"/admin/pedidos">) {
   const session = await requireAdminPage("orders:read");
@@ -218,163 +236,194 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
     rawTo ?? "",
   ].join("|");
 
+  const orderRows: AdminDataTableRow[] = page.items.map((order) => {
+    const orderStatusLabel = labelFor(orderStatusLabels, order.orderStatus);
+    const paymentStatusLabel = labelFor(paymentStatusLabels, order.paymentStatus);
+    const fulfillmentStatusLabel = labelFor(fulfillmentStatusLabels, order.fulfillmentStatus);
+    const createdTimestamp = new Date(order.createdAt).getTime();
+    const formattedCreatedAt = dateFormatter.format(new Date(order.createdAt));
+
+    return {
+      id: order.id,
+      cells: {
+        orderNumber: (
+          <div>
+            <Link
+              href={`/admin/pedidos/${order.id}`}
+              className="font-semibold text-primary underline-offset-4 hover:underline"
+            >
+              {order.orderNumber}
+            </Link>
+            <span className="block text-xs font-normal text-muted-foreground">
+              {numberFormatter.format(order.itemCount)} {order.itemCount === 1 ? "línea" : "líneas"}
+            </span>
+          </div>
+        ),
+        customer: (
+          <div>
+            <span>{order.recipientName}</span>
+            <span className="block text-xs text-muted-foreground">{order.email}</span>
+          </div>
+        ),
+        createdAt: formattedCreatedAt,
+        orderStatus: <AdminStatusBadge status={order.orderStatus} label={orderStatusLabel} dot />,
+        paymentStatus: (
+          <AdminStatusBadge status={order.paymentStatus} label={paymentStatusLabel} dot />
+        ),
+        fulfillmentStatus: (
+          <AdminStatusBadge status={order.fulfillmentStatus} label={fulfillmentStatusLabel} dot />
+        ),
+        total: <span className="font-semibold">{formatCopCents(order.totalCents)}</span>,
+      },
+      sortValues: {
+        orderNumber: order.orderNumber,
+        customer: order.recipientName,
+        createdAt: createdTimestamp,
+        orderStatus: orderStatusLabel,
+        paymentStatus: paymentStatusLabel,
+        fulfillmentStatus: fulfillmentStatusLabel,
+        total: Number(order.totalCents),
+      },
+      mobileTitle: (
+        <Link
+          href={`/admin/pedidos/${order.id}`}
+          className="text-primary underline-offset-4 hover:underline"
+        >
+          {order.orderNumber}
+        </Link>
+      ),
+      mobileSubtitle: `${order.recipientName} · ${order.email} · ${numberFormatter.format(order.itemCount)} ${order.itemCount === 1 ? "línea" : "líneas"}`,
+      mobileBadge: <AdminStatusBadge status={order.orderStatus} label={orderStatusLabel} dot />,
+    };
+  });
+
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold">Pedidos</h1>
-        <p className="mt-2 max-w-3xl text-muted-foreground">
-          Consulta operativa y financiera con PII enmascarada en el servidor, paginación por cursor
-          y acceso a la vista 360° de cada orden.
-        </p>
-      </div>
-      <form
-        key={formKey}
+      <AdminPageHeader
+        eyebrow="Operación comercial"
+        title="Pedidos"
+        description="Consulta operativa y financiera con PII enmascarada en el servidor, paginación por cursor y acceso a la vista 360° de cada orden."
+      />
+
+      <AdminFilterBar
         action="/admin/pedidos"
-        className="grid gap-4 rounded-xl border border-border bg-card p-5 sm:grid-cols-2 lg:grid-cols-3"
+        formKey={formKey}
+        clearHref={hasAnyFilter ? "/admin/pedidos" : undefined}
+        clearLabel="Limpiar"
+        summary={
+          page.items.length > 0
+            ? `Mostrando ${numberFormatter.format(page.items.length)} ${page.items.length === 1 ? "pedido" : "pedidos"} en esta página.`
+            : undefined
+        }
       >
-        <div className="space-y-2">
-          <Label htmlFor="order-query">Número de pedido</Label>
-          <Input
-            id="order-query"
-            name="q"
-            defaultValue={rawQ ?? ""}
-            minLength={3}
-            maxLength={64}
-            placeholder="Ej. MNT-2026-0001"
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="order-status">Estado comercial</Label>
-          <Select id="order-status" name="orderStatus" defaultValue={query.orderStatus ?? ""}>
-            <option value="">Todos</option>
-            <option value="PENDING">{orderStatusLabels.PENDING}</option>
-            <option value="CONFIRMED">{orderStatusLabels.CONFIRMED}</option>
-            <option value="COMPLETED">{orderStatusLabels.COMPLETED}</option>
-            <option value="CANCELLED">{orderStatusLabels.CANCELLED}</option>
-          </Select>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="payment-status">Estado de pago</Label>
-          <Select id="payment-status" name="paymentStatus" defaultValue={query.paymentStatus ?? ""}>
-            <option value="">Todos</option>
-            <option value="UNPAID">{paymentStatusLabels.UNPAID}</option>
-            <option value="PARTIALLY_PAID">{paymentStatusLabels.PARTIALLY_PAID}</option>
-            <option value="PAID">{paymentStatusLabels.PAID}</option>
-            <option value="PARTIALLY_REFUNDED">{paymentStatusLabels.PARTIALLY_REFUNDED}</option>
-            <option value="REFUNDED">{paymentStatusLabels.REFUNDED}</option>
-            <option value="FAILED">{paymentStatusLabels.FAILED}</option>
-          </Select>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="fulfillment-status">Estado logístico</Label>
-          <Select
-            id="fulfillment-status"
-            name="fulfillmentStatus"
-            defaultValue={query.fulfillmentStatus ?? ""}
-          >
-            <option value="">Todos</option>
-            <option value="UNFULFILLED">{fulfillmentStatusLabels.UNFULFILLED}</option>
-            <option value="PARTIALLY_FULFILLED">
-              {fulfillmentStatusLabels.PARTIALLY_FULFILLED}
-            </option>
-            <option value="FULFILLED">{fulfillmentStatusLabels.FULFILLED}</option>
-            <option value="CANCELLED">{fulfillmentStatusLabels.CANCELLED}</option>
-          </Select>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="order-from">Creado desde</Label>
-          <Input id="order-from" name="from" type="date" defaultValue={query.from ?? ""} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="order-to">Creado hasta (inclusive)</Label>
-          <Input id="order-to" name="to" type="date" defaultValue={query.to ?? ""} />
-        </div>
-        <div className="flex flex-wrap items-center gap-3 sm:col-span-2 lg:col-span-3">
-          <Button type="submit">Aplicar filtros</Button>
-          {hasAnyFilter ? (
-            <Link
-              href="/admin/pedidos"
-              className="rounded-md px-3 py-2 text-sm font-medium text-primary underline underline-offset-4"
+        <div className="grid w-full gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="space-y-2">
+            <Label htmlFor="order-query">Número de pedido</Label>
+            <Input
+              id="order-query"
+              name="q"
+              defaultValue={rawQ ?? ""}
+              minLength={3}
+              maxLength={64}
+              placeholder="Ej. MNT-2026-0001"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="order-status">Estado comercial</Label>
+            <Select id="order-status" name="orderStatus" defaultValue={query.orderStatus ?? ""}>
+              <option value="">Todos</option>
+              <option value="PENDING">{orderStatusLabels.PENDING}</option>
+              <option value="CONFIRMED">{orderStatusLabels.CONFIRMED}</option>
+              <option value="COMPLETED">{orderStatusLabels.COMPLETED}</option>
+              <option value="CANCELLED">{orderStatusLabels.CANCELLED}</option>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="payment-status">Estado de pago</Label>
+            <Select
+              id="payment-status"
+              name="paymentStatus"
+              defaultValue={query.paymentStatus ?? ""}
             >
-              Limpiar
-            </Link>
-          ) : null}
+              <option value="">Todos</option>
+              <option value="UNPAID">{paymentStatusLabels.UNPAID}</option>
+              <option value="PARTIALLY_PAID">{paymentStatusLabels.PARTIALLY_PAID}</option>
+              <option value="PAID">{paymentStatusLabels.PAID}</option>
+              <option value="PARTIALLY_REFUNDED">{paymentStatusLabels.PARTIALLY_REFUNDED}</option>
+              <option value="REFUNDED">{paymentStatusLabels.REFUNDED}</option>
+              <option value="FAILED">{paymentStatusLabels.FAILED}</option>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="fulfillment-status">Estado logístico</Label>
+            <Select
+              id="fulfillment-status"
+              name="fulfillmentStatus"
+              defaultValue={query.fulfillmentStatus ?? ""}
+            >
+              <option value="">Todos</option>
+              <option value="UNFULFILLED">{fulfillmentStatusLabels.UNFULFILLED}</option>
+              <option value="PARTIALLY_FULFILLED">
+                {fulfillmentStatusLabels.PARTIALLY_FULFILLED}
+              </option>
+              <option value="FULFILLED">{fulfillmentStatusLabels.FULFILLED}</option>
+              <option value="CANCELLED">{fulfillmentStatusLabels.CANCELLED}</option>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="order-from">Creado desde</Label>
+            <Input id="order-from" name="from" type="date" defaultValue={query.from ?? ""} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="order-to">Creado hasta (inclusive)</Label>
+            <Input id="order-to" name="to" type="date" defaultValue={query.to ?? ""} />
+          </div>
         </div>
-      </form>
+        <Button type="submit">Aplicar filtros</Button>
+      </AdminFilterBar>
+
       {filterError ? (
-        <p role="alert" className="rounded-xl border border-destructive bg-card p-4 text-sm">
+        <p
+          role="alert"
+          className="rounded-2xl border border-destructive bg-card p-4 text-sm text-destructive"
+        >
           {filterError}
         </p>
       ) : null}
+
       {page.items.length === 0 ? (
-        <Empty>No hay pedidos que coincidan con estos filtros.</Empty>
+        <AdminEmptyState
+          title="Sin resultados"
+          description="No hay pedidos que coincidan con estos filtros."
+          action={
+            hasAnyFilter ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href="/admin/pedidos">Limpiar filtros</Link>
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
-        <div
-          role="region"
-          aria-label="Tabla de pedidos encontrados"
-          tabIndex={0}
-          className="overflow-x-auto rounded-xl border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-        >
-          <table className="w-full min-w-[900px] text-left text-sm">
-            <caption className="sr-only">
-              Pedidos encontrados, ordenados del más reciente al más antiguo
-            </caption>
-            <thead className="bg-secondary">
-              <tr>
-                {["Pedido", "Cliente", "Creado", "Comercial", "Pago", "Logística", "Total"].map(
-                  (heading) => (
-                    <th key={heading} scope="col" className="p-3">
-                      {heading}
-                    </th>
-                  ),
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {page.items.map((order) => (
-                <tr key={order.id} className="border-t border-border">
-                  <th scope="row" className="p-3">
-                    <Link href={`/admin/pedidos/${order.id}`} className="font-semibold underline">
-                      {order.orderNumber}
-                    </Link>
-                    <span className="block text-xs font-normal text-muted-foreground">
-                      {numberFormatter.format(order.itemCount)} líneas
-                    </span>
-                  </th>
-                  <td className="p-3">
-                    {order.recipientName}
-                    <span className="block text-xs text-muted-foreground">{order.email}</span>
-                  </td>
-                  <td className="p-3">{dateFormatter.format(new Date(order.createdAt))}</td>
-                  <td className="p-3">{labelFor(orderStatusLabels, order.orderStatus)}</td>
-                  <td className="p-3">{labelFor(paymentStatusLabels, order.paymentStatus)}</td>
-                  <td className="p-3">
-                    {labelFor(fulfillmentStatusLabels, order.fulfillmentStatus)}
-                  </td>
-                  <td className="p-3 font-semibold">{formatCopCents(order.totalCents)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <AdminDataTable
+          ariaLabel="Tabla de pedidos encontrados"
+          caption="Pedidos encontrados, ordenados del más reciente al más antiguo"
+          columns={orderColumns}
+          rows={orderRows}
+          minWidthClass="min-w-[900px]"
+        />
       )}
+
       {activeCursor || page.nextCursor ? (
         <nav aria-label="Paginación de pedidos" className="flex flex-wrap items-center gap-3">
           {activeCursor ? (
-            <Link
-              href={firstPageHref}
-              className="inline-block rounded-md border border-border bg-card px-4 py-2 text-sm font-medium hover:bg-accent"
-            >
-              Primera página
-            </Link>
+            <Button asChild variant="outline" size="sm">
+              <Link href={firstPageHref}>Primera página</Link>
+            </Button>
           ) : null}
           {page.nextCursor ? (
-            <Link
-              href={`/admin/pedidos?${nextParams.toString()}`}
-              className="inline-block rounded-md border border-border bg-card px-4 py-2 text-sm font-medium hover:bg-accent"
-            >
-              Página siguiente
-            </Link>
+            <Button asChild variant="outline" size="sm">
+              <Link href={`/admin/pedidos?${nextParams.toString()}`}>Página siguiente</Link>
+            </Button>
           ) : null}
         </nav>
       ) : null}

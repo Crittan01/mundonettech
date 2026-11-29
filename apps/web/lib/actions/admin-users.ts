@@ -117,7 +117,10 @@ function authorizationMessage(error: unknown): ActionState {
     );
   }
   if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE")
-    return actionError("Confirma tu autenticador antes de aplicar este cambio.");
+    return {
+      ...actionError("Confirma tu autenticador antes de aplicar este cambio."),
+      mfaStale: true,
+    };
   if (error instanceof AdminAuthorizationError || error instanceof AdminActorAuthorizationError)
     return actionError("Tu sesión no está autorizada para esta operación.");
   return actionError("No pudimos completar la operación. Inténtalo de nuevo.");

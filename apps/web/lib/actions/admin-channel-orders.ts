@@ -90,7 +90,10 @@ async function refreshChannelSurfaces(): Promise<void> {
 
 function failure(error: unknown, values?: Record<string, string>): ActionState {
   if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {
-    return actionError("Confirma tu autenticador antes de operar pedidos del canal.", values);
+    return {
+      ...actionError("Confirma tu autenticador antes de operar pedidos del canal.", values),
+      mfaStale: true,
+    };
   }
   if (error instanceof AdminAuthorizationError) {
     return actionError("Tu sesión no está autorizada para operar pedidos del canal.", values);

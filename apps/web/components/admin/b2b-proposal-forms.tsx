@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
+import { AdminConfirmDialog } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -279,18 +280,11 @@ export function B2bCloseOpportunityForm({
   readonly opportunityId: string;
   readonly expectedVersion: number;
 }) {
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
   const [state, action, pending] = useActionState(closeB2bOpportunityAction, initialActionState);
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
-      }}
-      className="flex flex-wrap items-end gap-3"
-      aria-busy={pending}
-    >
+    <form ref={formRef} className="flex flex-wrap items-end gap-3" aria-busy={pending}>
       <input type="hidden" name="opportunityId" value={opportunityId} />
       <input type="hidden" name="expectedVersion" value={expectedVersion} />
       <div className="space-y-2">
@@ -306,10 +300,30 @@ export function B2bCloseOpportunityForm({
           <option value="CANCELLED">Cancelada</option>
         </Select>
       </div>
-      <Button type="submit" variant="outline" disabled={pending}>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={pending}
+        onClick={() => setConfirmOpen(true)}
+      >
         {pending ? "Cerrando…" : "Cerrar y cancelar versiones abiertas"}
       </Button>
       <FormMessage state={state} />
+      <AdminConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="Cerrar oportunidad B2B"
+        description="Se cerrará la oportunidad comercial y se cancelarán las propuestas abiertas e invitaciones de carrito B2B asociadas."
+        confirmLabel="Confirmar cierre"
+        tone="destructive"
+        busy={pending}
+        onConfirm={() => {
+          if (pending || !formRef.current) return;
+          setConfirmOpen(false);
+          const formData = new FormData(formRef.current);
+          startTransition(() => action(formData));
+        }}
+      />
     </form>
   );
 }

@@ -53,7 +53,10 @@ async function authorize(formData: FormData, allowedFields: readonly string[]) {
 
 function failure(error: unknown, values: Record<string, string>): ActionState {
   if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE")
-    return actionError("Confirma tu autenticador antes de operar documentos fiscales.", values);
+    return {
+      ...actionError("Confirma tu autenticador antes de operar documentos fiscales.", values),
+      mfaStale: true,
+    };
   if (error instanceof AdminAuthorizationError)
     return actionError("Tu sesión no está autorizada para operar facturación.", values);
   if (error instanceof InvoiceConflictError)

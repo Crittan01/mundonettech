@@ -1,7 +1,10 @@
+import { randomUUID } from "node:crypto";
+
 import {
   assertCatalogMoney,
   assertValidEan,
   assertValidGs1,
+  availableStock,
   normalizeAttributeValue,
   normalizeSku,
   sanitizeAuditValue,
@@ -19,12 +22,20 @@ import { Prisma } from "./generated/client.js";
 import { assertAdminActorInTransaction } from "./primitives.js";
 import {
   acquireOperationLocks,
+  activeLocations,
+  activeVariants,
   compareStrings,
   inInventoryTransaction,
+  InventoryNotFoundError,
+  levelFor,
+  lockStockLevels,
+  operationHash,
+  writeLedgerEntries,
 } from "./inventory-shared.js";
 import type {
   AdminCatalogPage,
   AdminCatalogStatus,
+  AdminCatalogVariantStock,
   CatalogBrand,
   CatalogCategory,
   CatalogComparison,
@@ -45,6 +56,8 @@ import type {
   CatalogSort,
   CatalogVariant,
   CatalogVariantInput,
+  CatalogVariantStockAdjustmentInput,
+  CatalogVariantStockAdjustmentResult,
 } from "./catalog-types.js";
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -148,11 +161,15 @@ export type CatalogQueryErrorCode =
   | "INVALID_MONEY"
   | "INVALID_ATTRIBUTE"
   | "INVALID_REFERENCE"
+  | "INVALID_LOCATION"
   | "INACTIVE_DEFAULT"
   | "NO_ACTIVE_VARIANT";
 
 export type CatalogConflictErrorCode =
-  "DUPLICATE_IDENTITY" | "SERIAL_TRACKING_LOCKED" | "INVENTORY_LIFECYCLE_LOCKED";
+  | "DUPLICATE_IDENTITY"
+  | "SERIAL_TRACKING_LOCKED"
+  | "INVENTORY_LIFECYCLE_LOCKED"
+  | "STOCK_BELOW_COMMITTED";
 
 interface NormalizedFilters {
   readonly q: string | null;
@@ -1674,23 +1691,103 @@ export class CatalogService {
       LIMIT ${pageSize}::int OFFSET ${(page - 1) * pageSize}::int
     `);
     const productIds = ids.map((row) => row.id);
-    const products = productIds.length
-      ? await this.db.product.findMany({
-          where: { id: { in: productIds } },
-          select: {
-            id: true,
-            slug: true,
-            name: true,
-            status: true,
-            updatedAt: true,
-            brand: { select: { name: true } },
-            category: { select: { name: true } },
-            taxGroup: { select: { code: true } },
-            variants: { where: { deletedAt: null }, select: { status: true } },
-          },
-        })
-      : [];
+    const [products, defaultVariants, stockSummaryRows, mainLocation] = productIds.length
+      ? await Promise.all([
+          this.db.product.findMany({
+            where: { id: { in: productIds } },
+            select: {
+              id: true,
+              slug: true,
+              name: true,
+              status: true,
+              trackSerial: true,
+              updatedAt: true,
+              brand: { select: { name: true } },
+              category: { select: { name: true } },
+              taxGroup: { select: { code: true } },
+              variants: { where: { deletedAt: null }, select: { status: true } },
+            },
+          }),
+          this.db.productVariant.findMany({
+            where: { productId: { in: productIds }, deletedAt: null },
+            orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+            select: {
+              id: true,
+              productId: true,
+              sku: true,
+              isDefault: true,
+              stockLevels: {
+                where: { location: { deletedAt: null, type: { not: "QUARANTINE" } } },
+                select: {
+                  locationId: true,
+                  onHand: true,
+                  committed: true,
+                  safetyStock: true,
+                  location: { select: { name: true, type: true } },
+                },
+              },
+            },
+          }),
+          this.db.$queryRaw<Array<{ productId: string; available: bigint }>>`
+            SELECT variant."productId",
+                   COALESCE(sum(available_stock(level."onHand", level."committed", level."safetyStock")), 0)::bigint AS available
+            FROM "ProductVariant" variant
+            LEFT JOIN "StockLevel" level ON level."variantId" = variant."id"
+            LEFT JOIN "StockLocation" location ON location."id" = level."locationId"
+              AND location."deletedAt" IS NULL
+              AND location."type" <> 'QUARANTINE'
+            WHERE variant."productId" = ANY(${productIds}::uuid[])
+              AND variant."deletedAt" IS NULL
+              AND (level."id" IS NULL OR location."id" IS NOT NULL)
+            GROUP BY variant."productId"
+          `,
+          this.db.stockLocation.findFirst({
+            where: { type: "LOCAL_MAIN", deletedAt: null },
+            orderBy: { createdAt: "asc" },
+            select: { id: true, name: true, type: true },
+          }),
+        ])
+      : [[], [], [], null];
     const byId = new Map(products.map((product) => [product.id, product]));
+    const stockByProductId = new Map(
+      stockSummaryRows.map((row) => [row.productId, safeAvailable(row.available)]),
+    );
+    const defaultVariantByProductId = new Map<string, AdminCatalogVariantStock>();
+    for (const variant of defaultVariants) {
+      if (defaultVariantByProductId.has(variant.productId)) continue;
+      const localLevel =
+        variant.stockLevels.find((level) => level.location.type === "LOCAL_MAIN") ??
+        variant.stockLevels[0];
+      if (localLevel) {
+        defaultVariantByProductId.set(variant.productId, {
+          variantId: variant.id,
+          sku: variant.sku,
+          locationId: localLevel.locationId,
+          locationName: localLevel.location.name,
+          locationType: localLevel.location.type,
+          onHand: localLevel.onHand,
+          committed: localLevel.committed,
+          safetyStock: localLevel.safetyStock,
+          available: availableStock({
+            onHand: localLevel.onHand,
+            committed: localLevel.committed,
+            safetyStock: localLevel.safetyStock,
+          }),
+        });
+      } else if (mainLocation) {
+        defaultVariantByProductId.set(variant.productId, {
+          variantId: variant.id,
+          sku: variant.sku,
+          locationId: mainLocation.id,
+          locationName: mainLocation.name,
+          locationType: mainLocation.type,
+          onHand: 0,
+          committed: 0,
+          safetyStock: 0,
+          available: 0,
+        });
+      }
+    }
     return {
       items: productIds.map((id) => {
         const product = byId.get(id);
@@ -1703,9 +1800,12 @@ export class CatalogService {
           brand: product.brand.name,
           category: product.category.name,
           taxGroup: product.taxGroup.code,
+          trackSerial: product.trackSerial,
           variantCount: product.variants.length,
           activeVariantCount: product.variants.filter((variant) => variant.status === "ACTIVE")
             .length,
+          totalAvailableStock: stockByProductId.get(product.id) ?? 0,
+          defaultVariantStock: defaultVariantByProductId.get(product.id) ?? null,
           updatedAt: product.updatedAt,
         };
       }),
@@ -1719,7 +1819,7 @@ export class CatalogService {
   async getAdminProduct(id: string, options: { includeCosts?: boolean } = {}) {
     if (!uuidPattern.test(id)) return null;
     const includeCosts = options.includeCosts === true;
-    const [product, hasInventoryHistory] = await Promise.all([
+    const [product, hasInventoryHistory, defaultStockLocation] = await Promise.all([
       this.db.product.findFirst({
         where: { id, deletedAt: null },
         select: {
@@ -1782,6 +1882,16 @@ export class CatalogService {
               heightMillimeters: true,
               isDefault: true,
               status: true,
+              stockLevels: {
+                where: { location: { deletedAt: null, type: { not: "QUARANTINE" } } },
+                select: {
+                  locationId: true,
+                  onHand: true,
+                  committed: true,
+                  safetyStock: true,
+                  location: { select: { id: true, code: true, name: true, type: true } },
+                },
+              },
             },
           },
           attributeValues: {
@@ -1819,13 +1929,44 @@ export class CatalogService {
         },
       }),
       hasProductInventoryHistory(this.db, id),
+      this.db.stockLocation.findFirst({
+        where: { type: "LOCAL_MAIN", deletedAt: null },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, code: true, name: true, type: true },
+      }),
     ]);
     if (!product) return null;
     return {
       ...product,
+      defaultStockLocation,
       variants: product.variants.map((variant) => ({
         ...variant,
         costCents: includeCosts && "costCents" in variant ? (variant.costCents as bigint) : null,
+        stockLevels: variant.stockLevels
+          .slice()
+          .sort((left, right) => {
+            if (left.location.type === "LOCAL_MAIN" && right.location.type !== "LOCAL_MAIN") {
+              return -1;
+            }
+            if (right.location.type === "LOCAL_MAIN" && left.location.type !== "LOCAL_MAIN") {
+              return 1;
+            }
+            return compareStrings(left.location.name, right.location.name);
+          })
+          .map((level) => ({
+            locationId: level.locationId,
+            locationCode: level.location.code,
+            locationName: level.location.name,
+            locationType: level.location.type,
+            onHand: level.onHand,
+            committed: level.committed,
+            safetyStock: level.safetyStock,
+            available: availableStock({
+              onHand: level.onHand,
+              committed: level.committed,
+              safetyStock: level.safetyStock,
+            }),
+          })),
       })),
       media: product.media.map((media) => ({
         ...toCatalogMedia(media),
@@ -2343,6 +2484,162 @@ export class CatalogService {
         },
       );
       return { id: existing.id, slug: product.slug };
+    });
+  }
+
+  async adjustVariantStock(
+    input: CatalogVariantStockAdjustmentInput,
+    audit: CatalogMutationAudit,
+  ): Promise<CatalogVariantStockAdjustmentResult> {
+    const productId = inputUuid(input.productId, "productId");
+    const variantId = inputUuid(input.variantId, "variantId");
+    const locationId = inputUuid(input.locationId, "locationId");
+    if (!Number.isInteger(input.onHand) || input.onHand < 0 || input.onHand > 1_000_000) {
+      throw new CatalogQueryError(
+        "onHand must be an integer between 0 and 1,000,000.",
+        "INVALID_INPUT",
+      );
+    }
+    if (
+      !Number.isInteger(input.safetyStock) ||
+      input.safetyStock < 0 ||
+      input.safetyStock > 1_000_000
+    ) {
+      throw new CatalogQueryError(
+        "safetyStock must be an integer between 0 and 1,000,000.",
+        "INVALID_INPUT",
+      );
+    }
+    const note = inputText(input.note, "note", 240);
+
+    return inInventoryTransaction(this.db, async (tx) => {
+      await authorizeCatalogMutation(tx, audit);
+      const operationKey = `admin-stock:${audit.requestId ?? randomUUID()}`;
+      await acquireOperationLocks(tx, [`inventory:${locationId}:${variantId}`]);
+
+      let variantsMap: Awaited<ReturnType<typeof activeVariants>>;
+      let locationsMap: Awaited<ReturnType<typeof activeLocations>>;
+      try {
+        [variantsMap, locationsMap] = await Promise.all([
+          activeVariants(tx, [variantId]),
+          activeLocations(tx, [locationId]),
+        ]);
+      } catch (error) {
+        if (error instanceof InventoryNotFoundError) {
+          throw new CatalogNotFoundError(error.message);
+        }
+        throw error;
+      }
+
+      const variant = variantsMap.get(variantId);
+      const location = locationsMap.get(locationId);
+      if (!variant || variant.productId !== productId || !location) {
+        throw new CatalogNotFoundError("Variant or stock location was not found.");
+      }
+      if (variant.product.trackSerial) {
+        throw new CatalogConflictError(
+          "Serialized products must be adjusted through inventory serial operations.",
+          "SERIAL_TRACKING_LOCKED",
+        );
+      }
+      if (location.type === "QUARANTINE" || location.type === "MELI_FULL") {
+        throw new CatalogQueryError(
+          "Direct stock adjustment is only supported for main or pickup locations.",
+          "INVALID_LOCATION",
+        );
+      }
+
+      const movement = { locationId, variantId, quantity: 1 };
+      const levels = await lockStockLevels(tx, [movement], true);
+      const current = levelFor(levels, movement);
+      if (input.onHand < current.committed) {
+        throw new CatalogConflictError(
+          "onHand cannot be lower than committed stock.",
+          "STOCK_BELOW_COMMITTED",
+        );
+      }
+
+      const priorLedger = await tx.inventoryLedger.findFirst({
+        where: { locationId, variantId },
+        select: { id: true },
+      });
+      const entryType = priorLedger ? "ADJUSTMENT" : "OPENING";
+      const nextWeightedAvgCostCents =
+        current.weightedAvgCostCents > 0n ? current.weightedAvgCostCents : variant.costCents;
+      const updated = await tx.stockLevel.update({
+        where: { id: current.id },
+        data: {
+          onHand: input.onHand,
+          safetyStock: input.safetyStock,
+          weightedAvgCostCents: nextWeightedAvgCostCents,
+        },
+      });
+      const hash = operationHash({
+        operation: "CATALOG_STOCK_ADJUSTED",
+        productId,
+        variantId,
+        locationId,
+        onHand: input.onHand,
+        safetyStock: input.safetyStock,
+        note,
+      });
+      await writeLedgerEntries(tx, {
+        operationKey,
+        operationHash: hash,
+        entries: [
+          {
+            locationId,
+            variantId,
+            entryType,
+            quantityDelta: input.onHand - current.onHand,
+            committedDelta: 0,
+            level: updated,
+            metadata: {
+              reason: "ADMIN_COMPACT_ADJUSTMENT",
+              ...(note ? { note } : {}),
+            },
+          },
+        ],
+      });
+      await writeCatalogAudit(tx, audit, "CATALOG_STOCK_ADJUSTED", "ProductVariant", variantId, {
+        before: {
+          productId,
+          variantId,
+          sku: variant.sku,
+          locationId,
+          locationCode: location.code,
+          onHand: current.onHand,
+          committed: current.committed,
+          safetyStock: current.safetyStock,
+        },
+        after: {
+          productId,
+          variantId,
+          sku: variant.sku,
+          locationId,
+          locationCode: location.code,
+          onHand: updated.onHand,
+          committed: updated.committed,
+          safetyStock: updated.safetyStock,
+        },
+        entryType,
+        ...(note ? { notePresent: true } : {}),
+      });
+
+      return {
+        productId,
+        slug: variant.product.slug,
+        variantId,
+        locationId,
+        onHand: updated.onHand,
+        committed: updated.committed,
+        safetyStock: updated.safetyStock,
+        available: availableStock({
+          onHand: updated.onHand,
+          committed: updated.committed,
+          safetyStock: updated.safetyStock,
+        }),
+      };
     });
   }
 

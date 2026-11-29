@@ -11,7 +11,16 @@ import {
 import Link from "next/link";
 
 import { HealthUptimeStrip } from "@/components/admin/charts/health-uptime-strip";
-import { EmptyState as Empty } from "@/components/admin/empty-state";
+import {
+  AdminCard,
+  AdminDataTable,
+  AdminEmptyState,
+  AdminKpiCard,
+  AdminPageHeader,
+  AdminStatusBadge,
+  type AdminDataTableColumn,
+  type AdminDataTableRow,
+} from "@/components/admin/ui";
 import { getDatabase } from "@/lib/db";
 import { getIntegrationEnvironment } from "@/lib/integrations";
 import { requireAdminPage } from "@/lib/security/admin-auth";
@@ -132,42 +141,95 @@ export default async function HealthPage() {
     drillCurrent: record.drillCurrent,
   }));
 
+  const bucketColumns: AdminDataTableColumn[] = [
+    { key: "bucket", header: "Bucket", sortable: true },
+    { key: "accessible", header: "Acceso", sortable: true },
+    { key: "objectCount", header: "Objetos", align: "right", mono: true, sortable: true },
+    { key: "readVerified", header: "Lectura", sortable: true },
+  ];
+
+  const snapshotColumns: AdminDataTableColumn[] = [
+    { key: "capturedAt", header: "Captura", sortable: true },
+    { key: "status", header: "Estado", sortable: true },
+    { key: "pendingOutbox", header: "Pendientes", align: "right", mono: true, sortable: true },
+    { key: "failedOutbox", header: "Fallidos", align: "right", mono: true, sortable: true },
+    { key: "backupFresh", header: "Respaldo", sortable: true },
+    { key: "drillCurrent", header: "DR", sortable: true },
+  ];
+
+  const snapshotRows: AdminDataTableRow[] = dashboard.recentSnapshots.map((record) => {
+    const capturedLabel = date(record.capturedAt);
+    const statusLabel = statusLabels[record.status];
+    return {
+      id: record.id,
+      cells: {
+        capturedAt: capturedLabel,
+        status: <AdminStatusBadge status={record.status} label={statusLabel} dot />,
+        pendingOutbox: numberFormatter.format(record.pendingOutbox),
+        failedOutbox: numberFormatter.format(record.failedOutbox),
+        backupFresh: (
+          <AdminStatusBadge
+            status={record.backupFresh ? "VERIFIED" : "EXPIRED"}
+            label={record.backupFresh ? "Vigente" : "Vencido"}
+          />
+        ),
+        drillCurrent: (
+          <AdminStatusBadge
+            status={record.drillCurrent ? "VERIFIED" : "PENDING"}
+            label={record.drillCurrent ? "Vigente" : "Pendiente"}
+          />
+        ),
+      },
+      sortValues: {
+        capturedAt: new Date(record.capturedAt).getTime(),
+        status: statusLabel,
+        pendingOutbox: record.pendingOutbox,
+        failedOutbox: record.failedOutbox,
+        backupFresh: record.backupFresh ? 1 : 0,
+        drillCurrent: record.drillCurrent ? 1 : 0,
+      },
+      mobileTitle: capturedLabel,
+      mobileSubtitle: `Pendientes: ${numberFormatter.format(record.pendingOutbox)} · Fallidos: ${numberFormatter.format(record.failedOutbox)}`,
+      mobileBadge: <AdminStatusBadge status={record.status} label={statusLabel} dot />,
+    };
+  });
+
   return (
     <div className="space-y-8">
-      <div>
-        <p className="text-xs font-semibold tracking-wider text-primary uppercase">
-          Observabilidad sin telemetría por visita cruda
-        </p>
-        <h1 className="mt-1 text-3xl font-bold tracking-tight">Salud operativa y recuperación</h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-          Sondas, contadores agregados y evidencia inmutable de respaldos cifrados y restauraciones.
-          Las alertas operativas se gestionan desde la bandeja de hoy con permisos de auditoría.
-        </p>
-        <div className="mt-4 flex flex-wrap gap-2 text-xs">
-          <Link
-            className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-            href="/admin/auditoria"
-          >
-            Consultar registros de auditoría
-          </Link>
-          {canReadUsers ? (
+      <AdminPageHeader
+        eyebrow="Observabilidad sin telemetría por visita cruda"
+        title="Salud operativa y recuperación"
+        description="Sondas, contadores agregados y evidencia inmutable de respaldos cifrados y restauraciones. Las alertas operativas se gestionan desde la bandeja de hoy con permisos de auditoría."
+        badge={
+          <AdminStatusBadge status={snapshot.status} label={statusLabels[snapshot.status]} dot />
+        }
+        links={
+          <>
             <Link
-              className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-              href="/admin/usuarios"
+              className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+              href="/admin/auditoria"
             >
-              Administrar usuarios
+              Consultar registros de auditoría
             </Link>
-          ) : null}
-          {canReadOwnSecurity ? (
-            <Link
-              className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-              href="/admin/seguridad"
-            >
-              Configurar mi seguridad y MFA
-            </Link>
-          ) : null}
-        </div>
-      </div>
+            {canReadUsers ? (
+              <Link
+                className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                href="/admin/usuarios"
+              >
+                Administrar usuarios
+              </Link>
+            ) : null}
+            {canReadOwnSecurity ? (
+              <Link
+                className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                href="/admin/seguridad"
+              >
+                Configurar mi seguridad y MFA
+              </Link>
+            ) : null}
+          </>
+        }
+      />
 
       <section
         role={snapshot.status === "HEALTHY" ? "status" : "alert"}
@@ -189,9 +251,16 @@ export default async function HealthPage() {
               <ShieldCheck className="size-5" aria-hidden="true" />
             </span>
             <div>
-              <h2 className="text-xl font-semibold tracking-tight">
-                Estado: {statusLabels[snapshot.status]}
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xl font-semibold tracking-tight">
+                  Estado: {statusLabels[snapshot.status]}
+                </h2>
+                <AdminStatusBadge
+                  status={snapshot.status}
+                  label={statusLabels[snapshot.status]}
+                  dot
+                />
+              </div>
               <p className="mt-0.5 text-sm text-muted-foreground">
                 Captura {date(snapshot.capturedAt)} · latencia de consulta{" "}
                 <span className="font-mono font-semibold text-foreground tabular-nums">
@@ -217,38 +286,21 @@ export default async function HealthPage() {
         {cards.map((card) => {
           const Icon = card.icon;
           return (
-            <article
+            <AdminKpiCard
               key={card.label}
-              className="rounded-2xl border border-border bg-card p-5 shadow-xs"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                  {card.label}
-                </h2>
-                <Icon
-                  className={`size-4 shrink-0 ${card.ok ? "text-success" : "text-warning"}`}
-                  strokeWidth={2}
-                  aria-hidden="true"
-                />
-              </div>
-              <p className="mt-3 font-mono text-xl font-bold text-foreground tabular-nums">
-                {card.value}
-              </p>
-            </article>
+              label={card.label}
+              value={card.value}
+              tone={card.ok ? "success" : "warning"}
+              icon={<Icon className="size-4 shrink-0" strokeWidth={2} aria-hidden="true" />}
+            />
           );
         })}
       </section>
 
       {timelineEntries.length > 0 ? <HealthUptimeStrip entries={timelineEntries} /> : null}
 
-      <section
-        aria-labelledby="recovery-runbook"
-        className="rounded-2xl border border-border bg-card p-6 shadow-xs"
-      >
-        <h2 id="recovery-runbook" className="text-xl font-semibold tracking-tight">
-          Procedimiento operativo
-        </h2>
-        <ol className="mt-4 list-decimal space-y-3 pl-6 text-sm leading-6 text-muted-foreground">
+      <AdminCard title="Procedimiento operativo" headingId="recovery-runbook">
+        <ol className="list-decimal space-y-3 pl-6 text-sm leading-6 text-muted-foreground">
           <li>
             Programa <code className="font-mono text-foreground">pnpm backup:create</code> al menos
             cada 24 horas y <code className="font-mono text-foreground">pnpm dr:drill</code>{" "}
@@ -264,7 +316,7 @@ export default async function HealthPage() {
             <code className="font-mono text-foreground">/api/health/ready</code>.
           </li>
         </ol>
-      </section>
+      </AdminCard>
 
       <section aria-labelledby="backup-history" className="space-y-4">
         <div>
@@ -280,21 +332,26 @@ export default async function HealthPage() {
           </p>
         </div>
         {dashboard.backups.length === 0 ? (
-          <Empty>
+          <AdminEmptyState>
             No existe evidencia de respaldos. Ejecuta el procedimiento antes de continuar.
-          </Empty>
+          </AdminEmptyState>
         ) : (
           <div className="space-y-4">
             {dashboard.backups.map((backup) => (
-              <article
+              <AdminCard
                 key={backup.id}
-                className="rounded-2xl border border-border bg-card p-5 shadow-xs"
+                headingLevel="h3"
+                title={statusLabels[backup.status]}
+                badge={
+                  <AdminStatusBadge
+                    status={backup.status}
+                    label={statusLabels[backup.status]}
+                    dot
+                  />
+                }
+                actions={<p className="text-sm text-muted-foreground">{date(backup.startedAt)}</p>}
               >
-                <div className="flex flex-wrap justify-between gap-3">
-                  <h3 className="font-semibold">{statusLabels[backup.status]}</h3>
-                  <p className="text-sm text-muted-foreground">{date(backup.startedAt)}</p>
-                </div>
-                <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+                <dl className="grid gap-3 text-sm sm:grid-cols-3">
                   <div>
                     <dt className="text-muted-foreground">Finalizó</dt>
                     <dd className="mt-1">{date(backup.completedAt)}</dd>
@@ -323,8 +380,11 @@ export default async function HealthPage() {
                     className="mt-4 flex flex-wrap gap-2 text-xs"
                   >
                     {backup.buckets.map((bucket) => (
-                      <li key={bucket.bucketName} className="rounded-full bg-secondary px-3 py-1.5">
-                        {bucket.bucketName}: {bucket.accessible ? "accesible" : "sin acceso"}
+                      <li key={bucket.bucketName}>
+                        <AdminStatusBadge
+                          status={bucket.accessible ? "VERIFIED" : "FAILED"}
+                          label={`${bucket.bucketName}: ${bucket.accessible ? "accesible" : "sin acceso"}`}
+                        />
                       </li>
                     ))}
                   </ul>
@@ -333,7 +393,7 @@ export default async function HealthPage() {
                     Sin verificación de buckets registrada en esta corrida.
                   </p>
                 )}
-              </article>
+              </AdminCard>
             ))}
           </div>
         )}
@@ -351,86 +411,96 @@ export default async function HealthPage() {
           </p>
         </div>
         {dashboard.drills.length === 0 ? (
-          <Empty>No existe evidencia de restauración. Programa el primer simulacro mensual.</Empty>
+          <AdminEmptyState>
+            No existe evidencia de restauración. Programa el primer simulacro mensual.
+          </AdminEmptyState>
         ) : (
           <div className="space-y-4">
-            {dashboard.drills.map((drill, index) => (
-              <article
-                key={drill.id}
-                className="rounded-2xl border border-border bg-card p-5 shadow-xs"
-              >
-                <div className="flex flex-wrap justify-between gap-3">
-                  <h3 className="font-semibold">{statusLabels[drill.status]}</h3>
-                  <p className="text-sm text-muted-foreground">{date(drill.startedAt)}</p>
-                </div>
-                <p className="mt-3 text-sm text-muted-foreground">
-                  {drill.verifiedRelationCount} relaciones verificadas · auth{" "}
-                  {drill.authSchemaVerified ? "verificado" : "no verificado"} · siguiente ejercicio{" "}
-                  {date(drill.nextDueAt)}
-                </p>
-                {drill.failureCode ? (
-                  <p className="mt-4 text-sm text-destructive">
-                    {failureLabels[drill.failureCode] ?? `Fallo registrado: ${drill.failureCode}`}
+            {dashboard.drills.map((drill, index) => {
+              const drillBucketRows: AdminDataTableRow[] = drill.buckets.map((bucket) => {
+                const accessLabel = bucket.accessible ? "Verificado" : "Fallido";
+                const readLabel =
+                  bucket.objectCount === "0"
+                    ? "Vacío; no aplica"
+                    : bucket.readVerified
+                      ? "Verificada"
+                      : "No verificada";
+                return {
+                  id: `${drill.id}-${bucket.bucketName}`,
+                  cells: {
+                    bucket: bucket.bucketName,
+                    accessible: (
+                      <AdminStatusBadge
+                        status={bucket.accessible ? "VERIFIED" : "FAILED"}
+                        label={accessLabel}
+                        dot
+                      />
+                    ),
+                    objectCount: bucket.objectCount
+                      ? numberFormatter.format(BigInt(bucket.objectCount))
+                      : "—",
+                    readVerified: readLabel,
+                  },
+                  sortValues: {
+                    bucket: bucket.bucketName,
+                    accessible: accessLabel,
+                    objectCount: bucket.objectCount ? Number(bucket.objectCount) : -1,
+                    readVerified: readLabel,
+                  },
+                  mobileTitle: bucket.bucketName,
+                  mobileSubtitle: `Lectura: ${readLabel}`,
+                  mobileBadge: (
+                    <AdminStatusBadge
+                      status={bucket.accessible ? "VERIFIED" : "FAILED"}
+                      label={accessLabel}
+                      dot
+                    />
+                  ),
+                };
+              });
+
+              return (
+                <AdminCard
+                  key={drill.id}
+                  headingLevel="h3"
+                  title={statusLabels[drill.status]}
+                  badge={
+                    <AdminStatusBadge
+                      status={drill.status}
+                      label={statusLabels[drill.status]}
+                      dot
+                    />
+                  }
+                  actions={<p className="text-sm text-muted-foreground">{date(drill.startedAt)}</p>}
+                >
+                  <p className="text-sm text-muted-foreground">
+                    {drill.verifiedRelationCount} relaciones verificadas · auth{" "}
+                    {drill.authSchemaVerified ? "verificado" : "no verificado"} · siguiente
+                    ejercicio {date(drill.nextDueAt)}
                   </p>
-                ) : null}
-                {drill.buckets.length > 0 ? (
-                  <div
-                    role="region"
-                    aria-label={`Verificación de buckets del simulacro ${index + 1}`}
-                    tabIndex={0}
-                    className="mt-4 overflow-x-auto rounded-xl border border-border outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                  >
-                    <table className="w-full min-w-[560px] text-left text-sm">
-                      <caption className="sr-only">Verificación del 100 % de los buckets</caption>
-                      <thead className="bg-secondary/80 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                        <tr>
-                          <th scope="col" className="px-4 py-3">
-                            Bucket
-                          </th>
-                          <th scope="col" className="px-4 py-3">
-                            Acceso
-                          </th>
-                          <th scope="col" className="px-4 py-3">
-                            Objetos
-                          </th>
-                          <th scope="col" className="px-4 py-3">
-                            Lectura
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {drill.buckets.map((bucket) => (
-                          <tr key={bucket.bucketName} className="border-t border-border/80">
-                            <th scope="row" className="px-4 py-3">
-                              {bucket.bucketName}
-                            </th>
-                            <td className="px-4 py-3">
-                              {bucket.accessible ? "Verificado" : "Fallido"}
-                            </td>
-                            <td className="px-4 py-3 font-mono tabular-nums">
-                              {bucket.objectCount
-                                ? numberFormatter.format(BigInt(bucket.objectCount))
-                                : "—"}
-                            </td>
-                            <td className="px-4 py-3">
-                              {bucket.objectCount === "0"
-                                ? "Vacío; no aplica"
-                                : bucket.readVerified
-                                  ? "Verificada"
-                                  : "No verificada"}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <p className="mt-4 text-xs text-muted-foreground">
-                    La corrida finalizó antes de inventariar los buckets.
-                  </p>
-                )}
-              </article>
-            ))}
+                  {drill.failureCode ? (
+                    <p className="mt-4 text-sm text-destructive">
+                      {failureLabels[drill.failureCode] ?? `Fallo registrado: ${drill.failureCode}`}
+                    </p>
+                  ) : null}
+                  {drill.buckets.length > 0 ? (
+                    <div className="mt-4">
+                      <AdminDataTable
+                        caption="Verificación del 100 % de los buckets"
+                        ariaLabel={`Verificación de buckets del simulacro ${index + 1}`}
+                        minWidthClass="min-w-[560px]"
+                        columns={bucketColumns}
+                        rows={drillBucketRows}
+                      />
+                    </div>
+                  ) : (
+                    <p className="mt-4 text-xs text-muted-foreground">
+                      La corrida finalizó antes de inventariar los buckets.
+                    </p>
+                  )}
+                </AdminCard>
+              );
+            })}
           </div>
         )}
       </section>
@@ -446,52 +516,15 @@ export default async function HealthPage() {
           </p>
         </div>
         {dashboard.recentSnapshots.length === 0 ? (
-          <Empty>Todavía no hay capturas agregadas de salud registradas.</Empty>
+          <AdminEmptyState>Todavía no hay capturas agregadas de salud registradas.</AdminEmptyState>
         ) : (
-          <div
-            role="region"
-            aria-label="Tabla de capturas agregadas de salud"
-            tabIndex={0}
-            className="overflow-x-auto rounded-2xl border border-border bg-card shadow-xs outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-          >
-            <table className="w-full min-w-[720px] text-left text-sm">
-              <caption className="sr-only">
-                Historial de salud sin eventos individuales ni PII
-              </caption>
-              <thead className="bg-secondary/80 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                <tr>
-                  {(["Captura", "Estado", "Pendientes", "Fallidos", "Respaldo", "DR"] as const).map(
-                    (heading) => (
-                      <th key={heading} scope="col" className="px-4 py-3">
-                        {heading}
-                      </th>
-                    ),
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {dashboard.recentSnapshots.map((record) => (
-                  <tr
-                    key={record.id}
-                    className="border-t border-border/80 transition-colors hover:bg-secondary/40"
-                  >
-                    <th scope="row" className="px-4 py-3 font-medium">
-                      {date(record.capturedAt)}
-                    </th>
-                    <td className="px-4 py-3">{statusLabels[record.status]}</td>
-                    <td className="px-4 py-3 font-mono tabular-nums">
-                      {numberFormatter.format(record.pendingOutbox)}
-                    </td>
-                    <td className="px-4 py-3 font-mono tabular-nums">
-                      {numberFormatter.format(record.failedOutbox)}
-                    </td>
-                    <td className="px-4 py-3">{record.backupFresh ? "Vigente" : "Vencido"}</td>
-                    <td className="px-4 py-3">{record.drillCurrent ? "Vigente" : "Pendiente"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <AdminDataTable
+            caption="Historial de salud sin eventos individuales ni PII"
+            ariaLabel="Tabla de capturas agregadas de salud"
+            minWidthClass="min-w-[720px]"
+            columns={snapshotColumns}
+            rows={snapshotRows}
+          />
         )}
       </section>
     </div>

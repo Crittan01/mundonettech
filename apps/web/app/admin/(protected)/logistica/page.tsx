@@ -10,7 +10,6 @@ import type { Prisma, ShippingProviderCode } from "@mundonettech/db";
 import Link from "next/link";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
-import { EmptyState as Empty } from "@/components/admin/empty-state";
 import {
   ArchiveDeliveryZoneForm,
   DeliverShipmentForm,
@@ -21,6 +20,14 @@ import {
   StartPickingForm,
   type DeliveryZoneView,
 } from "@/components/admin/logistics-operations-forms";
+import {
+  AdminCard,
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminKpiCard,
+  AdminPageHeader,
+  AdminStatusBadge,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -42,6 +49,7 @@ const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   dateStyle: "medium",
   timeStyle: "short",
 });
+const numberFormatter = new Intl.NumberFormat("es-CO");
 
 const shipmentKindLabels: Record<string, string> = {
   DELIVERY: "Envío a domicilio",
@@ -285,20 +293,41 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
   const canReadOrders = hasAdminPermission(session.profile.role, "orders:read");
   const canManageDeliveryZones = canManageDeliveryZonesForRole(session.profile.role);
   const hasFilters = Boolean(q || estado || proveedor);
+  const activeZonesCount = zones.filter((zone) => zone.active).length;
+
   return (
-    <div className="space-y-10">
-      <div>
-        <h1 className="text-3xl font-bold">Operación logística</h1>
-        <p className="mt-2 max-w-3xl text-muted-foreground">
-          Alistamiento, multi-bulto, guías asíncronas y Flex con reclamos idempotentes, conciliación
-          ante resultados inciertos y auditoría con MFA reciente.
-        </p>
-      </div>
+    <div className="space-y-8">
+      <AdminPageHeader
+        eyebrow="Alistamiento y despacho"
+        title="Operación logística"
+        description="Alistamiento, multi-bulto, guías asíncronas y Flex con reclamos idempotentes, conciliación ante resultados inciertos y auditoría con MFA reciente."
+      />
+
       {canWrite ? <CmsStepUp session={session} /> : null}
-      <form
-        key={`${q}|${estado}|${proveedor}`}
+
+      <section aria-label="Resumen operativo" className="grid gap-4 sm:grid-cols-3">
+        <AdminKpiCard
+          label="Envíos en cola"
+          value={numberFormatter.format(total)}
+          tone={total > 0 ? "info" : "neutral"}
+        />
+        <AdminKpiCard
+          label="Zonas Flex activas"
+          value={numberFormatter.format(activeZonesCount)}
+          tone={activeZonesCount > 0 ? "success" : "neutral"}
+        />
+        <AdminKpiCard
+          label="Zonas Flex registradas"
+          value={numberFormatter.format(zones.length)}
+          tone="neutral"
+        />
+      </section>
+
+      <AdminFilterBar
         action="/admin/logistica"
-        className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4"
+        formKey={`${q}|${estado}|${proveedor}`}
+        clearHref={hasFilters ? "/admin/logistica" : undefined}
+        clearLabel="Limpiar"
       >
         <label htmlFor="logistics-q" className="sr-only">
           Buscar por pedido o guía
@@ -340,234 +369,277 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
         <Button type="submit" variant="outline">
           Filtrar
         </Button>
-        {hasFilters ? (
-          <Link
-            href="/admin/logistica"
-            className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary underline underline-offset-4"
-          >
-            Limpiar
-          </Link>
-        ) : null}
-      </form>
-      <section aria-labelledby="fulfillment-queue" className="space-y-4">
-        <h2 id="fulfillment-queue" className="text-xl font-semibold">
-          Cola de alistamiento y despacho
-        </h2>
-        {shipments.length === 0 ? (
-          <Empty>
-            {hasFilters
-              ? "No hay envíos que coincidan con estos filtros."
-              : "No hay envíos pendientes de operación."}
-          </Empty>
-        ) : (
-          <ul className="space-y-4">
-            {shipments.map((shipment) => {
-              const providerLabel = shipment.fulfillment?.provider
-                ? shippingProviderLabels[shipment.fulfillment.provider]
-                : null;
-              const shipmentStageLabel = shipment.fulfillment
-                ? (orderFulfillmentStatusLabels[shipment.fulfillment.status] ??
-                  shipment.fulfillment.status)
-                : (shipmentStatusLabels[shipment.status] ?? shipment.status);
-              return (
-                <li key={shipment.id} className="rounded-xl border border-border bg-card p-5">
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div>
-                      <h3 className="font-semibold">
-                        {canReadOrders ? (
-                          <Link href={`/admin/pedidos/${shipment.order.id}`} className="underline">
-                            {shipment.order.orderNumber}
-                          </Link>
-                        ) : (
-                          shipment.order.orderNumber
-                        )}{" "}
-                        ·{" "}
-                        {shipment.localDeliveryZone?.code ??
-                          providerLabel ??
-                          shipmentKindLabels[shipment.kind] ??
-                          shipment.kind}
-                      </h3>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        {shipment.order.emailSnapshot
-                          ? maskEmail(shipment.order.emailSnapshot)
-                          : "Sin correo"}{" "}
-                        ·{" "}
-                        {paymentStatusLabels[shipment.order.paymentStatus] ??
-                          shipment.order.paymentStatus}{" "}
-                        · {shipmentStageLabel}
+      </AdminFilterBar>
+
+      <AdminCard
+        id="cola-logistica"
+        headingId="fulfillment-queue"
+        title="Cola de alistamiento y despacho"
+        badge={<AdminStatusBadge label={numberFormatter.format(total)} tone="neutral" />}
+      >
+        <div className="space-y-4">
+          {shipments.length === 0 ? (
+            <AdminEmptyState
+              title="Sin envíos en esta vista"
+              description={
+                hasFilters
+                  ? "No hay envíos que coincidan con estos filtros."
+                  : "No hay envíos pendientes de operación."
+              }
+            />
+          ) : (
+            <ul className="space-y-4">
+              {shipments.map((shipment) => {
+                const providerLabel = shipment.fulfillment?.provider
+                  ? shippingProviderLabels[shipment.fulfillment.provider]
+                  : null;
+                const shipmentStageStatus = shipment.fulfillment?.status ?? shipment.status;
+                const shipmentStageLabel = shipment.fulfillment
+                  ? (orderFulfillmentStatusLabels[shipment.fulfillment.status] ??
+                    shipment.fulfillment.status)
+                  : (shipmentStatusLabels[shipment.status] ?? shipment.status);
+                return (
+                  <li
+                    key={shipment.id}
+                    className="rounded-xl border border-border bg-secondary/20 p-5"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-semibold text-foreground">
+                            {canReadOrders ? (
+                              <Link
+                                href={`/admin/pedidos/${shipment.order.id}`}
+                                className="text-primary underline-offset-4 hover:underline"
+                              >
+                                {shipment.order.orderNumber}
+                              </Link>
+                            ) : (
+                              shipment.order.orderNumber
+                            )}{" "}
+                            ·{" "}
+                            {shipment.localDeliveryZone?.code ??
+                              providerLabel ??
+                              shipmentKindLabels[shipment.kind] ??
+                              shipment.kind}
+                          </h3>
+                          <AdminStatusBadge
+                            status={shipmentStageStatus}
+                            label={shipmentStageLabel}
+                            dot
+                          />
+                          <AdminStatusBadge
+                            status={shipment.order.paymentStatus}
+                            label={
+                              paymentStatusLabels[shipment.order.paymentStatus] ??
+                              shipment.order.paymentStatus
+                            }
+                          />
+                        </div>
+                        <p className="text-sm text-muted-foreground">
+                          {shipment.order.emailSnapshot
+                            ? maskEmail(shipment.order.emailSnapshot)
+                            : "Sin correo"}
+                        </p>
+                      </div>
+                      <p className="font-mono font-semibold tabular-nums">
+                        {formatCopCents(shipment.shippingCents)}
                       </p>
                     </div>
-                    <p className="font-semibold">{formatCopCents(shipment.shippingCents)}</p>
-                  </div>
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    {shipment.items
-                      .map((item) => `${item.quantity} × ${item.orderItem.titleSnapshot}`)
-                      .join(" · ")}
-                  </p>
-                  {shipment.localDriverName ? (
                     <p className="mt-2 text-sm text-muted-foreground">
-                      Conductor: {maskName(shipment.localDriverName)}
-                      {shipment.localDriverPhoneE164
-                        ? ` · ${maskPhone(shipment.localDriverPhoneE164)}`
-                        : ""}
+                      {shipment.items
+                        .map((item) => `${item.quantity} × ${item.orderItem.titleSnapshot}`)
+                        .join(" · ")}
                     </p>
-                  ) : null}
-                  {canWrite &&
-                  (!shipment.fulfillment || shipment.fulfillment.status === "PENDING") ? (
-                    <StartPickingForm shipmentId={shipment.id} />
-                  ) : null}
-                  {canWrite && shipment.fulfillment?.status === "PICKING" ? (
-                    <PackShipmentForm
-                      shipmentId={shipment.id}
-                      items={shipment.items.map((item) => ({
-                        id: item.id,
-                        title: item.orderItem.titleSnapshot,
-                        quantity: item.quantity,
-                      }))}
-                    />
-                  ) : null}
-                  {shipment.packages.length ? (
-                    <ul className="mt-4 space-y-3 border-t border-border pt-4">
-                      {shipment.packages.map((record) => (
-                        <li
-                          key={record.id}
-                          className="min-w-0 rounded-lg bg-secondary/40 p-3 text-sm"
-                        >
-                          <div className="flex flex-wrap justify-between gap-2">
-                            <span>
-                              Bulto {record.packageNumber} · {record.weightGrams} g ·{" "}
-                              {formatCopCents(record.declaredValueCents)}
-                            </span>
-                            <span>{packageOperationalLabels[record.status] ?? record.status}</span>
-                          </div>
-                          <p className="mt-1 wrap-break-word text-muted-foreground">
-                            {record.trackingCode ?? "Sin guía"}
-                            {record.lastError ? (
-                              <span className="break-all"> · {record.lastError}</span>
+                    {shipment.localDriverName ? (
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        Conductor: {maskName(shipment.localDriverName)}
+                        {shipment.localDriverPhoneE164
+                          ? ` · ${maskPhone(shipment.localDriverPhoneE164)}`
+                          : ""}
+                      </p>
+                    ) : null}
+                    {canWrite &&
+                    (!shipment.fulfillment || shipment.fulfillment.status === "PENDING") ? (
+                      <StartPickingForm shipmentId={shipment.id} />
+                    ) : null}
+                    {canWrite && shipment.fulfillment?.status === "PICKING" ? (
+                      <PackShipmentForm
+                        shipmentId={shipment.id}
+                        items={shipment.items.map((item) => ({
+                          id: item.id,
+                          title: item.orderItem.titleSnapshot,
+                          quantity: item.quantity,
+                        }))}
+                      />
+                    ) : null}
+                    {shipment.packages.length ? (
+                      <ul className="mt-4 space-y-3 border-t border-border pt-4">
+                        {shipment.packages.map((record) => (
+                          <li
+                            key={record.id}
+                            className="min-w-0 rounded-xl border border-border bg-card p-3.5 text-sm"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span>
+                                Bulto {record.packageNumber} · {record.weightGrams} g ·{" "}
+                                {formatCopCents(record.declaredValueCents)}
+                              </span>
+                              <AdminStatusBadge
+                                status={record.status}
+                                label={packageOperationalLabels[record.status] ?? record.status}
+                                dot
+                              />
+                            </div>
+                            <p className="mt-1 font-mono text-xs wrap-break-word text-muted-foreground">
+                              {record.trackingCode ?? "Sin guía"}
+                              {record.lastError ? (
+                                <span className="break-all text-destructive">
+                                  {" "}
+                                  · {record.lastError}
+                                </span>
+                              ) : null}
+                            </p>
+                            {record.labelUrl ? (
+                              <a
+                                href={record.labelUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="mt-1 inline-block text-sm font-medium text-primary underline underline-offset-4"
+                              >
+                                Abrir rótulo
+                              </a>
                             ) : null}
-                          </p>
-                          {record.labelUrl ? (
-                            <a
-                              href={record.labelUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="mt-1 inline-block text-primary underline"
-                            >
-                              Abrir rótulo
-                            </a>
-                          ) : null}
-                          {canWrite &&
-                          record.status === "SEALED" &&
-                          shipment.fulfillment?.provider === "AVEONLINE" ? (
-                            <LabelOperationForm packageId={record.id} />
-                          ) : null}
-                          {canWrite && record.status === "RECONCILING" ? (
-                            <LabelOperationForm packageId={record.id} reconcile />
-                          ) : null}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  {canWrite && shipment.fulfillment?.status === "LABELLED" ? (
-                    <DispatchShipmentForm
-                      shipmentId={shipment.id}
-                      flex={shipment.fulfillment.provider === "FLEX"}
-                      items={shipment.items.map((item) => ({
-                        variantId: item.orderItem.variantId,
-                        title: item.orderItem.titleSnapshot,
-                        quantity: item.quantity,
-                        trackSerial: item.orderItem.variant.product.trackSerial,
-                      }))}
-                      serialUnits={serialUnits.filter(
-                        (unit) =>
-                          unit.orderId === shipment.order.id &&
-                          unit.locationId === shipment.originLocationId &&
-                          (unit.shipmentId === null || unit.shipmentId === shipment.id),
-                      )}
-                    />
-                  ) : null}
-                  {canWrite && shipment.fulfillment?.status === "SHIPPED" ? (
-                    <DeliverShipmentForm shipmentId={shipment.id} />
+                            {canWrite &&
+                            record.status === "SEALED" &&
+                            shipment.fulfillment?.provider === "AVEONLINE" ? (
+                              <LabelOperationForm packageId={record.id} />
+                            ) : null}
+                            {canWrite && record.status === "RECONCILING" ? (
+                              <LabelOperationForm packageId={record.id} reconcile />
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {canWrite && shipment.fulfillment?.status === "LABELLED" ? (
+                      <DispatchShipmentForm
+                        shipmentId={shipment.id}
+                        flex={shipment.fulfillment.provider === "FLEX"}
+                        items={shipment.items.map((item) => ({
+                          variantId: item.orderItem.variantId,
+                          title: item.orderItem.titleSnapshot,
+                          quantity: item.quantity,
+                          trackSerial: item.orderItem.variant.product.trackSerial,
+                        }))}
+                        serialUnits={serialUnits.filter(
+                          (unit) =>
+                            unit.orderId === shipment.order.id &&
+                            unit.locationId === shipment.originLocationId &&
+                            (unit.shipmentId === null || unit.shipmentId === shipment.id),
+                        )}
+                      />
+                    ) : null}
+                    {canWrite && shipment.fulfillment?.status === "SHIPPED" ? (
+                      <DeliverShipmentForm shipmentId={shipment.id} />
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {total > 0 ? (
+            <nav
+              aria-label="Paginación logística"
+              className="flex items-center justify-between pt-2"
+            >
+              <span className="text-sm text-muted-foreground">
+                Página {page} de {totalPages} · {total} {total === 1 ? "envío" : "envíos"}
+              </span>
+              <div className="flex gap-2">
+                {page > 1 ? (
+                  <Button asChild variant="outline" size="sm">
+                    <Link href={logisticsHref(q, estado, proveedor, page - 1)}>Anterior</Link>
+                  </Button>
+                ) : null}
+                {page < totalPages ? (
+                  <Button asChild variant="outline" size="sm">
+                    <Link href={logisticsHref(q, estado, proveedor, page + 1)}>Siguiente</Link>
+                  </Button>
+                ) : null}
+              </div>
+            </nav>
+          ) : null}
+        </div>
+      </AdminCard>
+
+      <AdminCard
+        id="zonas-flex"
+        headingId="delivery-zones"
+        title="Zonas Flex"
+        badge={<AdminStatusBadge label={numberFormatter.format(zones.length)} tone="neutral" />}
+      >
+        <div className="space-y-4">
+          {!canManageDeliveryZones ? (
+            <p className="rounded-xl border border-border bg-secondary/40 p-4 text-sm text-muted-foreground">
+              Tu rol puede consultar la cobertura histórica. Crear, editar o archivar zonas requiere
+              un rol de gestión logística autorizado.
+            </p>
+          ) : null}
+          {canManageDeliveryZones ? (
+            <details className="rounded-xl border border-border bg-secondary/20 p-5">
+              <summary className="cursor-pointer font-semibold text-foreground">
+                Crear una zona de entrega local
+              </summary>
+              <div className="mt-5">
+                <DeliveryZoneForm />
+              </div>
+            </details>
+          ) : null}
+          {zones.length === 0 ? (
+            <AdminEmptyState
+              title="Sin zonas configuradas"
+              description="No hay zonas Flex configuradas."
+            />
+          ) : (
+            <ul className="space-y-3">
+              {zones.map((zone) => (
+                <li key={zone.id} className="rounded-xl border border-border bg-secondary/20 p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-semibold text-foreground">
+                          {zone.code} · {zone.name}
+                        </h3>
+                        <AdminStatusBadge
+                          status={zone.active ? "ACTIVE" : "ARCHIVED"}
+                          label={zone.active ? "Activa" : "Inactiva"}
+                          dot
+                        />
+                      </div>
+                      <p className="text-sm text-muted-foreground">
+                        Actualizada {dateFormatter.format(new Date(zone.updatedAt))} ·{" "}
+                        {formatCopCents(zone.baseFeeCents)} · corte {zone.cutoffMinutes} min
+                      </p>
+                    </div>
+                    {canManageDeliveryZones ? <ArchiveDeliveryZoneForm zone={zone} /> : null}
+                  </div>
+                  {canManageDeliveryZones ? (
+                    <details className="mt-4">
+                      <summary className="cursor-pointer text-sm font-medium text-primary">
+                        Editar cobertura y tarifa
+                      </summary>
+                      <div className="mt-4">
+                        <DeliveryZoneForm zone={zone} />
+                      </div>
+                    </details>
                   ) : null}
                 </li>
-              );
-            })}
-          </ul>
-        )}
-        {total > 0 ? (
-          <nav aria-label="Paginación logística" className="flex items-center justify-between">
-            <span className="text-sm text-muted-foreground">
-              Página {page} de {totalPages} · {total} {total === 1 ? "envío" : "envíos"}
-            </span>
-            <div className="flex gap-2">
-              {page > 1 ? (
-                <Button asChild variant="outline" size="sm">
-                  <Link href={logisticsHref(q, estado, proveedor, page - 1)}>Anterior</Link>
-                </Button>
-              ) : null}
-              {page < totalPages ? (
-                <Button asChild variant="outline" size="sm">
-                  <Link href={logisticsHref(q, estado, proveedor, page + 1)}>Siguiente</Link>
-                </Button>
-              ) : null}
-            </div>
-          </nav>
-        ) : null}
-      </section>
-      <section aria-labelledby="delivery-zones" className="space-y-4">
-        <h2 id="delivery-zones" className="text-xl font-semibold">
-          Zonas Flex
-        </h2>
-        {!canManageDeliveryZones ? (
-          <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
-            Tu rol puede consultar la cobertura histórica. Crear, editar o archivar zonas requiere
-            un rol de gestión logística autorizado.
-          </p>
-        ) : null}
-        {canManageDeliveryZones ? (
-          <details className="rounded-xl border border-border bg-card p-5">
-            <summary className="cursor-pointer font-semibold">
-              Crear una zona de entrega local
-            </summary>
-            <div className="mt-5">
-              <DeliveryZoneForm />
-            </div>
-          </details>
-        ) : null}
-        {zones.length === 0 ? (
-          <Empty>No hay zonas Flex configuradas.</Empty>
-        ) : (
-          <ul className="space-y-3">
-            {zones.map((zone) => (
-              <li key={zone.id} className="rounded-xl border border-border bg-card p-5">
-                <div className="flex flex-wrap justify-between gap-3">
-                  <div>
-                    <h3 className="font-semibold">
-                      {zone.code} · {zone.name}
-                    </h3>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {zone.active ? "Activa" : "Inactiva"} · Actualizada{" "}
-                      {dateFormatter.format(new Date(zone.updatedAt))} ·{" "}
-                      {formatCopCents(zone.baseFeeCents)} · corte {zone.cutoffMinutes} min
-                    </p>
-                  </div>
-                  {canManageDeliveryZones ? <ArchiveDeliveryZoneForm zone={zone} /> : null}
-                </div>
-                {canManageDeliveryZones ? (
-                  <details className="mt-4">
-                    <summary className="cursor-pointer text-sm font-medium">
-                      Editar cobertura y tarifa
-                    </summary>
-                    <div className="mt-4">
-                      <DeliveryZoneForm zone={zone} />
-                    </div>
-                  </details>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+              ))}
+            </ul>
+          )}
+        </div>
+      </AdminCard>
     </div>
   );
 }

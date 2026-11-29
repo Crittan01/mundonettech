@@ -24,6 +24,7 @@ import { z } from "zod";
 import {
   actionError,
   actionSuccess,
+  closedFormObject,
   formSnapshot,
   formString,
   type ActionState,
@@ -203,6 +204,10 @@ const catalogSnapshotFields = new Set([
   "altText",
   "mediaId",
   "position",
+  "locationId",
+  "onHand",
+  "safetyStock",
+  "note",
 ]);
 
 function catalogSnapshot(formData: FormData): Record<string, string> {
@@ -213,7 +218,10 @@ function catalogSnapshot(formData: FormData): Record<string, string> {
 
 function mutationMessage(error: unknown, values: Record<string, string>): ActionState {
   if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {
-    return actionError("Confirma tu autenticador antes de guardar este cambio.", values);
+    return {
+      ...actionError("Confirma tu autenticador antes de guardar este cambio.", values),
+      mfaStale: true,
+    };
   }
   if (error instanceof AdminAuthorizationError || error instanceof AdminActorAuthorizationError) {
     return actionError("Tu sesión no está autorizada para modificar el catálogo.", values);
@@ -221,7 +229,13 @@ function mutationMessage(error: unknown, values: Record<string, string>): Action
   if (error instanceof CatalogConflictError) {
     if (error.code === "SERIAL_TRACKING_LOCKED") {
       return actionError(
-        "No puedes cambiar el control por serial/IMEI porque este producto ya tiene registros en inventario.",
+        "No puedes ajustar ni cambiar el control por serial/IMEI porque este producto usa inventario serializado.",
+        values,
+      );
+    }
+    if (error.code === "STOCK_BELOW_COMMITTED") {
+      return actionError(
+        "El stock físico no puede ser menor a las unidades ya comprometidas en pedidos.",
         values,
       );
     }
@@ -241,6 +255,11 @@ function mutationMessage(error: unknown, values: Record<string, string>): Action
   }
   if (error instanceof CatalogQueryError) {
     switch (error.code) {
+      case "INVALID_LOCATION":
+        return actionError(
+          "Solo puedes ajustar existencias directas en bodegas principales o sedes de recogida.",
+          values,
+        );
       case "INVALID_GS1":
         return actionError(
           "El código GTIN no es válido. Verifica la longitud (8, 12, 13, 14 o 18 dígitos) y su dígito de control GS1.",
@@ -585,7 +604,10 @@ function mediaAudit(session: AdminSession, request: RequestSecurityContext): Pro
 
 function mediaMutationError(error: unknown, values: Record<string, string>): ActionState {
   if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {
-    return actionError("Confirma tu autenticador antes de modificar los medios.", values);
+    return {
+      ...actionError("Confirma tu autenticador antes de modificar los medios.", values),
+      mfaStale: true,
+    };
   }
   if (error instanceof AdminAuthorizationError || error instanceof AdminActorAuthorizationError) {
     return actionError("Tu sesión no está autorizada para modificar el catálogo.", values);
@@ -661,4 +683,73 @@ export async function archiveCatalogMediaAction(
     return mediaMutationError(error, values);
   }
   redirect(`/admin/catalogo/${productId}?mediaArchived=1#admin-product-media`);
+}
+
+const stockAdjustmentSchema = z
+  .object({
+    productId: z.string().uuid(),
+    variantId: z.string().uuid(),
+    locationId: z.string().uuid(),
+    onHand: z.string().regex(/^[0-9]{1,7}$/),
+    safetyStock: z.string().regex(/^[0-9]{1,7}$/),
+    note: z.string().max(240).optional(),
+  })
+  .strict();
+
+export async function adjustCatalogVariantStockAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const values = catalogSnapshot(formData);
+  try {
+    const session = await getAdminSession({ permission: "catalog:write", requireRecentMfa: true });
+    const raw = closedFormObject(formData, [
+      "productId",
+      "variantId",
+      "locationId",
+      "onHand",
+      "safetyStock",
+      "note",
+    ]);
+    const parsed = stockAdjustmentSchema.safeParse(raw);
+    if (!parsed.success) {
+      return actionError("Ingresa cantidades enteras válidas para stock físico y colchón.", values);
+    }
+    const onHand = Number.parseInt(parsed.data.onHand, 10);
+    const safetyStock = Number.parseInt(parsed.data.safetyStock, 10);
+    if (
+      !Number.isInteger(onHand) ||
+      onHand < 0 ||
+      onHand > 1_000_000 ||
+      !Number.isInteger(safetyStock) ||
+      safetyStock < 0 ||
+      safetyStock > 1_000_000
+    ) {
+      return actionError("Las cantidades deben estar entre 0 y 1.000.000 unidades.", values);
+    }
+    const context = await getRequestSecurityContext();
+    const updated = await new CatalogService(getDatabase()).adjustVariantStock(
+      {
+        productId: parsed.data.productId,
+        variantId: parsed.data.variantId,
+        locationId: parsed.data.locationId,
+        onHand,
+        safetyStock,
+        ...(parsed.data.note?.trim() ? { note: parsed.data.note.trim() } : {}),
+      },
+      {
+        actorAdminUserId: session.profile.id,
+        requestId: randomUUID(),
+        ipHash: context.ipHash,
+        userAgentHash: context.userAgentHash,
+      },
+    );
+    updateTag("catalog:inventory");
+    invalidateCatalog({ productId: updated.productId, slug: updated.slug });
+    return actionSuccess(
+      `Inventario actualizado: ${updated.available} disponibles (${updated.onHand} físicos, colchón ${updated.safetyStock}).`,
+    );
+  } catch (error) {
+    return mutationMessage(error, values);
+  }
 }

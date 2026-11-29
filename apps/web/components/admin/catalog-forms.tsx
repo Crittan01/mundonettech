@@ -1,8 +1,9 @@
 "use client";
 
 import type { CatalogProductBaseInput, CatalogVariantInput } from "@mundonettech/db";
-import { startTransition, useActionState, useEffect, useRef } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
+import { AdminConfirmDialog } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -654,30 +655,39 @@ export function CatalogAttributeRemoveForm({
   attributeValueId: string;
   label: string;
 }) {
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
   const [state, action, pending] = useActionState(removeCatalogAttributeAction, initialActionState);
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
-      }}
-      aria-busy={pending}
-      className="space-y-2"
-    >
+    <form ref={formRef} aria-busy={pending} className="space-y-2">
       <input type="hidden" name="productId" value={productId} />
       <input type="hidden" name="attributeValueId" value={attributeValueId} />
       <Button
-        type="submit"
+        type="button"
         variant="ghost"
         size="sm"
         disabled={pending}
         aria-label={`Eliminar atributo ${label}`}
+        onClick={() => setConfirmOpen(true)}
       >
         {pending ? "Eliminando…" : "Eliminar"}
       </Button>
       <FormMessage state={state} />
+      <AdminConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="Eliminar especificación técnica"
+        description={`¿Deseas retirar «${label}» de la ficha técnica de este producto? Este cambio quedará registrado en auditoría.`}
+        confirmLabel="Eliminar atributo"
+        tone="destructive"
+        busy={pending}
+        onConfirm={() => {
+          if (pending || !formRef.current) return;
+          setConfirmOpen(false);
+          const formData = new FormData(formRef.current);
+          startTransition(() => action(formData));
+        }}
+      />
     </form>
   );
 }
@@ -776,33 +786,42 @@ export function CatalogCompatibilityRemoveForm({
   compatibilityId: string;
   label: string;
 }) {
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
   const [state, action, pending] = useActionState(
     removeCatalogCompatibilityAction,
     initialActionState,
   );
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
-      }}
-      aria-busy={pending}
-      className="space-y-2"
-    >
+    <form ref={formRef} aria-busy={pending} className="space-y-2">
       <input type="hidden" name="productId" value={productId} />
       <input type="hidden" name="compatibilityId" value={compatibilityId} />
       <Button
-        type="submit"
+        type="button"
         variant="ghost"
         size="sm"
         disabled={pending}
         aria-label={`Eliminar compatibilidad con ${label}`}
+        onClick={() => setConfirmOpen(true)}
       >
         {pending ? "Eliminando…" : "Eliminar"}
       </Button>
       <FormMessage state={state} />
+      <AdminConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="Eliminar vínculo de compatibilidad"
+        description={`Se quitará la compatibilidad con ${label} de la ficha técnica pública.`}
+        confirmLabel="Eliminar compatibilidad"
+        tone="destructive"
+        busy={pending}
+        onConfirm={() => {
+          if (pending || !formRef.current) return;
+          setConfirmOpen(false);
+          const formData = new FormData(formRef.current);
+          startTransition(() => action(formData));
+        }}
+      />
     </form>
   );
 }

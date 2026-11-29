@@ -2,6 +2,17 @@ import { CmsService } from "@mundonettech/cms";
 import { hasAdminPermission } from "@mundonettech/core";
 import Link from "next/link";
 
+import {
+  AdminDataTable,
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminKpiCard,
+  AdminPageHeader,
+  StorefrontVisibilityChip,
+  type AdminDataTableColumn,
+  type AdminDataTableRow,
+  type StorefrontVisibilityState,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -10,18 +21,26 @@ import { requireAdminPage } from "@/lib/security/admin-auth";
 
 export const metadata = { title: "Contenido editorial" };
 
-const pageStatusLabels = {
-  DRAFT: "Borrador",
-  SCHEDULED: "Programada",
-  PUBLISHED: "Publicada",
-  ARCHIVED: "Archivada",
-} as const;
-
 const bogotaFormatter = new Intl.DateTimeFormat("es-CO", {
   dateStyle: "medium",
   timeStyle: "short",
   timeZone: "America/Bogota",
 });
+
+const contentColumns: readonly AdminDataTableColumn[] = [
+  { key: "title", header: "Página", hideOnMobile: true },
+  { key: "slug", header: "Ruta pública", mono: true },
+  { key: "visibility", header: "Visibilidad", hideOnMobile: true },
+  { key: "structure", header: "Bloques / Versiones" },
+  { key: "updatedAt", header: "Actualizada" },
+];
+
+function cmsVisibilityState(
+  status: "DRAFT" | "SCHEDULED" | "PUBLISHED" | "ARCHIVED",
+): StorefrontVisibilityState {
+  if (status === "PUBLISHED") return "LIVE";
+  return status;
+}
 
 function contentHref(q: string, status: string | undefined, page: number): string {
   const params = new URLSearchParams();
@@ -47,33 +66,96 @@ export default async function AdminContentPage({ searchParams }: PageProps<"/adm
     pageSize: 20,
   });
   const canWrite = hasAdminPermission(session.profile.role, "content:write");
+  const publishedInPage = result.items.filter((item) => item.status === "PUBLISHED").length;
+  const scheduledInPage = result.items.filter((item) => item.status === "SCHEDULED").length;
+
+  const rows: AdminDataTableRow[] = result.items.map((item) => {
+    const versionCount = item.blocks.reduce((total, block) => total + block.versions.length, 0);
+    const chip = (
+      <StorefrontVisibilityChip
+        state={cmsVisibilityState(item.status)}
+        publicHref={item.status === "PUBLISHED" ? `/pagina/${item.slug}` : undefined}
+      />
+    );
+    return {
+      id: item.id,
+      mobileTitle: (
+        <Link
+          href={`/admin/contenido/${item.id}`}
+          className="text-primary underline underline-offset-4"
+        >
+          {item.title}
+        </Link>
+      ),
+      mobileSubtitle: <span className="font-mono">/pagina/{item.slug}</span>,
+      mobileBadge: chip,
+      cells: {
+        title: (
+          <Link
+            href={`/admin/contenido/${item.id}`}
+            className="font-semibold text-primary underline underline-offset-4"
+          >
+            {item.title}
+          </Link>
+        ),
+        slug: `/pagina/${item.slug}`,
+        visibility: chip,
+        structure: `${item.blocks.length} bloques · ${versionCount} versiones`,
+        updatedAt: bogotaFormatter.format(item.updatedAt),
+      },
+    };
+  });
+
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold">Contenido</h1>
-          <p className="mt-2 text-muted-foreground">
-            Páginas, bloques, versiones y publicación programada.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline">
-            <Link href="/admin/contenido/medios">Mediateca</Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link href="/admin/contenido/redirecciones">Redirecciones</Link>
-          </Button>
-          {canWrite ? (
-            <Button asChild>
-              <Link href="/admin/contenido/nuevo">Crear página</Link>
+      <AdminPageHeader
+        eyebrow="CMS editorial"
+        title="Contenido"
+        description="Páginas, bloques, versiones y publicación programada."
+        actions={
+          <>
+            <Button asChild variant="outline">
+              <Link href="/admin/contenido/medios">Mediateca</Link>
             </Button>
-          ) : null}
-        </div>
-      </div>
-      <form
-        key={`${q}|${status ?? ""}`}
+            <Button asChild variant="outline">
+              <Link href="/admin/contenido/redirecciones">Redirecciones</Link>
+            </Button>
+            {canWrite ? (
+              <Button asChild>
+                <Link href="/admin/contenido/nuevo">Crear página</Link>
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+
+      <section aria-label="Resumen editorial" className="grid gap-4 sm:grid-cols-3">
+        <AdminKpiCard
+          label="Páginas filtradas"
+          value={result.total}
+          tone="primary"
+          hint={`Página ${result.page} de ${result.totalPages}`}
+        />
+        <AdminKpiCard
+          label="Publicadas en vista"
+          value={publishedInPage}
+          tone={publishedInPage > 0 ? "success" : "neutral"}
+          hint="Visibles en tienda"
+        />
+        <AdminKpiCard
+          label="Programadas en vista"
+          value={scheduledInPage}
+          tone={scheduledInPage > 0 ? "info" : "neutral"}
+          hint="Pendientes de publicación"
+        />
+      </section>
+
+      <AdminFilterBar
         action="/admin/contenido"
-        className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4"
+        formKey={`${q}|${status ?? ""}`}
+        clearHref={q || status ? "/admin/contenido" : undefined}
+        clearLabel="Limpiar"
+        summary={`${result.total} ${result.total === 1 ? "página" : "páginas"}`}
       >
         <LabelledSearch value={q} />
         <Select
@@ -91,54 +173,22 @@ export default async function AdminContentPage({ searchParams }: PageProps<"/adm
         <Button type="submit" variant="outline">
           Filtrar
         </Button>
-        {q || status ? (
-          <Link
-            href="/admin/contenido"
-            className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary underline underline-offset-4"
-          >
-            Limpiar
-          </Link>
-        ) : null}
-      </form>
-      <p role="status" className="text-sm text-muted-foreground">
-        {result.total} {result.total === 1 ? "página" : "páginas"}
-      </p>
+      </AdminFilterBar>
+
       {result.items.length ? (
-        <section className="space-y-3" aria-label="Páginas editoriales">
-          {result.items.map((item) => (
-            <article key={item.id} className="rounded-xl border border-border bg-card p-5">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h2 className="text-lg font-semibold">
-                    <Link href={`/admin/contenido/${item.id}`} className="hover:underline">
-                      {item.title}
-                    </Link>
-                  </h2>
-                  <p className="mt-1 font-mono text-xs text-muted-foreground">
-                    /pagina/{item.slug}
-                  </p>
-                </div>
-                <div className="text-sm text-muted-foreground sm:text-right">
-                  <p className="font-medium text-foreground">{pageStatusLabels[item.status]}</p>
-                  <p>
-                    {item.blocks.length} bloques ·{" "}
-                    {item.blocks.reduce((total, block) => total + block.versions.length, 0)}{" "}
-                    versiones
-                  </p>
-                  <p className="text-xs">Actualizada: {bogotaFormatter.format(item.updatedAt)}</p>
-                </div>
-              </div>
-            </article>
-          ))}
-        </section>
+        <AdminDataTable
+          caption="Listado de páginas editoriales"
+          ariaLabel="Páginas editoriales"
+          columns={contentColumns}
+          rows={rows}
+        />
       ) : (
-        <section className="rounded-xl border border-border bg-card p-8 text-center">
-          <h2 className="text-xl font-semibold">No hay páginas con estos criterios</h2>
-          <p className="mt-2 text-muted-foreground">
-            Cambia los filtros o crea una página si tu rol lo permite.
-          </p>
-        </section>
+        <AdminEmptyState
+          title="No hay páginas con estos criterios"
+          description="Cambia los filtros o crea una página si tu rol lo permite."
+        />
       )}
+
       {result.total > 0 ? (
         <nav aria-label="Paginación editorial" className="flex items-center justify-between">
           <span className="text-sm text-muted-foreground">
@@ -164,7 +214,7 @@ export default async function AdminContentPage({ searchParams }: PageProps<"/adm
 
 function LabelledSearch({ value }: { value: string }) {
   return (
-    <div>
+    <div className="min-w-56 flex-1">
       <label htmlFor="content-search" className="sr-only">
         Buscar contenido
       </label>

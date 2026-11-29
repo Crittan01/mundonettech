@@ -1,0 +1,140 @@
+"use client";
+
+import Link from "next/link";
+import { useId, useRef, useState, type ReactNode } from "react";
+
+export interface AdminTabItem {
+  readonly id: string;
+  readonly label: string;
+  readonly badge?: ReactNode;
+  readonly content: ReactNode;
+}
+
+export interface AdminLinkTabItem {
+  readonly href: string;
+  readonly label: string;
+  readonly active?: boolean | undefined;
+  readonly badge?: ReactNode;
+}
+
+export function AdminTabs({
+  ariaLabel,
+  tabs,
+  defaultTabId,
+}: {
+  readonly ariaLabel: string;
+  readonly tabs: readonly AdminTabItem[];
+  readonly defaultTabId?: string | undefined;
+}) {
+  const baseId = useId();
+  const [selectedId, setSelectedId] = useState(() => defaultTabId ?? tabs[0]?.id ?? "");
+  const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const activeTab = tabs.find((tab) => tab.id === selectedId) ?? tabs[0];
+
+  function focusAndSelect(index: number) {
+    const target = tabs[index];
+    if (!target) return;
+    setSelectedId(target.id);
+    buttonRefs.current[index]?.focus();
+  }
+
+  return (
+    <div className="space-y-4">
+      <div
+        role="tablist"
+        aria-label={ariaLabel}
+        className="flex flex-wrap gap-1.5 rounded-2xl border border-border bg-secondary/70 p-1.5"
+      >
+        {tabs.map((tab, index) => {
+          const active = activeTab?.id === tab.id;
+          return (
+            <button
+              key={tab.id}
+              ref={(element) => {
+                buttonRefs.current[index] = element;
+              }}
+              id={`${baseId}-tab-${tab.id}`}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              aria-controls={`${baseId}-panel-${tab.id}`}
+              tabIndex={active ? 0 : -1}
+              onClick={() => setSelectedId(tab.id)}
+              onKeyDown={(event) => {
+                if (tabs.length === 0) return;
+                if (event.key === "ArrowRight") {
+                  event.preventDefault();
+                  focusAndSelect((index + 1) % tabs.length);
+                } else if (event.key === "ArrowLeft") {
+                  event.preventDefault();
+                  focusAndSelect((index - 1 + tabs.length) % tabs.length);
+                } else if (event.key === "Home") {
+                  event.preventDefault();
+                  focusAndSelect(0);
+                } else if (event.key === "End") {
+                  event.preventDefault();
+                  focusAndSelect(tabs.length - 1);
+                }
+              }}
+              className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                active
+                  ? "bg-card text-foreground shadow-xs ring-1 ring-border"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <span>{tab.label}</span>
+              {tab.badge}
+            </button>
+          );
+        })}
+      </div>
+
+      {tabs.map((tab) => {
+        const active = activeTab?.id === tab.id;
+        return (
+          <div
+            key={tab.id}
+            id={`${baseId}-panel-${tab.id}`}
+            role="tabpanel"
+            aria-labelledby={`${baseId}-tab-${tab.id}`}
+            hidden={!active}
+          >
+            {active ? tab.content : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function AdminLinkTabs({
+  ariaLabel,
+  items,
+}: {
+  readonly ariaLabel: string;
+  readonly items: readonly AdminLinkTabItem[];
+}) {
+  return (
+    <nav
+      aria-label={ariaLabel}
+      className="flex flex-wrap gap-1.5 rounded-2xl border border-border bg-secondary/70 p-1.5"
+    >
+      {items.map((item) => (
+        <Link
+          key={item.href}
+          href={item.href}
+          prefetch={false}
+          aria-current={item.active ? "page" : undefined}
+          className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+            item.active
+              ? "bg-card text-foreground shadow-xs ring-1 ring-border"
+              : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
+          }`}
+        >
+          <span>{item.label}</span>
+          {item.badge}
+        </Link>
+      ))}
+    </nav>
+  );
+}

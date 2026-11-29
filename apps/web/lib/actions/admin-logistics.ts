@@ -84,7 +84,10 @@ async function authorize(
 
 function failure(error: unknown, values: Record<string, string>): ActionState {
   if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE")
-    return actionError("Confirma tu autenticador antes de cambiar la operación logística.", values);
+    return {
+      ...actionError("Confirma tu autenticador antes de cambiar la operación logística.", values),
+      mfaStale: true,
+    };
   if (error instanceof AdminAuthorizationError || error instanceof ShippingAuthorizationError)
     return actionError("Tu sesión no está autorizada para esta operación logística.", values);
   if (error instanceof LocalDeliveryConflictError)

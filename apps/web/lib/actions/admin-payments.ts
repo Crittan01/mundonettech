@@ -91,10 +91,13 @@ function text(value: string, minimum: number, maximum: number): string {
 
 function failure(error: unknown, values: Record<string, string>): ActionState {
   if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {
-    return actionError(
-      "Confirma tu autenticador antes de ejecutar esta operación financiera.",
-      values,
-    );
+    return {
+      ...actionError(
+        "Confirma tu autenticador antes de ejecutar esta operación financiera.",
+        values,
+      ),
+      mfaStale: true,
+    };
   }
   if (error instanceof AdminAuthorizationError || error instanceof PaymentAuthorizationError) {
     return actionError("Tu sesión no está autorizada para esta operación financiera.", values);

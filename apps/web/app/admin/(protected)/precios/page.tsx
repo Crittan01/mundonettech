@@ -3,6 +3,17 @@ import { PricingService, type Prisma } from "@mundonettech/db";
 import Link from "next/link";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
+import {
+  AdminDataTable,
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminKpiCard,
+  AdminLinkTabs,
+  AdminPageHeader,
+  AdminStatusBadge,
+  type AdminDataTableColumn,
+  type AdminDataTableRow,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -11,6 +22,7 @@ import { getDatabase } from "@/lib/db";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 
 export const metadata = { title: "Precios y promociones" };
+
 const views = ["mayoristas", "cupones", "bundles"] as const;
 type View = (typeof views)[number];
 const viewLabels: Record<View, string> = {
@@ -23,6 +35,7 @@ const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   dateStyle: "medium",
   timeStyle: "short",
 });
+const numberFormatter = new Intl.NumberFormat("es-CO");
 
 function viewHref(view: View, page: number, q = "", estado = ""): string {
   const params = new URLSearchParams();
@@ -32,6 +45,30 @@ function viewHref(view: View, page: number, q = "", estado = ""): string {
   if (page > 1) params.set("pagina", String(page));
   return `/admin/precios?${params.toString()}`;
 }
+
+const wholesaleColumns: readonly AdminDataTableColumn[] = [
+  { key: "target", header: "Objetivo", sortable: true },
+  { key: "scope", header: "Alcance y mínimo", sortable: true },
+  { key: "status", header: "Estado", sortable: true },
+  { key: "price", header: "Precio unitario", align: "right", sortable: true, mono: true },
+  { key: "action", header: "Acción", align: "right", hideOnMobile: true },
+];
+
+const couponColumns: readonly AdminDataTableColumn[] = [
+  { key: "coupon", header: "Cupón", sortable: true },
+  { key: "discount", header: "Beneficio", align: "right", sortable: true, mono: true },
+  { key: "rules", header: "Vigencia y límites" },
+  { key: "status", header: "Estado", sortable: true },
+  { key: "action", header: "Acción", align: "right", hideOnMobile: true },
+];
+
+const bundleColumns: readonly AdminDataTableColumn[] = [
+  { key: "bundle", header: "Paquete", sortable: true },
+  { key: "items", header: "Componentes" },
+  { key: "status", header: "Estado", sortable: true },
+  { key: "price", header: "Precio efectivo", align: "right", sortable: true, mono: true },
+  { key: "action", header: "Acción", align: "right", hideOnMobile: true },
+];
 
 export default async function AdminPricingPage({ searchParams }: PageProps<"/admin/precios">) {
   const session = await requireAdminPage("pricing:read");
@@ -172,64 +209,292 @@ export default async function AdminPricingPage({ searchParams }: PageProps<"/adm
 
   const result = wholesale ?? coupons ?? bundles!;
   const canWrite = hasAdminPermission(session.profile.role, "pricing:write");
+
+  const activeCountOnPage = wholesale
+    ? wholesale.items.filter((t) => t.active).length
+    : coupons
+      ? coupons.items.filter((c) => c.status === "ACTIVE").length
+      : bundles!.items.filter((b) => b.status === "ACTIVE").length;
+
+  const wholesaleRows: AdminDataTableRow[] = (wholesale?.items ?? []).map((tier) => {
+    const target =
+      tier.scope === "GLOBAL"
+        ? "Todo el catálogo"
+        : (tier.variant?.sku ??
+          tier.product?.slug ??
+          tier.category?.slug ??
+          "Referencia archivada");
+    const scopeLabel =
+      (wholesaleScopeLabels as Record<string, string | undefined>)[tier.scope] ?? tier.scope;
+    const statusBadge = (
+      <AdminStatusBadge
+        status={tier.active ? "ACTIVE" : "INACTIVE"}
+        label={tier.active ? "Activa" : "Inactiva"}
+        dot
+      />
+    );
+    const editLink = (
+      <Link
+        href={`/admin/precios/mayoristas/${tier.id}`}
+        prefetch={false}
+        className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+      >
+        Ver y editar <span className="sr-only">escala mayorista {target}</span>
+      </Link>
+    );
+
+    return {
+      id: tier.id,
+      sortValues: {
+        target,
+        scope: `${scopeLabel} ${tier.minimumQuantity}`,
+        status: tier.active ? "Activa" : "Inactiva",
+        price: Number(tier.unitPriceCents),
+      },
+      mobileTitle: <span className="break-all">{target}</span>,
+      mobileSubtitle: `${scopeLabel} · desde ${tier.minimumQuantity} unidades`,
+      mobileBadge: statusBadge,
+      mobileFooter: editLink,
+      cells: {
+        target: <span className="font-semibold break-all text-foreground">{target}</span>,
+        scope: (
+          <span className="text-sm text-muted-foreground">
+            {scopeLabel} · desde {tier.minimumQuantity} uds.
+          </span>
+        ),
+        status: statusBadge,
+        price: (
+          <span className="font-bold text-foreground">{formatCopCents(tier.unitPriceCents)}</span>
+        ),
+        action: editLink,
+      },
+    };
+  });
+
+  const couponRows: AdminDataTableRow[] = (coupons?.items ?? []).map((coupon) => {
+    const statusLabel =
+      (productStatusLabels as Record<string, string | undefined>)[coupon.status] ?? coupon.status;
+    const statusBadge = <AdminStatusBadge status={coupon.status} label={statusLabel} dot />;
+    const benefitText =
+      coupon.discountType === "PERCENTAGE"
+        ? `${(coupon.percentageBps ?? 0) / 100} %`
+        : formatCopCents(coupon.amountCents ?? 0n);
+    const editLink = (
+      <Link
+        href={`/admin/precios/cupones/${coupon.id}`}
+        prefetch={false}
+        className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+      >
+        Ver y editar <span className="sr-only">cupón {coupon.code}</span>
+      </Link>
+    );
+
+    return {
+      id: coupon.id,
+      sortValues: {
+        coupon: coupon.code,
+        discount:
+          coupon.discountType === "PERCENTAGE"
+            ? (coupon.percentageBps ?? 0)
+            : Number(coupon.amountCents ?? 0n),
+        status: statusLabel,
+      },
+      mobileTitle: <span className="font-mono break-all">{coupon.code}</span>,
+      mobileSubtitle: `${coupon.name} · ${coupon._count.usages} usos históricos`,
+      mobileBadge: statusBadge,
+      mobileFooter: editLink,
+      cells: {
+        coupon: (
+          <div className="space-y-0.5">
+            <p className="font-mono font-semibold break-all text-foreground">{coupon.code}</p>
+            <p className="text-xs text-muted-foreground">
+              {coupon.name} · {coupon._count.usages} usos históricos
+            </p>
+          </div>
+        ),
+        discount: <span className="font-bold text-foreground">{benefitText}</span>,
+        rules: (
+          <div className="space-y-0.5 text-xs text-muted-foreground">
+            <p>
+              Mínimo {formatCopCents(coupon.minimumSubtotalCents)} ·{" "}
+              {coupon.startsAt ? dateFormatter.format(coupon.startsAt) : "Inmediato"} →{" "}
+              {coupon.endsAt ? dateFormatter.format(coupon.endsAt) : "Sin fin"}
+            </p>
+            <p>
+              {coupon.products.length} prod. / {coupon.categories.length} cat. · límites{" "}
+              {coupon.maximumUsages ?? "∞"} total / {coupon.perCustomerUsages ?? "∞"} cliente
+            </p>
+          </div>
+        ),
+        status: statusBadge,
+        action: editLink,
+      },
+    };
+  });
+
+  const bundleRows: AdminDataTableRow[] = (bundles?.items ?? []).map((bundle) => {
+    const components = bundle.items.reduce(
+      (sum, item) => sum + item.variant.priceCents * BigInt(item.quantity),
+      0n,
+    );
+    const base = bundle.priceCents ?? components;
+    const invalidPrice = bundle.discountCents > base || base - bundle.discountCents > components;
+    const effective = invalidPrice ? 0n : base - bundle.discountCents;
+    const statusLabel =
+      (productStatusLabels as Record<string, string | undefined>)[bundle.status] ?? bundle.status;
+    const statusBadge = <AdminStatusBadge status={bundle.status} label={statusLabel} dot />;
+    const editLink = (
+      <Link
+        href={`/admin/precios/bundles/${bundle.id}`}
+        prefetch={false}
+        className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+      >
+        Ver y editar <span className="sr-only">paquete {bundle.name}</span>
+      </Link>
+    );
+
+    return {
+      id: bundle.id,
+      sortValues: {
+        bundle: bundle.name,
+        status: statusLabel,
+        price: invalidPrice ? -1 : Number(effective),
+      },
+      mobileTitle: bundle.name,
+      mobileSubtitle: <span className="font-mono">{bundle.slug}</span>,
+      mobileBadge: statusBadge,
+      mobileFooter: editLink,
+      cells: {
+        bundle: (
+          <div className="space-y-0.5">
+            <p className="font-semibold text-foreground">{bundle.name}</p>
+            <p className="font-mono text-xs break-all text-muted-foreground">{bundle.slug}</p>
+          </div>
+        ),
+        items: (
+          <ul className="space-y-0.5 text-xs text-muted-foreground">
+            {bundle.items.map((item) => (
+              <li key={item.id}>
+                {item.quantity} × <span className="font-mono">{item.variant.sku}</span> ·{" "}
+                {item.variant.product.name}
+              </li>
+            ))}
+          </ul>
+        ),
+        status: statusBadge,
+        price: (
+          <div className="space-y-1">
+            {invalidPrice ? (
+              <>
+                <AdminStatusBadge label="Precio no vendible" tone="destructive" dot />
+                <p role="alert" className="text-xs text-destructive">
+                  Ajusta el precio base o el descuento: supera el total actual de componentes.
+                </p>
+              </>
+            ) : (
+              <span className="font-bold text-foreground">{formatCopCents(effective)}</span>
+            )}
+          </div>
+        ),
+        action: editLink,
+      },
+    };
+  });
+
+  const activeRows =
+    view === "mayoristas" ? wholesaleRows : view === "cupones" ? couponRows : bundleRows;
+  const activeColumns =
+    view === "mayoristas" ? wholesaleColumns : view === "cupones" ? couponColumns : bundleColumns;
+
   return (
-    <div className="space-y-7">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold">Precios y promociones</h1>
-          <p className="mt-2 text-muted-foreground">
-            Escalas por volumen, cupones con FKs reales y bundles protegidos para carritos activos.
-          </p>
-        </div>
-        {canWrite ? (
-          <Button asChild>
-            <Link href={`/admin/precios/nuevo?tipo=${view}`}>
-              Crear en {viewLabels[view].toLowerCase()}
-            </Link>
-          </Button>
-        ) : null}
+    <div className="space-y-6">
+      <AdminPageHeader
+        eyebrow="Comercial"
+        title="Precios y promociones"
+        description="Escalas por volumen, cupones con FKs reales y bundles protegidos para carritos activos."
+        actions={
+          canWrite ? (
+            <Button asChild>
+              <Link href={`/admin/precios/nuevo?tipo=${view}`}>
+                Crear en {viewLabels[view].toLowerCase()}
+              </Link>
+            </Button>
+          ) : undefined
+        }
+      />
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <AdminKpiCard
+          label="Vista activa"
+          value={viewLabels[view]}
+          hint="Reglas comerciales en COP"
+          tone="primary"
+        />
+        <AdminKpiCard
+          label="Total de registros"
+          value={numberFormatter.format(result.total)}
+          hint={hasFilters ? "Coincidencias filtradas" : "Registros vigentes"}
+          tone="info"
+        />
+        <AdminKpiCard
+          label="Activos en página"
+          value={`${activeCountOnPage} / ${result.items.length}`}
+          hint="Disponibles para evaluación"
+          tone={activeCountOnPage > 0 ? "success" : "neutral"}
+        />
       </div>
+
       {canWrite ? <CmsStepUp session={session} /> : null}
+
       {query.creado === "1" || query.archivado === "1" ? (
-        <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm">
+        <p
+          role="status"
+          className="rounded-2xl border border-success/40 bg-card p-4 text-sm font-medium text-foreground shadow-xs"
+        >
           La operación se completó y quedó registrada en auditoría.
         </p>
       ) : null}
-      <nav aria-label="Tipos de precios" className="flex flex-wrap gap-2">
-        {views.map((item) => (
-          <Link
-            key={item}
-            href={viewHref(item, 1)}
-            aria-current={view === item ? "page" : undefined}
-            className={`inline-flex min-h-11 items-center rounded-md px-3 py-2 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden ${view === item ? "bg-primary text-primary-foreground" : "bg-secondary hover:bg-accent"}`}
-          >
-            {viewLabels[item]}
-          </Link>
-        ))}
-      </nav>
-      <form
-        key={`${view}|${q}|${estado}`}
+
+      <AdminLinkTabs
+        ariaLabel="Tipos de precios"
+        items={views.map((item) => ({
+          href: viewHref(item, 1),
+          label: viewLabels[item],
+          active: view === item,
+        }))}
+      />
+
+      <AdminFilterBar
         action="/admin/precios"
-        className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4"
+        formKey={`${view}|${q}|${estado}`}
+        clearHref={hasFilters ? viewHref(view, 1) : undefined}
+        clearLabel="Limpiar"
+        summary={
+          <>
+            {numberFormatter.format(result.total)} {result.total === 1 ? "registro" : "registros"}
+            {result.total > 0 ? ` · página ${result.page} de ${result.totalPages}` : ""}
+          </>
+        }
       >
         <input type="hidden" name="vista" value={view} />
-        <label htmlFor="pricing-search" className="sr-only">
-          Buscar en {viewLabels[view].toLowerCase()}
-        </label>
-        <Input
-          id="pricing-search"
-          name="q"
-          defaultValue={q}
-          maxLength={100}
-          placeholder={
-            view === "mayoristas"
-              ? "SKU, slug o nombre"
-              : view === "cupones"
-                ? "Código o nombre interno"
-                : "Nombre, slug o SKU componente"
-          }
-          className="min-w-60 flex-1"
-        />
+        <div className="min-w-60 flex-1">
+          <label htmlFor="pricing-search" className="sr-only">
+            Buscar en {viewLabels[view].toLowerCase()}
+          </label>
+          <Input
+            id="pricing-search"
+            name="q"
+            defaultValue={q}
+            maxLength={100}
+            placeholder={
+              view === "mayoristas"
+                ? "SKU, slug o nombre"
+                : view === "cupones"
+                  ? "Código o nombre interno"
+                  : "Nombre, slug o SKU componente"
+            }
+          />
+        </div>
         <Select
           name="estado"
           defaultValue={estado}
@@ -252,178 +517,42 @@ export default async function AdminPricingPage({ searchParams }: PageProps<"/adm
         <Button type="submit" variant="outline">
           Filtrar
         </Button>
-        {hasFilters ? (
-          <Link
-            href={viewHref(view, 1)}
-            className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary underline underline-offset-4"
-          >
-            Limpiar
-          </Link>
-        ) : null}
-      </form>
-      <p role="status" className="text-sm text-muted-foreground">
-        {result.total} {result.total === 1 ? "registro" : "registros"}
-        {result.total > 0 ? ` · página ${result.page} de ${result.totalPages}` : ""}
-      </p>
+      </AdminFilterBar>
+
       {result.total === 0 ? (
-        <section className="rounded-xl border border-border bg-card p-8 text-center">
-          <h2 className="text-xl font-semibold">
-            {hasFilters
-              ? "No hay registros con estos criterios"
-              : "No hay registros en esta sección"}
-          </h2>
-          <p className="mt-2 text-muted-foreground">
-            {hasFilters
+        <AdminEmptyState
+          title={
+            hasFilters ? "No hay registros con estos criterios" : "No hay registros en esta sección"
+          }
+          description={
+            hasFilters
               ? "Ajusta la búsqueda o limpia los filtros para consultar todos los registros."
-              : "Crea el primero con MFA reciente; las mutaciones quedan auditadas."}
-          </p>
-        </section>
-      ) : null}
-      {wholesale && wholesale.items.length > 0 ? (
-        <section aria-label="Escalas mayoristas" className="space-y-3">
-          {wholesale.items.map((tier) => {
-            const target =
-              tier.scope === "GLOBAL"
-                ? "Todo el catálogo"
-                : (tier.variant?.sku ??
-                  tier.product?.slug ??
-                  tier.category?.slug ??
-                  "Referencia archivada");
-            return (
-              <article
-                key={tier.id}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card p-5"
-              >
-                <div className="min-w-0">
-                  <h2 className="font-semibold break-all">{target}</h2>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {(wholesaleScopeLabels as Record<string, string | undefined>)[tier.scope] ??
-                      tier.scope}{" "}
-                    · desde {tier.minimumQuantity} unidades · {tier.active ? "Activa" : "Inactiva"}
-                  </p>
-                </div>
-                <div className="sm:text-right">
-                  <p className="text-lg font-bold">{formatCopCents(tier.unitPriceCents)}</p>
-                  <Link
-                    href={`/admin/precios/mayoristas/${tier.id}`}
-                    className="text-sm text-primary hover:underline"
-                  >
-                    Ver y editar <span className="sr-only">escala mayorista {target}</span>
-                  </Link>
-                </div>
-              </article>
-            );
-          })}
-        </section>
-      ) : null}
-      {coupons && coupons.items.length > 0 ? (
-        <section aria-label="Cupones" className="space-y-3">
-          {coupons.items.map((coupon) => (
-            <article key={coupon.id} className="rounded-xl border border-border bg-card p-5">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <h2 className="font-mono font-semibold break-all">{coupon.code}</h2>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {coupon.name} ·{" "}
-                    {(productStatusLabels as Record<string, string | undefined>)[coupon.status] ??
-                      coupon.status}{" "}
-                    · {coupon._count.usages} usos históricos
-                  </p>
-                </div>
-                <div className="sm:text-right">
-                  <p className="text-lg font-bold">
-                    {coupon.discountType === "PERCENTAGE"
-                      ? `${(coupon.percentageBps ?? 0) / 100} %`
-                      : formatCopCents(coupon.amountCents ?? 0n)}
-                  </p>
-                  <Link
-                    href={`/admin/precios/cupones/${coupon.id}`}
-                    className="text-sm text-primary hover:underline"
-                  >
-                    Ver y editar <span className="sr-only">cupón {coupon.code}</span>
-                  </Link>
-                </div>
-              </div>
-              <dl className="mt-4 grid gap-2 text-sm text-muted-foreground sm:grid-cols-3">
-                <div>
-                  <dt className="inline">Mínimo: </dt>
-                  <dd className="inline">{formatCopCents(coupon.minimumSubtotalCents)}</dd>
-                </div>
-                <div>
-                  <dt className="inline">Inicio: </dt>
-                  <dd className="inline">
-                    {coupon.startsAt ? dateFormatter.format(coupon.startsAt) : "Inmediato"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="inline">Fin: </dt>
-                  <dd className="inline">
-                    {coupon.endsAt ? dateFormatter.format(coupon.endsAt) : "Sin fecha"}
-                  </dd>
-                </div>
-              </dl>
-              <p className="mt-3 text-xs text-muted-foreground">
-                {coupon.products.length} productos y {coupon.categories.length} categorías
-                restringidas · límites {coupon.maximumUsages ?? "∞"} total /{" "}
-                {coupon.perCustomerUsages ?? "∞"} por cliente
-              </p>
-            </article>
-          ))}
-        </section>
-      ) : null}
-      {bundles && bundles.items.length > 0 ? (
-        <section aria-label="Bundles" className="space-y-3">
-          {bundles.items.map((bundle) => {
-            const components = bundle.items.reduce(
-              (sum, item) => sum + item.variant.priceCents * BigInt(item.quantity),
-              0n,
-            );
-            const base = bundle.priceCents ?? components;
-            const invalidPrice =
-              bundle.discountCents > base || base - bundle.discountCents > components;
-            const effective = invalidPrice ? 0n : base - bundle.discountCents;
-            return (
-              <article key={bundle.id} className="rounded-xl border border-border bg-card p-5">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <h2 className="font-semibold">{bundle.name}</h2>
-                    <p className="mt-1 font-mono text-xs break-all text-muted-foreground">
-                      {bundle.slug} ·{" "}
-                      {(productStatusLabels as Record<string, string | undefined>)[bundle.status] ??
-                        bundle.status}
-                    </p>
-                  </div>
-                  <div className="sm:text-right">
-                    <p className="text-lg font-bold">
-                      {invalidPrice ? "Precio no vendible" : formatCopCents(effective)}
-                    </p>
-                    {invalidPrice ? (
-                      <p role="alert" className="mt-1 text-sm text-destructive">
-                        Ajusta el precio base o el descuento: supera el total actual de componentes.
-                      </p>
-                    ) : null}
-                    <Link
-                      href={`/admin/precios/bundles/${bundle.id}`}
-                      className="text-sm text-primary hover:underline"
-                    >
-                      Ver y editar <span className="sr-only">paquete {bundle.name}</span>
-                    </Link>
-                  </div>
-                </div>
-                <ul className="mt-3 space-y-1 text-sm text-muted-foreground">
-                  {bundle.items.map((item) => (
-                    <li key={item.id}>
-                      {item.quantity} × {item.variant.sku} · {item.variant.product.name}
-                    </li>
-                  ))}
-                </ul>
-              </article>
-            );
-          })}
-        </section>
-      ) : null}
+              : "Crea el primero con MFA reciente; las mutaciones quedan auditadas."
+          }
+          action={
+            canWrite ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href={`/admin/precios/nuevo?tipo=${view}`}>
+                  Crear en {viewLabels[view].toLowerCase()}
+                </Link>
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <AdminDataTable
+          caption={viewLabels[view]}
+          ariaLabel={viewLabels[view]}
+          columns={activeColumns}
+          rows={activeRows}
+        />
+      )}
+
       {result.total > 0 ? (
-        <nav aria-label="Paginación de precios" className="flex items-center justify-between">
+        <nav
+          aria-label="Paginación de precios"
+          className="flex items-center justify-between border-t border-border/80 pt-4"
+        >
           <span className="text-sm text-muted-foreground">
             Página {result.page} de {result.totalPages}
           </span>

@@ -3,8 +3,15 @@ import { UrlRedirectService } from "@mundonettech/db";
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { CreateRedirectForm, EditRedirectForm } from "@/components/admin/redirect-forms";
 import { CmsStepUp } from "@/components/admin/cms-step-up";
+import { CreateRedirectForm, EditRedirectForm } from "@/components/admin/redirect-forms";
+import {
+  AdminCard,
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminPageHeader,
+  AdminStatusBadge,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -44,52 +51,57 @@ export default async function RedirectsPage({
   const canWrite = hasAdminPermission(session.profile.role, "content:write");
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <Link
-            href="/admin/contenido"
-            className="text-sm text-primary underline underline-offset-4"
-          >
-            Volver al contenido
-          </Link>
-          <h1 className="mt-3 text-3xl font-bold">Redirecciones persistentes</h1>
-          <p className="mt-2 text-muted-foreground">
-            Rutas locales seguras, resolución de cadenas en el proxy Node e invalidación inmediata.
-          </p>
-        </div>
-        <Button asChild variant="outline">
-          <Link href="/sitemap.xml">Ver sitemap</Link>
-        </Button>
-      </div>
+      <AdminPageHeader
+        backHref="/admin/contenido"
+        backLabel="Volver al contenido"
+        eyebrow="Rutas y SEO"
+        title="Redirecciones persistentes"
+        description="Rutas locales seguras, resolución de cadenas en el proxy Node e invalidación inmediata."
+        actions={
+          <Button asChild variant="outline">
+            <Link href="/sitemap.xml">Ver sitemap</Link>
+          </Button>
+        }
+      />
+
       {canWrite ? <CmsStepUp session={session} /> : null}
+
       {canWrite ? (
-        <details className="rounded-xl border border-border bg-card">
-          <summary className="cursor-pointer p-5 font-semibold">Crear redirección</summary>
-          <div className="p-5 pt-0">
-            <CreateRedirectForm />
-          </div>
-        </details>
+        <AdminCard padding="none">
+          <details>
+            <summary className="cursor-pointer p-5 font-semibold">Crear redirección</summary>
+            <div className="p-5 pt-0">
+              <CreateRedirectForm />
+            </div>
+          </details>
+        </AdminCard>
       ) : (
-        <p className="rounded-xl border border-border bg-card p-5 text-muted-foreground">
-          Vista de solo lectura: tu rol no permite modificar redirecciones.
-        </p>
+        <AdminCard padding="compact">
+          <p className="text-sm text-muted-foreground">
+            Vista de solo lectura: tu rol no permite modificar redirecciones.
+          </p>
+        </AdminCard>
       )}
-      <form
-        key={`${q}|${active === undefined ? "" : String(active)}`}
+
+      <AdminFilterBar
         action="/admin/contenido/redirecciones"
-        className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4"
+        formKey={`${q}|${active === undefined ? "" : String(active)}`}
+        clearHref={q || active !== undefined ? "/admin/contenido/redirecciones" : undefined}
+        clearLabel="Limpiar"
+        summary={`${result.total} ${result.total === 1 ? "redirección" : "redirecciones"}`}
       >
-        <label htmlFor="redirect-search" className="sr-only">
-          Buscar redirecciones
-        </label>
-        <Input
-          id="redirect-search"
-          name="q"
-          defaultValue={q}
-          maxLength={200}
-          placeholder="Ruta de origen o destino"
-          className="min-w-60 flex-1"
-        />
+        <div className="min-w-60 flex-1">
+          <label htmlFor="redirect-search" className="sr-only">
+            Buscar redirecciones
+          </label>
+          <Input
+            id="redirect-search"
+            name="q"
+            defaultValue={q}
+            maxLength={200}
+            placeholder="Ruta de origen o destino"
+          />
+        </div>
         <Select
           name="active"
           defaultValue={active === undefined ? "" : String(active)}
@@ -103,31 +115,31 @@ export default async function RedirectsPage({
         <Button type="submit" variant="outline">
           Filtrar
         </Button>
-        {q || active !== undefined ? (
-          <Link
-            href="/admin/contenido/redirecciones"
-            className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary underline underline-offset-4"
-          >
-            Limpiar
-          </Link>
-        ) : null}
-      </form>
-      <p role="status" className="text-sm text-muted-foreground">
-        {result.total} {result.total === 1 ? "redirección" : "redirecciones"}
-      </p>
+      </AdminFilterBar>
+
       {result.items.length ? (
         <section aria-label="Redirecciones registradas" className="space-y-4">
           {result.items.map((redirect) => (
-            <article key={redirect.id} className="rounded-xl border border-border bg-card p-5">
+            <article
+              key={redirect.id}
+              className="rounded-2xl border border-border bg-card p-5 shadow-xs"
+            >
               <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="min-w-0">
+                <div className="min-w-0 space-y-1.5">
                   <h2 className="font-mono text-sm font-semibold break-all">
                     {redirect.fromPath} → {redirect.toPath}
                   </h2>
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    HTTP {redirect.statusCode} · {redirect.active ? "Activa" : "Inactiva"} ·
+                  <p className="text-sm text-muted-foreground">
                     Actualizada {bogotaFormatter.format(redirect.updatedAt)}
                   </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <AdminStatusBadge tone="info" label={`HTTP ${redirect.statusCode}`} />
+                  <AdminStatusBadge
+                    status={redirect.active ? "ACTIVE" : "ARCHIVED"}
+                    label={redirect.active ? "Activa" : "Inactiva"}
+                    dot
+                  />
                 </div>
               </div>
               {canWrite ? (
@@ -150,13 +162,12 @@ export default async function RedirectsPage({
           ))}
         </section>
       ) : (
-        <section className="rounded-xl border border-border bg-card p-8 text-center">
-          <h2 className="text-xl font-semibold">No hay redirecciones con estos criterios</h2>
-          <p className="mt-2 text-muted-foreground">
-            Cambia los filtros o crea una ruta si tu rol lo permite.
-          </p>
-        </section>
+        <AdminEmptyState
+          title="No hay redirecciones con estos criterios"
+          description="Cambia los filtros o crea una ruta si tu rol lo permite."
+        />
       )}
+
       {result.total > 0 ? (
         <nav aria-label="Paginación de redirecciones" className="flex items-center justify-between">
           <span className="text-sm text-muted-foreground">

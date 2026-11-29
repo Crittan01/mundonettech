@@ -1,4 +1,4 @@
-import { StepUpPrompt } from "@/components/admin/security-manager";
+import { AdminMfaReauth } from "@/components/admin/ui";
 import { getDatabaseClock } from "@/lib/database-clock";
 import { getDatabase } from "@/lib/db";
 import type { AdminSession } from "@/lib/security/admin-auth";
@@ -26,7 +26,7 @@ export async function CmsStepUp({ session }: { session: AdminSession }) {
   const initialRemainingMs =
     recent && mfaAge !== null ? Math.max(0, 600_000 - Math.max(0, mfaAge)) : 0;
   return (
-    <StepUpPrompt
+    <AdminMfaReauth
       factorId={factor.id}
       initialRemainingMs={initialRemainingMs}
       checkedAtMs={now.getTime()}

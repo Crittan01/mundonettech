@@ -5,12 +5,19 @@ import { PostSaleAdminService } from "@mundonettech/db";
 import Link from "next/link";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
-import { EmptyState as Empty } from "@/components/admin/empty-state";
 import {
   ReturnModerationForm,
   SupportAdminForm,
   WarrantyModerationForm,
 } from "@/components/admin/postsale-moderation-forms";
+import {
+  AdminCard,
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminKpiCard,
+  AdminPageHeader,
+  AdminStatusBadge,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -121,25 +128,44 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
   const hasFilters = Boolean(q || estado !== "ALL" || tipo !== "ALL");
 
   return (
-    <div className="space-y-10">
-      <div>
-        <h1 className="text-3xl font-bold">Posventa, RMA y PQR</h1>
-        <p className="mt-2 max-w-3xl text-muted-foreground">
-          Modera devoluciones, cambios, garantías y solicitudes de clientes con control de
-          versiones, PII enmascarada y MFA reciente.
-        </p>
-      </div>
+    <div className="space-y-8">
+      <AdminPageHeader
+        eyebrow="Atención y garantías"
+        title="Posventa, RMA y PQR"
+        description="Modera devoluciones, cambios, garantías y solicitudes de clientes con control de versiones, PII enmascarada y MFA reciente."
+      />
+
       {canWrite ? (
         <CmsStepUp session={session} />
       ) : (
-        <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
-          Vista de solo lectura para tu rol actual.
-        </p>
+        <AdminCard padding="compact">
+          <p className="text-sm text-muted-foreground">Vista de solo lectura para tu rol actual.</p>
+        </AdminCard>
       )}
-      <form
-        key={`${q}|${estado}|${tipo}`}
+
+      <section aria-label="Resumen de posventa" className="grid gap-4 sm:grid-cols-3">
+        <AdminKpiCard
+          label="Devoluciones y cambios"
+          value={numberFormatter.format(queue.totals.returns)}
+          tone={queue.totals.returns > 0 ? "warning" : "neutral"}
+        />
+        <AdminKpiCard
+          label="Garantías por serial"
+          value={numberFormatter.format(queue.totals.warranties)}
+          tone={queue.totals.warranties > 0 ? "info" : "neutral"}
+        />
+        <AdminKpiCard
+          label="PQR y SLA"
+          value={numberFormatter.format(queue.totals.tickets)}
+          tone={queue.totals.tickets > 0 ? "primary" : "neutral"}
+        />
+      </section>
+
+      <AdminFilterBar
         action="/admin/posventa"
-        className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4"
+        formKey={`${q}|${estado}|${tipo}`}
+        clearHref={hasFilters ? "/admin/posventa" : undefined}
+        clearLabel="Limpiar"
       >
         <label htmlFor="postsale-q" className="sr-only">
           Buscar casos de posventa
@@ -176,283 +202,353 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
         <Button type="submit" variant="outline">
           Filtrar
         </Button>
-        {hasFilters ? (
-          <Link
-            href="/admin/posventa"
-            className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary underline underline-offset-4"
-          >
-            Limpiar
-          </Link>
-        ) : null}
-      </form>
+      </AdminFilterBar>
+
       {showReturns ? (
-        <section aria-labelledby="admin-returns" className="space-y-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="admin-returns" className="text-2xl font-semibold">
-              Devoluciones y cambios ({numberFormatter.format(queue.totals.returns)})
-            </h2>
-            {queue.totals.returns > 0 ? (
-              <p className="text-sm text-muted-foreground">
-                Mostrando {numberFormatter.format(queue.returns.length)} de{" "}
-                {numberFormatter.format(queue.totals.returns)}
-              </p>
-            ) : null}
-          </div>
+        <AdminCard
+          id="devoluciones"
+          headingId="admin-returns"
+          title="Devoluciones y cambios"
+          badge={
+            <AdminStatusBadge label={numberFormatter.format(queue.totals.returns)} tone="neutral" />
+          }
+          description={
+            queue.totals.returns > 0
+              ? `Mostrando ${numberFormatter.format(queue.returns.length)} de ${numberFormatter.format(queue.totals.returns)}`
+              : undefined
+          }
+        >
           {queue.returns.length === 0 ? (
-            <Empty>
-              {queue.totals.returns > 0
-                ? `No hay más devoluciones en la página ${page} (${numberFormatter.format(queue.totals.returns)} en total).`
-                : hasFilters
-                  ? "No hay devoluciones con estos criterios."
-                  : "No hay devoluciones registradas."}
-            </Empty>
+            <AdminEmptyState
+              title="Sin devoluciones"
+              description={
+                queue.totals.returns > 0
+                  ? `No hay más devoluciones en la página ${page} (${numberFormatter.format(queue.totals.returns)} en total).`
+                  : hasFilters
+                    ? "No hay devoluciones con estos criterios."
+                    : "No hay devoluciones registradas."
+              }
+            />
           ) : (
-            queue.returns.map((request) => {
-              const canCancelLinked =
-                !request.refund || !["PROCESSING", "COMPLETED"].includes(request.refund.status);
-              const transitions =
-                request.status === "REQUESTED"
-                  ? (["APPROVE", "REJECT", "CANCEL"] as const)
-                  : request.status === "AWAITING_RETURN"
-                    ? canCancelLinked
-                      ? (["RECEIVE", "CANCEL"] as const)
-                      : (["RECEIVE"] as const)
-                    : request.status === "RECEIVED" &&
-                        (request.kind === "EXCHANGE" || request.refund?.status === "COMPLETED")
-                      ? (["COMPLETE"] as const)
-                      : [];
-              return (
+            <div className="space-y-4">
+              {queue.returns.map((request) => {
+                const canCancelLinked =
+                  !request.refund || !["PROCESSING", "COMPLETED"].includes(request.refund.status);
+                const transitions =
+                  request.status === "REQUESTED"
+                    ? (["APPROVE", "REJECT", "CANCEL"] as const)
+                    : request.status === "AWAITING_RETURN"
+                      ? canCancelLinked
+                        ? (["RECEIVE", "CANCEL"] as const)
+                        : (["RECEIVE"] as const)
+                      : request.status === "RECEIVED" &&
+                          (request.kind === "EXCHANGE" || request.refund?.status === "COMPLETED")
+                        ? (["COMPLETE"] as const)
+                        : [];
+                return (
+                  <article
+                    key={request.id}
+                    className="space-y-4 rounded-xl border border-border bg-secondary/20 p-5"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-semibold text-foreground">
+                          {canReadOrders ? (
+                            <Link
+                              href={`/admin/pedidos/${request.order.id}`}
+                              className="text-primary underline-offset-4 hover:underline"
+                            >
+                              {request.order.orderNumber}
+                            </Link>
+                          ) : (
+                            request.order.orderNumber
+                          )}
+                        </h3>
+                        <AdminStatusBadge
+                          label={returnKindLabels[request.kind] ?? request.kind}
+                          tone="neutral"
+                        />
+                        <AdminStatusBadge
+                          status={request.status}
+                          label={returnStatusLabels[request.status] ?? request.status}
+                          dot
+                        />
+                      </div>
+                      <p className="text-sm text-muted-foreground">
+                        {request.order.emailSnapshot} · {dateFormatter.format(request.createdAt)} ·
+                        Versión {request.version}
+                        {request.retractRefundDueAt
+                          ? ` · Límite de reembolso ${dateFormatter.format(request.retractRefundDueAt)}`
+                          : ""}
+                      </p>
+                    </div>
+                    <p className="text-sm whitespace-pre-wrap text-foreground">{request.reason}</p>
+                    <ul className="grid gap-2 text-sm sm:grid-cols-2">
+                      {request.items.map((item) => (
+                        <li key={item.id} className="rounded-lg border border-border bg-card p-3">
+                          {item.orderItem.titleSnapshot} · {item.quantity} unidades · entrega{" "}
+                          {dateFormatter.format(item.deliveredAt)}
+                          {item.replacementVariant ? (
+                            <span className="block text-xs font-medium text-foreground">
+                              Reemplazo solicitado: {item.replacementVariant.sku}
+                            </span>
+                          ) : null}
+                          {item.orderItem.variant.product.retractPolicy ===
+                          "LEGAL_EXCEPTION_REVIEW" ? (
+                            <span className="block text-xs font-medium text-destructive">
+                              Revisar excepción legal de retracto (Ley 1480 art. 47)
+                            </span>
+                          ) : null}
+                          {item.units.length ? (
+                            <span className="block font-mono text-xs text-muted-foreground">
+                              {item.units.map((unit) => unit.serializedUnit.serial).join(", ")}
+                            </span>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                    {request.refund ? (
+                      <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <span className="text-muted-foreground">Reembolso:</span>
+                        <AdminStatusBadge
+                          status={request.refund.status}
+                          label={refundStatusLabels[request.refund.status] ?? request.refund.status}
+                          dot
+                        />
+                        <span className="font-mono font-semibold tabular-nums">
+                          {formatCopCents(request.refund.totalCents)}
+                        </span>
+                      </div>
+                    ) : null}
+                    {canWrite ? (
+                      <ReturnModerationForm
+                        id={request.id}
+                        version={request.version}
+                        kind={request.kind}
+                        hasLinkedRefund={Boolean(request.refund)}
+                        canRefund={canRefund}
+                        transitions={transitions}
+                      />
+                    ) : null}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </AdminCard>
+      ) : null}
+
+      {showWarranties ? (
+        <AdminCard
+          id="garantias"
+          headingId="admin-warranties"
+          title="Garantías por serial"
+          badge={
+            <AdminStatusBadge
+              label={numberFormatter.format(queue.totals.warranties)}
+              tone="neutral"
+            />
+          }
+          description={
+            queue.totals.warranties > 0
+              ? `Mostrando ${numberFormatter.format(queue.warranties.length)} de ${numberFormatter.format(queue.totals.warranties)}`
+              : undefined
+          }
+        >
+          {queue.warranties.length === 0 ? (
+            <AdminEmptyState
+              title="Sin garantías"
+              description={
+                queue.totals.warranties > 0
+                  ? `No hay más garantías en la página ${page} (${numberFormatter.format(queue.totals.warranties)} en total).`
+                  : hasFilters
+                    ? "No hay garantías con estos criterios."
+                    : "No hay garantías registradas."
+              }
+            />
+          ) : (
+            <div className="space-y-4">
+              {queue.warranties.map((claim) => {
+                const canCancelLinked =
+                  !claim.refund || !["PROCESSING", "COMPLETED"].includes(claim.refund.status);
+                const transitions =
+                  claim.status === "REQUESTED"
+                    ? (["UNDER_REVIEW", "APPROVE", "REJECT", "CANCEL"] as const)
+                    : claim.status === "UNDER_REVIEW"
+                      ? (["APPROVE", "REJECT", "CANCEL"] as const)
+                      : claim.status === "APPROVED"
+                        ? [
+                            ...(claim.remedy !== "REFUND" || claim.refund?.status === "COMPLETED"
+                              ? (["RESOLVE"] as const)
+                              : []),
+                            ...(canCancelLinked ? (["CANCEL"] as const) : []),
+                          ]
+                        : [];
+                return (
+                  <article
+                    key={claim.id}
+                    className="space-y-4 rounded-xl border border-border bg-secondary/20 p-5"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-semibold text-foreground">
+                          {canReadOrders ? (
+                            <Link
+                              href={`/admin/pedidos/${claim.order.id}`}
+                              className="text-primary underline-offset-4 hover:underline"
+                            >
+                              {claim.order.orderNumber}
+                            </Link>
+                          ) : (
+                            claim.order.orderNumber
+                          )}
+                        </h3>
+                        <AdminStatusBadge
+                          label={warrantyRemedyLabels[claim.remedy] ?? claim.remedy}
+                          tone="neutral"
+                        />
+                        <AdminStatusBadge
+                          status={claim.status}
+                          label={warrantyStatusLabels[claim.status] ?? claim.status}
+                          dot
+                        />
+                      </div>
+                      <p className="text-sm text-muted-foreground">
+                        {claim.orderItem.titleSnapshot} · Serial{" "}
+                        <span className="font-mono">{claim.serializedUnit.serial}</span>
+                        {claim.serializedUnit.imei ? (
+                          <>
+                            {" "}
+                            · IMEI <span className="font-mono">{claim.serializedUnit.imei}</span>
+                          </>
+                        ) : null}{" "}
+                        · vigencia {dateFormatter.format(claim.warrantyDueAt)}
+                      </p>
+                    </div>
+                    <p className="text-sm whitespace-pre-wrap text-foreground">
+                      {claim.issueDescription}
+                    </p>
+                    {claim.refund ? (
+                      <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <span className="text-muted-foreground">Reembolso:</span>
+                        <AdminStatusBadge
+                          status={claim.refund.status}
+                          label={refundStatusLabels[claim.refund.status] ?? claim.refund.status}
+                          dot
+                        />
+                        <span className="font-mono font-semibold tabular-nums">
+                          {formatCopCents(claim.refund.totalCents)}
+                        </span>
+                      </div>
+                    ) : null}
+                    {canWrite ? (
+                      <WarrantyModerationForm
+                        id={claim.id}
+                        version={claim.version}
+                        remedy={claim.remedy}
+                        hasLinkedRefund={Boolean(claim.refund)}
+                        canRefund={canRefund}
+                        transitions={transitions}
+                      />
+                    ) : null}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </AdminCard>
+      ) : null}
+
+      {showTickets ? (
+        <AdminCard
+          id="pqr"
+          headingId="admin-support"
+          title="PQR y SLA"
+          badge={
+            <AdminStatusBadge label={numberFormatter.format(queue.totals.tickets)} tone="neutral" />
+          }
+          description={
+            queue.totals.tickets > 0
+              ? `Mostrando ${numberFormatter.format(queue.tickets.length)} de ${numberFormatter.format(queue.totals.tickets)}`
+              : undefined
+          }
+        >
+          {queue.tickets.length === 0 ? (
+            <AdminEmptyState
+              title="Sin PQR"
+              description={
+                queue.totals.tickets > 0
+                  ? `No hay más PQR en la página ${page} (${numberFormatter.format(queue.totals.tickets)} en total).`
+                  : hasFilters
+                    ? "No hay PQR con estos criterios."
+                    : "No hay PQR registradas."
+              }
+            />
+          ) : (
+            <div className="space-y-4">
+              {queue.tickets.map((ticket) => (
                 <article
-                  key={request.id}
-                  className="space-y-4 rounded-xl border border-border bg-card p-5"
+                  key={ticket.id}
+                  className="space-y-4 rounded-xl border border-border bg-secondary/20 p-5"
                 >
-                  <div>
-                    <h3 className="font-semibold">
-                      {canReadOrders ? (
-                        <Link href={`/admin/pedidos/${request.order.id}`} className="underline">
-                          {request.order.orderNumber}
-                        </Link>
-                      ) : (
-                        request.order.orderNumber
-                      )}{" "}
-                      · {returnKindLabels[request.kind] ?? request.kind} ·{" "}
-                      {returnStatusLabels[request.status] ?? request.status}
-                    </h3>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {request.order.emailSnapshot} · {dateFormatter.format(request.createdAt)} ·
-                      Versión {request.version}
-                      {request.retractRefundDueAt
-                        ? ` · Límite de reembolso ${dateFormatter.format(request.retractRefundDueAt)}`
-                        : ""}
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-semibold text-foreground">{ticket.ticketNumber}</h3>
+                      <AdminStatusBadge
+                        status={ticket.status}
+                        label={supportTicketStatusLabels[ticket.status] ?? ticket.status}
+                        dot
+                      />
+                      {ticket.order ? (
+                        <span className="text-sm font-medium text-muted-foreground">
+                          {canReadOrders ? (
+                            <Link
+                              href={`/admin/pedidos/${ticket.order.id}`}
+                              className="text-primary underline-offset-4 hover:underline"
+                            >
+                              {ticket.order.orderNumber}
+                            </Link>
+                          ) : (
+                            ticket.order.orderNumber
+                          )}
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      {ticket.subject} · {ticket.contactEmailSnapshot} · SLA{" "}
+                      {dateFormatter.format(ticket.slaDueAt)} ·{" "}
+                      {ticket.assignedTo
+                        ? `Asignada a ${ticket.assignedTo.displayName}`
+                        : "Sin asignar"}
                     </p>
                   </div>
-                  <p className="text-sm whitespace-pre-wrap">{request.reason}</p>
-                  <ul className="grid gap-2 text-sm sm:grid-cols-2">
-                    {request.items.map((item) => (
-                      <li key={item.id} className="rounded-lg bg-secondary p-3">
-                        {item.orderItem.titleSnapshot} · {item.quantity} unidades · entrega{" "}
-                        {dateFormatter.format(item.deliveredAt)}
-                        {item.replacementVariant ? (
-                          <span className="block text-xs font-medium">
-                            Reemplazo solicitado: {item.replacementVariant.sku}
-                          </span>
-                        ) : null}
-                        {item.orderItem.variant.product.retractPolicy ===
-                        "LEGAL_EXCEPTION_REVIEW" ? (
-                          <span className="block text-xs font-medium text-destructive">
-                            Revisar excepción legal de retracto (Ley 1480 art. 47)
-                          </span>
-                        ) : null}
-                        {item.units.length ? (
-                          <span className="block text-xs">
-                            {item.units.map((unit) => unit.serializedUnit.serial).join(", ")}
-                          </span>
-                        ) : null}
+                  <ol className="space-y-2">
+                    {ticket.messages.map((message) => (
+                      <li
+                        key={message.id}
+                        className="rounded-lg border border-border bg-card p-3 text-sm"
+                      >
+                        <strong>{message.authorType === "ADMIN" ? "Soporte" : "Cliente"}:</strong>{" "}
+                        <span className="whitespace-pre-wrap">{message.body}</span>
                       </li>
                     ))}
-                  </ul>
-                  {request.refund ? (
-                    <p className="text-sm">
-                      Reembolso:{" "}
-                      {refundStatusLabels[request.refund.status] ?? request.refund.status} ·{" "}
-                      {formatCopCents(request.refund.totalCents)}
-                    </p>
-                  ) : null}
-                  {canWrite ? (
-                    <ReturnModerationForm
-                      id={request.id}
-                      version={request.version}
-                      kind={request.kind}
-                      hasLinkedRefund={Boolean(request.refund)}
-                      canRefund={canRefund}
-                      transitions={transitions}
+                  </ol>
+                  {canWrite && ticket.status !== "CLOSED" ? (
+                    <SupportAdminForm
+                      id={ticket.id}
+                      version={ticket.version}
+                      idempotencyKey={randomUUID()}
+                      canReply={ticket.status !== "RESOLVED"}
+                      canClose={ticket.status === "RESOLVED"}
                     />
                   ) : null}
                 </article>
-              );
-            })
+              ))}
+            </div>
           )}
-        </section>
+        </AdminCard>
       ) : null}
-      {showWarranties ? (
-        <section aria-labelledby="admin-warranties" className="space-y-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="admin-warranties" className="text-2xl font-semibold">
-              Garantías por serial ({numberFormatter.format(queue.totals.warranties)})
-            </h2>
-            {queue.totals.warranties > 0 ? (
-              <p className="text-sm text-muted-foreground">
-                Mostrando {numberFormatter.format(queue.warranties.length)} de{" "}
-                {numberFormatter.format(queue.totals.warranties)}
-              </p>
-            ) : null}
-          </div>
-          {queue.warranties.length === 0 ? (
-            <Empty>
-              {queue.totals.warranties > 0
-                ? `No hay más garantías en la página ${page} (${numberFormatter.format(queue.totals.warranties)} en total).`
-                : hasFilters
-                  ? "No hay garantías con estos criterios."
-                  : "No hay garantías registradas."}
-            </Empty>
-          ) : (
-            queue.warranties.map((claim) => {
-              const canCancelLinked =
-                !claim.refund || !["PROCESSING", "COMPLETED"].includes(claim.refund.status);
-              const transitions =
-                claim.status === "REQUESTED"
-                  ? (["UNDER_REVIEW", "APPROVE", "REJECT", "CANCEL"] as const)
-                  : claim.status === "UNDER_REVIEW"
-                    ? (["APPROVE", "REJECT", "CANCEL"] as const)
-                    : claim.status === "APPROVED"
-                      ? [
-                          ...(claim.remedy !== "REFUND" || claim.refund?.status === "COMPLETED"
-                            ? (["RESOLVE"] as const)
-                            : []),
-                          ...(canCancelLinked ? (["CANCEL"] as const) : []),
-                        ]
-                      : [];
-              return (
-                <article
-                  key={claim.id}
-                  className="space-y-4 rounded-xl border border-border bg-card p-5"
-                >
-                  <div>
-                    <h3 className="font-semibold">
-                      {canReadOrders ? (
-                        <Link href={`/admin/pedidos/${claim.order.id}`} className="underline">
-                          {claim.order.orderNumber}
-                        </Link>
-                      ) : (
-                        claim.order.orderNumber
-                      )}{" "}
-                      · {warrantyRemedyLabels[claim.remedy] ?? claim.remedy} ·{" "}
-                      {warrantyStatusLabels[claim.status] ?? claim.status}
-                    </h3>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {claim.orderItem.titleSnapshot} · Serial {claim.serializedUnit.serial}
-                      {claim.serializedUnit.imei ? ` · IMEI ${claim.serializedUnit.imei}` : ""} ·
-                      vigencia {dateFormatter.format(claim.warrantyDueAt)}
-                    </p>
-                  </div>
-                  <p className="text-sm whitespace-pre-wrap">{claim.issueDescription}</p>
-                  {claim.refund ? (
-                    <p className="text-sm">
-                      Reembolso: {refundStatusLabels[claim.refund.status] ?? claim.refund.status} ·{" "}
-                      {formatCopCents(claim.refund.totalCents)}
-                    </p>
-                  ) : null}
-                  {canWrite ? (
-                    <WarrantyModerationForm
-                      id={claim.id}
-                      version={claim.version}
-                      remedy={claim.remedy}
-                      hasLinkedRefund={Boolean(claim.refund)}
-                      canRefund={canRefund}
-                      transitions={transitions}
-                    />
-                  ) : null}
-                </article>
-              );
-            })
-          )}
-        </section>
-      ) : null}
-      {showTickets ? (
-        <section aria-labelledby="admin-support" className="space-y-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="admin-support" className="text-2xl font-semibold">
-              PQR y SLA ({numberFormatter.format(queue.totals.tickets)})
-            </h2>
-            {queue.totals.tickets > 0 ? (
-              <p className="text-sm text-muted-foreground">
-                Mostrando {numberFormatter.format(queue.tickets.length)} de{" "}
-                {numberFormatter.format(queue.totals.tickets)}
-              </p>
-            ) : null}
-          </div>
-          {queue.tickets.length === 0 ? (
-            <Empty>
-              {queue.totals.tickets > 0
-                ? `No hay más PQR en la página ${page} (${numberFormatter.format(queue.totals.tickets)} en total).`
-                : hasFilters
-                  ? "No hay PQR con estos criterios."
-                  : "No hay PQR registradas."}
-            </Empty>
-          ) : (
-            queue.tickets.map((ticket) => (
-              <article
-                key={ticket.id}
-                className="space-y-4 rounded-xl border border-border bg-card p-5"
-              >
-                <div>
-                  <h3 className="font-semibold">
-                    {ticket.ticketNumber} ·{" "}
-                    {supportTicketStatusLabels[ticket.status] ?? ticket.status}
-                    {ticket.order ? (
-                      <>
-                        {" "}
-                        ·{" "}
-                        {canReadOrders ? (
-                          <Link href={`/admin/pedidos/${ticket.order.id}`} className="underline">
-                            {ticket.order.orderNumber}
-                          </Link>
-                        ) : (
-                          ticket.order.orderNumber
-                        )}
-                      </>
-                    ) : null}
-                  </h3>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {ticket.subject} · {ticket.contactEmailSnapshot} · SLA{" "}
-                    {dateFormatter.format(ticket.slaDueAt)} ·{" "}
-                    {ticket.assignedTo
-                      ? `Asignada a ${ticket.assignedTo.displayName}`
-                      : "Sin asignar"}
-                  </p>
-                </div>
-                <ol className="space-y-2">
-                  {ticket.messages.map((message) => (
-                    <li key={message.id} className="rounded-lg bg-secondary p-3 text-sm">
-                      <strong>{message.authorType === "ADMIN" ? "Soporte" : "Cliente"}:</strong>{" "}
-                      <span className="whitespace-pre-wrap">{message.body}</span>
-                    </li>
-                  ))}
-                </ol>
-                {canWrite && ticket.status !== "CLOSED" ? (
-                  <SupportAdminForm
-                    id={ticket.id}
-                    version={ticket.version}
-                    idempotencyKey={randomUUID()}
-                    canReply={ticket.status !== "RESOLVED"}
-                    canClose={ticket.status === "RESOLVED"}
-                  />
-                ) : null}
-              </article>
-            ))
-          )}
-        </section>
-      ) : null}
+
       {activeTotal > 0 ? (
         <nav
           aria-label="Paginación de posventa"

@@ -127,6 +127,15 @@ const actionState = {
   }),
   formEntries,
   formSnapshot,
+  closedFormObject: (formData: FormData, allowedFields: readonly string[]) => {
+    const allowed = new Set(allowedFields);
+    const values: Record<string, string> = {};
+    for (const [key, value] of formEntries(formData)) {
+      if (!allowed.has(key) || typeof value !== "string" || Object.hasOwn(values, key)) return null;
+      values[key] = value;
+    }
+    return values;
+  },
   formString: (formData: FormData, key: string) => {
     const value = formData.get(key);
     return typeof value === "string" ? value : "";
@@ -288,7 +297,7 @@ beforeEach(() => {
   });
 });
 
-describe("A2/A4/P2 — autorización y cierre de los 84 actions administrativos asignados", () => {
+describe("A2/A4/P2 — autorización y cierre de los 85 actions administrativos asignados", () => {
   it("exige el permiso exacto y MFA antes de rechazar campos desconocidos sin tocar servicios", async () => {
     let count = 0;
     for (const [moduleName, actions] of Object.entries(modules) as [
@@ -313,7 +322,7 @@ describe("A2/A4/P2 — autorización y cierre de los 84 actions administrativos 
         expect(options.requireRecentMfa, actionName).toBe(true);
       }
     }
-    expect(count).toBe(84);
+    expect(count).toBe(85);
     for (const [name, effect] of Object.entries(effects)) {
       expect(effect, name).not.toHaveBeenCalled();
     }

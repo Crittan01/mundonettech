@@ -222,6 +222,18 @@ export interface CatalogComparison {
 
 export type AdminCatalogStatus = "DRAFT" | "ACTIVE" | "ARCHIVED";
 
+export interface AdminCatalogVariantStock {
+  readonly variantId: string;
+  readonly sku: string;
+  readonly locationId: string;
+  readonly locationName: string;
+  readonly locationType: "LOCAL_MAIN" | "MELI_FULL" | "QUARANTINE" | "CLICK_COLLECT";
+  readonly onHand: number;
+  readonly committed: number;
+  readonly safetyStock: number;
+  readonly available: number;
+}
+
 export interface AdminCatalogProduct {
   readonly id: string;
   readonly slug: string;
@@ -230,9 +242,32 @@ export interface AdminCatalogProduct {
   readonly brand: string;
   readonly category: string;
   readonly taxGroup: string;
+  readonly trackSerial: boolean;
   readonly variantCount: number;
   readonly activeVariantCount: number;
+  readonly totalAvailableStock: number;
+  readonly defaultVariantStock: AdminCatalogVariantStock | null;
   readonly updatedAt: Date;
+}
+
+export interface CatalogVariantStockAdjustmentInput {
+  readonly productId: string;
+  readonly variantId: string;
+  readonly locationId: string;
+  readonly onHand: number;
+  readonly safetyStock: number;
+  readonly note?: string;
+}
+
+export interface CatalogVariantStockAdjustmentResult {
+  readonly productId: string;
+  readonly slug: string;
+  readonly variantId: string;
+  readonly locationId: string;
+  readonly onHand: number;
+  readonly committed: number;
+  readonly safetyStock: number;
+  readonly available: number;
 }
 
 export interface AdminCatalogPage {

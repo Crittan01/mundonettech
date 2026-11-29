@@ -14,6 +14,14 @@ import {
 import { ChannelConnectionForm } from "@/components/admin/channel-connection-form";
 import { ChannelOrderDashboardView } from "@/components/admin/channel-order-dashboard";
 import { CmsStepUp } from "@/components/admin/cms-step-up";
+import {
+  AdminCard,
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminKpiCard,
+  AdminPageHeader,
+  AdminStatusBadge,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -34,6 +42,8 @@ const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   dateStyle: "medium",
   timeStyle: "short",
 });
+const numberFormatter = new Intl.NumberFormat("es-CO");
+
 const statusLabels: Record<string, string> = {
   ACTIVE: "Activa",
   REAUTH_REQUIRED: "Requiere autorización",
@@ -183,30 +193,32 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
     if (isMissingMedia || error instanceof CredentialKeyRingError) {
       return (
         <div className="space-y-6">
-          <div>
-            <h1 className="text-3xl font-bold">Canales de venta</h1>
-            <p className="mt-2 max-w-3xl text-muted-foreground">
-              Ambiente activo: <span className="font-mono">{environment}</span>.
-            </p>
-          </div>
-          <section
-            role="alert"
-            className="rounded-xl border border-warning bg-card p-6 text-card-foreground"
+          <AdminPageHeader
+            eyebrow="Mercado Libre MCO"
+            title="Canales de venta"
+            description={
+              <>
+                Ambiente activo: <span className="font-mono">{environment}</span>.
+              </>
+            }
+            badge={<AdminStatusBadge label="Configuración pendiente" tone="warning" dot />}
+          />
+          <AdminCard
+            title="Configuración previa requerida para canales externos"
+            className="border-warning"
           >
-            <h2 className="text-lg font-semibold">
-              Configuración previa requerida para canales externos
-            </h2>
-            <p className="mt-2 text-sm text-muted-foreground">
+            <p role="alert" className="text-sm text-muted-foreground">
               {isMissingMedia
                 ? "Define NEXT_PUBLIC_MEDIA_BASE_URL (origen público de medios) para habilitar la gestión de publicaciones e imágenes de Mercado Libre."
                 : `Configura INTEGRATION_CREDENTIAL_KEYS_${environment} e INTEGRATION_CREDENTIAL_ACTIVE_KEY_VERSION_${environment} para habilitar la bóveda de canales.`}
             </p>
-          </section>
+          </AdminCard>
         </div>
       );
     }
     throw error;
   }
+
   const [accounts, listings, variants, jobs, orderDashboard] = await Promise.all([
     accountService.listAccounts(session.profile.id),
     catalog.listListings(session.profile.id, cuenta || undefined),
@@ -248,108 +260,137 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
   const oauthKey = single(params.oauth);
   const outcome =
     oauthKey && Object.hasOwn(oauthMessages, oauthKey) ? oauthMessages[oauthKey] : undefined;
+
   return (
-    <div className="space-y-10">
-      <div>
-        <h1 className="text-3xl font-bold">Canales de venta</h1>
-        <p className="mt-2 max-w-3xl text-muted-foreground">
-          Conecta vendedores de Mercado Libre Colombia y administra User Products, ofertas,
-          inventario y precios con trabajos persistentes. Ningún secreto aparece en descriptores,
-          trabajos ni auditoría.
-        </p>
-        {hasAdminPermission(session.profile.role, "integrations:read") ? (
-          <div className="mt-4 flex flex-wrap gap-4 text-sm">
-            <Link className="text-primary underline" href="/admin/integraciones">
+    <div className="space-y-8">
+      <AdminPageHeader
+        eyebrow={`Mercado Libre MCO · ${environment}`}
+        title="Canales de venta"
+        description="Conecta vendedores de Mercado Libre Colombia y administra User Products, ofertas, inventario y precios con trabajos persistentes. Ningún secreto aparece en descriptores, trabajos ni auditoría."
+        badge={<AdminStatusBadge label={environment} tone="primary" dot />}
+        actions={canWrite ? <ProcessChannelJobsButton /> : undefined}
+        links={
+          hasAdminPermission(session.profile.role, "integrations:read") ? (
+            <Link
+              className="text-sm font-medium text-primary underline underline-offset-4"
+              href="/admin/integraciones"
+            >
               Ir a integraciones y bóveda
             </Link>
-          </div>
-        ) : null}
-      </div>
+          ) : undefined
+        }
+      />
+
       {outcome ? (
         <p
           role={outcome.error ? "alert" : "status"}
-          className={`rounded-xl border bg-card p-4 text-sm ${outcome.error ? "border-destructive text-destructive" : "border-success"}`}
+          className={`rounded-2xl border bg-card p-4 text-sm font-medium shadow-xs ${
+            outcome.error ? "border-destructive text-destructive" : "border-success text-foreground"
+          }`}
         >
           {outcome.message}
         </p>
       ) : null}
-      <section
-        aria-labelledby="channel-environment"
-        className="rounded-xl border border-border bg-card p-5"
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <AdminKpiCard
+          label="Ambiente activo"
+          value={environment}
+          hint="Cada conexión queda ligada a MCO"
+          tone="primary"
+        />
+        <AdminKpiCard
+          label="Cuentas activas"
+          value={`${activeAccounts.length} / ${accounts.length}`}
+          hint="Tokens cifrados con llavero local"
+          tone={activeAccounts.length > 0 ? "success" : "warning"}
+        />
+        <AdminKpiCard
+          label="Publicaciones"
+          value={`${numberFormatter.format(filteredListings.length)} / ${numberFormatter.format(listings.length)}`}
+          hint="Ventana de hasta 100 más recientes"
+          tone="info"
+        />
+        <AdminKpiCard
+          label="Trabajos evaluados"
+          value={numberFormatter.format(jobs.length)}
+          hint="Con huella y conciliación"
+          tone="neutral"
+        />
+      </div>
+
+      <AdminCard
+        headingId="channel-environment"
+        title={`Ambiente activo: ${environment}`}
+        description="Cada conexión queda ligada a MCO, este ambiente y su llavero. OAuth, publicaciones, precios y cambios de estado exigen MFA reciente."
       >
-        <h2 id="channel-environment" className="text-xl font-semibold">
-          Ambiente activo: {environment}
-        </h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Cada conexión queda ligada a MCO, este ambiente y su llavero. OAuth, publicaciones,
-          precios y cambios de estado exigen MFA reciente.
+        <p className="text-xs text-muted-foreground">
+          URI de retorno OAuth configurada: <span className="font-mono">{redirectUri}</span>
         </p>
-      </section>
+      </AdminCard>
+
       {canWrite ? <CmsStepUp session={session} /> : null}
+
       {canWrite ? (
-        <section
-          aria-labelledby="connect-channel"
-          className="rounded-xl border border-border bg-card p-5"
+        <AdminCard
+          headingId="connect-channel"
+          title="Conectar una cuenta de Mercado Libre"
+          description="Registra una aplicación para MCO con la URI de retorno fija y habilita PKCE. El intercambio ocurre exclusivamente entre servidores."
         >
-          <h2 id="connect-channel" className="text-xl font-semibold">
-            Conectar una cuenta de Mercado Libre
-          </h2>
-          <p className="mt-2 mb-5 text-sm text-muted-foreground">
-            Registra una aplicación para MCO con la URI de retorno fija y habilita PKCE. El
-            intercambio ocurre exclusivamente entre servidores.
-          </p>
           <ChannelConnectionForm environment={environment} redirectUri={redirectUri} />
-        </section>
+        </AdminCard>
       ) : (
-        <p className="rounded-xl border border-border bg-card p-5 text-muted-foreground">
-          Vista de solo lectura: tu rol puede consultar cuentas, publicaciones, tarifas y trabajos,
-          pero no modificarlos.
-        </p>
+        <AdminCard title="Permisos del módulo">
+          <p className="text-sm text-muted-foreground">
+            Vista de solo lectura: tu rol puede consultar cuentas, publicaciones, tarifas y
+            trabajos, pero no modificarlos.
+          </p>
+        </AdminCard>
       )}
-      <section aria-labelledby="channel-list" className="space-y-4">
-        <div>
-          <h2 id="channel-list" className="text-xl font-semibold">
-            Cuentas conectadas
-          </h2>
-          <p role="status" className="mt-1 text-sm text-muted-foreground">
+
+      <AdminCard
+        headingId="channel-list"
+        title="Cuentas conectadas"
+        description={
+          <span role="status">
             {accounts.length} {accounts.length === 1 ? "cuenta registrada" : "cuentas registradas"}{" "}
             en {environment}
-          </p>
-        </div>
+          </span>
+        }
+      >
         {accounts.length === 0 ? (
-          <div className="rounded-xl border border-border bg-card p-8 text-center">
-            <h3 className="text-lg font-semibold">No hay cuentas de canales en {environment}</h3>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Una cuenta aparecerá aquí únicamente después de un intercambio OAuth válido y de la
-              persistencia cifrada de sus tokens.
-            </p>
-          </div>
+          <AdminEmptyState
+            title={`No hay cuentas de canales en ${environment}`}
+            description="Una cuenta aparecerá aquí únicamente después de un intercambio OAuth válido y de la persistencia cifrada de sus tokens."
+          />
         ) : (
           <ul className="space-y-4">
             {accounts.map((account) => (
-              <li key={account.id} className="rounded-xl border border-border bg-card p-5">
+              <li key={account.id} className="rounded-xl border border-border bg-secondary/30 p-5">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
-                    <h3 className="text-lg font-semibold">{account.label}</h3>
+                    <h3 className="text-lg font-semibold text-foreground">{account.label}</h3>
                     <p className="mt-1 text-sm text-muted-foreground">
                       Mercado Libre MCO · Vendedor {maskedSeller(account.externalAccountId)}
                     </p>
                   </div>
-                  <span className="rounded-md border border-border px-2 py-1 text-xs font-medium">
-                    {statusLabels[account.status] ?? account.status}
-                  </span>
+                  <AdminStatusBadge
+                    status={account.status === "DISCONNECTED" ? "DISABLED" : account.status}
+                    label={statusLabels[account.status] ?? account.status}
+                    dot
+                  />
                 </div>
                 <dl className="mt-4 grid gap-3 text-xs text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
                   <div>
-                    <dt>Ambiente</dt>
+                    <dt className="font-medium text-foreground">Ambiente</dt>
                     <dd className="mt-1">{account.environment}</dd>
                   </div>
                   <div>
-                    <dt>Permisos</dt>
+                    <dt className="font-medium text-foreground">Permisos</dt>
                     <dd className="mt-1">{account.scopes.join(", ")}</dd>
                   </div>
                   <div>
-                    <dt>Token vigente hasta</dt>
+                    <dt className="font-medium text-foreground">Token vigente hasta</dt>
                     <dd className="mt-1">
                       {account.tokenExpiresAt
                         ? dateFormatter.format(account.tokenExpiresAt)
@@ -357,7 +398,7 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
                     </dd>
                   </div>
                   <div>
-                    <dt>Última renovación</dt>
+                    <dt className="font-medium text-foreground">Última renovación</dt>
                     <dd className="mt-1">
                       {account.lastRefreshedAt
                         ? dateFormatter.format(account.lastRefreshedAt)
@@ -366,7 +407,7 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
                   </div>
                 </dl>
                 {account.lastRefreshError ? (
-                  <p className="mt-4 rounded-lg border border-border bg-muted p-3 text-sm text-muted-foreground">
+                  <p className="mt-4 rounded-lg border border-warning/40 bg-card p-3 text-sm text-muted-foreground">
                     {providerErrorMessage(account.lastRefreshError)}
                   </p>
                 ) : null}
@@ -378,7 +419,7 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
                       canDisconnect={account.status !== "DISCONNECTED"}
                     />
                     <details className="mt-4">
-                      <summary className="cursor-pointer text-sm font-medium">
+                      <summary className="cursor-pointer text-sm font-medium text-foreground">
                         {account.status === "ACTIVE" ? "Reautorizar cuenta" : "Reconectar cuenta"}
                       </summary>
                       <div className="mt-4">
@@ -395,272 +436,268 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
             ))}
           </ul>
         )}
-      </section>
+      </AdminCard>
 
-      <section aria-labelledby="catalog-listings" className="space-y-5">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h2 id="catalog-listings" className="text-xl font-semibold">
-              User Products y ofertas
-            </h2>
-            <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-              El inventario local y el de Full son independientes. Los trabajos usan huella de
-              solicitud, reclamos, x-version y conciliación; un tiempo agotado nunca autoriza una
-              creación ciega.
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Mostrando {filteredListings.length} de las últimas {listings.length} publicaciones
-              (ventana de hasta 100 más recientes · últimos {jobs.length} trabajos evaluados, hasta
-              100).
-            </p>
-          </div>
-          {canWrite ? <ProcessChannelJobsButton /> : null}
-        </div>
-        <form
-          key={`${q}|${estado}|${cuenta}`}
-          action="/admin/canales"
-          className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4"
-        >
-          <label htmlFor="channel-listings-q" className="sr-only">
-            Buscar publicaciones por SKU, producto o identificador
-          </label>
-          <Input
-            id="channel-listings-q"
-            name="q"
-            defaultValue={q}
-            maxLength={100}
-            placeholder="SKU, producto, User Product o ítem remoto"
-            className="min-w-56 flex-1"
-          />
-          <Select
-            name="estado"
-            defaultValue={estado}
-            aria-label="Filtrar publicaciones por estado"
-            fullWidth={false}
+      <AdminCard
+        headingId="catalog-listings"
+        title="User Products y ofertas"
+        description="El inventario local y el de Full son independientes. Los trabajos usan huella de solicitud, reclamos, x-version y conciliación; un tiempo agotado nunca autoriza una creación ciega."
+      >
+        <div className="space-y-5">
+          <AdminFilterBar
+            action="/admin/canales"
+            formKey={`${q}|${estado}|${cuenta}`}
+            clearHref={hasListingFilters ? "/admin/canales" : undefined}
+            clearLabel="Limpiar"
+            summary={`Mostrando ${filteredListings.length} de las últimas ${listings.length} publicaciones (ventana de hasta 100 más recientes · últimos ${jobs.length} trabajos evaluados, hasta 100).`}
           >
-            <option value="">Todos los estados</option>
-            {allowedListingStatuses.map((item) => (
-              <option key={item} value={item}>
-                {item === "ACTIVE"
-                  ? "Publicación activa"
-                  : item === "PAUSED"
-                    ? "Publicación pausada"
-                    : item === "DRAFT"
-                      ? "En borrador"
-                      : (statusLabels[item] ?? item)}
-              </option>
-            ))}
-          </Select>
-          {accounts.length > 0 ? (
+            <div className="min-w-56 flex-1">
+              <label htmlFor="channel-listings-q" className="sr-only">
+                Buscar publicaciones por SKU, producto o identificador
+              </label>
+              <Input
+                id="channel-listings-q"
+                name="q"
+                defaultValue={q}
+                maxLength={100}
+                placeholder="SKU, producto, User Product o ítem remoto"
+              />
+            </div>
             <Select
-              name="cuenta"
-              defaultValue={cuenta}
-              aria-label="Filtrar publicaciones por cuenta"
+              name="estado"
+              defaultValue={estado}
+              aria-label="Filtrar publicaciones por estado"
               fullWidth={false}
             >
-              <option value="">Todas las cuentas</option>
-              {accounts.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.label}
+              <option value="">Todos los estados</option>
+              {allowedListingStatuses.map((item) => (
+                <option key={item} value={item}>
+                  {item === "ACTIVE"
+                    ? "Publicación activa"
+                    : item === "PAUSED"
+                      ? "Publicación pausada"
+                      : item === "DRAFT"
+                        ? "En borrador"
+                        : (statusLabels[item] ?? item)}
                 </option>
               ))}
             </Select>
+            {accounts.length > 0 ? (
+              <Select
+                name="cuenta"
+                defaultValue={cuenta}
+                aria-label="Filtrar publicaciones por cuenta"
+                fullWidth={false}
+              >
+                <option value="">Todas las cuentas</option>
+                {accounts.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.label}
+                  </option>
+                ))}
+              </Select>
+            ) : null}
+            <Button type="submit" variant="outline">
+              Filtrar
+            </Button>
+          </AdminFilterBar>
+
+          {canWrite && activeAccounts.length > 0 ? (
+            <details className="rounded-xl border border-border bg-secondary/30 p-5">
+              <summary className="cursor-pointer text-base font-semibold text-foreground">
+                Preparar una publicación
+              </summary>
+              <div className="mt-5">
+                <ChannelListingCreateForm
+                  accounts={activeAccounts.map(({ id, label }) => ({ id, label }))}
+                  variants={variants}
+                />
+              </div>
+            </details>
           ) : null}
-          <Button type="submit" variant="outline">
-            Filtrar
-          </Button>
-          {hasListingFilters ? (
-            <Link
-              href="/admin/canales"
-              className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary underline underline-offset-4"
-            >
-              Limpiar
-            </Link>
-          ) : null}
-        </form>
-        {canWrite && activeAccounts.length > 0 ? (
-          <details className="rounded-xl border border-border bg-card p-5">
-            <summary className="cursor-pointer text-lg font-semibold">
-              Preparar una publicación
-            </summary>
-            <div className="mt-5">
-              <ChannelListingCreateForm
-                accounts={activeAccounts.map(({ id, label }) => ({ id, label }))}
-                variants={variants}
-              />
-            </div>
-          </details>
-        ) : null}
-        {canWrite && activeAccounts.length === 0 ? (
-          <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
-            Conecta una cuenta activa antes de preparar publicaciones.
-          </p>
-        ) : null}
-        {filteredListings.length === 0 ? (
-          <div className="rounded-xl border border-border bg-card p-8 text-center">
-            <h3 className="text-lg font-semibold">
-              {hasListingFilters
-                ? "No hay publicaciones que coincidan con estos filtros"
-                : "No hay publicaciones administradas"}
-            </h3>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {hasListingFilters
-                ? "Ajusta la búsqueda o limpia los filtros para consultar las últimas publicaciones."
-                : "Selecciona una variante real del catálogo para persistir su primer trabajo de publicación."}
+
+          {canWrite && activeAccounts.length === 0 ? (
+            <p className="rounded-xl border border-border bg-secondary/30 p-4 text-sm text-muted-foreground">
+              Conecta una cuenta activa antes de preparar publicaciones.
             </p>
-          </div>
-        ) : (
-          <ul className="space-y-6">
-            {filteredListings.map((listing) => {
-              const listingJobs = jobs.filter((job) => job.listingId === listing.id).slice(0, 6);
-              return (
-                <li
-                  key={listing.id}
-                  className="space-y-5 rounded-xl border border-border bg-card p-5"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div>
-                      <h3 className="text-lg font-semibold">{listing.familyName}</h3>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        {listing.productName} · <span className="font-mono">{listing.sku}</span>
-                      </p>
+          ) : null}
+
+          {filteredListings.length === 0 ? (
+            <AdminEmptyState
+              title={
+                hasListingFilters
+                  ? "No hay publicaciones que coincidan con estos filtros"
+                  : "No hay publicaciones administradas"
+              }
+              description={
+                hasListingFilters
+                  ? "Ajusta la búsqueda o limpia los filtros para consultar las últimas publicaciones."
+                  : "Selecciona una variante real del catálogo para persistir su primer trabajo de publicación."
+              }
+            />
+          ) : (
+            <ul className="space-y-6">
+              {filteredListings.map((listing) => {
+                const listingJobs = jobs.filter((job) => job.listingId === listing.id).slice(0, 6);
+                return (
+                  <li
+                    key={listing.id}
+                    className="space-y-5 rounded-xl border border-border bg-secondary/25 p-5"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div>
+                        <h3 className="text-lg font-semibold text-foreground">
+                          {listing.familyName}
+                        </h3>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          {listing.productName} · <span className="font-mono">{listing.sku}</span>
+                        </p>
+                      </div>
+                      <AdminStatusBadge
+                        status={listing.status === "CLOSED" ? "ARCHIVED" : listing.status}
+                        label={statusLabels[listing.status] ?? listing.status}
+                        dot
+                      />
                     </div>
-                    <span className="rounded-md border border-border px-2 py-1 text-xs font-medium">
-                      {statusLabels[listing.status] ?? listing.status}
-                    </span>
-                  </div>
-                  <dl className="grid gap-3 text-xs text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
-                    <div>
-                      <dt>User Product</dt>
-                      <dd className="mt-1 font-mono">
-                        {listing.externalUserProductId ?? "Aún no creado"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Categoría MCO</dt>
-                      <dd className="mt-1 font-mono">{listing.externalCategoryId}</dd>
-                    </div>
-                    <div>
-                      <dt>Inventario local / remoto</dt>
-                      <dd className="mt-1">
-                        {listing.localQuantity} / {listing.remoteLocalQuantity ?? "Sin lectura"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Inventario Full / x-version</dt>
-                      <dd className="mt-1">
-                        {listing.remoteFullQuantity ?? "Sin ubicación"} /{" "}
-                        {listing.remoteStockVersion ?? "Sin lectura"}
-                      </dd>
-                    </div>
-                  </dl>
-                  {listing.lastProviderError ? (
-                    <p
-                      role="alert"
-                      className="rounded-lg border border-destructive p-3 text-sm text-destructive"
-                    >
-                      {providerErrorMessage(listing.lastProviderError)}
-                    </p>
-                  ) : null}
-                  <div className="space-y-4">
-                    <h4 className="font-semibold">Condiciones de venta</h4>
-                    {listing.offers.map((offer) => (
-                      <article
-                        key={offer.id}
-                        className="space-y-4 rounded-lg border border-border p-4"
+                    <dl className="grid gap-3 text-xs text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
+                      <div>
+                        <dt className="font-medium text-foreground">User Product</dt>
+                        <dd className="mt-1 font-mono">
+                          {listing.externalUserProductId ?? "Aún no creado"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="font-medium text-foreground">Categoría MCO</dt>
+                        <dd className="mt-1 font-mono">{listing.externalCategoryId}</dd>
+                      </div>
+                      <div>
+                        <dt className="font-medium text-foreground">Inventario local / remoto</dt>
+                        <dd className="mt-1 font-mono tabular-nums">
+                          {listing.localQuantity} / {listing.remoteLocalQuantity ?? "Sin lectura"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="font-medium text-foreground">Inventario Full / x-version</dt>
+                        <dd className="mt-1 font-mono tabular-nums">
+                          {listing.remoteFullQuantity ?? "Sin ubicación"} /{" "}
+                          {listing.remoteStockVersion ?? "Sin lectura"}
+                        </dd>
+                      </div>
+                    </dl>
+                    {listing.lastProviderError ? (
+                      <p
+                        role="alert"
+                        className="rounded-lg border border-destructive bg-card p-3 text-sm text-destructive"
                       >
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div>
-                            <h5 className="font-medium">
-                              {offer.listingTypeId === "gold_pro" ? "Premium" : "Clásica"} ·{" "}
-                              {offer.logisticType === "FULFILLMENT" ? "Full" : "Local / Flex"}
-                            </h5>
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              {offer.externalItemId ?? "Sin item remoto"} ·{" "}
-                              {statusLabels[offer.status] ?? offer.status}
+                        {providerErrorMessage(listing.lastProviderError)}
+                      </p>
+                    ) : null}
+                    <div className="space-y-4">
+                      <h4 className="font-semibold text-foreground">Condiciones de venta</h4>
+                      {listing.offers.map((offer) => (
+                        <article
+                          key={offer.id}
+                          className="space-y-4 rounded-lg border border-border bg-card p-4"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <h5 className="font-medium text-foreground">
+                                {offer.listingTypeId === "gold_pro" ? "Premium" : "Clásica"} ·{" "}
+                                {offer.logisticType === "FULFILLMENT" ? "Full" : "Local / Flex"}
+                              </h5>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                {offer.externalItemId ?? "Sin item remoto"} ·{" "}
+                                {statusLabels[offer.status] ?? offer.status}
+                              </p>
+                            </div>
+                            <p className="font-mono text-xl font-semibold text-foreground tabular-nums">
+                              {formatCopCents(offer.priceCents)}
                             </p>
                           </div>
-                          <p className="text-xl font-semibold">
-                            {formatCopCents(offer.priceCents)}
-                          </p>
-                        </div>
-                        <dl className="grid gap-3 text-xs text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
-                          <div>
-                            <dt>Comisión</dt>
-                            <dd className="mt-1">
-                              {offer.commissionBps / 100} % ·{" "}
-                              {formatCopCents(offer.commissionAmountCents)}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt>Cargo fijo / flete</dt>
-                            <dd className="mt-1">
-                              {formatCopCents(offer.fixedFeeAppliedCents)} /{" "}
-                              {formatCopCents(offer.shippingAppliedCents)}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt>Neto estimado</dt>
-                            <dd className="mt-1">{formatCopCents(offer.netProceedsCents)}</dd>
-                          </div>
-                          <div>
-                            <dt>Ajuste de zona muerta</dt>
-                            <dd className="mt-1">
-                              {formatCopCents(offer.deadZoneAdjustmentCents)}
-                            </dd>
-                          </div>
-                        </dl>
-                        {canWrite && listing.status !== "CLOSED" ? (
-                          <ChannelOfferEditForm offer={offer} />
-                        ) : null}
-                      </article>
-                    ))}
-                  </div>
-                  {canWrite && listing.externalUserProductId && listing.status !== "CLOSED" ? (
-                    <ChannelOfferAddForm listing={listing} />
-                  ) : null}
-                  {canWrite &&
-                  listing.status !== "CLOSED" &&
-                  (Boolean(listing.externalUserProductId) ||
-                    listing.status === "RECONCILE_REQUIRED" ||
-                    listing.lastProviderError !== null) ? (
-                    <ChannelListingSyncActions listing={listing} />
-                  ) : null}
-                  <details>
-                    <summary className="cursor-pointer text-sm font-medium">
-                      Últimos {listingJobs.length} trabajos recientes (máx. 6)
-                    </summary>
-                    {listingJobs.length === 0 ? (
-                      <p className="mt-3 text-sm text-muted-foreground">
-                        No hay trabajos persistidos.
-                      </p>
-                    ) : (
-                      <ul className="mt-3 space-y-2">
-                        {listingJobs.map((job) => (
-                          <li key={job.id} className="rounded-lg border border-border p-3 text-xs">
-                            <span className="font-medium">
-                              {jobKindLabels[job.kind] ?? job.kind}
-                            </span>{" "}
-                            · {jobStatusLabels[job.status] ?? job.status} · intento {job.attempts}
-                            {job.failureCode ? (
-                              <span className="mt-1 block text-destructive">
-                                {formatJobFailureCode(job.failureCode)}
+                          <dl className="grid gap-3 text-xs text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
+                            <div>
+                              <dt className="font-medium text-foreground">Comisión</dt>
+                              <dd className="mt-1 font-mono tabular-nums">
+                                {offer.commissionBps / 100} % ·{" "}
+                                {formatCopCents(offer.commissionAmountCents)}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="font-medium text-foreground">Cargo fijo / flete</dt>
+                              <dd className="mt-1 font-mono tabular-nums">
+                                {formatCopCents(offer.fixedFeeAppliedCents)} /{" "}
+                                {formatCopCents(offer.shippingAppliedCents)}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="font-medium text-foreground">Neto estimado</dt>
+                              <dd className="mt-1 font-mono tabular-nums">
+                                {formatCopCents(offer.netProceedsCents)}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="font-medium text-foreground">Ajuste de zona muerta</dt>
+                              <dd className="mt-1 font-mono tabular-nums">
+                                {formatCopCents(offer.deadZoneAdjustmentCents)}
+                              </dd>
+                            </div>
+                          </dl>
+                          {canWrite && listing.status !== "CLOSED" ? (
+                            <ChannelOfferEditForm offer={offer} />
+                          ) : null}
+                        </article>
+                      ))}
+                    </div>
+                    {canWrite && listing.externalUserProductId && listing.status !== "CLOSED" ? (
+                      <ChannelOfferAddForm listing={listing} />
+                    ) : null}
+                    {canWrite &&
+                    listing.status !== "CLOSED" &&
+                    (Boolean(listing.externalUserProductId) ||
+                      listing.status === "RECONCILE_REQUIRED" ||
+                      listing.lastProviderError !== null) ? (
+                      <ChannelListingSyncActions listing={listing} />
+                    ) : null}
+                    <details>
+                      <summary className="cursor-pointer text-sm font-medium text-foreground">
+                        Últimos {listingJobs.length} trabajos recientes (máx. 6)
+                      </summary>
+                      {listingJobs.length === 0 ? (
+                        <p className="mt-3 text-sm text-muted-foreground">
+                          No hay trabajos persistidos.
+                        </p>
+                      ) : (
+                        <ul className="mt-3 space-y-2">
+                          {listingJobs.map((job) => (
+                            <li
+                              key={job.id}
+                              className="rounded-lg border border-border bg-card p-3 text-xs"
+                            >
+                              <span className="font-medium text-foreground">
+                                {jobKindLabels[job.kind] ?? job.kind}
+                              </span>{" "}
+                              · {jobStatusLabels[job.status] ?? job.status} · intento {job.attempts}
+                              {job.failureCode ? (
+                                <span className="mt-1 block text-destructive">
+                                  {formatJobFailureCode(job.failureCode)}
+                                </span>
+                              ) : null}
+                              <span className="mt-1 block text-muted-foreground">
+                                {dateFormatter.format(job.createdAt)}
                               </span>
-                            ) : null}
-                            <span className="mt-1 block text-muted-foreground">
-                              {dateFormatter.format(job.createdAt)}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </details>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </details>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </AdminCard>
+
       <ChannelOrderDashboardView
         dashboard={orderDashboard}
         canWrite={canWrite}

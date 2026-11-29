@@ -77,7 +77,10 @@ async function assertAssistedCart(cartId: string): Promise<void> {
 
 function failure(error: unknown, values: Record<string, string>): ActionState {
   if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {
-    return actionError("Confirma tu autenticador antes de modificar la venta asistida.", values);
+    return {
+      ...actionError("Confirma tu autenticador antes de modificar la venta asistida.", values),
+      mfaStale: true,
+    };
   }
   if (error instanceof AdminAuthorizationError || error instanceof AdminActorAuthorizationError) {
     return actionError("Tu sesión no está autorizada para gestionar ventas asistidas.", values);

@@ -64,7 +64,10 @@ export async function reconcileMetaCapiAction(
     );
   } catch (error) {
     if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {
-      return actionError("Confirma tu autenticador antes de conciliar el evento.");
+      return {
+        ...actionError("Confirma tu autenticador antes de conciliar el evento."),
+        mfaStale: true,
+      };
     }
     if (error instanceof AdminAuthorizationError) {
       return actionError("Tu sesión no está autorizada para conciliar eventos Meta.");
@@ -118,7 +121,10 @@ export async function refreshMetaCatalogFeedAction(
     return actionSuccess("Feed Meta actualizado con el catálogo e inventario vigentes.");
   } catch (error) {
     if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {
-      return actionError("Confirma tu autenticador antes de actualizar el feed.");
+      return {
+        ...actionError("Confirma tu autenticador antes de actualizar el feed."),
+        mfaStale: true,
+      };
     }
     if (error instanceof AdminAuthorizationError) {
       return actionError("Tu sesión no está autorizada para actualizar el feed Meta.");

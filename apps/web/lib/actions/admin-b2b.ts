@@ -53,12 +53,13 @@ function failure(error: unknown, values?: Record<string, string>): ActionState {
     );
   }
   if (error instanceof AdminAuthorizationError) {
-    return actionError(
-      error.code === "MFA_STALE"
-        ? "Confirma tu autenticador antes de ejecutar esta operación B2B."
-        : "Tu sesión no está autorizada para esta operación B2B.",
-      values,
-    );
+    if (error.code === "MFA_STALE") {
+      return {
+        ...actionError("Confirma tu autenticador antes de ejecutar esta operación B2B.", values),
+        mfaStale: true,
+      };
+    }
+    return actionError("Tu sesión no está autorizada para esta operación B2B.", values);
   }
   if (error instanceof B2bError) {
     const messages = {

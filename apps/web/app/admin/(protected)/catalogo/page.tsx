@@ -2,19 +2,32 @@ import { hasAdminPermission } from "@mundonettech/core";
 import { CatalogService } from "@mundonettech/db";
 import Link from "next/link";
 
+import {
+  AdminDataTable,
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminKpiCard,
+  AdminPageHeader,
+  StorefrontVisibilityChip,
+  resolveProductStorefrontVisibility,
+  type AdminDataTableColumn,
+  type AdminDataTableRow,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { productStatusLabels } from "@/lib/admin-presenters";
 import { getDatabase } from "@/lib/db";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 
 export const metadata = { title: "Administración del catálogo" };
+
 const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   timeZone: "America/Bogota",
   dateStyle: "medium",
   timeStyle: "short",
 });
+
+const numberFormatter = new Intl.NumberFormat("es-CO");
 
 const taxGroupCodeLabels: Record<string, string> = {
   IVA_GENERAL: "IVA general 19 %",
@@ -25,10 +38,6 @@ const taxGroupCodeLabels: Record<string, string> = {
   MOVIL_UVT: "Móviles excluidos hasta 22 UVT",
 };
 
-function labelFor<T extends string>(map: Record<T, string>, value: string): string {
-  return (map as Record<string, string | undefined>)[value] ?? value;
-}
-
 function pageHref(q: string, status: string, page: number): string {
   const params = new URLSearchParams();
   if (q) params.set("q", q);
@@ -36,6 +45,14 @@ function pageHref(q: string, status: string, page: number): string {
   params.set("page", String(page));
   return `/admin/catalogo?${params.toString()}`;
 }
+
+const columns: readonly AdminDataTableColumn[] = [
+  { key: "product", header: "Producto", sortable: true },
+  { key: "taxonomy", header: "Marca, categoría e impuesto", sortable: true },
+  { key: "visibility", header: "Tienda", sortable: true },
+  { key: "inventory", header: "Variantes y stock", align: "right", sortable: true, mono: true },
+  { key: "updatedAt", header: "Actualizado", align: "right", sortable: true },
+];
 
 export default async function AdminCatalogPage({ searchParams }: PageProps<"/admin/catalogo">) {
   const session = await requireAdminPage("catalog:read");
@@ -58,37 +75,136 @@ export default async function AdminCatalogPage({ searchParams }: PageProps<"/adm
     pageSize: 20,
   });
   const canWrite = hasAdminPermission(session.profile.role, "catalog:write");
+  const hasFilters = Boolean(q || status);
+
+  const visibleOnPage = result.items.filter(
+    (product) =>
+      resolveProductStorefrontVisibility({
+        status: product.status,
+        activeVariantCount: product.activeVariantCount,
+        availableStock: product.totalAvailableStock,
+      }) === "LIVE",
+  ).length;
+  const stockOnPage = result.items.reduce((sum, product) => sum + product.totalAvailableStock, 0);
+
+  const rows: AdminDataTableRow[] = result.items.map((product) => {
+    const visibilityState = resolveProductStorefrontVisibility({
+      status: product.status,
+      activeVariantCount: product.activeVariantCount,
+      availableStock: product.totalAvailableStock,
+    });
+    const taxLabel = taxGroupCodeLabels[product.taxGroup] ?? product.taxGroup;
+    const visibilityChip = <StorefrontVisibilityChip state={visibilityState} />;
+    const stockSummary = `${product.activeVariantCount}/${product.variantCount} activas · ${numberFormatter.format(product.totalAvailableStock)} disp.`;
+    const updatedLabel = dateFormatter.format(product.updatedAt);
+
+    return {
+      id: product.id,
+      sortValues: {
+        product: product.name,
+        taxonomy: `${product.brand} ${product.category}`,
+        visibility: visibilityState,
+        inventory: product.totalAvailableStock,
+        updatedAt: product.updatedAt.getTime(),
+      },
+      mobileTitle: (
+        <Link
+          href={`/admin/catalogo/${product.id}`}
+          prefetch={false}
+          className="text-foreground underline-offset-4 hover:text-primary hover:underline"
+        >
+          {product.name}
+        </Link>
+      ),
+      mobileSubtitle: <span className="font-mono">{product.slug}</span>,
+      mobileBadge: visibilityChip,
+      cells: {
+        product: (
+          <div className="space-y-1">
+            <Link
+              href={`/admin/catalogo/${product.id}`}
+              prefetch={false}
+              className="font-semibold text-foreground underline-offset-4 hover:text-primary hover:underline"
+            >
+              {product.name}
+            </Link>
+            <p className="font-mono text-xs text-muted-foreground">{product.slug}</p>
+          </div>
+        ),
+        taxonomy: (
+          <div className="space-y-0.5 text-sm">
+            <p className="font-medium text-foreground">
+              {product.brand} · {product.category}
+            </p>
+            <p className="text-xs text-muted-foreground">{taxLabel}</p>
+          </div>
+        ),
+        visibility: visibilityChip,
+        inventory: stockSummary,
+        updatedAt: <span className="text-xs text-muted-foreground">{updatedLabel}</span>,
+      },
+    };
+  });
+
   return (
-    <div className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold">Catálogo</h1>
-          <p className="mt-2 text-muted-foreground">
-            Productos, variantes, precios y estados comerciales.
-          </p>
-        </div>
-        {canWrite ? (
-          <Button asChild>
-            <Link href="/admin/catalogo/nuevo">Crear producto</Link>
-          </Button>
-        ) : null}
-      </div>
-      <form
-        key={`${q}|${status ?? ""}`}
-        action="/admin/catalogo"
-        className="flex flex-wrap gap-3 rounded-xl border border-border bg-card p-4"
-      >
-        <label htmlFor="admin-catalog-q" className="sr-only">
-          Buscar en el catálogo
-        </label>
-        <Input
-          id="admin-catalog-q"
-          name="q"
-          defaultValue={q}
-          maxLength={100}
-          placeholder="Nombre, SKU, GTIN o MPN"
-          className="min-w-64 flex-1"
+    <div className="space-y-6">
+      <AdminPageHeader
+        eyebrow="Catálogo"
+        title="Catálogo"
+        description="Productos, variantes, disponibilidad en tienda y estados comerciales."
+        actions={
+          canWrite ? (
+            <Button asChild>
+              <Link href="/admin/catalogo/nuevo">Crear producto</Link>
+            </Button>
+          ) : undefined
+        }
+      />
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <AdminKpiCard
+          label="Total en catálogo"
+          value={numberFormatter.format(result.total)}
+          hint={hasFilters ? "Coincidencias con el filtro" : "Productos registrados"}
+          tone="primary"
         />
+        <AdminKpiCard
+          label="Visibles en página"
+          value={`${visibleOnPage} / ${result.items.length}`}
+          hint="Activos con variante y stock"
+          tone={visibleOnPage > 0 ? "success" : "warning"}
+        />
+        <AdminKpiCard
+          label="Stock disponible en página"
+          value={numberFormatter.format(stockOnPage)}
+          hint="Unidades listas para venta"
+          tone={stockOnPage > 0 ? "info" : "warning"}
+        />
+      </div>
+
+      <AdminFilterBar
+        action="/admin/catalogo"
+        formKey={`${q}|${status ?? ""}`}
+        clearHref={hasFilters ? "/admin/catalogo" : undefined}
+        summary={
+          <>
+            {numberFormatter.format(result.total)} {result.total === 1 ? "producto" : "productos"}
+            {result.total > 0 ? ` · página ${result.page} de ${result.totalPages}` : ""}
+          </>
+        }
+      >
+        <div className="min-w-64 flex-1">
+          <label htmlFor="admin-catalog-q" className="sr-only">
+            Buscar en el catálogo
+          </label>
+          <Input
+            id="admin-catalog-q"
+            name="q"
+            defaultValue={q}
+            maxLength={100}
+            placeholder="Nombre, SKU, GTIN o MPN"
+          />
+        </div>
         <Select
           name="status"
           defaultValue={status ?? ""}
@@ -103,59 +219,32 @@ export default async function AdminCatalogPage({ searchParams }: PageProps<"/adm
         <Button type="submit" variant="outline">
           Filtrar
         </Button>
-        {q || status ? (
-          <Link
-            href="/admin/catalogo"
-            className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary underline underline-offset-4"
-          >
-            Limpiar filtros
-          </Link>
-        ) : null}
-      </form>
-      <p role="status" className="text-sm text-muted-foreground">
-        {result.total} {result.total === 1 ? "producto" : "productos"}
-      </p>
-      {result.items.length ? (
-        <section aria-label="Productos administrados" className="space-y-3">
-          {result.items.map((product) => (
-            <article key={product.id} className="rounded-xl border border-border bg-card p-5">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h2 className="text-lg font-semibold">
-                    <Link href={`/admin/catalogo/${product.id}`} className="hover:underline">
-                      {product.name}
-                    </Link>
-                  </h2>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {product.brand} · {product.category} ·{" "}
-                    {taxGroupCodeLabels[product.taxGroup] ?? product.taxGroup}
-                  </p>
-                  <p className="mt-1 font-mono text-xs text-muted-foreground">{product.slug}</p>
-                </div>
-                <div className="text-sm sm:text-right">
-                  <p className="font-medium">{labelFor(productStatusLabels, product.status)}</p>
-                  <p className="mt-1 text-muted-foreground">
-                    {product.activeVariantCount}/{product.variantCount} variantes activas
-                  </p>
-                  <p className="mt-1 text-muted-foreground">
-                    {dateFormatter.format(product.updatedAt)}
-                  </p>
-                </div>
-              </div>
-            </article>
-          ))}
-        </section>
+      </AdminFilterBar>
+
+      {rows.length > 0 ? (
+        <AdminDataTable
+          caption="Productos administrados del catálogo"
+          ariaLabel="Productos administrados"
+          columns={columns}
+          rows={rows}
+        />
       ) : (
-        <section className="rounded-xl border border-border bg-card p-8 text-center">
-          <h2 className="text-xl font-semibold">No hay productos con estos criterios</h2>
-          <p className="mt-2 text-muted-foreground">
-            Cambia la búsqueda o crea un producto si tu rol lo permite.
-          </p>
-        </section>
+        <AdminEmptyState
+          title="No hay productos con estos criterios"
+          description="Cambia la búsqueda o crea un producto si tu rol lo permite."
+          action={
+            canWrite ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href="/admin/catalogo/nuevo">Crear producto</Link>
+              </Button>
+            ) : undefined
+          }
+        />
       )}
+
       {result.total > 0 ? (
         <nav
-          className="flex items-center justify-between"
+          className="flex items-center justify-between border-t border-border/80 pt-4"
           aria-label="Paginación del catálogo administrativo"
         >
           <span className="text-sm text-muted-foreground">

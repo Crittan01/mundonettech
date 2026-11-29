@@ -3,6 +3,13 @@ import Link from "next/link";
 
 import { AdministratorEditor, InviteAdministratorForm } from "@/components/admin/admin-user-forms";
 import { CmsStepUp } from "@/components/admin/cms-step-up";
+import {
+  AdminCard,
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminPageHeader,
+  AdminStatusBadge,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -90,51 +97,70 @@ export default async function AdministratorsPage({ searchParams }: PageProps<"/a
   const canReadAudit = hasAdminPermission(session.profile.role, "audit:read");
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold">Usuarios administrativos</h1>
-        <p className="mt-2 text-muted-foreground">
-          Invitaciones, roles y estados protegidos por anillos y MFA reciente.
-        </p>
-        {canReadOwnSecurity || canReadAudit ? (
-          <div className="mt-4 flex flex-wrap gap-4 text-sm">
-            {canReadOwnSecurity ? (
-              <Link className="text-primary underline" href="/admin/seguridad">
-                Configurar mi seguridad y MFA
-              </Link>
-            ) : null}
-            {canReadAudit ? (
-              <>
-                <Link className="text-primary underline" href="/admin/auditoria">
-                  Consultar registros de auditoría
+      <AdminPageHeader
+        eyebrow="Gobierno de accesos"
+        title="Usuarios administrativos"
+        description="Invitaciones, roles y estados protegidos por anillos y MFA reciente."
+        links={
+          canReadOwnSecurity || canReadAudit ? (
+            <>
+              {canReadOwnSecurity ? (
+                <Link
+                  className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                  href="/admin/seguridad"
+                >
+                  Configurar mi seguridad y MFA
                 </Link>
-                <Link className="text-primary underline" href="/admin/salud">
-                  Ver estado de salud y respaldos
-                </Link>
-              </>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
+              ) : null}
+              {canReadAudit ? (
+                <>
+                  <Link
+                    className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                    href="/admin/auditoria"
+                  >
+                    Consultar registros de auditoría
+                  </Link>
+                  <Link
+                    className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                    href="/admin/salud"
+                  >
+                    Ver estado de salud y respaldos
+                  </Link>
+                </>
+              ) : null}
+            </>
+          ) : undefined
+        }
+      />
       {canWrite ? (
         <>
           <CmsStepUp session={session} />
-          <details className="rounded-xl border border-border bg-card">
-            <summary className="cursor-pointer p-4 font-semibold">Invitar un administrador</summary>
-            <div className="p-4 pt-0">
-              <InviteAdministratorForm actorRole={session.profile.role} labels={roleLabels} />
-            </div>
-          </details>
+          <AdminCard padding="none">
+            <details>
+              <summary className="cursor-pointer p-4 font-semibold sm:px-6">
+                Invitar un administrador
+              </summary>
+              <div className="border-t border-border p-4 sm:p-6">
+                <InviteAdministratorForm actorRole={session.profile.role} labels={roleLabels} />
+              </div>
+            </details>
+          </AdminCard>
         </>
       ) : (
-        <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
-          Vista de solo lectura: tu rol permite consultar administradores, pero no invitar ni
-          modificar cuentas.
-        </p>
+        <AdminCard
+          padding="compact"
+          badge={<AdminStatusBadge tone="neutral" label="Solo lectura" />}
+        >
+          <p className="text-sm text-muted-foreground">
+            Vista de solo lectura: tu rol permite consultar administradores, pero no invitar ni
+            modificar cuentas.
+          </p>
+        </AdminCard>
       )}
-      <form
-        key={`${q}|${role ?? ""}|${status ?? ""}`}
-        className="flex flex-wrap items-end gap-3"
+      <AdminFilterBar
         action="/admin/usuarios"
+        formKey={`${q}|${role ?? ""}|${status ?? ""}`}
+        clearHref={hasFilters ? "/admin/usuarios" : undefined}
       >
         <div className="w-full space-y-2 sm:w-auto">
           <Label htmlFor="user-search">Buscar</Label>
@@ -168,48 +194,42 @@ export default async function AdministratorsPage({ searchParams }: PageProps<"/a
           </Select>
         </div>
         <Button type="submit">Filtrar</Button>
-        {hasFilters ? (
-          <Link
-            href="/admin/usuarios"
-            className="inline-flex h-11 items-center px-2 text-sm text-primary underline"
-          >
-            Limpiar filtros
-          </Link>
-        ) : null}
-      </form>
+      </AdminFilterBar>
       {users.length ? (
         <div className="space-y-4">
-          {users.map((user) => (
-            <article key={user.id} className="rounded-xl border border-border bg-card p-5">
-              <div className="flex flex-col gap-2 sm:flex-row sm:justify-between">
-                <div>
-                  <h2 className="font-semibold">{user.displayName}</h2>
-                  <p className="text-sm break-all text-muted-foreground">
+          {users.map((user) => {
+            const statusLabel =
+              user.status === "ACTIVE"
+                ? "Activo"
+                : user.status === "INVITED"
+                  ? "Invitado"
+                  : "Suspendido";
+            return (
+              <AdminCard
+                key={user.id}
+                as="article"
+                headingLevel="h2"
+                title={user.displayName}
+                description={
+                  <span className="break-all">
                     {maskEmail(user.email)} · {roleLabels[user.role]}
+                  </span>
+                }
+                badge={<AdminStatusBadge status={user.status} label={statusLabel} dot />}
+              >
+                {!canWrite ? (
+                  <p className="text-sm text-muted-foreground">
+                    Solo lectura: tu rol no permite modificar cuentas administrativas.
                   </p>
-                </div>
-                <span className="text-sm">
-                  {user.status === "ACTIVE"
-                    ? "Activo"
-                    : user.status === "INVITED"
-                      ? "Invitado"
-                      : "Suspendido"}
-                </span>
-              </div>
-              {!canWrite ? (
-                <p className="mt-4 text-sm text-muted-foreground">
-                  Solo lectura: tu rol no permite modificar cuentas administrativas.
-                </p>
-              ) : user.id === session.profile.id ? (
-                <p className="mt-4 text-sm text-muted-foreground">
-                  Tu propia cuenta solo se administra mediante otro superadministrador autorizado.
-                </p>
-              ) : !canAssignAdminRole(session.profile.role, user.role) ? (
-                <p className="mt-4 text-sm text-muted-foreground">
-                  Solo lectura: tu rol no permite administrar una cuenta de este anillo.
-                </p>
-              ) : (
-                <div className="mt-4">
+                ) : user.id === session.profile.id ? (
+                  <p className="text-sm text-muted-foreground">
+                    Tu propia cuenta solo se administra mediante otro superadministrador autorizado.
+                  </p>
+                ) : !canAssignAdminRole(session.profile.role, user.role) ? (
+                  <p className="text-sm text-muted-foreground">
+                    Solo lectura: tu rol no permite administrar una cuenta de este anillo.
+                  </p>
+                ) : (
                   <AdministratorEditor
                     target={{
                       id: user.id,
@@ -226,18 +246,16 @@ export default async function AdministratorsPage({ searchParams }: PageProps<"/a
                     actorRole={session.profile.role}
                     labels={roleLabels}
                   />
-                </div>
-              )}
-            </article>
-          ))}
+                )}
+              </AdminCard>
+            );
+          })}
         </div>
       ) : (
-        <section className="rounded-xl border border-border bg-card p-8 text-center">
-          <h2 className="font-semibold">No hay resultados</h2>
-          <p className="mt-2 text-muted-foreground">
-            Cambia los filtros o invita al primer administrador autorizado.
-          </p>
-        </section>
+        <AdminEmptyState
+          title="No hay resultados"
+          description="Cambia los filtros o invita al primer administrador autorizado."
+        />
       )}
       <nav
         className="flex flex-wrap items-center justify-between gap-3"

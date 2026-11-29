@@ -3,8 +3,16 @@ import { PostSaleAdminService } from "@mundonettech/db";
 import Link from "next/link";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
-import { EmptyState as Empty } from "@/components/admin/empty-state";
 import { ReviewModerationForm } from "@/components/admin/postsale-moderation-forms";
+import {
+  AdminCard,
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminPageHeader,
+  AdminStatusBadge,
+  StorefrontVisibilityChip,
+  type StorefrontVisibilityState,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -51,6 +59,18 @@ function reviewsHref(
   if (pagina > 1) params.set("pagina", String(pagina));
   const qs = params.toString();
   return qs ? `/admin/resenas?${qs}` : "/admin/resenas";
+}
+
+function resolveReviewVisibilityState(status: string): StorefrontVisibilityState {
+  if (status === "PUBLISHED") return "LIVE";
+  if (status === "PENDING") return "SCHEDULED";
+  return "ARCHIVED";
+}
+
+function resolveReviewVisibilityLabel(status: string): string {
+  if (status === "PUBLISHED") return "Visible en tienda";
+  if (status === "PENDING") return "Pendiente de publicación";
+  return "Oculta en tienda";
 }
 
 export default async function ReviewAdminPage({ searchParams }: PageProps<"/admin/resenas">) {
@@ -101,24 +121,30 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold">Reseñas verificadas</h1>
-        <p className="mt-2 max-w-3xl text-muted-foreground">
-          Cada reseña está vinculada a una línea de pedido entregada. Publicar o rechazar exige MFA
-          reciente y deja auditoría.
-        </p>
-      </div>
+      <AdminPageHeader
+        eyebrow="Prueba social"
+        title="Reseñas verificadas"
+        description="Cada reseña está vinculada a una línea de pedido entregada. Publicar o rechazar exige MFA reciente y deja auditoría."
+      />
+
       {canWrite ? (
         <CmsStepUp session={session} />
       ) : (
-        <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
-          Vista de solo lectura para tu rol actual.
-        </p>
+        <AdminCard padding="compact">
+          <p className="text-sm text-muted-foreground">Vista de solo lectura para tu rol actual.</p>
+        </AdminCard>
       )}
-      <form
-        key={`${q}|${estado}|${destacada}`}
+
+      <AdminFilterBar
         action="/admin/resenas"
-        className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4"
+        formKey={`${q}|${estado}|${destacada}`}
+        clearHref={hasFilters ? "/admin/resenas" : undefined}
+        clearLabel="Limpiar"
+        summary={
+          result.total > 0
+            ? `Mostrando ${numberFormatter.format(reviews.length)} de ${numberFormatter.format(result.total)} ${result.total === 1 ? "reseña" : "reseñas"}.`
+            : undefined
+        }
       >
         <label htmlFor="reviews-q" className="sr-only">
           Buscar reseñas
@@ -155,89 +181,111 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
         <Button type="submit" variant="outline">
           Filtrar
         </Button>
-        {hasFilters ? (
-          <Link
-            href="/admin/resenas"
-            className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary underline underline-offset-4"
-          >
-            Limpiar
-          </Link>
-        ) : null}
-      </form>
+      </AdminFilterBar>
+
       {reviews.length === 0 ? (
-        <Empty>
-          {hasFilters ? "No hay reseñas con estos criterios." : "No hay reseñas para moderar."}
-        </Empty>
+        <AdminEmptyState
+          title="Sin reseñas"
+          description={
+            hasFilters ? "No hay reseñas con estos criterios." : "No hay reseñas para moderar."
+          }
+        />
       ) : (
-        <section aria-label="Cola de reseñas" className="space-y-4">
-          {reviews.map((review) => (
-            <article
-              key={review.id}
-              className="space-y-4 rounded-xl border border-border bg-card p-5"
-            >
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-xl font-semibold">
-                    {review.title} · {review.rating}/5 ·{" "}
-                    {reviewStatusLabels[review.status] ?? review.status}
-                  </h2>
-                  {review.featured ? (
-                    <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-semibold text-primary">
-                      Destacada en Home
-                    </span>
+        <AdminCard
+          id="cola-resenas"
+          headingId="reviews-queue-heading"
+          title="Cola de moderación"
+          badge={<AdminStatusBadge label={numberFormatter.format(result.total)} tone="neutral" />}
+        >
+          <div className="space-y-4">
+            {reviews.map((review) => {
+              const visibilityState = resolveReviewVisibilityState(review.status);
+              const visibilityLabel = resolveReviewVisibilityLabel(review.status);
+              const statusLabel = reviewStatusLabels[review.status] ?? review.status;
+              return (
+                <article
+                  key={review.id}
+                  className="space-y-4 rounded-xl border border-border bg-secondary/20 p-5"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-lg font-semibold text-foreground">
+                        {review.title} · {review.rating}/5
+                      </h3>
+                      <AdminStatusBadge status={review.status} label={statusLabel} dot />
+                      <StorefrontVisibilityChip
+                        state={visibilityState}
+                        label={visibilityLabel}
+                        publicHref={
+                          review.status === "PUBLISHED" && review.product.status === "ACTIVE"
+                            ? `/producto/${review.product.slug}#resenas`
+                            : undefined
+                        }
+                      />
+                      {review.featured ? (
+                        <AdminStatusBadge tone="primary" label="Destacada en Home" dot />
+                      ) : null}
+                    </div>
+                    <p className="mt-1.5 text-sm text-muted-foreground">
+                      {review.product.status === "ACTIVE" ? (
+                        <Link
+                          href={`/producto/${review.product.slug}`}
+                          className="text-primary underline-offset-4 hover:underline"
+                        >
+                          {review.product.name}
+                        </Link>
+                      ) : (
+                        <span>{review.product.name}</span>
+                      )}
+                      {canReadCatalog ? (
+                        <>
+                          {" "}
+                          (
+                          <Link
+                            href={`/admin/catalogo/${review.product.id}`}
+                            className="text-primary underline-offset-4 hover:underline"
+                          >
+                            catálogo
+                          </Link>
+                          )
+                        </>
+                      ) : null}{" "}
+                      ·{" "}
+                      {canReadOrders ? (
+                        <Link
+                          href={`/admin/pedidos/${review.orderItem.order.id}`}
+                          className="text-primary underline-offset-4 hover:underline"
+                        >
+                          {review.orderItem.order.orderNumber}
+                        </Link>
+                      ) : (
+                        review.orderItem.order.orderNumber
+                      )}{" "}
+                      · {dateFormatter.format(review.createdAt)}
+                    </p>
+                  </div>
+                  <p className="text-sm whitespace-pre-wrap text-foreground">{review.body}</p>
+                  <p className="text-sm text-muted-foreground">
+                    Nombre público: {review.authorDisplayName}
+                  </p>
+                  {review.moderationNote ? (
+                    <p className="text-sm text-foreground">Nota previa: {review.moderationNote}</p>
                   ) : null}
-                </div>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {review.product.status === "ACTIVE" ? (
-                    <Link href={`/producto/${review.product.slug}`} className="underline">
-                      {review.product.name}
-                    </Link>
-                  ) : (
-                    <span>{review.product.name}</span>
-                  )}
-                  {canReadCatalog ? (
-                    <>
-                      {" "}
-                      (
-                      <Link href={`/admin/catalogo/${review.product.id}`} className="underline">
-                        catálogo
-                      </Link>
-                      )
-                    </>
-                  ) : null}{" "}
-                  ·{" "}
-                  {canReadOrders ? (
-                    <Link
-                      href={`/admin/pedidos/${review.orderItem.order.id}`}
-                      className="underline"
-                    >
-                      {review.orderItem.order.orderNumber}
-                    </Link>
-                  ) : (
-                    review.orderItem.order.orderNumber
-                  )}{" "}
-                  · {dateFormatter.format(review.createdAt)}
-                </p>
-              </div>
-              <p className="text-sm whitespace-pre-wrap">{review.body}</p>
-              <p className="text-sm text-muted-foreground">
-                Nombre público: {review.authorDisplayName}
-              </p>
-              {review.moderationNote ? (
-                <p className="text-sm">Nota previa: {review.moderationNote}</p>
-              ) : null}
-              {canWrite ? (
-                <ReviewModerationForm
-                  id={review.id}
-                  expectedUpdatedAt={review.updatedAt.toISOString()}
-                  currentStatus={review.status}
-                  currentFeatured={review.featured}
-                />
-              ) : null}
-            </article>
-          ))}
-        </section>
+                  {canWrite ? (
+                    <ReviewModerationForm
+                      id={review.id}
+                      expectedUpdatedAt={review.updatedAt.toISOString()}
+                      currentStatus={review.status}
+                      currentFeatured={review.featured}
+                    />
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+        </AdminCard>
       )}
+
       {result.total > 0 ? (
         <nav
           aria-label="Paginación de reseñas"
