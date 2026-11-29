@@ -216,7 +216,7 @@ export default function HelpCenterPage({ searchParams }: PageProps<"/ayuda">) {
     { name: "Centro de ayuda", url: canonicalUrl },
   ]);
   return (
-    <div className="space-y-12">
+    <div className="mx-auto w-full max-w-4xl space-y-12">
       <JsonLd data={breadcrumbs} />
       <JsonLd data={buildFaqJsonLd(helpFaqs)} />
       <header className="max-w-3xl space-y-4">

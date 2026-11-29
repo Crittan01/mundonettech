@@ -1,12 +1,13 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
+import { dispatchCartUpdated } from "@/components/layout/header-cart-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { initialActionState } from "@/lib/action-state";
+import { initialActionState, type ActionState } from "@/lib/action-state";
 import {
   applyCartCouponAction,
   clearCartAction,
@@ -15,6 +16,25 @@ import {
   removeCartItemAction,
   updateCartQuantityAction,
 } from "@/lib/actions/cart";
+
+export function CartBadgeServerSync({ itemCount }: { readonly itemCount: number }) {
+  useEffect(() => {
+    dispatchCartUpdated(itemCount);
+  }, [itemCount]);
+  return null;
+}
+
+function wrapCartAction(
+  serverAction: (previous: ActionState, formData: FormData) => Promise<ActionState>,
+) {
+  return async (previous: ActionState, formData: FormData): Promise<ActionState> => {
+    const result = await serverAction(previous, formData);
+    if (result.status === "success") {
+      dispatchCartUpdated();
+    }
+    return result;
+  };
+}
 
 export function CartQuantityForm({
   itemId,
@@ -27,7 +47,10 @@ export function CartQuantityForm({
   quantity: number;
   itemName: string;
 }) {
-  const [state, action, pending] = useActionState(updateCartQuantityAction, initialActionState);
+  const [state, action, pending] = useActionState(
+    wrapCartAction(updateCartQuantityAction),
+    initialActionState,
+  );
   const id = bundleId ? `bundle-${bundleId}` : `item-${itemId}`;
   const contextId = `context-${id}`;
   return (
@@ -79,7 +102,10 @@ export function RemoveCartItemForm({
   bundle?: boolean;
   itemName: string;
 }) {
-  const [state, action, pending] = useActionState(removeCartItemAction, initialActionState);
+  const [state, action, pending] = useActionState(
+    wrapCartAction(removeCartItemAction),
+    initialActionState,
+  );
   return (
     <form action={action} className="space-y-1" aria-busy={pending}>
       <input type="hidden" name="itemId" value={itemId} />
@@ -105,7 +131,10 @@ export function RemoveCartItemForm({
 }
 
 export function ClearCartForm() {
-  const [state, action, pending] = useActionState(clearCartAction, initialActionState);
+  const [state, action, pending] = useActionState(
+    wrapCartAction(clearCartAction),
+    initialActionState,
+  );
   return (
     <form action={action} className="space-y-2" aria-busy={pending}>
       <Button type="submit" variant="outline" disabled={pending} aria-busy={pending}>

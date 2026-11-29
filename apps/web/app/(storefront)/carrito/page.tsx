@@ -5,6 +5,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 
 import {
+  CartBadgeServerSync,
   CartQuantityForm,
   ClearCartForm,
   CouponForm,
@@ -43,8 +44,10 @@ function linePrice(line: CartLineSnapshot): string {
 export default async function CartPage({ searchParams }: PageProps<"/carrito">) {
   await connection();
   const [cart, query] = await Promise.all([readCart(), searchParams]);
+  const cartItemCount = cart ? cart.items.reduce((sum, item) => sum + item.quantity, 0) : 0;
   return (
-    <div className="space-y-8">
+    <div className="mx-auto w-full max-w-6xl space-y-8">
+      <CartBadgeServerSync itemCount={cartItemCount} />
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Tu carrito</h1>

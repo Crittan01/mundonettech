@@ -17,7 +17,7 @@ Estados válidos: `[ ]` Pendiente · `[R]` Implementado en rama (pendiente de au
 
 | Fase | Rama dedicada | Alcance ejecutable resumido | Estado | PR / Certificación |
 | --- | --- | --- | :---: | --- |
-| **`P1`** | `feat/p1-auth-chrome-cookies` | P0 `/admin/login` (`<Suspense>`, `POST`, paridad Turnstile `LOCAL`), guarda de aislamiento en `guard:boundaries`, escala de anchos productivos, barra de anuncios, Mega-menú + `Cmd+K` y gestor de Cookies Ley 1581 / SIC. | `[ ]` | Pendiente |
+| **`P1`** | `feat/p1-auth-chrome-cookies` | P0 `/admin/login` (`<Suspense>`, `POST`, paridad Turnstile `LOCAL`), guarda de aislamiento en `guard:boundaries`, escala de anchos productivos, barra de anuncios, Mega-menú + `Cmd+K` y gestor de Cookies Ley 1581 / SIC. | `[x]` | PR `#57` (certificado) |
 | **`P2`** | `feat/p2-footer-reviews-banners` | Footer modular full-width, Newsletter en `Contact` + `Consent` + vista Admin, medios de pago sincronizados, WhatsApp contextual + flotante en catálogo/PDP, reseñas verificadas (`featured`) en Home/`ProductCard` y banners promo CMS. | `[ ]` | Pendiente |
 | **`P3`** | `feat/p3-catalog-pdp-compare` | Rediseño completo de `/productos`, `/categoria/[slug]`, `/marca/[slug]` (2 columnas + `Sheet` móvil + facetas), PDP flagship (lightbox + `360°`/`3D`, variantes, Favoritos, «Avísame cuando vuelva», reseñas + JSON-LD) y `/comparar`. | `[ ]` | Pendiente |
 | **`P4`** | `feat/p4-checkout-account-b2b` | Carrito 2+1 + venta cruzada, Checkout enfocado (stepper 3 pasos, DANE, COD condicional, retracto Ley 1480, recibo), Mi Cuenta con pestañas/Favoritos/reorden, ruta pública `/rastrear` (OTP), Ayuda/Legal `.cms-markdown` y B2B. | `[ ]` | Pendiente |

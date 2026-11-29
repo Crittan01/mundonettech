@@ -19,6 +19,7 @@ import { z } from "zod";
 import {
   actionError,
   actionSuccess,
+  closedFormObject,
   formSnapshot,
   formString,
   type ActionState,
@@ -177,9 +178,37 @@ const cmsSnapshotFields = new Set([
   "reservationMinutes",
   "clickAndCollectEnabled",
   "localDeliveryEnabled",
+  "privacyPolicyVersion",
+  "announcementEnabled",
+  "announcementId",
+  "announcementMessage",
+  "announcementCtaLabel",
+  "announcementCtaHref",
   "altText",
   "mediaId",
 ]);
+
+const storeSettingsAllowedFields = [
+  "taxRegime",
+  "annualRevenueAlertUvt",
+  "currency",
+  "timeZone",
+  "orderNumberPrefix",
+  "orderNumberPadding",
+  "uvtValueCents",
+  "uvtYear",
+  "standardShippingCents",
+  "deliveryPromiseDays",
+  "reservationMinutes",
+  "clickAndCollectEnabled",
+  "localDeliveryEnabled",
+  "privacyPolicyVersion",
+  "announcementEnabled",
+  "announcementId",
+  "announcementMessage",
+  "announcementCtaLabel",
+  "announcementCtaHref",
+] as const;
 
 function cmsSnapshot(formData: FormData): Record<string, string> {
   return Object.fromEntries(
@@ -452,58 +481,96 @@ export async function saveStoreSettingsAction(
   const values = cmsSnapshot(formData);
   try {
     const { session, request } = await authorize("settings:write");
+    const fields = closedFormObject(formData, storeSettingsAllowedFields);
+    if (!fields) {
+      return actionError("El formulario contiene campos inesperados o duplicados.", values);
+    }
+    const privacyPolicyVersion = z
+      .string()
+      .trim()
+      .min(1)
+      .max(50)
+      .regex(/^[A-Za-z0-9._-]+$/)
+      .parse(fields.privacyPolicyVersion ?? "");
+    const announcementEnabled = ["on", "true"].includes(fields.announcementEnabled ?? "");
+    const announcementId =
+      (fields.announcementId ?? "").trim() || storeConfig.storefront.announcementBar.id;
+    const announcementMessage = (fields.announcementMessage ?? "").trim();
+    const announcementCtaLabel = (fields.announcementCtaLabel ?? "").trim();
+    const announcementCtaHref = (fields.announcementCtaHref ?? "").trim();
+
     const settings = await new StoreSettingsService(getDatabase()).save(
       {
-        taxRegime: z
-          .enum(["NO_RESPONSABLE_IVA", "RESPONSABLE_IVA"])
-          .parse(formString(formData, "taxRegime")),
+        taxRegime: z.enum(["NO_RESPONSABLE_IVA", "RESPONSABLE_IVA"]).parse(fields.taxRegime ?? ""),
         annualRevenueAlertUvt: z.coerce
           .number()
           .int()
           .positive()
-          .parse(formString(formData, "annualRevenueAlertUvt")),
-        currency: formString(formData, "currency"),
-        timeZone: formString(formData, "timeZone"),
-        orderNumberPrefix: formString(formData, "orderNumberPrefix"),
+          .parse(fields.annualRevenueAlertUvt ?? ""),
+        currency: fields.currency ?? "",
+        timeZone: fields.timeZone ?? "",
+        orderNumberPrefix: fields.orderNumberPrefix ?? "",
         orderNumberPadding: z.coerce
           .number()
           .int()
           .min(1)
           .max(12)
-          .parse(formString(formData, "orderNumberPadding")),
+          .parse(fields.orderNumberPadding ?? ""),
         uvtValueCents: z
           .string()
           .regex(/^[0-9]+$/)
-          .parse(formString(formData, "uvtValueCents")),
-        uvtYear: z.coerce.number().int().min(2000).max(9999).parse(formString(formData, "uvtYear")),
+          .parse(fields.uvtValueCents ?? ""),
+        uvtYear: z.coerce
+          .number()
+          .int()
+          .min(2000)
+          .max(9999)
+          .parse(fields.uvtYear ?? ""),
         standardShippingCents: z
           .string()
           .regex(/^[0-9]+$/)
-          .parse(formString(formData, "standardShippingCents")),
+          .parse(fields.standardShippingCents ?? ""),
         deliveryPromiseDays: z.coerce
           .number()
           .int()
           .min(1)
           .max(365)
-          .parse(formString(formData, "deliveryPromiseDays")),
+          .parse(fields.deliveryPromiseDays ?? ""),
         reservationMinutes: z.coerce
           .number()
           .int()
           .min(5)
           .max(10_080)
-          .parse(formString(formData, "reservationMinutes")),
-        clickAndCollectEnabled: ["on", "true"].includes(
-          formString(formData, "clickAndCollectEnabled"),
-        ),
-        localDeliveryEnabled: ["on", "true"].includes(formString(formData, "localDeliveryEnabled")),
+          .parse(fields.reservationMinutes ?? ""),
+        clickAndCollectEnabled: ["on", "true"].includes(fields.clickAndCollectEnabled ?? ""),
+        localDeliveryEnabled: ["on", "true"].includes(fields.localDeliveryEnabled ?? ""),
+        privacyPolicyVersion,
+        storefrontConfig: {
+          announcementBar: {
+            enabled: announcementEnabled,
+            id: announcementId,
+            message: announcementMessage,
+            ...(announcementCtaLabel ? { ctaLabel: announcementCtaLabel } : {}),
+            ...(announcementCtaHref ? { ctaHref: announcementCtaHref } : {}),
+          },
+        },
       },
       audit(session, request),
     );
+    updateTag("storefront:settings");
+    updateTag("storefront:header");
+    updateTag("storefront:layout");
     revalidatePath("/admin/configuracion");
     return actionSuccess(
       `Configuración guardada para ${settings.currency} y ${settings.timeZone}.`,
     );
   } catch (error) {
+    if (error instanceof CmsValidationError || error instanceof z.ZodError) {
+      return actionError(
+        "Revisa los parámetros de configuración: versión de privacidad válida, montos enteros en centavos COP y barra de anuncios con mensaje y enlaces locales o HTTPS sin HTML.",
+        values,
+      );
+    }
     return errorMessage(error, values);
   }
 }

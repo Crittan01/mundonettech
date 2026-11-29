@@ -1094,7 +1094,9 @@ export class AccountService {
     const activeConsents = await tx.consent.findMany({
       where: {
         customerId,
-        purpose: { in: ["MARKETING_EMAIL", "MARKETING_SMS", "ANALYTICS", "ADVERTISING"] },
+        purpose: {
+          in: ["FUNCTIONAL", "MARKETING_EMAIL", "MARKETING_SMS", "ANALYTICS", "ADVERTISING"],
+        },
         status: "GRANTED",
         revokedBy: null,
       },

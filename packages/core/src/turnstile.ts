@@ -1,7 +1,7 @@
 export interface TurnstileVerificationOptions {
   secretKey: string;
   expectedAction: string;
-  expectedHostname?: string;
+  expectedHostname?: string | readonly string[];
   allowTestingKeyWithoutAction?: boolean;
   fetchImpl?: typeof fetch;
   endpoint?: string;
@@ -41,14 +41,24 @@ export async function verifyTurnstile(
   if (!response.ok) throw new Error("Security challenge verification unavailable.");
   const parsed = (await response.json()) as TurnstileResponse;
   const errorCodes = Array.isArray(parsed["error-codes"]) ? parsed["error-codes"] : [];
-  const isTestingKeyWithoutAction =
+  const isTestingKeyResult =
     options.allowTestingKeyWithoutAction === true &&
-    parsed.action === undefined &&
     parsed.metadata?.result_with_testing_key === true;
+  const isTestingKeyWithoutAction = isTestingKeyResult && parsed.action === undefined;
+  const allowedHostnames =
+    options.expectedHostname === undefined
+      ? null
+      : Array.isArray(options.expectedHostname)
+        ? options.expectedHostname
+        : [options.expectedHostname];
+  const hostnameMatches =
+    allowedHostnames === null ||
+    (typeof parsed.hostname === "string" && allowedHostnames.includes(parsed.hostname)) ||
+    (isTestingKeyResult && parsed.hostname === "example.com");
   if (
     parsed.success !== true ||
     (!isTestingKeyWithoutAction && parsed.action !== options.expectedAction) ||
-    (options.expectedHostname !== undefined && parsed.hostname !== options.expectedHostname) ||
+    !hostnameMatches ||
     errorCodes.length > 0
   ) {
     throw new Error("Invalid security challenge.");

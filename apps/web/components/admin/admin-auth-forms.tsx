@@ -18,6 +18,7 @@ import {
   verifyAdminMfaAction,
 } from "@/lib/actions/admin-auth";
 import { initialMfaState } from "@/lib/security/mfa-state";
+import { useHydrated } from "@/lib/use-hydrated";
 
 interface SecurityProps {
   siteKey: string;
@@ -27,11 +28,13 @@ interface SecurityProps {
 export function AdminLoginForm({ siteKey, nonce }: SecurityProps) {
   const [state, action, pending] = useActionState(loginAdminAction, initialActionState);
   const [email, setEmail] = useState("");
+  const hydrated = useHydrated();
   return (
     <form
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (!hydrated || pending) return;
         const formData = new FormData(event.currentTarget);
         startTransition(() => action(formData));
       }}
@@ -66,7 +69,7 @@ export function AdminLoginForm({ siteKey, nonce }: SecurityProps) {
       </div>
       <TurnstileField siteKey={siteKey} nonce={nonce} action="admin_login" state={state} />
       <FormMessage state={state} />
-      <Button className="w-full" disabled={pending} type="submit">
+      <Button className="w-full" disabled={!hydrated || pending} type="submit">
         {pending ? "Verificando…" : "Continuar al segundo factor"}
       </Button>
     </form>
@@ -161,6 +164,7 @@ export function AdminMfaForm({
   canUseRecoveryCode,
 }: SecurityProps & { verifiedFactorId: string | null; canUseRecoveryCode: boolean }) {
   const router = useRouter();
+  const hydrated = useHydrated();
   const [mode, setMode] = useState<"totp" | "recovery">("totp");
   const [enrollment, enrollAction, enrolling] = useActionState(
     startAdminEnrollmentAction,
@@ -203,9 +207,10 @@ export function AdminMfaForm({
           </div>
         ) : null}
         <form
+          method="post"
           onSubmit={(event) => {
             event.preventDefault();
-            if (verifying) return;
+            if (!hydrated || verifying) return;
             const formData = new FormData(event.currentTarget);
             startTransition(() => verifyAction(formData));
           }}
@@ -228,7 +233,7 @@ export function AdminMfaForm({
             />
           </div>
           <FormMessage state={verification} />
-          <Button className="w-full" type="submit" disabled={verifying}>
+          <Button className="w-full" type="submit" disabled={!hydrated || verifying}>
             {verifying ? "Verificando…" : "Verificar segundo factor"}
           </Button>
         </form>
@@ -244,9 +249,10 @@ export function AdminMfaForm({
         ) : null}
         {canUseRecoveryCode && mode === "recovery" ? (
           <form
+            method="post"
             onSubmit={(event) => {
               event.preventDefault();
-              if (recovering) return;
+              if (!hydrated || recovering) return;
               const formData = new FormData(event.currentTarget);
               startTransition(() => recoveryAction(formData));
             }}
@@ -269,7 +275,7 @@ export function AdminMfaForm({
               state={recovery}
             />
             <FormMessage state={recovery} />
-            <Button type="submit" variant="outline" disabled={recovering}>
+            <Button type="submit" variant="outline" disabled={!hydrated || recovering}>
               {recovering ? "Comprobando…" : "Restablecer autenticador"}
             </Button>
           </form>
@@ -282,14 +288,15 @@ export function AdminMfaForm({
         No tienes un autenticador verificado. Configúralo antes de entrar al panel.
       </p>
       <form
+        method="post"
         onSubmit={(event) => {
           event.preventDefault();
-          if (enrolling) return;
+          if (!hydrated || enrolling) return;
           startTransition(() => enrollAction());
         }}
         aria-busy={enrolling}
       >
-        <Button type="submit" disabled={enrolling}>
+        <Button type="submit" disabled={!hydrated || enrolling}>
           {enrolling ? "Preparando…" : "Configurar autenticador"}
         </Button>
       </form>
@@ -306,9 +313,10 @@ export function AdminMfaForm({
           </button>
           {mode === "recovery" ? (
             <form
+              method="post"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (recovering) return;
+                if (!hydrated || recovering) return;
                 const formData = new FormData(event.currentTarget);
                 startTransition(() => recoveryAction(formData));
               }}
@@ -331,7 +339,7 @@ export function AdminMfaForm({
                 state={recovery}
               />
               <FormMessage state={recovery} />
-              <Button type="submit" variant="outline" disabled={recovering}>
+              <Button type="submit" variant="outline" disabled={!hydrated || recovering}>
                 {recovering ? "Comprobando…" : "Restablecer autenticador"}
               </Button>
             </form>

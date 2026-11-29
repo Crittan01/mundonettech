@@ -26,6 +26,16 @@ export const storeConfig = {
     retail: true,
     wholesale: true,
   },
+  storefront: {
+    privacyPolicyVersion: "1.1.0",
+    announcementBar: {
+      enabled: true,
+      id: "colombia-dane-2026",
+      message: "Envíos verificados DANE a toda Colombia y garantía trazable en cada referencia.",
+      ctaLabel: "Explorar catálogo",
+      ctaHref: "/productos",
+    },
+  },
 } as const;
 
 export type StoreConfig = typeof storeConfig;

@@ -56,7 +56,7 @@ export default async function ProposalPage({ params }: PageProps<"/propuesta/[to
   const maskedPhone = maskPhone(proposal.contact.phoneE164);
   const maskedTaxId = maskIdentifier(proposal.contact.documentNumber);
   return (
-    <div className="mx-auto max-w-5xl space-y-8">
+    <div className="mx-auto w-full max-w-[1440px] space-y-8">
       <div>
         <p className="text-sm font-medium text-primary">
           Propuesta comercial · versión {proposal.version}

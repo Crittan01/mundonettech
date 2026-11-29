@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { useHydrated } from "@/lib/use-hydrated";
 import {
   createCatalogProductAction,
   removeCatalogAttributeAction,
@@ -258,12 +259,14 @@ export function CatalogProductForm({
     mode === "create" ? createCatalogProductAction : updateCatalogProductAction,
     initialActionState,
   );
+  const hydrated = useHydrated();
   const values = state.status === "error" ? state.values : undefined;
   return (
     <form
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (!hydrated || pending) return;
         const formData = new FormData(event.currentTarget);
         startTransition(() => action(formData));
       }}
@@ -286,7 +289,7 @@ export function CatalogProductForm({
           disabled={pending}
         />
       ) : null}
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={!hydrated || pending}>
         {pending ? "Guardando…" : mode === "create" ? "Crear producto" : "Guardar producto"}
       </Button>
       <FormMessage state={state} />

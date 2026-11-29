@@ -405,6 +405,12 @@ export type {
 export { FiscalWatchStatus, NotificationSeverity } from "./generated/client.js";
 
 export { AccountError, AccountService } from "./account-service.js";
+export { CookieConsentError, CookieConsentService } from "./cookie-consent-service.js";
+export type {
+  CookieConsentSubject,
+  CookiePreferencesAuditInput,
+  CookiePreferencesAuditResult,
+} from "./cookie-consent-service.js";
 export type {
   AccountAudit,
   AccountErrorCode,

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 
 import { AuthShell } from "@/components/auth/auth-shell";
 import { CustomerLoginForm } from "@/components/auth/customer-auth-forms";
@@ -23,7 +24,7 @@ function reasonMessage(reason: string | undefined): string | null {
   return null;
 }
 
-export default async function CustomerLoginPage({ searchParams }: PageProps<"/ingresar">) {
+async function CustomerLoginContent({ searchParams }: PageProps<"/ingresar">) {
   const [security, params] = await Promise.all([getAuthPageSecurity(), searchParams]);
   const notice = reasonMessage(typeof params.reason === "string" ? params.reason : undefined);
   const next = normalizeInternalNextPath(typeof params.next === "string" ? params.next : undefined);
@@ -56,5 +57,35 @@ export default async function CustomerLoginPage({ searchParams }: PageProps<"/in
       ) : null}
       <CustomerLoginForm {...security} next={next} />
     </AuthShell>
+  );
+}
+
+export default function CustomerLoginPage(props: PageProps<"/ingresar">) {
+  return (
+    <Suspense
+      fallback={
+        <AuthShell
+          title="Inicia sesión"
+          description="Recibe un código de un solo uso en tu correo. No necesitas recordar otra contraseña para acceder."
+          footer={
+            <>
+              <Link className="text-primary underline" href="/recuperar">
+                Recupera tu contraseña
+              </Link>
+              <span className="mx-2">·</span>
+              <Link className="text-primary underline" href="/registro">
+                Crea una cuenta
+              </Link>
+            </>
+          }
+        >
+          <p role="status" className="text-sm text-muted-foreground">
+            Preparando inicio de sesión seguro…
+          </p>
+        </AuthShell>
+      }
+    >
+      <CustomerLoginContent {...props} />
+    </Suspense>
   );
 }

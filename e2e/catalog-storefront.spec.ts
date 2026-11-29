@@ -143,7 +143,7 @@ test("catalog search, PDP and two-product comparison use persisted stock and att
   await expect(page).toHaveURL(/\/comparar\?productos=sony/);
   await expect(page.getByText(/Añade al menos otro producto/)).toBeVisible();
   await page.getByLabel("Buscar producto para comparar").fill("JBL");
-  await page.getByRole("button", { name: "Buscar" }).click();
+  await page.getByRole("button", { name: "Buscar", exact: true }).click();
   const jblCard = page.locator("article").filter({ hasText: "Parlante JBL Charge 5" });
   await jblCard.getByRole("link", { name: "Añadir al comparador" }).click();
   await expect(page.getByRole("table")).toBeVisible();

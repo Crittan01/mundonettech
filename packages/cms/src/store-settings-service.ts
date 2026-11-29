@@ -10,6 +10,7 @@ import {
 
 import type { CmsAudit } from "./cms-service.js";
 import { CmsValidationError } from "./cms-service.js";
+import { parseStorefrontConfig, type StorefrontConfigData } from "./storefront-config.js";
 
 export interface StoreSettingsInput {
   readonly taxRegime: "NO_RESPONSABLE_IVA" | "RESPONSABLE_IVA";
@@ -25,6 +26,8 @@ export interface StoreSettingsInput {
   readonly reservationMinutes: number;
   readonly clickAndCollectEnabled: boolean;
   readonly localDeliveryEnabled: boolean;
+  readonly privacyPolicyVersion?: string;
+  readonly storefrontConfig?: StorefrontConfigData;
 }
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -99,13 +102,38 @@ function validateSettings(input: StoreSettingsInput) {
   ) {
     throw new CmsValidationError("Operational feature flags must be boolean.");
   }
+  let privacyPolicyVersion: string | undefined;
+  if (input.privacyPolicyVersion !== undefined) {
+    const trimmed = input.privacyPolicyVersion.trim();
+    if (!trimmed || trimmed.length > 50 || !/^[A-Za-z0-9._-]+$/.test(trimmed)) {
+      throw new CmsValidationError("Invalid privacy policy version.");
+    }
+    privacyPolicyVersion = trimmed;
+  }
+  let storefrontConfig: Prisma.InputJsonValue | undefined;
+  if (input.storefrontConfig !== undefined) {
+    try {
+      storefrontConfig = parseStorefrontConfig(input.storefrontConfig) as Prisma.InputJsonValue;
+    } catch {
+      throw new CmsValidationError("Invalid storefront configuration.");
+    }
+  }
   return {
-    ...input,
+    taxRegime: input.taxRegime,
+    annualRevenueAlertUvt: input.annualRevenueAlertUvt,
     currency,
     timeZone,
     orderNumberPrefix,
+    orderNumberPadding: input.orderNumberPadding,
     uvtValueCents: cents(input.uvtValueCents, "uvtValueCents", true),
+    uvtYear: input.uvtYear,
     standardShippingCents: cents(input.standardShippingCents, "standardShippingCents", false),
+    deliveryPromiseDays: input.deliveryPromiseDays,
+    reservationMinutes: input.reservationMinutes,
+    clickAndCollectEnabled: input.clickAndCollectEnabled,
+    localDeliveryEnabled: input.localDeliveryEnabled,
+    ...(privacyPolicyVersion !== undefined ? { privacyPolicyVersion } : {}),
+    ...(storefrontConfig !== undefined ? { storefrontConfig } : {}),
   };
 }
 
@@ -129,6 +157,8 @@ function settingsAuditState(settings: StoreSettings): Prisma.JsonObject {
     reservationMinutes: settings.reservationMinutes,
     clickAndCollectEnabled: settings.clickAndCollectEnabled,
     localDeliveryEnabled: settings.localDeliveryEnabled,
+    privacyPolicyVersion: settings.privacyPolicyVersion,
+    storefrontConfig: settings.storefrontConfig,
   };
 }
 

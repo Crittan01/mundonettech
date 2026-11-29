@@ -7,6 +7,27 @@ import ts from "typescript";
 import { lineNumberAt, repositoryFiles } from "./lib/file-utils.mjs";
 
 const brandPattern = /mundo[-_]?net[-_]?tech|\bMNT-/giu;
+const foreignContaminationRules = [
+  {
+    label: "foreign storefront platform domain",
+    pattern:
+      /\b(?:[a-z0-9-]+\.myshopify\.com|[a-z0-9-]+\.vtexcommercestable\.com(?:\.br)?|[a-z0-9-]+\.tiendanube\.com|[a-z0-9-]+\.mercadoshops\.com(?:\.co)?)\b/giu,
+  },
+  {
+    label: "foreign template or demo store identifier",
+    pattern:
+      /\b(?:vercel-commerce|nextjs-commerce|medusa-starter|saleor-storefront|spree-commerce|acme-store|contoso(?:\.com)?|northwind(?:\.com)?)\b/giu,
+  },
+  {
+    label: "demo placeholder copy",
+    pattern: /\b(?:lorem\s+ipsum|dolor\s+sit\s+amet|consectetur\s+adipiscing)\b/giu,
+  },
+  {
+    label: "external reference store identity",
+    pattern:
+      /\b(?:tiendapremium|techstore-demo|shop-template|ref-store|store-template\.co|demo-ecommerce\.co)\b/giu,
+  },
+];
 const tailwindPaletteColorPattern =
   /(?<![-\w])(?:bg|text|border|ring|fill|stroke|from|via|to|outline|decoration|accent|caret|divide|placeholder)-(?:(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-(?:50|[1-9]00|950)|white|black)(?:\/\d{1,3})?(?![-\w])/g;
 const arbitraryColorPattern =
@@ -118,6 +139,19 @@ export function moduleSpecifiers(sourceFile) {
 
   visit(sourceFile);
   return specifiers;
+}
+
+export function findBrandContaminationViolations(file, text) {
+  if (file === "scripts/check-boundaries.mjs") return [];
+  const errors = [];
+  for (const rule of foreignContaminationRules) {
+    for (const match of text.matchAll(rule.pattern)) {
+      errors.push(
+        `${file}:${lineNumberAt(text, match.index ?? 0)}: forbidden ${rule.label} "${match[0]}" violates brand isolation (ADR-001).`,
+      );
+    }
+  }
+  return errors;
 }
 
 export function findBoundaryViolations(file, text, root = process.cwd()) {
@@ -338,6 +372,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const styleTargets = allFiles.filter((file) =>
     /^(?:apps|packages)\/.*\.(?:ts|tsx|js|jsx|mts|cts|mjs|cjs|css)$/.test(file),
   );
+  const brandIsolationTargets = allFiles.filter(
+    (file) =>
+      file !== "scripts/check-boundaries.mjs" &&
+      (/^(?:apps|config|docs|e2e|packages|scripts|supabase|tests)\/.*\.(?:ts|tsx|js|jsx|mts|cts|mjs|cjs|css|md|mdx|json|prisma|sql)$/.test(
+        file,
+      ) ||
+        /^(?:AGENTS\.md|README\.md|Makefile|package\.json)$/.test(file)),
+  );
   const errors = [];
 
   for (const file of codeFiles) {
@@ -345,6 +387,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     errors.push(...findBoundaryViolations(file, text, root));
     errors.push(...findIncompleteCodeViolations(file, text));
     errors.push(...findPrismaSchemaViolations(file, text));
+  }
+
+  for (const file of brandIsolationTargets) {
+    const text = readFileSync(file, "utf8");
+    errors.push(...findBrandContaminationViolations(file, text));
   }
 
   for (const file of scriptFiles) {

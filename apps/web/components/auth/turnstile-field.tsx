@@ -88,6 +88,7 @@ export function TurnstileField({
         strategy="afterInteractive"
         nonce={nonce}
         onLoad={renderWidget}
+        onReady={renderWidget}
         onError={() => setError("No se pudo cargar el desafío. Revisa tu conexión.")}
       />
       <div ref={container} className="min-h-16" aria-busy={!loaded} />

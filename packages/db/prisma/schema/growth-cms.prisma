@@ -32,6 +32,8 @@ model StoreSettings {
   reservationMinutes     Int            @default(120)
   clickAndCollectEnabled Boolean        @default(false)
   localDeliveryEnabled   Boolean        @default(false)
+  privacyPolicyVersion   String         @default("1.1.0") @db.VarChar(50)
+  storefrontConfig       Json           @default("{}") @db.JsonB
   updatedByAdminUserId   String?        @db.Uuid
   createdAt              DateTime       @default(now()) @db.Timestamptz(6)
   updatedAt              DateTime       @default(now()) @updatedAt @db.Timestamptz(6)

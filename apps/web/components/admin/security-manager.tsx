@@ -23,6 +23,7 @@ import {
   stepUpAdminAction,
 } from "@/lib/actions/admin-auth";
 import { initialMfaState } from "@/lib/security/mfa-state";
+import { useHydrated } from "@/lib/use-hydrated";
 
 const STEP_UP_WINDOW_MS = 600_000;
 
@@ -206,6 +207,7 @@ export function StepUpPrompt({
   checkedAtMs?: number;
 }) {
   const codeId = useId();
+  const hydrated = useHydrated();
   const { expired, confirmedMessage, markConfirmed } = useStepUpDeadline({
     initialRemainingMs,
     checkedAtMs,
@@ -237,9 +239,10 @@ export function StepUpPrompt({
   return (
     <form
       id="admin-step-up-prompt"
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (stepping) return;
+        if (!hydrated || stepping) return;
         const formData = new FormData(event.currentTarget);
         startTransition(() => stepUpAction(formData));
       }}
@@ -266,7 +269,7 @@ export function StepUpPrompt({
         />
       </div>
       {stepUp.status === "error" ? <FormMessage state={stepUp} /> : null}
-      <Button type="submit" disabled={stepping}>
+      <Button type="submit" disabled={!hydrated || stepping}>
         {stepping ? "Confirmando…" : "Confirmar identidad"}
       </Button>
     </form>
@@ -286,6 +289,7 @@ export function SecurityManager({
 }) {
   const router = useRouter();
   const codeId = useId();
+  const hydrated = useHydrated();
   const [dismissedCodes, setDismissedCodes] = useState<readonly string[] | null>(null);
   const { expired, confirmedMessage, markConfirmed, markStale } = useStepUpDeadline({
     initialRemainingMs: initialRemainingMs ?? (recent ? STEP_UP_WINDOW_MS : 0),
@@ -329,9 +333,10 @@ export function SecurityManager({
       {!confirmed ? (
         <form
           id="admin-step-up-prompt"
+          method="post"
           onSubmit={(event) => {
             event.preventDefault();
-            if (stepping) return;
+            if (!hydrated || stepping) return;
             const formData = new FormData(event.currentTarget);
             startTransition(() => stepUpAction(formData));
           }}
@@ -358,7 +363,7 @@ export function SecurityManager({
             />
           </div>
           {stepUp.status === "error" ? <FormMessage state={stepUp} /> : null}
-          <Button type="submit" disabled={stepping}>
+          <Button type="submit" disabled={!hydrated || stepping}>
             {stepping ? "Confirmando…" : "Confirmar identidad"}
           </Button>
         </form>
@@ -376,14 +381,19 @@ export function SecurityManager({
           Regenerar revoca todos los códigos anteriores que no hayas usado.
         </p>
         <form
+          method="post"
           onSubmit={(event) => {
             event.preventDefault();
-            if (regenerating || !confirmed) return;
+            if (!hydrated || regenerating || !confirmed) return;
             startTransition(() => regenerateAction());
           }}
           aria-busy={regenerating}
         >
-          <Button type="submit" variant="outline" disabled={!confirmed || regenerating}>
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={!hydrated || !confirmed || regenerating}
+          >
             {regenerating ? "Generando…" : "Regenerar códigos de recuperación"}
           </Button>
         </form>
@@ -395,14 +405,19 @@ export function SecurityManager({
           Exige un segundo factor reciente y revoca también las demás sesiones activas de tu cuenta.
         </p>
         <form
+          method="post"
           onSubmit={(event) => {
             event.preventDefault();
-            if (revokingAll || !confirmed) return;
+            if (!hydrated || revokingAll || !confirmed) return;
             startTransition(() => revokeAllAction());
           }}
           aria-busy={revokingAll}
         >
-          <Button variant="destructive" type="submit" disabled={!confirmed || revokingAll}>
+          <Button
+            variant="destructive"
+            type="submit"
+            disabled={!hydrated || !confirmed || revokingAll}
+          >
             {revokingAll ? "Cerrando sesiones…" : "Cerrar todas las sesiones"}
           </Button>
         </form>

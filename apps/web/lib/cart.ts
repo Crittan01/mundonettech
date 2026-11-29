@@ -8,6 +8,7 @@ import { hashCartToken, createCartToken } from "@/lib/cart-token";
 import { getDatabase } from "@/lib/db";
 import { getSessionHmacSecret } from "@/lib/env";
 import {
+  cartQtyHintCookie,
   cartTokenCookie,
   customerAbsoluteSeconds,
   customerActivityCookie,
@@ -17,6 +18,30 @@ import {
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const cartLifetimeSeconds = 30 * 24 * 60 * 60;
+
+export async function setCartQuantityHintCookie(itemCount: number): Promise<void> {
+  const store = await cookies();
+  const safeCount = Number.isSafeInteger(itemCount) && itemCount > 0 ? itemCount : 0;
+  if (safeCount === 0) {
+    store.set(cartQtyHintCookie, "", {
+      httpOnly: false,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 0,
+      expires: new Date(0),
+    });
+    return;
+  }
+  store.set(cartQtyHintCookie, String(safeCount), {
+    httpOnly: false,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: cartLifetimeSeconds,
+    expires: new Date(Date.now() + cartLifetimeSeconds * 1000),
+  });
+}
 
 interface OptionalCustomer {
   readonly id: string;
@@ -140,6 +165,8 @@ export async function claimAssistedCart(token: string): Promise<CartSnapshot> {
     customerId: customer?.id ?? null,
   });
   await setCartCookie(generated.token);
+  const count = snapshot.items.reduce((sum, item) => sum + item.quantity, 0);
+  await setCartQuantityHintCookie(count);
   return snapshot;
 }
 
@@ -185,7 +212,41 @@ export async function transferGuestCartToCustomer(customerId: string): Promise<v
     .catch(() => undefined);
 }
 
+export async function readCartItemCountReadOnly(): Promise<{
+  readonly itemCount: number;
+  readonly hasStaleHint: boolean;
+}> {
+  const store = await cookies();
+  const hasHint = Boolean(store.get(cartQtyHintCookie)?.value);
+  const token = await tokenFromCookie();
+  if (!token) {
+    return { itemCount: 0, hasStaleHint: hasHint };
+  }
+  const accessTokenHash = hashCartToken(token);
+  const record = await getDatabase().cart.findUnique({
+    where: { accessTokenHash },
+    select: {
+      customerId: true,
+      status: true,
+      expiresAt: true,
+      items: { select: { quantity: true } },
+    },
+  });
+  if (!record || record.status !== "ACTIVE" || record.expiresAt <= new Date()) {
+    return { itemCount: 0, hasStaleHint: hasHint };
+  }
+  if (record.customerId !== null) {
+    const customer = await optionalCustomer();
+    if (!customer || customer.id !== record.customerId) {
+      return { itemCount: 0, hasStaleHint: hasHint };
+    }
+  }
+  const itemCount = record.items.reduce((sum, item) => sum + item.quantity, 0);
+  return { itemCount, hasStaleHint: hasHint && itemCount === 0 };
+}
+
 export async function clearCartAccessToken(): Promise<void> {
   const store = await cookies();
   store.set(cartTokenCookie, "", { ...sessionCookieOptions, maxAge: 0, expires: new Date(0) });
+  await setCartQuantityHintCookie(0);
 }

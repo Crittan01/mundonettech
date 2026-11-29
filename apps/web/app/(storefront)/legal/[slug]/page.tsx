@@ -6,6 +6,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { CookiePreferencesTrigger } from "@/components/layout/cookie-preferences-trigger";
 import { JsonLd } from "@/components/seo/json-ld";
 import { defaultSocialImage } from "@/lib/brand-seo";
 import { getLegalDocument, getLegalDocuments } from "@/lib/legal";
@@ -134,6 +135,22 @@ async function CachedLegalArticle({ document }: { document: LegalDocument }) {
           </section>
         ))}
       </div>
+      {document.slug === "cookies" ? (
+        <aside
+          aria-labelledby="cookie-preferences-section"
+          className="flex flex-col gap-4 rounded-2xl border border-border bg-secondary/50 p-6 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="space-y-1">
+            <h2 id="cookie-preferences-section" className="text-lg font-bold">
+              Gestiona tu consentimiento ahora
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Ajusta tus categorías de cookies opcionales conforme a la Ley 1581 de 2012.
+            </p>
+          </div>
+          <CookiePreferencesTrigger variant="inline" className="shrink-0" />
+        </aside>
+      ) : null}
       <footer className="border-t border-border pt-6 text-sm text-muted-foreground">
         <p>
           ¿Necesitas ejercer un derecho? Consulta los canales en el{" "}
