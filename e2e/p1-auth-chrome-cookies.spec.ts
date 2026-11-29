@@ -135,10 +135,32 @@ test("P1 auth routes enforce POST method, zero hydration errors, and admin acces
     await expect(page.locator("h1").first()).toBeVisible();
   }
 
-  await page.goto("/admin/login", { waitUntil: "domcontentloaded" });
+  // Regression guard: Turnstile token must survive controlled input re-renders in React 19
+  await page.route("https://challenges.cloudflare.com/turnstile/v0/api.js*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/javascript",
+      body: `window.turnstile = {
+        render(_el, opts) {
+          if (opts && typeof opts.callback === "function") opts.callback("XXXX.DUMMY.TOKEN.XXXX");
+          return "widget-test-1";
+        },
+        reset() {},
+        remove() {},
+      };`,
+    });
+  });
+  await page.goto("/admin/login", { waitUntil: "load" });
   const adminForm = page.locator("form").first();
   await expect(adminForm).toHaveAttribute("method", "post");
-  await expect(page.getByLabel("Correo corporativo")).toBeVisible();
+  const emailInput = page.getByLabel("Correo corporativo");
+  await expect(emailInput).toBeVisible();
+  const turnstileInput = adminForm.locator('input[name="turnstileToken"]');
+  await expect(turnstileInput).toHaveValue("XXXX.DUMMY.TOKEN.XXXX");
+  await emailInput.fill("admin-regression@example.test");
+  await page.getByLabel("Contraseña").fill("SecretPass123!");
+  await expect(turnstileInput).toHaveValue("XXXX.DUMMY.TOKEN.XXXX");
+  await page.unroute("https://challenges.cloudflare.com/turnstile/v0/api.js*");
 
   await page.goto("/ingresar", { waitUntil: "domcontentloaded" });
   await expect(page.locator("form").first()).toHaveAttribute("method", "post");

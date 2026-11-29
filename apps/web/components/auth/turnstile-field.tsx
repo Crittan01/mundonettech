@@ -35,13 +35,17 @@ export function TurnstileField({
   state,
 }: Readonly<{ siteKey: string; action: string; nonce: string; state: ActionState }>) {
   const container = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLInputElement>(null);
   const widget = useRef<string | null>(null);
+  const previousResetState = useRef(state);
+  const [token, setToken] = useState("");
+  const [prevState, setPrevState] = useState(state);
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
-  const clearToken = () => {
-    if (input.current) input.current.value = "";
-  };
+
+  if (prevState !== state) {
+    setPrevState(state);
+    setToken("");
+  }
 
   const renderWidget = useCallback(() => {
     if (!container.current || !window.turnstile || widget.current) return;
@@ -50,19 +54,19 @@ export function TurnstileField({
       action,
       "response-field": false,
       callback: (value) => {
-        if (input.current) input.current.value = value;
+        setToken(value);
         setError("");
       },
       "expired-callback": () => {
-        clearToken();
+        setToken("");
         setError("El desafío expiró. Resuélvelo de nuevo.");
       },
       "error-callback": () => {
-        clearToken();
+        setToken("");
         setError("No se pudo cargar el desafío. Recarga la página.");
       },
       "timeout-callback": () => {
-        clearToken();
+        setToken("");
         setError("El desafío tardó demasiado. Inténtalo de nuevo.");
       },
     });
@@ -70,7 +74,8 @@ export function TurnstileField({
   }, [action, siteKey]);
 
   useEffect(() => {
-    clearToken();
+    if (previousResetState.current === state) return;
+    previousResetState.current = state;
     if (widget.current && window.turnstile) window.turnstile.reset(widget.current);
   }, [state]);
   useEffect(() => {
@@ -92,7 +97,7 @@ export function TurnstileField({
         onError={() => setError("No se pudo cargar el desafío. Revisa tu conexión.")}
       />
       <div ref={container} className="min-h-16" aria-busy={!loaded} />
-      <input ref={input} type="hidden" name="turnstileToken" defaultValue="" />
+      <input type="hidden" name="turnstileToken" value={token} readOnly />
       {error ? (
         <p className="text-sm text-destructive" role="alert">
           {error}
