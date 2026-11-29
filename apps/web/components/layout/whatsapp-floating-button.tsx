@@ -36,7 +36,11 @@ export function WhatsAppFloatingButton({
 
   useEffect(() => {
     if (!eligible || mountWidget) return;
-    const timer = window.setTimeout(() => setMountWidget(true), 400);
+    if (typeof window.requestIdleCallback === "function") {
+      const idleId = window.requestIdleCallback(() => setMountWidget(true), { timeout: 2500 });
+      return () => window.cancelIdleCallback(idleId);
+    }
+    const timer = window.setTimeout(() => setMountWidget(true), 1200);
     return () => window.clearTimeout(timer);
   }, [eligible, mountWidget]);
 

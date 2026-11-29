@@ -192,8 +192,8 @@ test("N-level breadcrumbs, category/brand, malformed URLs, validation, empty and
   for (const [missingPath, expectedStatus] of [
     ["/producto/no-existe", 404],
     ["/producto/invalid_slug!!", 404],
-    ["/categoria/invalid_slug!!", 200],
-    ["/marca/invalid_slug!!", 200],
+    ["/categoria/invalid_slug!!", 404],
+    ["/marca/invalid_slug!!", 404],
   ] as const) {
     const response = await page.goto(missingPath);
     expect(response?.status(), missingPath).toBe(expectedStatus);

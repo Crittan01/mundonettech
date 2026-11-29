@@ -4,39 +4,9 @@ import { ArrowUpRight, Cpu, GitCompareArrows, Star } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 
-import { resolveCatalogMediaUrl } from "@/components/catalog/media-url";
-
-function cardImage(
-  product: CatalogProductSummary,
-  origin: string | null,
-): { src: string; alt: string } | null {
-  if (!origin) return null;
-  for (const media of product.media) {
-    if (media.mediaType === "IMAGE") {
-      const src = resolveCatalogMediaUrl(media.storageKey, origin);
-      if (src) return { src, alt: media.altText || product.name };
-    }
-  }
-  for (const media of product.media) {
-    if (media.posterKey) {
-      const src = resolveCatalogMediaUrl(media.posterKey, origin);
-      if (src) return { src, alt: media.altText || product.name };
-    }
-    if (media.mediaType === "SPIN_360") {
-      const firstFrame = media.frames[0];
-      const fallbackKey =
-        firstFrame?.key ??
-        firstFrame?.derivatives.find((item) => item.format === "webp")?.key ??
-        firstFrame?.derivatives[0]?.key ??
-        null;
-      if (fallbackKey) {
-        const src = resolveCatalogMediaUrl(fallbackKey, origin);
-        if (src) return { src, alt: media.altText || product.name };
-      }
-    }
-  }
-  return null;
-}
+import { resolvePrimaryCatalogImage } from "@/components/catalog/media-url";
+import { WishlistButton } from "@/components/catalog/wishlist-button";
+import { computeCatalogSavings } from "@/lib/catalog-ui-helpers";
 
 function buildCompareHref(
   nextSlugs: readonly string[],
@@ -56,27 +26,6 @@ function buildCompareHref(
   return parts.length > 0 ? `/comparar?${parts.join("&")}` : "/comparar";
 }
 
-function parseNonNegativeBigInt(raw: string | null): bigint | null {
-  if (!raw || !/^\d+$/.test(raw)) return null;
-  try {
-    return BigInt(raw);
-  } catch {
-    return null;
-  }
-}
-
-function computeDiscountPercent(
-  priceCents: bigint | null,
-  compareAtPriceCents: bigint | null,
-): number | null {
-  if (priceCents === null || compareAtPriceCents === null) return null;
-  if (compareAtPriceCents <= priceCents || compareAtPriceCents <= 0n) return null;
-  const percent = Number(
-    ((compareAtPriceCents - priceCents) * 100n + compareAtPriceCents / 2n) / compareAtPriceCents,
-  );
-  return percent >= 1 && percent <= 99 ? percent : null;
-}
-
 export function ProductCard({
   product,
   mediaOrigin,
@@ -90,24 +39,20 @@ export function ProductCard({
   compareExtraParams?: Readonly<Record<string, string>>;
   headingLevel?: 2 | 3 | 4;
 }) {
-  const image = cardImage(product, mediaOrigin);
+  const image = resolvePrimaryCatalogImage(product.media, product.name, mediaOrigin);
   const Heading = headingLevel === 4 ? "h4" : headingLevel === 3 ? "h3" : "h2";
   const compared = compareSlugs.includes(product.slug);
   const nextSlugs = compared
     ? compareSlugs.filter((slug) => slug !== product.slug)
     : [...compareSlugs, product.slug];
   const compareHref = buildCompareHref(nextSlugs, compareExtraParams);
-  const parsedPriceCents = parseNonNegativeBigInt(product.priceCents);
-  const parsedCompareAtCents = parseNonNegativeBigInt(product.compareAtPriceCents);
-  const hasCompareAtDiscount =
-    parsedPriceCents !== null &&
-    parsedCompareAtCents !== null &&
-    parsedCompareAtCents > parsedPriceCents;
-  const discountPct = computeDiscountPercent(parsedPriceCents, parsedCompareAtCents);
+  const savings = computeCatalogSavings(product.priceCents, product.compareAtPriceCents);
+  const hasCompareAtDiscount = savings !== null;
+  const discountPct = savings?.discountPercent ?? null;
   const inStock = product.available > 0;
 
   return (
-    <article className="mnt-card-hover group flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xs">
+    <article className="mnt-card-hover group flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xs [contain-intrinsic-size:auto_420px] [content-visibility:auto]">
       <div className="relative aspect-[4/3] overflow-hidden bg-secondary">
         <Link
           href={`/producto/${product.slug}`}
@@ -177,6 +122,7 @@ export function ProductCard({
           <Heading className="mt-0.5 line-clamp-2 text-base leading-snug font-semibold text-foreground">
             <Link
               href={`/producto/${product.slug}`}
+              prefetch={false}
               className="rounded-sm outline-hidden transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
             >
               {product.name}
@@ -201,10 +147,15 @@ export function ProductCard({
                   />
                 ))}
               </span>
-              <span className="font-mono font-semibold text-foreground tabular-nums">
+              <span
+                aria-hidden="true"
+                className="font-mono font-semibold text-foreground tabular-nums"
+              >
                 {product.averageRating.toFixed(1)}
               </span>
-              <span className="text-muted-foreground tabular-nums">({product.reviewCount})</span>
+              <span aria-hidden="true" className="text-muted-foreground tabular-nums">
+                ({product.reviewCount})
+              </span>
             </div>
           ) : null}
         </div>
@@ -228,30 +179,37 @@ export function ProductCard({
               </p>
             ) : null}
           </div>
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <p
               className={
                 inStock
-                  ? "inline-flex items-center gap-1.5 text-xs font-semibold text-success"
-                  : "text-xs font-medium text-muted-foreground"
+                  ? "inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold whitespace-nowrap text-success"
+                  : "shrink-0 text-xs font-medium whitespace-nowrap text-muted-foreground"
               }
             >
               {inStock ? (
-                <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
+                <span className="size-1.5 shrink-0 rounded-full bg-success" aria-hidden="true" />
               ) : null}
               {inStock ? "Disponible" : "Sin unidades disponibles"}
             </p>
-            {compareSlugs.length < 4 || compared ? (
-              <Link
-                href={compareHref}
-                prefetch={false}
-                className="inline-flex min-h-9 items-center gap-1 rounded-full px-2 text-xs font-semibold text-primary outline-hidden transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <GitCompareArrows className="size-3.5 shrink-0" aria-hidden="true" />
-                <span>{compared ? "Quitar del comparador" : "Añadir al comparador"}</span>
-                <span className="sr-only">: {product.name}</span>
-              </Link>
-            ) : null}
+            <div className="flex shrink-0 items-center gap-1.5">
+              {compareSlugs.length < 4 || compared ? (
+                <Link
+                  href={compareHref}
+                  prefetch={false}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-full px-2 text-xs font-semibold text-primary outline-hidden transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <GitCompareArrows className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>{compared ? "Quitar del comparador" : "Añadir al comparador"}</span>
+                  <span className="sr-only">: {product.name}</span>
+                </Link>
+              ) : null}
+              <WishlistButton
+                variantId={product.defaultVariantId}
+                productName={product.name}
+                variant="icon"
+              />
+            </div>
           </div>
         </div>
       </div>

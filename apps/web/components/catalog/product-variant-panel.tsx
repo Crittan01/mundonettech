@@ -2,12 +2,16 @@
 
 import { formatCopCents } from "@mundonettech/core";
 import type { CatalogMedia, CatalogVariant } from "@mundonettech/db";
+import { GitCompareArrows } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { AddToCartForm } from "@/components/cart/add-to-cart-form";
+import { BackInStockForm } from "@/components/catalog/back-in-stock-form";
 import { ProductMediaGallery } from "@/components/catalog/product-media-gallery";
+import { WishlistButton } from "@/components/catalog/wishlist-button";
+import { computeCatalogSavings } from "@/lib/catalog-ui-helpers";
 
 function VariantQueryInitializer({
   variants,
@@ -31,12 +35,14 @@ function VariantQueryInitializer({
 
 function ProductVariantPanel({
   productSlug,
+  productName,
   defaultVariantId,
   variants,
   selectedVariantId,
   onSelectVariant,
 }: {
   productSlug: string;
+  productName: string;
   defaultVariantId: string;
   variants: readonly CatalogVariant[];
   selectedVariantId?: string;
@@ -121,9 +127,7 @@ function ProductVariantPanel({
     if (next) setSelectedId(next.id);
   }
 
-  const hasStrikethrough =
-    selected.compareAtPriceCents !== null &&
-    BigInt(selected.compareAtPriceCents) > BigInt(selected.priceCents);
+  const savings = computeCatalogSavings(selected.priceCents, selected.compareAtPriceCents);
 
   return (
     <div className="space-y-5 rounded-2xl border border-border bg-card p-6 shadow-xs">
@@ -132,6 +136,7 @@ function ProductVariantPanel({
           <VariantQueryInitializer variants={variants} onSelect={setSelectedId} />
         </Suspense>
       ) : null}
+
       {optionAxes.length > 0 ? (
         <div className="space-y-4">
           {optionAxes.map((axis) => {
@@ -180,6 +185,7 @@ function ProductVariantPanel({
           })}
         </div>
       ) : null}
+
       {showSkuFallback ? (
         <div className="space-y-2">
           <p className="text-sm font-semibold text-foreground">Selecciona una variante</p>
@@ -207,27 +213,44 @@ function ProductVariantPanel({
       ) : null}
 
       <div aria-live="polite" aria-atomic="true" className="rounded-xl bg-secondary/75 p-4">
-        <p className="text-3xl font-bold tracking-tight tabular-nums">
-          {formatCopCents(selected.priceCents)}
-        </p>
-        {hasStrikethrough && selected.compareAtPriceCents ? (
+        <div className="flex flex-wrap items-baseline gap-3">
+          <p className="text-3xl font-bold tracking-tight tabular-nums">
+            {formatCopCents(selected.priceCents)}
+          </p>
+          {savings ? (
+            <span
+              data-testid="pdp-savings-badge"
+              className="rounded-full bg-brand-surface px-2.5 py-0.5 font-mono text-xs font-bold text-brand-cyan tabular-nums"
+            >
+              Ahorras {formatCopCents(savings.savingsCents)} (-{savings.discountPercent}%)
+            </span>
+          ) : null}
+        </div>
+        {savings && selected.compareAtPriceCents ? (
           <p className="mt-1 text-sm text-muted-foreground tabular-nums">
             Antes <s>{formatCopCents(selected.compareAtPriceCents)}</s>
           </p>
         ) : null}
-        <p
-          className={`mt-2 inline-flex items-center gap-2 text-sm font-semibold ${
-            selected.available > 0 ? "text-success" : "text-muted-foreground"
-          }`}
-        >
-          <span
-            aria-hidden="true"
-            className={`size-2 rounded-full ${selected.available > 0 ? "bg-success" : "bg-muted-foreground"}`}
-          />
-          {selected.available > 0
-            ? `${selected.available} ${selected.available === 1 ? "unidad disponible" : "unidades disponibles"} para compra`
-            : "Sin unidades disponibles"}
-        </p>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <p
+            className={`inline-flex items-center gap-2 text-sm font-semibold ${
+              selected.available > 0 ? "text-success" : "text-muted-foreground"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`size-2 rounded-full ${selected.available > 0 ? "bg-success" : "bg-muted-foreground"}`}
+            />
+            {selected.available > 0
+              ? `${selected.available} ${selected.available === 1 ? "unidad disponible" : "unidades disponibles"} para compra`
+              : "Sin unidades disponibles"}
+          </p>
+          {selected.available > 0 && selected.available <= 3 ? (
+            <span className="rounded-full bg-warning/15 px-2.5 py-0.5 text-xs font-semibold text-warning">
+              Últimas unidades
+            </span>
+          ) : null}
+        </div>
       </div>
 
       <dl className="grid gap-2 border-t border-border pt-4 text-xs text-muted-foreground sm:grid-cols-2">
@@ -266,15 +289,33 @@ function ProductVariantPanel({
         </div>
       </dl>
 
-      <AddToCartForm key={selected.sku} variantId={selected.id} available={selected.available} />
+      {selected.available > 0 ? (
+        <AddToCartForm key={selected.sku} variantId={selected.id} available={selected.available} />
+      ) : (
+        <BackInStockForm
+          key={selected.id}
+          variantId={selected.id}
+          productName={productName}
+          sku={selected.sku}
+        />
+      )}
 
-      <Link
-        href={`/comparar?productos=${encodeURIComponent(productSlug)}`}
-        prefetch={false}
-        className="inline-flex min-h-11 items-center rounded-sm font-medium text-primary underline-offset-4 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        Comparar este producto
-      </Link>
+      <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
+        <WishlistButton
+          variantId={selected.id}
+          productName={productName}
+          variant="button"
+          testId="pdp-wishlist-button"
+        />
+        <Link
+          href={`/comparar?productos=${encodeURIComponent(productSlug)}`}
+          prefetch={false}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-input bg-secondary/70 px-4 py-2.5 text-sm font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <GitCompareArrows className="size-4 shrink-0 text-primary" aria-hidden="true" />
+          <span>Comparar este producto</span>
+        </Link>
+      </div>
     </div>
   );
 }
@@ -305,20 +346,23 @@ export function ProductShowcase({
     setSelectedId(defaultVariantId);
   }
   return (
-    <div className="grid gap-10 lg:grid-cols-2">
+    <div className="grid items-start gap-10 lg:grid-cols-2">
       <Suspense fallback={null}>
         <VariantQueryInitializer variants={variants} onSelect={setSelectedId} />
       </Suspense>
-      <ProductMediaGallery
-        media={media}
-        origin={mediaOrigin}
-        productName={productName}
-        selectedVariantId={selectedId}
-      />
+      <div className="lg:sticky lg:top-24">
+        <ProductMediaGallery
+          media={media}
+          origin={mediaOrigin}
+          productName={productName}
+          selectedVariantId={selectedId}
+        />
+      </div>
       <section className="space-y-6">
         {header}
         <ProductVariantPanel
           productSlug={productSlug}
+          productName={productName}
           defaultVariantId={defaultVariantId}
           variants={variants}
           selectedVariantId={selectedId}

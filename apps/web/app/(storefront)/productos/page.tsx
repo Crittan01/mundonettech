@@ -46,11 +46,8 @@ async function CatalogResults({
       result={visibleResult}
       params={parsed.params}
       basePath="/productos"
-      title={title}
-      description={description}
       mediaOrigin={getPublicMediaOrigin()}
       compareSlugs={parsed.compareSlugs}
-      showHeader={false}
       {...(parsed.error ? { error: parsed.error } : {})}
     />
   );
@@ -59,8 +56,11 @@ async function CatalogResults({
 export default function ProductsPage({ searchParams }: PageProps<"/productos">) {
   return (
     <div className="space-y-8">
-      <header>
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
+      <header className="rounded-2xl border border-border bg-secondary/45 p-6 sm:p-8">
+        <p className="text-xs font-semibold tracking-wider text-primary uppercase">
+          Inventario en vivo
+        </p>
+        <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
         <p className="mt-3 max-w-3xl leading-7 text-muted-foreground">{description}</p>
       </header>
       <Suspense

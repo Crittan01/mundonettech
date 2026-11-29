@@ -13,6 +13,12 @@ import { getCatalogBrand, searchCatalog } from "@/lib/catalog";
 import { parseCatalogParams } from "@/lib/catalog-params";
 import { getPublicMediaOrigin } from "@/lib/env";
 
+export async function generateStaticParams() {
+  const result = await searchCatalog({ pageSize: 1 });
+  const slugs = result.facets.brands.map((brand) => ({ slug: brand.slug }));
+  return slugs.length > 0 ? slugs : [{ slug: "__empty_catalog__" }];
+}
+
 export async function generateMetadata({ params }: PageProps<"/marca/[slug]">): Promise<Metadata> {
   const { slug } = await params;
   const brand = await getCatalogBrand(slug);
@@ -44,11 +50,9 @@ export async function generateMetadata({ params }: PageProps<"/marca/[slug]">): 
 
 async function BrandResults({
   brand,
-  description,
   searchParams,
 }: {
   readonly brand: CatalogBrand;
-  readonly description: string;
   readonly searchParams: PageProps<"/marca/[slug]">["searchParams"];
 }) {
   const parsed = parseCatalogParams(await searchParams, { marca: brand.slug });
@@ -61,12 +65,9 @@ async function BrandResults({
       result={visibleResult}
       params={parsed.params}
       basePath={`/marca/${brand.slug}`}
-      title={brand.name}
-      description={description}
       mediaOrigin={getPublicMediaOrigin()}
       compareSlugs={parsed.compareSlugs}
       fixedFilter={{ kind: "marca", value: brand.slug }}
-      showHeader={false}
       {...(parsed.error ? { error: parsed.error } : {})}
     />
   );
@@ -90,7 +91,7 @@ export default async function BrandPage({ params, searchParams }: PageProps<"/ma
           <li>
             <Link
               href="/productos"
-              className="rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-sm outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               Catálogo
             </Link>
@@ -103,8 +104,9 @@ export default async function BrandPage({ params, searchParams }: PageProps<"/ma
           </li>
         </ol>
       </nav>
-      <header>
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{brand.name}</h1>
+      <header className="rounded-2xl border border-border bg-secondary/45 p-6 sm:p-8">
+        <p className="text-xs font-semibold tracking-wider text-primary uppercase">Marca oficial</p>
+        <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">{brand.name}</h1>
         <p className="mt-3 max-w-3xl leading-7 text-muted-foreground">{description}</p>
       </header>
       <Suspense
@@ -114,7 +116,7 @@ export default async function BrandPage({ params, searchParams }: PageProps<"/ma
           </p>
         }
       >
-        <BrandResults brand={brand} description={description} searchParams={searchParams} />
+        <BrandResults brand={brand} searchParams={searchParams} />
       </Suspense>
     </div>
   );

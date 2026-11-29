@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { normalizeEmail } from "@mundonettech/core";
 
+import { cancelAndAnonymizeBackInStockForEmailsInTransaction } from "./catalog-engagement-service.js";
 import type { Contact, Customer, Prisma, PrismaClient } from "./generated/client.js";
 import {
   CrmError,
@@ -1160,11 +1161,10 @@ export class AccountService {
     await cancelPendingMetaCapiForCustomerInTransaction(tx, customerId, now);
     await tx.address.deleteMany({ where: { customerId } });
     await tx.wishlistItem.deleteMany({ where: { customerId } });
-    await tx.backInStockSubscription.updateMany({
-      where: {
-        OR: [{ customerId }, { customerId: null, email: previousEmail }],
-      },
-      data: { customerId: null, email: anonymizedEmail, status: "CANCELLED", cancelledAt: now },
+    await cancelAndAnonymizeBackInStockForEmailsInTransaction(tx, [previousEmail], {
+      anonymizedEmail,
+      customerId,
+      now,
     });
     await tx.$executeRaw`
       UPDATE "AbandonedCart" SET "contactEmail" = NULL,

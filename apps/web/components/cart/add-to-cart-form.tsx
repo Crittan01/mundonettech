@@ -44,12 +44,24 @@ function CartFeedback({ state }: { state: ActionState }) {
   return <FormMessage state={state} />;
 }
 
-export function AddToCartForm({ variantId, available }: { variantId: string; available: number }) {
+export function AddToCartForm({
+  variantId,
+  available,
+  showTopBorder = true,
+}: {
+  variantId: string;
+  available: number;
+  showTopBorder?: boolean;
+}) {
   const [state, action, pending] = useActionState(addCartVariantAction, initialActionState);
   const hydrated = useHydrated();
   useCartMetric(state);
   return (
-    <form action={action} aria-busy={pending} className="space-y-3 border-t border-border pt-4">
+    <form
+      action={action}
+      aria-busy={pending}
+      className={showTopBorder ? "space-y-3 border-t border-border pt-4" : "space-y-3"}
+    >
       <input type="hidden" name="variantId" value={variantId} />
       <div className="flex flex-wrap items-end gap-3">
         <div className="w-28 space-y-2">

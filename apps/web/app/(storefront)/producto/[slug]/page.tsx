@@ -1,21 +1,24 @@
 import { buildWhatsAppUrl, formatProductWhatsAppMessage } from "@mundonettech/cms";
 import { formatCopCents } from "@mundonettech/core";
 import { PostSaleError } from "@mundonettech/db";
-import { MessageCircle } from "lucide-react";
+import { Star } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { z } from "zod";
 
 import { AddBundleToCartForm } from "@/components/cart/add-to-cart-form";
 import { ProductCard } from "@/components/catalog/product-card";
+import { ProductColombiaCard } from "@/components/catalog/product-colombia-card";
 import { ProductReviews } from "@/components/catalog/product-reviews";
 import { ProductShowcase } from "@/components/catalog/product-variant-panel";
-import { PaymentMethodBadges } from "@/components/layout/payment-method-badges";
 import { JsonLd } from "@/components/seo/json-ld";
+import { postSaleService } from "@/lib/account";
 import { defaultSocialImage } from "@/lib/brand-seo";
 import { getCatalogProduct, searchCatalog } from "@/lib/catalog";
 import { authenticityLabels } from "@/lib/catalog-presenters";
+import { getOptionalAuthenticatedCustomer } from "@/lib/engagement";
 import { getPublicMediaOrigin } from "@/lib/env";
 import { getPublicReviews } from "@/lib/reviews";
 import { getProductImageUrls, getProductStructuredData, productUrl } from "@/lib/product-seo";
@@ -67,11 +70,13 @@ export async function generateMetadata({ params }: PageProps<"/producto/[slug]">
 }
 
 async function ProductReviewsSlot({
+  productId,
   slug,
   initialReviews,
   searchParams,
   variantIds,
 }: {
+  readonly productId: string;
   readonly slug: string;
   readonly initialReviews: Awaited<ReturnType<typeof getPublicReviews>>;
   readonly searchParams: PageProps<"/producto/[slug]">["searchParams"];
@@ -100,12 +105,23 @@ async function ProductReviewsSlot({
       throw error;
     }
   }
+  await connection();
+  const customer = await getOptionalAuthenticatedCustomer();
+  const eligibility = customer
+    ? await postSaleService()
+        .eligibleReviewItemsForProduct(customer.id, productId)
+        .catch(() => null)
+    : null;
   return (
     <ProductReviews
       slug={slug}
       reviews={reviews}
       variantId={variantId}
       hasActiveCursor={hasActiveCursor}
+      eligibleItems={eligibility?.eligibleItems ?? []}
+      alreadyReviewedCount={eligibility?.alreadyReviewedCount ?? 0}
+      isAuthenticated={customer !== null}
+      customerDisplayName={customer?.givenName ?? ""}
     />
   );
 }
@@ -149,7 +165,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           <li>
             <Link
               href="/productos"
-              className="rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-sm outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               Catálogo
             </Link>
@@ -159,7 +175,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
               <span aria-hidden="true">/</span>
               <Link
                 href={`/categoria/${crumb.slug}`}
-                className="rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded-sm outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {crumb.name}
               </Link>
@@ -185,11 +201,28 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
             <div>
               <Link
                 href={`/marca/${product.brand.slug}`}
-                className="rounded-sm text-sm font-semibold text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded-sm text-sm font-semibold text-primary outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {product.brand.name}
               </Link>
               <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">{product.name}</h1>
+              {reviewSummary ? (
+                <div className="mt-2.5 flex items-center gap-2 text-sm">
+                  <a
+                    href="#resenas"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/70 px-3 py-1 font-medium text-foreground outline-hidden hover:border-primary focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Star className="size-3.5 fill-current text-warning" aria-hidden="true" />
+                    <span className="font-mono font-semibold tabular-nums">
+                      {reviewSummary.averageRating.toFixed(1)}
+                    </span>
+                    <span className="text-muted-foreground tabular-nums">
+                      ({reviewSummary.count}{" "}
+                      {reviewSummary.count === 1 ? "reseña verificada" : "reseñas verificadas"})
+                    </span>
+                  </a>
+                </div>
+              ) : null}
               <p className="mt-3 text-muted-foreground">
                 {authenticityLabels[product.authenticity]} · Garantía: {product.warrantyMonths}{" "}
                 {product.warrantyMonths === 1 ? "mes" : "meses"}
@@ -204,31 +237,18 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           </>
         }
         footer={
-          <div className="space-y-4">
+          <div className="space-y-5">
             {product.description ? <p className="leading-7">{product.description}</p> : null}
-            <div className="space-y-4 rounded-2xl border border-border bg-card p-5">
-              <PaymentMethodBadges
-                methods={storefrontSettings.paymentMethods}
-                codEnabled={storefrontSettings.codEnabled}
-                daneCoverageText={storefrontSettings.footer.daneCoverageText}
-                variant="on-light"
-              />
-              {whatsappProductHref ? (
-                <div className="border-t border-border/80 pt-3">
-                  <a
-                    href={whatsappProductHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    data-testid="pdp-whatsapp-link"
-                    className="inline-flex min-h-11 items-center gap-2 rounded-full border border-input bg-secondary px-4 text-sm font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <MessageCircle className="size-4 shrink-0 text-primary" aria-hidden="true" />
-                    <span>Consultar este producto por WhatsApp</span>
-                    <span className="sr-only"> (se abre en una nueva pestaña)</span>
-                  </a>
-                </div>
-              ) : null}
-            </div>
+            <ProductColombiaCard
+              authenticityLabel={authenticityLabels[product.authenticity]}
+              warrantyMonths={product.warrantyMonths}
+              retractPolicy={product.retractPolicy}
+              trackSerial={product.trackSerial}
+              paymentMethods={storefrontSettings.paymentMethods}
+              codEnabled={storefrontSettings.codEnabled}
+              daneCoverageText={storefrontSettings.footer.daneCoverageText}
+              whatsappProductHref={whatsappProductHref}
+            />
           </div>
         }
       />
@@ -241,7 +261,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           role="region"
           aria-label="Tabla de variantes y disponibilidad"
           tabIndex={0}
-          className="mt-4 overflow-x-auto rounded-xl border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          className="mt-4 overflow-x-auto rounded-xl border border-border outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
           <table className="w-full min-w-[720px] text-left text-sm">
             <caption className="sr-only">
@@ -408,6 +428,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
         }
       >
         <ProductReviewsSlot
+          productId={product.id}
           slug={product.slug}
           initialReviews={reviews}
           searchParams={searchParams}

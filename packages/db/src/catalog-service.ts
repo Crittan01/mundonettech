@@ -836,7 +836,7 @@ function mediaFrames(media: CatalogMediaRecord): CatalogMediaFrame[] {
   return frames.sort((left, right) => left.frame - right.frame);
 }
 
-function toMedia(media: CatalogMediaRecord): CatalogMedia {
+export function toCatalogMedia(media: CatalogMediaRecord): CatalogMedia {
   return {
     id: media.id,
     variantId: media.variantId,
@@ -851,6 +851,23 @@ function toMedia(media: CatalogMediaRecord): CatalogMedia {
     posterKey: media.posterKey,
     usdzKey: media.usdzKey,
   };
+}
+
+export async function queryCatalogAvailability(
+  db: Pick<PrismaClient, "$queryRaw">,
+  variantIds: readonly string[],
+): Promise<Map<string, number>> {
+  if (variantIds.length === 0) return new Map();
+  const rows = await db.$queryRaw<Array<{ variantId: string; available: bigint }>>`
+    SELECT level."variantId",
+           COALESCE(sum(available_stock(level."onHand", level."committed", level."safetyStock")), 0)::bigint AS available
+    FROM "StockLevel" level
+    JOIN "StockLocation" location ON location."id" = level."locationId"
+    WHERE level."variantId" = ANY(${[...variantIds]}::uuid[])
+      AND location."deletedAt" IS NULL AND location."type" <> 'QUARANTINE'
+    GROUP BY level."variantId"
+  `;
+  return new Map(rows.map((row) => [row.variantId, safeAvailable(row.available)]));
 }
 
 function safeAvailable(value: bigint): number {
@@ -940,17 +957,7 @@ export class CatalogService {
   constructor(private readonly db: PrismaClient) {}
 
   private async availability(variantIds: readonly string[]): Promise<Map<string, number>> {
-    if (variantIds.length === 0) return new Map();
-    const rows = await this.db.$queryRaw<Array<{ variantId: string; available: bigint }>>`
-      SELECT level."variantId",
-             COALESCE(sum(available_stock(level."onHand", level."committed", level."safetyStock")), 0)::bigint AS available
-      FROM "StockLevel" level
-      JOIN "StockLocation" location ON location."id" = level."locationId"
-      WHERE level."variantId" = ANY(${[...variantIds]}::uuid[])
-        AND location."deletedAt" IS NULL AND location."type" <> 'QUARANTINE'
-      GROUP BY level."variantId"
-    `;
-    return new Map(rows.map((row) => [row.variantId, safeAvailable(row.available)]));
+    return queryCatalogAvailability(this.db, variantIds);
   }
 
   private async breadcrumbsForPath(
@@ -1050,7 +1057,7 @@ export class CatalogService {
       defaultVariantId: defaultVariant.id,
       reviewCount: reviewSummary?.count ?? 0,
       averageRating: reviewSummary && reviewSummary.count > 0 ? reviewSummary.averageRating : null,
-      media: product.media.map(toMedia),
+      media: product.media.map(toCatalogMedia),
     };
   }
 
@@ -1325,7 +1332,7 @@ export class CatalogService {
           name: product.category.name,
           googleProductCategory,
         },
-        media: product.media.map(toMedia),
+        media: product.media.map(toCatalogMedia),
         variants: product.variants.map((variant) => ({
           id: variant.id,
           sku: variant.sku,
@@ -1821,7 +1828,7 @@ export class CatalogService {
         costCents: includeCosts && "costCents" in variant ? (variant.costCents as bigint) : null,
       })),
       media: product.media.map((media) => ({
-        ...toMedia(media),
+        ...toCatalogMedia(media),
         status: media.status,
         mimeType: media.mimeType,
         frameCount: media.frameCount,

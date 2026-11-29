@@ -1056,7 +1056,8 @@ export class PostSaleService {
         })
       : null;
     if (options.cursor && !cursor) throw new PostSaleError("NOT_FOUND", "Review cursor not found.");
-    const [items, aggregate] = await Promise.all([
+    const hasGroupBy = typeof this.db.review.groupBy === "function";
+    const [items, aggregate, groupedRatings] = await Promise.all([
       this.db.review.findMany({
         where: {
           ...publishedDeliveredWhere,
@@ -1080,19 +1081,119 @@ export class PostSaleService {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: limit + 1,
       }),
-      this.db.review.aggregate({
-        where: publishedDeliveredWhere,
-        _count: { _all: true },
-        _avg: { rating: true },
-      }),
+      hasGroupBy
+        ? Promise.resolve(null)
+        : this.db.review.aggregate({
+            where: publishedDeliveredWhere,
+            _count: { _all: true },
+            _avg: { rating: true },
+          }),
+      hasGroupBy
+        ? this.db.review.groupBy({
+            by: ["rating"],
+            where: publishedDeliveredWhere,
+            _count: { _all: true },
+          })
+        : Promise.resolve([] as Array<{ rating: number; _count: { _all: number } }>),
     ]);
+    const countByRating = new Map(groupedRatings.map((entry) => [entry.rating, entry._count._all]));
+    let totalCount: number;
+    let averageRating: number | null;
+    if (hasGroupBy) {
+      totalCount = groupedRatings.reduce((sum, entry) => sum + entry._count._all, 0);
+      const weightedSum = groupedRatings.reduce(
+        (sum, entry) => sum + entry.rating * entry._count._all,
+        0,
+      );
+      averageRating = totalCount === 0 ? null : Math.round((weightedSum / totalCount) * 100) / 100;
+    } else {
+      totalCount = aggregate?._count._all ?? 0;
+      averageRating =
+        aggregate?._avg.rating === null || aggregate?._avg.rating === undefined
+          ? null
+          : Math.round(aggregate._avg.rating * 100) / 100;
+    }
+    const distribution = ([5, 4, 3, 2, 1] as const).map((rating) => {
+      const ratingCount = countByRating.get(rating) ?? 0;
+      return {
+        rating,
+        count: ratingCount,
+        percentage: totalCount === 0 ? 0 : Math.round((ratingCount / totalCount) * 100),
+      };
+    });
     return {
       items: items.slice(0, limit),
       nextCursor: items.length > limit ? items[limit - 1]!.id : null,
-      count: aggregate._count._all,
-      averageRating:
-        aggregate._avg.rating === null ? null : Math.round(aggregate._avg.rating * 100) / 100,
+      count: totalCount,
+      averageRating,
+      distribution,
     };
+  }
+
+  async eligibleReviewItemsForProduct(customerId: string, productId: string) {
+    try {
+      assertUuid(customerId, "customerId");
+      assertUuid(productId, "productId");
+    } catch {
+      throw new PostSaleError("VALIDATION", "Customer and product identifiers must be UUIDs.");
+    }
+    const customer = await this.db.customer.findFirst({
+      where: { id: customerId, status: "ACTIVE", deletedAt: null },
+      select: { id: true },
+    });
+    if (!customer) {
+      throw new PostSaleError("FORBIDDEN", "The customer account is not active.");
+    }
+    const deliveredItems = await this.db.orderItem.findMany({
+      where: {
+        order: { customerId, anonymizedAt: null },
+        variant: { productId },
+        shipmentItems: {
+          some: { shipment: { status: "DELIVERED", deliveredAt: { not: null } } },
+        },
+      },
+      orderBy: [{ order: { createdAt: "desc" } }, { id: "asc" }],
+      take: 50,
+      select: {
+        id: true,
+        titleSnapshot: true,
+        skuSnapshot: true,
+        order: { select: { id: true, orderNumber: true } },
+        shipmentItems: {
+          where: { shipment: { status: "DELIVERED", deliveredAt: { not: null } } },
+          select: { shipment: { select: { deliveredAt: true } } },
+          orderBy: { shipment: { deliveredAt: "desc" } },
+          take: 1,
+        },
+        reviews: { select: { id: true }, take: 1 },
+      },
+    });
+    let alreadyReviewedCount = 0;
+    const eligibleItems: Array<{
+      readonly orderId: string;
+      readonly orderNumber: string;
+      readonly orderItemId: string;
+      readonly titleSnapshot: string;
+      readonly skuSnapshot: string;
+      readonly deliveredAt: string;
+    }> = [];
+    for (const item of deliveredItems) {
+      if (item.reviews.length > 0) {
+        alreadyReviewedCount += 1;
+        continue;
+      }
+      const deliveredAt = item.shipmentItems[0]?.shipment.deliveredAt;
+      if (!deliveredAt) continue;
+      eligibleItems.push({
+        orderId: item.order.id,
+        orderNumber: item.order.orderNumber,
+        orderItemId: item.id,
+        titleSnapshot: item.titleSnapshot,
+        skuSnapshot: item.skuSnapshot,
+        deliveredAt: deliveredAt.toISOString(),
+      });
+    }
+    return { eligibleItems, alreadyReviewedCount };
   }
 
   async homeFeaturedReviews(options: { readonly limit?: number } = {}) {
