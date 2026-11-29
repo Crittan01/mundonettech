@@ -13,6 +13,12 @@ import { getCatalogBrand, searchCatalog } from "@/lib/catalog";
 import { parseCatalogParams } from "@/lib/catalog-params";
 import { getPublicMediaOrigin } from "@/lib/env";
 
+export async function generateStaticParams() {
+  const result = await searchCatalog({ pageSize: 1 });
+  const slugs = result.facets.brands.map((brand) => ({ slug: brand.slug }));
+  return slugs.length > 0 ? slugs : [{ slug: "__empty_catalog__" }];
+}
+
 export async function generateMetadata({ params }: PageProps<"/marca/[slug]">): Promise<Metadata> {
   const { slug } = await params;
   const brand = await getCatalogBrand(slug);

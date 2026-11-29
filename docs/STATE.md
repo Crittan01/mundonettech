@@ -6,7 +6,7 @@
 
 - **Estado:** **Fases 0–6 ✅ · Auditoría `A1`–`A10` ✅ · `M1`–`V3` ✅ · Compuerta Producto `P1`–`P3` ✅ (`P4`–`P7` activa en [`PRODUCTION_CONTRACT.md`](PRODUCTION_CONTRACT.md)) · sigue `M2`–`M4` · `Fase 7` congelada**.
 - **Operación:** `mundonettech.co` · `MNT-YYYY-NNNN` · Retail/mayorista tech CO · **`NO_RESPONSABLE_IVA`** (`3.500 UVT`, `ADR-009`).
-- **Inventario real:** `718` fuentes AST (`145` módulos `packages/*`), `31` págs. Cliente, `44` `/admin`, `30` APIs, `133` tablas PG 17 (`50` mig., `631` índices, `2.309` RLS) y `1.443` pruebas + `101` E2E (`ADR-001`..`061`).
+- **Inventario real:** `716` fuentes AST (`145` módulos `packages/*`), `31` págs. Cliente, `44` `/admin`, `30` APIs, `133` tablas PG 17 (`50` mig., `631` índices, `2.309` RLS) y `1.443` pruebas + `101` E2E (`ADR-001`..`061`).
 
 ## Topología de ambientes
 

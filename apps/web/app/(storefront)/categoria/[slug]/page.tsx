@@ -13,6 +13,12 @@ import { getCatalogCategory, searchCatalog } from "@/lib/catalog";
 import { parseCatalogParams } from "@/lib/catalog-params";
 import { getPublicMediaOrigin } from "@/lib/env";
 
+export async function generateStaticParams() {
+  const result = await searchCatalog({ pageSize: 1 });
+  const slugs = result.facets.categories.map((category) => ({ slug: category.slug }));
+  return slugs.length > 0 ? slugs : [{ slug: "__empty_catalog__" }];
+}
+
 export async function generateMetadata({
   params,
 }: PageProps<"/categoria/[slug]">): Promise<Metadata> {

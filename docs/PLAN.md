@@ -37,4 +37,4 @@
 
 - **Siguiente:** **Implementador `P4`** partiendo de `develop` limpio en nueva rama `feat/p4-checkout-account-b2b` (Carrito 2+1 + venta cruzada, Checkout enfocado stepper 3 pasos/DANE/COD/retracto Ley 1480/recibo, Mi Cuenta con pestañas/Favoritos/reorden, `/rastrear` OTP, Ayuda/Legal `.cms-markdown` y B2B, marcar `[R]` sin abrir PR).
 - **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/PRODUCTION_CONTRACT.md`, `docs/ARCHITECTURE.md` y `docs/DECISIONS.md`.
-- **Certificado `[x]` (`P3`, PR `#60`):** `718` AST, `50` mig., `133` tablas, `2.309` RLS, `1.443` pruebas, `101` E2E, OWASP, Lighthouse `95–100` (8 auditorías) y build `131/131`.
+- **Certificado `[x]` (`P3`, PR `#60`):** `716` AST, `50` mig., `133` tablas, `2.309` RLS, `1.443` pruebas, `101` E2E, OWASP, Lighthouse `95–100` (8 auditorías) y build `144/144`.
