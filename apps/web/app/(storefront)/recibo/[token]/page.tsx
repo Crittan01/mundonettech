@@ -202,7 +202,17 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
     ["UNPAID", "PARTIALLY_PAID", "FAILED"].includes(receipt.paymentStatus) &&
     rawRemaining > 0n;
   return (
-    <div className="mx-auto max-w-4xl space-y-8 print:max-w-none">
+    <div className="mx-auto max-w-4xl space-y-8 print:max-w-none print:space-y-6">
+      <div className="hidden border-b border-border pb-4 print:flex print:items-center print:justify-between">
+        <div>
+          <p className="text-lg font-bold tracking-tight">{storeConfig.name}</p>
+          <p className="text-xs text-muted-foreground">{storeConfig.domain}</p>
+        </div>
+        <div className="text-right text-xs text-muted-foreground tabular-nums">
+          <p className="font-semibold text-foreground">{receipt.receiptNumber}</p>
+          <p>Pedido {receipt.orderNumber}</p>
+        </div>
+      </div>
       <div className="flex flex-wrap items-start justify-between gap-4 print:block">
         <div>
           <p className="text-sm font-medium text-primary">
@@ -337,14 +347,14 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
                 <div>
                   <h2 className="font-semibold">{item.titleSnapshot}</h2>
                   <p className="mt-1 font-mono text-xs text-muted-foreground">{item.skuSnapshot}</p>
-                  <p className="mt-2 text-sm text-muted-foreground">
+                  <p className="mt-2 text-sm text-muted-foreground tabular-nums">
                     {item.quantity} × {formatCopCents(item.unitPriceCents)}
                   </p>
                 </div>
-                <p className="font-semibold">{formatCopCents(item.totalCents)}</p>
+                <p className="font-semibold tabular-nums">{formatCopCents(item.totalCents)}</p>
               </div>
               {BigInt(item.discountCents) > 0n ? (
-                <p className="mt-2 text-sm text-success">
+                <p className="mt-2 text-sm text-success tabular-nums">
                   Descuentos: −{formatCopCents(item.discountCents)}
                 </p>
               ) : null}
@@ -361,18 +371,20 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
             </li>
           ))}
         </ul>
-        <dl className="space-y-3 border-t border-border bg-secondary/30 p-5 text-sm">
+        <dl className="space-y-3 border-t border-border bg-secondary/30 p-5 text-sm tabular-nums">
           <div className="flex justify-between gap-4">
             <dt>Subtotal</dt>
             <dd>{formatCopCents(receipt.subtotalCents)}</dd>
           </div>
-          <div className="flex justify-between gap-4 text-success">
-            <dt>
-              Descuentos
-              {receipt.couponCodeSnapshot ? ` (cupón ${receipt.couponCodeSnapshot})` : ""}
-            </dt>
-            <dd>−{formatCopCents(receipt.discountCents)}</dd>
-          </div>
+          {BigInt(receipt.discountCents) > 0n ? (
+            <div className="flex justify-between gap-4 text-success">
+              <dt>
+                Descuentos
+                {receipt.couponCodeSnapshot ? ` (cupón ${receipt.couponCodeSnapshot})` : ""}
+              </dt>
+              <dd>−{formatCopCents(receipt.discountCents)}</dd>
+            </div>
+          ) : null}
           <div className="flex justify-between gap-4">
             <dt>IVA</dt>
             <dd>{formatCopCents(receipt.taxCents)}</dd>
@@ -437,7 +449,9 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
         <p className="mt-2">
           Documento emitido como constancia de la orden y sus condiciones comerciales. No es factura
           electrónica de venta ni documento equivalente de facturación DIAN. Los valores fueron
-          verificados contra registros inmutables y el hash de emisión.
+          verificados contra registros inmutables y el hash de emisión. Para compras a distancia
+          elegibles cuentas con 5 días hábiles desde la entrega para ejercer el derecho de retracto
+          (Ley 1480 de 2011).
         </p>
         {receipt.deliveryNotesSnapshot ? (
           <p className="mt-2">Notas registradas: {receipt.deliveryNotesSnapshot}</p>
@@ -460,6 +474,9 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
             Seguimiento y posventa del pedido
           </Link>
         )}
+        <Link href="/legal/retracto-y-devoluciones" className="text-primary hover:underline">
+          Retracto y devoluciones
+        </Link>
         <Link href="/productos" className="text-primary hover:underline">
           Seguir comprando
         </Link>

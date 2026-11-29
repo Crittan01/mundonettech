@@ -4,10 +4,15 @@ import {
   referralRejectionReasonLabels,
   referralStatusLabels,
 } from "@mundonettech/core";
+import { Award, Coins, Gift, Sparkles, Users } from "lucide-react";
 import Link from "next/link";
 import { z } from "zod";
 
-import { AttributeReferralForm, CreateReferralCodeForm } from "@/components/account/growth-forms";
+import {
+  AttributeReferralForm,
+  CopyReferralValueButton,
+  CreateReferralCodeForm,
+} from "@/components/account/growth-forms";
 import { Input } from "@/components/ui/input";
 import { growthService } from "@/lib/growth";
 import { getPublicSiteUrl } from "@/lib/integrations";
@@ -53,6 +58,20 @@ function buildBenefitsHref(params: {
   return serialized ? `/mi-cuenta/beneficios?${serialized}` : "/mi-cuenta/beneficios";
 }
 
+function referralBadgeClasses(status: string): string {
+  switch (status) {
+    case "QUALIFIED":
+    case "REWARDED":
+      return "bg-success text-success-foreground";
+    case "REJECTED":
+    case "EXPIRED":
+    case "REVERSED":
+      return "bg-destructive text-destructive-foreground";
+    default:
+      return "bg-warning text-warning-foreground";
+  }
+}
+
 export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuenta/beneficios">) {
   const { profile } = await requireCustomerPage();
   const raw = await searchParams;
@@ -81,57 +100,94 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold">Puntos y referidos</h1>
-        <p className="mt-2 max-w-3xl text-muted-foreground">
+      <header className="space-y-2">
+        <h1 className="text-3xl font-bold tracking-tight">Puntos y referidos</h1>
+        <p className="max-w-3xl text-muted-foreground">
           Consulta movimientos confirmados y comparte tu código. Las recompensas se otorgan solo
           sobre compras pagadas elegibles y se reversan proporcionalmente con reembolsos y
           anulaciones.
         </p>
-      </div>
+      </header>
       {!parsedCode.success && single(raw.codigo) ? (
         <p role="alert" className="rounded-xl border border-destructive bg-card p-4 text-sm">
           El enlace de referido no contiene un código válido. Puedes ingresarlo manualmente.
         </p>
       ) : null}
       <section aria-label="Resumen de puntos y referidos" className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-border bg-card p-5">
-          <h2 className="text-sm text-muted-foreground">Puntos disponibles</h2>
-          <p className="mt-2 text-3xl font-bold">{overview.loyaltyPoints}</p>
+        <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">
+          <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+            <h2>Puntos disponibles</h2>
+            <Coins className="size-4 text-primary" aria-hidden="true" />
+          </div>
+          <p className="mt-2 text-3xl font-bold tracking-tight tabular-nums">
+            {numberFormatter.format(overview.loyaltyPoints)}
+          </p>
         </div>
-        <div className="rounded-xl border border-border bg-card p-5">
-          <h2 className="text-sm text-muted-foreground">Acumulación</h2>
-          <p className="mt-2 font-medium">
+        <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">
+          <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+            <h2>Acumulación</h2>
+            <Sparkles className="size-4 text-primary" aria-hidden="true" />
+          </div>
+          <p className="mt-2 font-semibold tabular-nums">
             1 punto por cada {formatCopCents(overview.earnUnitCents)}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             Neto de descuentos, sin IVA ni flete.
           </p>
         </div>
-        <div className="rounded-xl border border-border bg-card p-5">
-          <h2 className="text-sm text-muted-foreground">Bono por referido</h2>
-          <p className="mt-2 font-medium">{overview.referralPoints} puntos para cada parte</p>
+        <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">
+          <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+            <h2>Bono por referido</h2>
+            <Gift className="size-4 text-primary" aria-hidden="true" />
+          </div>
+          <p className="mt-2 font-semibold tabular-nums">
+            {numberFormatter.format(overview.referralPoints)} puntos para cada parte
+          </p>
           <p className="mt-1 text-sm text-muted-foreground">
             Primera compra pagada que alcance el mínimo de acumulación.
           </p>
         </div>
       </section>
+
       <section aria-labelledby="share-title" className="space-y-4">
         <h2 id="share-title" className="text-2xl font-semibold">
           Tu código de referidos
         </h2>
         {overview.referralCode && shareUrl ? (
-          <div className="space-y-3 rounded-xl border border-border bg-card p-5">
-            <p className="text-2xl font-bold tracking-wider">{overview.referralCode}</p>
-            <div className="space-y-2">
+          <div className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                  Código único
+                </p>
+                <p className="mt-1 font-mono text-2xl font-bold tracking-wider break-all text-foreground">
+                  {overview.referralCode}
+                </p>
+              </div>
+              <CopyReferralValueButton
+                value={overview.referralCode}
+                label="Copiar código"
+                copiedAnnouncement="Código de referidos copiado al portapapeles."
+                testId="copy-referral-code"
+              />
+            </div>
+            <div className="space-y-2 border-t border-border/70 pt-4">
               <label htmlFor="share-url" className="text-sm font-medium">
                 Enlace para compartir
               </label>
-              <Input id="share-url" readOnly value={shareUrl} />
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <Input id="share-url" readOnly value={shareUrl} className="font-mono text-xs" />
+                <CopyReferralValueButton
+                  value={shareUrl}
+                  label="Copiar enlace"
+                  copiedAnnouncement="Enlace de referido copiado al portapapeles."
+                  testId="copy-referral-url"
+                />
+              </div>
             </div>
           </div>
         ) : (
-          <div className="space-y-3 rounded-xl border border-border bg-card p-5">
+          <div className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-xs">
             <p className="text-sm text-muted-foreground">
               Aún no has generado tu código. La creación es única y quedará asociada a tu cuenta.
             </p>
@@ -139,31 +195,52 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
           </div>
         )}
       </section>
+
       <section aria-labelledby="received-title" className="space-y-4">
         <h2 id="received-title" className="text-2xl font-semibold">
           ¿Te refirieron?
         </h2>
         {overview.referralReceived ? (
-          <p className="rounded-xl border border-border bg-card p-5 text-sm">
-            Estado de tu atribución: {referralStatusLabels[overview.referralReceived.status]}
-            {overview.referralReceived.rejectionReason
-              ? ` · ${referralRejectionReasonLabels[overview.referralReceived.rejectionReason]}`
-              : ""}
-            {overview.referralReceived.orderNumber
-              ? ` · Pedido ${overview.referralReceived.orderNumber}`
-              : ""}
-            .
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-5 text-sm shadow-xs">
+            <p>
+              Estado de tu atribución: {referralStatusLabels[overview.referralReceived.status]}
+              {overview.referralReceived.rejectionReason
+                ? ` · ${referralRejectionReasonLabels[overview.referralReceived.rejectionReason]}`
+                : ""}
+              {overview.referralReceived.orderNumber
+                ? ` · Pedido ${overview.referralReceived.orderNumber}`
+                : ""}
+              .
+            </p>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${referralBadgeClasses(overview.referralReceived.status)}`}
+            >
+              <Award className="size-3.5" aria-hidden="true" />
+              <span>{referralStatusLabels[overview.referralReceived.status]}</span>
+            </span>
+          </div>
         ) : (
           <AttributeReferralForm initialCode={initialCode} />
         )}
       </section>
+
       <section aria-labelledby="made-title" className="space-y-4">
-        <h2 id="made-title" className="text-2xl font-semibold">
-          Referidos compartidos
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="made-title" className="text-2xl font-semibold">
+            Referidos compartidos
+          </h2>
+          {referralPagination.total > 0 ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold text-foreground tabular-nums">
+              <Users className="size-3.5 text-primary" aria-hidden="true" />
+              <span>
+                {numberFormatter.format(referralPagination.total)}{" "}
+                {referralPagination.total === 1 ? "referido" : "referidos"}
+              </span>
+            </span>
+          ) : null}
+        </div>
         {referralPagination.total === 0 ? (
-          <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
+          <p className="rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground shadow-xs">
             Todavía no hay cuentas con tu código atribuido.
           </p>
         ) : (
@@ -172,10 +249,14 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
               {overview.referralsMade.map((referral) => (
                 <li
                   key={referral.id}
-                  className="rounded-xl border border-border bg-card p-4 text-sm"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 text-sm shadow-xs"
                 >
-                  <strong>{referralStatusLabels[referral.status]}</strong>
-                  <span className="ml-2 text-muted-foreground">
+                  <span
+                    className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ${referralBadgeClasses(referral.status)}`}
+                  >
+                    {referralStatusLabels[referral.status]}
+                  </span>
+                  <span className="text-muted-foreground tabular-nums">
                     {dateFormatter.format(referral.createdAt)}
                   </span>
                 </li>
@@ -185,7 +266,7 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
               aria-label="Paginación de referidos"
               className="flex flex-wrap items-center justify-between gap-3 text-sm"
             >
-              <span className="text-muted-foreground">
+              <span className="text-muted-foreground tabular-nums">
                 Página {referralPagination.page} de {referralPagination.totalPages} ·{" "}
                 {numberFormatter.format(referralPagination.total)}{" "}
                 {referralPagination.total === 1 ? "referido" : "referidos"}
@@ -220,12 +301,13 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
           </>
         )}
       </section>
+
       <section aria-labelledby="ledger-title" className="space-y-4">
         <h2 id="ledger-title" className="text-2xl font-semibold">
           Movimientos de puntos
         </h2>
         {txnPagination.total === 0 ? (
-          <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
+          <p className="rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground shadow-xs">
             Aún no tienes movimientos. Los puntos aparecerán cuando se confirme el pago completo de
             una compra elegible.
           </p>
@@ -235,11 +317,11 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
               role="region"
               aria-label="Tabla de historial de puntos y reversas"
               tabIndex={0}
-              className="overflow-x-auto rounded-xl border border-border bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="overflow-x-auto rounded-2xl border border-border bg-card shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <table className="w-full min-w-[42rem] text-left text-sm">
                 <caption className="sr-only">Historial de puntos y reversas</caption>
-                <thead className="border-b border-border">
+                <thead className="border-b border-border bg-secondary/50">
                   <tr>
                     <th scope="col" className="p-4">
                       Fecha
@@ -261,14 +343,25 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
                 <tbody>
                   {overview.ledger.map((entry) => (
                     <tr key={entry.id} className="border-b border-border last:border-0">
-                      <td className="p-4">{dateFormatter.format(entry.createdAt)}</td>
+                      <td className="p-4 tabular-nums">{dateFormatter.format(entry.createdAt)}</td>
                       <td className="p-4">{loyaltyTxnTypeLabels[entry.type]}</td>
-                      <td className="p-4">{entry.orderNumber ?? "—"}</td>
-                      <td className="p-4 text-right font-medium">
-                        {entry.points > 0 ? "+" : ""}
-                        {entry.points}
+                      <td className="p-4 font-mono text-xs">{entry.orderNumber ?? "—"}</td>
+                      <td className="p-4 text-right font-medium tabular-nums">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
+                            entry.points > 0
+                              ? "bg-success text-success-foreground"
+                              : entry.points < 0
+                                ? "bg-destructive text-destructive-foreground"
+                                : "bg-secondary text-secondary-foreground"
+                          }`}
+                        >
+                          {entry.points > 0 ? `+${entry.points}` : entry.points}
+                        </span>
                       </td>
-                      <td className="p-4 text-right">{entry.balanceAfter}</td>
+                      <td className="p-4 text-right font-semibold tabular-nums">
+                        {numberFormatter.format(entry.balanceAfter)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -278,7 +371,7 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
               aria-label="Paginación de movimientos de puntos"
               className="flex flex-wrap items-center justify-between gap-3 text-sm"
             >
-              <span className="text-muted-foreground">
+              <span className="text-muted-foreground tabular-nums">
                 Página {txnPagination.page} de {txnPagination.totalPages} ·{" "}
                 {numberFormatter.format(txnPagination.total)}{" "}
                 {txnPagination.total === 1 ? "movimiento" : "movimientos"}

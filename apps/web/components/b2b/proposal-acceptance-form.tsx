@@ -1,5 +1,6 @@
 "use client";
 
+import { MapPin, PenTool, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useMemo, useState, type ChangeEvent } from "react";
 
@@ -70,8 +71,15 @@ export function ProposalAcceptanceForm({
       <input type="hidden" name="token" value={token} />
       <input type="hidden" name="reviewFingerprint" value={reviewFingerprint} />
       <input type="hidden" name="submissionId" value={submissionId} />
-      <fieldset className="space-y-4" disabled={pending}>
-        <legend className="text-lg font-semibold">Recepción y firma</legend>
+
+      <fieldset
+        className="space-y-4 rounded-xl border border-border bg-secondary/25 p-4 sm:p-5"
+        disabled={pending}
+      >
+        <legend className="flex items-center gap-2 px-1 text-base font-semibold text-foreground">
+          <PenTool className="size-4 text-primary" aria-hidden="true" />
+          <span>Recepción y firma</span>
+        </legend>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="proposal-recipient">Quien recibe el pedido</Label>
@@ -207,8 +215,15 @@ export function ProposalAcceptanceForm({
           </div>
         </div>
       </fieldset>
-      <fieldset className="space-y-4" disabled={pending}>
-        <legend className="text-lg font-semibold">Dirección de entrega</legend>
+
+      <fieldset
+        className="space-y-4 rounded-xl border border-border bg-secondary/25 p-4 sm:p-5"
+        disabled={pending}
+      >
+        <legend className="flex items-center gap-2 px-1 text-base font-semibold text-foreground">
+          <MapPin className="size-4 text-primary" aria-hidden="true" />
+          <span>Dirección de entrega</span>
+        </legend>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="proposal-department">Departamento</Label>
@@ -343,8 +358,15 @@ export function ProposalAcceptanceForm({
           </div>
         </div>
       </fieldset>
-      <fieldset className="space-y-3 text-sm" disabled={pending}>
-        <legend className="sr-only">Declaraciones y consentimientos</legend>
+
+      <fieldset
+        className="space-y-3 rounded-xl border border-border bg-secondary/25 p-4 text-sm sm:p-5"
+        disabled={pending}
+      >
+        <legend className="flex items-center gap-2 px-1 text-sm font-semibold text-foreground">
+          <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
+          <span>Declaraciones y consentimientos</span>
+        </legend>
         <label className="flex items-start gap-3">
           <input
             type="checkbox"
@@ -361,7 +383,7 @@ export function ProposalAcceptanceForm({
             Acepto los{" "}
             <Link
               href="/legal/terminos-y-condiciones"
-              className="text-primary underline"
+              className="text-primary underline underline-offset-4"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -390,7 +412,7 @@ export function ProposalAcceptanceForm({
             Autorizo el tratamiento de datos necesario para el pedido según la{" "}
             <Link
               href="/legal/tratamiento-datos-personales"
-              className="text-primary underline"
+              className="text-primary underline underline-offset-4"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -418,6 +440,7 @@ export function ProposalAcceptanceForm({
           </span>
         </label>
       </fieldset>
+
       <FormMessage state={state} />
       {!municipalityCode ? (
         <p id="proposal-submit-hint" className="text-xs text-muted-foreground">
@@ -427,6 +450,7 @@ export function ProposalAcceptanceForm({
       <Button
         type="submit"
         size="lg"
+        className="w-full"
         disabled={pending || !municipalityCode}
         aria-busy={pending}
         aria-describedby={

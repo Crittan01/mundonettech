@@ -1,6 +1,7 @@
 import { storeConfig } from "@mundonettech/config/store";
 import { buildBreadcrumbJsonLd } from "@mundonettech/core";
 import type { LegalDocument } from "@mundonettech/legal-co";
+import { ArrowLeft, CalendarCheck2, ExternalLink, ListOrdered, Scale } from "lucide-react";
 import type { Metadata } from "next";
 import { cacheLife, cacheTag } from "next/cache";
 import Link from "next/link";
@@ -56,65 +57,96 @@ async function CachedLegalArticle({ document }: { document: LegalDocument }) {
     { name: document.title, url: canonical },
   ]);
   return (
-    <article className="mx-auto max-w-4xl space-y-10">
+    <article className="mx-auto w-full max-w-4xl space-y-10">
       <JsonLd data={breadcrumbs} />
-      <header className="space-y-5">
-        <Link href="/legal" className="text-sm text-primary underline underline-offset-4">
-          Volver al centro legal
-        </Link>
-        <h1 className="text-4xl font-bold tracking-tight text-balance">{document.title}</h1>
-        <p className="text-lg leading-8 text-muted-foreground">{document.summary}</p>
-        <p className="text-sm text-muted-foreground">
-          Versión {document.version} · Vigente desde {document.effectiveDate}
-        </p>
+      <header className="relative overflow-hidden rounded-3xl border border-brand-surface-border bg-brand-surface p-7 text-brand-surface-foreground shadow-lg sm:p-10">
+        <div aria-hidden="true" className="mnt-hero-glow pointer-events-none absolute inset-0" />
+        <div className="relative space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Link
+              href="/legal"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-brand-surface-border bg-brand-surface-elevated px-3.5 text-xs font-medium text-brand-surface-foreground outline-hidden transition-colors hover:border-brand-cyan hover:text-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan"
+            >
+              <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>Volver al centro legal</span>
+            </Link>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-surface-border bg-brand-cyan-muted px-3 py-1 text-xs font-semibold text-brand-cyan">
+              <Scale className="size-3.5" aria-hidden="true" />
+              <span>Documento legal</span>
+            </span>
+          </div>
+          <h1 className="text-3xl font-bold tracking-tight text-balance sm:text-4xl">
+            {document.title}
+          </h1>
+          <p className="max-w-3xl text-base leading-7 text-brand-surface-muted sm:text-lg sm:leading-8">
+            {document.summary}
+          </p>
+          <p className="inline-flex items-center gap-2 rounded-full border border-brand-surface-border bg-brand-surface-elevated px-3.5 py-1.5 text-xs font-medium text-brand-surface-muted tabular-nums">
+            <CalendarCheck2 className="size-3.5 text-brand-cyan" aria-hidden="true" />
+            <span>
+              Versión {document.version} · Vigente desde {document.effectiveDate}
+            </span>
+          </p>
+        </div>
       </header>
+
       <nav
         aria-label="Contenido del documento"
-        className="rounded-xl border border-border bg-card p-5"
+        className="rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-6"
       >
-        <h2 className="font-semibold">Contenido</h2>
+        <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
+          <ListOrdered className="size-4 text-primary" aria-hidden="true" />
+          <span>Contenido</span>
+        </h2>
         <ol className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
           {document.sections.map((section, index) => (
             <li key={section.id}>
               <a
                 href={`#${section.id}`}
-                className="text-primary underline-offset-4 hover:underline"
+                className="inline-flex items-baseline gap-2 rounded-sm text-primary underline-offset-4 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
               >
-                {index + 1}. {section.title}
+                <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                  {String(index + 1).padStart(2, "0")}.
+                </span>
+                <span>{section.title}</span>
               </a>
             </li>
           ))}
         </ol>
       </nav>
-      <div className="space-y-10">
+
+      <div className="space-y-6">
         {document.sections.map((section) => (
           <section
             key={section.id}
             id={section.id}
             aria-labelledby={`${section.id}-title`}
-            className="scroll-mt-8"
+            className="scroll-mt-8 rounded-2xl border border-border bg-card p-6 shadow-xs sm:p-8"
           >
             <h2 id={`${section.id}-title`} className="text-2xl font-bold">
               {section.title}
             </h2>
-            <div className="mt-4 space-y-4 leading-7">
+            <div className="cms-markdown mt-4">
               {section.paragraphs.map((paragraph, paragraphIndex) => (
                 <p key={`${section.id}-paragraph-${paragraphIndex}`}>{paragraph}</p>
               ))}
+              {section.bullets ? (
+                <ul>
+                  {section.bullets.map((bullet, bulletIndex) => (
+                    <li key={`${section.id}-bullet-${bulletIndex}`}>{bullet}</li>
+                  ))}
+                </ul>
+              ) : null}
             </div>
-            {section.bullets ? (
-              <ul className="mt-4 list-disc space-y-2 pl-6 leading-7">
-                {section.bullets.map((bullet, bulletIndex) => (
-                  <li key={`${section.id}-bullet-${bulletIndex}`}>{bullet}</li>
-                ))}
-              </ul>
-            ) : null}
             {section.links ? (
-              <ul className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+              <ul className="mt-6 flex flex-wrap gap-3 border-t border-border pt-5 text-sm">
                 {section.links.map((link) => (
                   <li key={`${section.id}-${link.href}-${link.label}`}>
                     {link.href.startsWith("/") ? (
-                      <Link href={link.href} className="text-primary underline underline-offset-4">
+                      <Link
+                        href={link.href}
+                        className="inline-flex min-h-9 items-center rounded-md border border-border bg-secondary px-3 py-1.5 font-medium text-primary underline-offset-4 outline-hidden transition-colors hover:border-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                      >
                         {link.label}
                       </Link>
                     ) : (
@@ -122,9 +154,10 @@ async function CachedLegalArticle({ document }: { document: LegalDocument }) {
                         href={link.href}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-primary underline underline-offset-4"
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-border bg-secondary px-3 py-1.5 font-medium text-primary underline-offset-4 outline-hidden transition-colors hover:border-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        {link.label}
+                        <span>{link.label}</span>
+                        <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
                         <span className="sr-only"> (se abre en una nueva pestaña)</span>
                       </a>
                     )}
@@ -135,6 +168,7 @@ async function CachedLegalArticle({ document }: { document: LegalDocument }) {
           </section>
         ))}
       </div>
+
       {document.slug === "cookies" ? (
         <aside
           aria-labelledby="cookie-preferences-section"
@@ -151,10 +185,14 @@ async function CachedLegalArticle({ document }: { document: LegalDocument }) {
           <CookiePreferencesTrigger variant="inline" className="shrink-0" />
         </aside>
       ) : null}
+
       <footer className="border-t border-border pt-6 text-sm text-muted-foreground">
         <p>
           ¿Necesitas ejercer un derecho? Consulta los canales en el{" "}
-          <Link href="/legal#operator-title" className="text-primary underline underline-offset-4">
+          <Link
+            href="/legal#operator-title"
+            className="text-primary underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          >
             centro legal
           </Link>
           .

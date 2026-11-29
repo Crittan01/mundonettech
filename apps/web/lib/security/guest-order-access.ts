@@ -44,3 +44,27 @@ export async function getGuestOrderAccess(
     throw error;
   }
 }
+
+export async function getGuestOrderTrackingAccess(): Promise<{
+  actor: PostSaleActor;
+  orderId: string;
+  orderNumber: string;
+} | null> {
+  await connection();
+  const store = await cookies();
+  const sessionToken = store.get(guestOrderCookie)?.value;
+  if (!sessionToken) return null;
+  try {
+    const session = await guestOrderAccessService().getSessionByToken(sessionToken);
+    return {
+      actor: { kind: "GUEST", guestSessionId: session.sessionId },
+      orderId: session.orderId,
+      orderNumber: session.orderNumber,
+    };
+  } catch (error) {
+    if (error instanceof GuestOrderAccessError && ["INVALID", "EXPIRED"].includes(error.code)) {
+      return null;
+    }
+    throw error;
+  }
+}

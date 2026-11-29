@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 
+import { AccountError } from "@mundonettech/db";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 
 import { OrderPostSaleView } from "@/components/orders/order-post-sale";
 import { accountService } from "@/lib/account";
-import { AccountError } from "@mundonettech/db";
 import { requireCustomerPage } from "@/lib/security/customer-auth";
 
 export const metadata = {
@@ -25,7 +25,7 @@ export default async function AccountOrderDetailPage({
       throw error;
     });
   return (
-    <div>
+    <div className="min-w-0">
       <OrderPostSaleView
         order={order}
         channel={{ channel: "account", orderId: id }}

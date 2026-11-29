@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { Minus, Plus, ShoppingCart } from "lucide-react";
+import { useActionState, useEffect, useRef, useState } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
 import { dispatchCartUpdated } from "@/components/layout/header-cart-badge";
@@ -9,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { initialActionState, type ActionState } from "@/lib/action-state";
 import {
+  addCartVariantAction,
   applyCartCouponAction,
   clearCartAction,
   claimAssistedCartAction,
@@ -16,6 +18,7 @@ import {
   removeCartItemAction,
   updateCartQuantityAction,
 } from "@/lib/actions/cart";
+import { useHydrated } from "@/lib/use-hydrated";
 
 export function CartBadgeServerSync({ itemCount }: { readonly itemCount: number }) {
   useEffect(() => {
@@ -40,43 +43,94 @@ export function CartQuantityForm({
   itemId,
   bundleId,
   quantity,
+  available,
   itemName,
 }: {
   itemId: string;
-  bundleId?: string;
+  bundleId?: string | undefined;
   quantity: number;
+  available?: number | undefined;
   itemName: string;
 }) {
   const [state, action, pending] = useActionState(
     wrapCartAction(updateCartQuantityAction),
     initialActionState,
   );
+  const hydrated = useHydrated();
+  const formRef = useRef<HTMLFormElement>(null);
+  const [draftValue, setDraftValue] = useState(String(quantity));
+  const [prevQuantity, setPrevQuantity] = useState(quantity);
+  if (prevQuantity !== quantity) {
+    setPrevQuantity(quantity);
+    setDraftValue(String(quantity));
+  }
+
   const id = bundleId ? `bundle-${bundleId}` : `item-${itemId}`;
   const contextId = `context-${id}`;
+  const parsedDraft = Number.parseInt(draftValue, 10);
+  const currentNumeric = Number.isFinite(parsedDraft) ? parsedDraft : quantity;
+  const maxStock = available !== undefined ? Math.max(0, available) : undefined;
+  const canDecrement = hydrated && !pending && currentNumeric > 1;
+  const canIncrement =
+    hydrated && !pending && (maxStock === undefined || currentNumeric < maxStock);
+
+  function submitSteppedQuantity(nextQty: number) {
+    if (!hydrated || pending) return;
+    const bounded = Math.max(1, maxStock !== undefined ? Math.min(nextQty, maxStock) : nextQty);
+    const input = formRef.current?.elements.namedItem("quantity") as HTMLInputElement | null;
+    if (input) input.value = String(bounded);
+    setDraftValue(String(bounded));
+    formRef.current?.requestSubmit();
+  }
+
   return (
-    <form action={action} className="space-y-2" aria-busy={pending}>
+    <form ref={formRef} action={action} noValidate className="space-y-2" aria-busy={pending}>
       <input type="hidden" name="itemId" value={itemId} />
       <input type="hidden" name="bundleId" value={bundleId ?? ""} />
       <span id={contextId} className="sr-only">
         {bundleId ? `Paquete ${itemName}` : `Producto ${itemName}`}
       </span>
       <Label htmlFor={`quantity-${id}`}>{bundleId ? "Cantidad de paquetes" : "Cantidad"}</Label>
-      <div className="flex gap-2">
-        <Input
-          key={`${id}-${quantity}`}
-          id={`quantity-${id}`}
-          name="quantity"
-          type="number"
-          inputMode="numeric"
-          min="0"
-          max="1000000"
-          step="1"
-          defaultValue={quantity}
-          required
-          disabled={pending}
-          aria-describedby={contextId}
-          className="w-28"
-        />
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex items-center rounded-lg border border-input bg-background">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={!canDecrement}
+            aria-label={`Disminuir cantidad de ${itemName}`}
+            onClick={() => submitSteppedQuantity(currentNumeric - 1)}
+            className="size-9 rounded-r-none px-0"
+          >
+            <Minus className="size-3.5" aria-hidden="true" />
+          </Button>
+          <Input
+            id={`quantity-${id}`}
+            name="quantity"
+            type="number"
+            inputMode="numeric"
+            min="0"
+            max="1000000"
+            step="1"
+            value={draftValue}
+            onChange={(event) => setDraftValue(event.target.value)}
+            required
+            disabled={pending}
+            aria-describedby={contextId}
+            className="h-9 w-16 rounded-none border-0 text-center tabular-nums shadow-none focus-visible:ring-inset"
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={!canIncrement}
+            aria-label={`Aumentar cantidad de ${itemName}`}
+            onClick={() => submitSteppedQuantity(currentNumeric + 1)}
+            className="size-9 rounded-l-none px-0"
+          >
+            <Plus className="size-3.5" aria-hidden="true" />
+          </Button>
+        </div>
         <Button
           type="submit"
           variant="outline"
@@ -88,6 +142,50 @@ export function CartQuantityForm({
           {pending ? "Actualizando…" : "Actualizar"}
         </Button>
       </div>
+      {maxStock !== undefined ? (
+        <p className="text-xs text-muted-foreground tabular-nums">
+          {maxStock === 0
+            ? "Sin inventario disponible actualmente."
+            : maxStock === 1
+              ? "1 unidad disponible."
+              : `Máx. ${maxStock} ${bundleId ? "paquetes" : "unidades"} disponibles.`}
+        </p>
+      ) : null}
+      <FormMessage state={state} />
+    </form>
+  );
+}
+
+export function CartCrossSellAddButton({
+  variantId,
+  productName,
+  disabled,
+}: {
+  variantId: string;
+  productName: string;
+  disabled: boolean;
+}) {
+  const [state, action, pending] = useActionState(
+    wrapCartAction(addCartVariantAction),
+    initialActionState,
+  );
+  const hydrated = useHydrated();
+  return (
+    <form action={action} className="space-y-2" aria-busy={pending}>
+      <input type="hidden" name="variantId" value={variantId} />
+      <input type="hidden" name="quantity" value="1" />
+      <Button
+        type="submit"
+        size="sm"
+        className="w-full gap-1.5"
+        disabled={!hydrated || pending || disabled}
+        aria-busy={pending}
+        aria-label={`Agregar ${productName} al carrito`}
+        data-testid={`cart-cross-sell-add-${variantId}`}
+      >
+        <ShoppingCart className="size-3.5" aria-hidden="true" />
+        <span>{pending ? "Agregando…" : "Agregar"}</span>
+      </Button>
       <FormMessage state={state} />
     </form>
   );

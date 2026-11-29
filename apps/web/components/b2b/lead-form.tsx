@@ -1,5 +1,6 @@
 "use client";
 
+import { Building2, CheckCircle2, ClipboardList, UserCheck } from "lucide-react";
 import Link from "next/link";
 import { startTransition, useActionState, useRef, useState, type ChangeEvent } from "react";
 
@@ -40,15 +41,22 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
 
   if (state.status === "success") {
     return (
-      <section className="rounded-xl border border-success bg-card p-6" aria-live="polite">
-        <h2 className="text-xl font-semibold">Solicitud registrada</h2>
-        <p className="mt-2 text-muted-foreground">{state.message}</p>
-        <Link
-          href="/productos"
-          className="mt-5 inline-flex min-h-11 items-center rounded-sm font-medium text-primary underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-hidden"
-        >
-          Seguir explorando el catálogo
-        </Link>
+      <section className="rounded-2xl border border-success bg-card p-6 sm:p-8" aria-live="polite">
+        <div className="flex items-start gap-3">
+          <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-success/40 bg-secondary text-success">
+            <CheckCircle2 className="size-5" aria-hidden="true" />
+          </span>
+          <div>
+            <h2 className="text-xl font-semibold">Solicitud registrada</h2>
+            <p className="mt-2 leading-6 text-muted-foreground">{state.message}</p>
+            <Link
+              href="/productos"
+              className="mt-5 inline-flex min-h-11 items-center rounded-md border border-border bg-secondary px-4 font-medium text-primary underline underline-offset-4 outline-hidden transition-colors hover:border-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            >
+              Seguir explorando el catálogo
+            </Link>
+          </div>
+        </div>
       </section>
     );
   }
@@ -69,8 +77,14 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
         <label htmlFor="b2b-website">No completes este campo</label>
         <input id="b2b-website" name="website" type="text" tabIndex={-1} autoComplete="off" />
       </div>
-      <fieldset className="space-y-4" disabled={pending}>
-        <legend className="text-lg font-semibold">Datos de la empresa</legend>
+      <fieldset
+        className="space-y-4 rounded-xl border border-border bg-secondary/25 p-4 sm:p-5"
+        disabled={pending}
+      >
+        <legend className="flex items-center gap-2 px-1 text-base font-semibold text-foreground">
+          <Building2 className="size-4 text-primary" aria-hidden="true" />
+          <span>Datos de la empresa</span>
+        </legend>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="b2b-legal-name">Razón social</Label>
@@ -104,7 +118,7 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
               messages={state.fieldErrors?.commercialName}
             />
           </div>
-          <div className="space-y-2">
+          <div className="space-y-2 sm:col-span-2">
             <Label htmlFor="b2b-tax-id">NIT o identificador fiscal</Label>
             <Input
               {...field("taxId")}
@@ -121,8 +135,15 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
           </div>
         </div>
       </fieldset>
-      <fieldset className="space-y-4" disabled={pending}>
-        <legend className="text-lg font-semibold">Contacto comercial</legend>
+
+      <fieldset
+        className="space-y-4 rounded-xl border border-border bg-secondary/25 p-4 sm:p-5"
+        disabled={pending}
+      >
+        <legend className="flex items-center gap-2 px-1 text-base font-semibold text-foreground">
+          <UserCheck className="size-4 text-primary" aria-hidden="true" />
+          <span>Contacto comercial</span>
+        </legend>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="b2b-given-name">Nombres</Label>
@@ -188,8 +209,15 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
           </div>
         </div>
       </fieldset>
-      <div className="space-y-2">
-        <Label htmlFor="b2b-requirements">¿Qué necesita tu empresa?</Label>
+
+      <div className="space-y-2 rounded-xl border border-border bg-secondary/25 p-4 sm:p-5">
+        <Label
+          htmlFor="b2b-requirements"
+          className="flex items-center gap-2 text-base font-semibold"
+        >
+          <ClipboardList className="size-4 text-primary" aria-hidden="true" />
+          <span>¿Qué necesita tu empresa?</span>
+        </Label>
         <Textarea
           {...field("requirements")}
           id="b2b-requirements"
@@ -212,7 +240,8 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
           No incluyas contraseñas, datos de tarjetas ni información sensible innecesaria.
         </p>
       </div>
-      <label className="flex items-start gap-3 text-sm">
+
+      <label className="flex items-start gap-3 rounded-xl border border-border bg-secondary/30 p-4 text-sm">
         <input
           type="checkbox"
           name="dataProcessingAccepted"
@@ -227,7 +256,7 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
           Autorizo el tratamiento de datos para gestionar esta solicitud según la{" "}
           <Link
             href="/legal/tratamiento-datos-personales"
-            className="text-primary underline"
+            className="text-primary underline underline-offset-4"
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -237,7 +266,7 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
           y la{" "}
           <Link
             href="/legal/privacidad"
-            className="text-primary underline"
+            className="text-primary underline underline-offset-4"
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -247,9 +276,16 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
           .
         </span>
       </label>
+
       <TurnstileField siteKey={siteKey} nonce={nonce} action="b2b_lead" state={state} />
       <FormMessage state={state} />
-      <Button type="submit" size="lg" disabled={pending} aria-busy={pending}>
+      <Button
+        type="submit"
+        size="lg"
+        className="w-full sm:w-auto"
+        disabled={pending}
+        aria-busy={pending}
+      >
         {pending ? "Registrando solicitud…" : "Solicitar propuesta comercial"}
       </Button>
     </form>

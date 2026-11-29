@@ -1,3 +1,4 @@
+import { ShieldCheck } from "lucide-react";
 import Link from "next/link";
 
 import { AnonymizeAccountForm } from "@/components/account/account-forms";
@@ -38,28 +39,51 @@ export default async function PrivacyPage() {
   const account = await accountService().getProfile(profile.id);
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold">Privacidad y eliminación</h1>
-        <p className="mt-2 max-w-3xl text-muted-foreground">
-          Consulta el historial reciente de consentimientos y ejerce la supresión o anonimización de
-          tus datos conforme a la Ley 1581.
-        </p>
-      </div>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-2">
+          <h1 className="text-3xl font-bold tracking-tight">Privacidad y eliminación</h1>
+          <p className="max-w-3xl text-muted-foreground">
+            Consulta el historial reciente de consentimientos y ejerce la supresión o anonimización
+            de tus datos conforme a la Ley 1581.
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-semibold text-foreground shadow-xs">
+          <ShieldCheck className="size-3.5 text-primary" aria-hidden="true" />
+          <span>Ley 1581 · Hábeas Data</span>
+        </span>
+      </header>
       <section aria-labelledby="consent-history" className="space-y-4">
         <h2 id="consent-history" className="text-2xl font-semibold">
           Consentimientos recientes
         </h2>
         {account.consents.length === 0 ? (
-          <p className="text-muted-foreground">No hay eventos de consentimiento para mostrar.</p>
+          <p className="rounded-2xl border border-border bg-card p-5 text-muted-foreground shadow-xs">
+            No hay eventos de consentimiento para mostrar.
+          </p>
         ) : (
           <ol className="space-y-3">
             {account.consents.map((consent) => (
-              <li key={consent.id} className="rounded-xl border border-border bg-card p-4 text-sm">
-                <strong>{purposeLabels[consent.purpose] ?? consent.purpose}</strong> ·{" "}
-                {consentStatusLabels[consent.status] ?? consent.status} · v{consent.policyVersion}
-                <span className="block text-muted-foreground">
-                  {dateFormatter.format(consent.occurredAt)} ·{" "}
-                  {consentSourceLabels[consent.source] ?? consent.source}
+              <li
+                key={consent.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 text-sm shadow-xs"
+              >
+                <div className="min-w-0 space-y-1">
+                  <p className="font-semibold text-foreground">
+                    {purposeLabels[consent.purpose] ?? consent.purpose} · v{consent.policyVersion}
+                  </p>
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {dateFormatter.format(consent.occurredAt)} ·{" "}
+                    {consentSourceLabels[consent.source] ?? consent.source}
+                  </p>
+                </div>
+                <span
+                  className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                    consent.status === "GRANTED"
+                      ? "bg-success text-success-foreground"
+                      : "border border-border bg-secondary text-secondary-foreground"
+                  }`}
+                >
+                  {consentStatusLabels[consent.status] ?? consent.status}
                 </span>
               </li>
             ))}
@@ -67,7 +91,10 @@ export default async function PrivacyPage() {
         )}
         <p className="text-sm text-muted-foreground">
           Los eventos son inmutables (solo admiten nuevos registros) para conservar evidencia legal.{" "}
-          <Link href="/legal/tratamiento-datos-personales" className="underline">
+          <Link
+            href="/legal/tratamiento-datos-personales"
+            className="font-medium text-primary underline underline-offset-4"
+          >
             Consulta la política de tratamiento de datos
           </Link>
           .

@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState } from "react";
+import { Check, Copy } from "lucide-react";
+import { useActionState, useEffect, useRef, useState } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,79 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { attributeReferralAction, createReferralCodeAction } from "@/lib/actions/growth";
 import { initialActionState } from "@/lib/action-state";
+import { useHydrated } from "@/lib/use-hydrated";
+
+export function CopyReferralValueButton({
+  value,
+  label,
+  copiedAnnouncement,
+  testId,
+}: {
+  readonly value: string;
+  readonly label: string;
+  readonly copiedAnnouncement: string;
+  readonly testId?: string;
+}) {
+  const hydrated = useHydrated();
+  const [status, setStatus] = useState<"idle" | "copied" | "error">("idle");
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+      }
+    };
+  }, []);
+
+  async function handleCopy() {
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current);
+    }
+    try {
+      await navigator.clipboard.writeText(value);
+      setStatus("copied");
+    } catch {
+      setStatus("error");
+    }
+    timeoutRef.current = setTimeout(() => {
+      setStatus("idle");
+    }, 2500);
+  }
+
+  return (
+    <div className="inline-flex items-center gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={handleCopy}
+        disabled={!hydrated}
+        data-testid={testId}
+        className="shrink-0"
+      >
+        {status === "copied" ? (
+          <>
+            <Check className="size-4 text-success" aria-hidden="true" />
+            <span>Copiado</span>
+          </>
+        ) : (
+          <>
+            <Copy className="size-4" aria-hidden="true" />
+            <span>{label}</span>
+          </>
+        )}
+      </Button>
+      <span className="sr-only" aria-live="polite" role="status">
+        {status === "copied"
+          ? copiedAnnouncement
+          : status === "error"
+            ? "No pudimos copiar automáticamente. Selecciona y copia el texto."
+            : ""}
+      </span>
+    </div>
+  );
+}
 
 export function CreateReferralCodeForm() {
   const [state, action, pending] = useActionState(createReferralCodeAction, initialActionState);
@@ -25,7 +99,10 @@ export function AttributeReferralForm({ initialCode }: { readonly initialCode: s
   const [state, action, pending] = useActionState(attributeReferralAction, initialActionState);
   const code = state.status === "error" ? (state.values?.code ?? initialCode) : initialCode;
   return (
-    <form action={action} className="space-y-4 rounded-xl border border-border bg-card p-5">
+    <form
+      action={action}
+      className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xs"
+    >
       <div className="space-y-2">
         <Label htmlFor="referral-code">Código de quien te refirió</Label>
         <div className="flex flex-col gap-3 sm:flex-row">
@@ -42,7 +119,7 @@ export function AttributeReferralForm({ initialCode }: { readonly initialCode: s
             spellCheck={false}
             disabled={pending}
             aria-describedby="referral-code-help"
-            className="uppercase"
+            className="font-mono uppercase"
           />
           <Button type="submit" disabled={pending}>
             {pending ? "Validando…" : "Atribuir código"}

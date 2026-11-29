@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { SupportTicketStatus } from "@mundonettech/db";
+import { LifeBuoy } from "lucide-react";
 import Link from "next/link";
 
 import { SupportReplyForm, SupportTicketForm } from "@/components/orders/postsale-forms";
@@ -24,6 +25,18 @@ const ticketStatusLabels: Record<SupportTicketStatus, string> = {
   RESOLVED: "Resuelta",
   CLOSED: "Cerrada",
 };
+
+function ticketStatusClasses(status: SupportTicketStatus): string {
+  switch (status) {
+    case "RESOLVED":
+    case "CLOSED":
+      return "bg-success text-success-foreground";
+    case "WAITING_CUSTOMER":
+      return "bg-warning text-warning-foreground";
+    default:
+      return "border border-border bg-secondary text-secondary-foreground";
+  }
+}
 
 function parsePositivePage(value: string | undefined, maxPage = 10_000): number {
   const trimmed = value?.trim() ?? "";
@@ -49,20 +62,31 @@ export default async function SupportPage({ searchParams }: PageProps<"/mi-cuent
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold">Peticiones, quejas y reclamos</h1>
-        <p className="mt-2 max-w-3xl text-muted-foreground">
-          Radica y sigue tus PQR con constancia persistente. Las consultas tienen un plazo máximo de
-          respuesta de diez días hábiles y las quejas, reclamos y recursos, de quince.
-        </p>
-        <p className="mt-3 text-sm text-muted-foreground">
-          Antes de radicar, también puedes consultar las{" "}
-          <Link href="/ayuda" className="font-semibold underline">
-            guías del Centro de ayuda
-          </Link>
-          .
-        </p>
-      </div>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-2">
+          <h1 className="text-3xl font-bold tracking-tight">Peticiones, quejas y reclamos</h1>
+          <p className="max-w-3xl text-muted-foreground">
+            Radica y sigue tus PQR con constancia persistente. Las consultas tienen un plazo máximo
+            de respuesta de diez días hábiles y las quejas, reclamos y recursos, de quince.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Antes de radicar, también puedes consultar las{" "}
+            <Link href="/ayuda" className="font-semibold text-primary underline underline-offset-4">
+              guías del Centro de ayuda
+            </Link>
+            .
+          </p>
+        </div>
+        {result.total > 0 ? (
+          <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-semibold text-foreground tabular-nums shadow-xs">
+            <LifeBuoy className="size-3.5 text-primary" aria-hidden="true" />
+            <span>
+              {numberFormatter.format(result.total)}{" "}
+              {result.total === 1 ? "solicitud" : "solicitudes"}
+            </span>
+          </span>
+        ) : null}
+      </header>
       <section aria-labelledby="new-ticket" className="space-y-4">
         <h2 id="new-ticket" className="text-2xl font-semibold">
           Nueva PQR
@@ -77,7 +101,7 @@ export default async function SupportPage({ searchParams }: PageProps<"/mi-cuent
           Historial y respuestas
         </h2>
         {result.total === 0 ? (
-          <p className="rounded-xl border border-border bg-card p-5 text-muted-foreground">
+          <p className="rounded-2xl border border-border bg-card p-5 text-muted-foreground shadow-xs">
             No has radicado PQR desde esta cuenta.
           </p>
         ) : (
@@ -85,22 +109,29 @@ export default async function SupportPage({ searchParams }: PageProps<"/mi-cuent
             {result.items.map((ticket) => (
               <article
                 key={ticket.id}
-                className="space-y-4 rounded-xl border border-border bg-card p-5"
+                className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xs"
               >
-                <div>
-                  <h3 className="font-semibold">
-                    {ticket.ticketNumber} · {ticketStatusLabels[ticket.status]}
-                  </h3>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {ticket.subject}
-                    {ticket.order ? ` · Pedido ${ticket.order.orderNumber}` : ""} · Respuesta máxima{" "}
-                    {dateFormatter.format(ticket.slaDueAt)}
-                  </p>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-1">
+                    <h3 className="font-mono text-base font-semibold text-foreground">
+                      {ticket.ticketNumber}
+                    </h3>
+                    <p className="text-sm text-muted-foreground tabular-nums">
+                      {ticket.subject}
+                      {ticket.order ? ` · Pedido ${ticket.order.orderNumber}` : ""} · Respuesta
+                      máxima {dateFormatter.format(ticket.slaDueAt)}
+                    </p>
+                  </div>
+                  <span
+                    className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${ticketStatusClasses(ticket.status)}`}
+                  >
+                    {ticketStatusLabels[ticket.status]}
+                  </span>
                 </div>
                 <ol className="space-y-3">
                   {ticket.messages.map((message) => (
-                    <li key={message.id} className="rounded-lg bg-secondary p-3 text-sm">
-                      <p className="font-medium">
+                    <li key={message.id} className="rounded-xl bg-secondary p-3.5 text-sm">
+                      <p className="font-medium tabular-nums">
                         {message.authorType === "ADMIN" ? "Soporte" : "Tú"} ·{" "}
                         {dateFormatter.format(message.createdAt)}
                       </p>
@@ -122,7 +153,7 @@ export default async function SupportPage({ searchParams }: PageProps<"/mi-cuent
               aria-label="Paginación de PQR"
               className="flex flex-wrap items-center justify-between gap-3 text-sm"
             >
-              <span className="text-muted-foreground">
+              <span className="text-muted-foreground tabular-nums">
                 Página {result.page} de {result.totalPages} · {numberFormatter.format(result.total)}{" "}
                 {result.total === 1 ? "solicitud" : "solicitudes"}
               </span>

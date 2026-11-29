@@ -1,6 +1,8 @@
+import { buildWhatsAppUrl } from "@mundonettech/cms";
 import { getHelpArticle, helpArticles, helpCategories } from "@mundonettech/config/help";
 import { storeConfig } from "@mundonettech/config/store";
 import { buildBreadcrumbJsonLd } from "@mundonettech/core";
+import { ArrowRight, BookOpen, ListTree, MessageCircle } from "lucide-react";
 import type { Metadata } from "next";
 import { cacheLife, cacheTag } from "next/cache";
 import Link from "next/link";
@@ -8,6 +10,7 @@ import { notFound } from "next/navigation";
 
 import { JsonLd } from "@/components/seo/json-ld";
 import { defaultSocialImage } from "@/lib/brand-seo";
+import { getStorefrontPublicSettings } from "@/lib/storefront";
 
 export function generateStaticParams() {
   return helpArticles.map((article) => ({ slug: article.slug }));
@@ -43,7 +46,7 @@ export default async function HelpArticlePage({ params }: PageProps<"/ayuda/[slu
   "use cache";
   cacheLife("max");
   cacheTag("help-center");
-  const { slug } = await params;
+  const [{ slug }, storefrontSettings] = await Promise.all([params, getStorefrontPublicSettings()]);
   const article = getHelpArticle(slug);
   if (!article) notFound();
   const canonical = new URL(`/ayuda/${article.slug}`, storeConfig.url).toString();
@@ -53,13 +56,17 @@ export default async function HelpArticlePage({ params }: PageProps<"/ayuda/[slu
       (candidate) => candidate.category === article.category && candidate.slug !== article.slug,
     )
     .slice(0, 3);
+  const whatsappSupportHref = buildWhatsAppUrl(
+    storefrontSettings.whatsappE164,
+    storefrontSettings.whatsapp.supportMessage,
+  );
   const breadcrumbs = buildBreadcrumbJsonLd([
     { name: "Inicio", url: storeConfig.url },
     { name: "Centro de ayuda", url: new URL("/ayuda", storeConfig.url).toString() },
     { name: article.title, url: canonical },
   ]);
   return (
-    <article className="mx-auto max-w-4xl space-y-10">
+    <article className="mx-auto w-full max-w-4xl space-y-10">
       <JsonLd data={breadcrumbs} />
       <nav aria-label="Migas de pan" className="text-sm text-muted-foreground">
         <ol className="flex flex-wrap items-center gap-2">
@@ -90,38 +97,83 @@ export default async function HelpArticlePage({ params }: PageProps<"/ayuda/[slu
           </li>
         </ol>
       </nav>
-      <header className="space-y-4">
-        <p className="text-sm font-semibold text-primary">{category?.label}</p>
-        <h1 className="text-4xl font-bold tracking-tight">{article.title}</h1>
-        <p className="text-lg leading-8 text-muted-foreground">{article.summary}</p>
+
+      <header className="relative overflow-hidden rounded-3xl border border-brand-surface-border bg-brand-surface p-7 text-brand-surface-foreground shadow-lg sm:p-10">
+        <div aria-hidden="true" className="mnt-hero-glow pointer-events-none absolute inset-0" />
+        <div className="relative space-y-4">
+          {category ? (
+            <p className="inline-flex items-center gap-2 rounded-full border border-brand-surface-border bg-brand-cyan-muted px-3 py-1 text-xs font-semibold tracking-wider text-brand-cyan uppercase">
+              <BookOpen className="size-3.5" aria-hidden="true" />
+              <span>{category.label}</span>
+            </p>
+          ) : null}
+          <h1 className="text-3xl font-bold tracking-tight text-balance sm:text-4xl">
+            {article.title}
+          </h1>
+          <p className="max-w-3xl text-base leading-7 text-brand-surface-muted sm:text-lg sm:leading-8">
+            {article.summary}
+          </p>
+        </div>
       </header>
-      <div className="space-y-8">
+
+      <nav
+        aria-label="Contenido de la guía"
+        className="rounded-2xl border border-border bg-card p-5 shadow-xs"
+      >
+        <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <ListTree className="size-4 text-primary" aria-hidden="true" />
+          <span>En esta guía</span>
+        </p>
+        <ol className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+          {article.sections.map((section, index) => (
+            <li key={section.heading}>
+              <a
+                href={`#help-section-${index}`}
+                className="inline-flex items-center gap-2 rounded-sm text-primary underline-offset-4 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+                <span>{section.heading}</span>
+              </a>
+            </li>
+          ))}
+        </ol>
+      </nav>
+
+      <div className="space-y-6">
         {article.sections.map((section, index) => (
           <section
             key={section.heading}
-            aria-labelledby={`help-section-${index}`}
-            className="rounded-2xl border border-border bg-card p-6"
+            id={`help-section-${index}`}
+            aria-labelledby={`help-section-${index}-title`}
+            className="scroll-mt-8 rounded-2xl border border-border bg-card p-6 shadow-xs sm:p-8"
           >
-            <h2 id={`help-section-${index}`} className="text-2xl font-semibold">
+            <h2 id={`help-section-${index}-title`} className="text-2xl font-semibold">
               {section.heading}
             </h2>
-            {section.paragraphs.map((paragraph) => (
-              <p key={paragraph} className="mt-4 leading-7 text-muted-foreground">
-                {paragraph}
-              </p>
-            ))}
-            {section.bullets ? (
-              <ul className="mt-4 list-disc space-y-2 pl-6 leading-7 text-muted-foreground">
-                {section.bullets.map((bullet) => (
-                  <li key={bullet}>{bullet}</li>
-                ))}
-              </ul>
-            ) : null}
+            <div className="cms-markdown mt-4">
+              {section.paragraphs.map((paragraph) => (
+                <p key={paragraph}>{paragraph}</p>
+              ))}
+              {section.bullets ? (
+                <ul>
+                  {section.bullets.map((bullet) => (
+                    <li key={bullet}>{bullet}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
             {section.links ? (
-              <div className="mt-5 flex flex-wrap gap-4 text-sm font-semibold">
+              <div className="mt-6 flex flex-wrap gap-3 border-t border-border pt-5 text-sm font-semibold">
                 {section.links.map((link) => (
-                  <Link key={link.href} href={link.href} className="underline underline-offset-4">
-                    {link.label}
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-border bg-secondary px-3.5 py-2 text-foreground outline-hidden transition-colors hover:border-primary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span>{link.label}</span>
+                    <ArrowRight className="size-3.5 shrink-0" aria-hidden="true" />
                   </Link>
                 ))}
               </div>
@@ -129,8 +181,9 @@ export default async function HelpArticlePage({ params }: PageProps<"/ayuda/[slu
           </section>
         ))}
       </div>
+
       <aside
-        className="rounded-2xl border border-border bg-secondary p-6"
+        className="rounded-2xl border border-border bg-secondary p-6 sm:p-8"
         aria-labelledby="article-help-title"
       >
         <h2 id="article-help-title" className="text-xl font-semibold">
@@ -140,28 +193,50 @@ export default async function HelpArticlePage({ params }: PageProps<"/ayuda/[slu
           Consulta tus pedidos o radica una PQR para conservar constancia. No compartas contraseñas,
           códigos de verificación ni números financieros completos.
         </p>
-        <div className="mt-4 flex flex-wrap gap-4 text-sm font-semibold">
-          <Link href="/mi-cuenta/pedidos" className="underline underline-offset-4">
+        <div className="mt-5 flex flex-wrap items-center gap-4 text-sm font-semibold">
+          <Link
+            href="/mi-cuenta/pedidos"
+            className="underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          >
             Ver mis pedidos
           </Link>
-          <Link href="/mi-cuenta/soporte" className="underline underline-offset-4">
+          <Link
+            href="/mi-cuenta/soporte"
+            className="underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          >
             Ir a soporte
           </Link>
+          {whatsappSupportHref ? (
+            <a
+              href={whatsappSupportHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-input bg-card px-4 text-foreground no-underline outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <MessageCircle className="size-4 shrink-0 text-primary" aria-hidden="true" />
+              <span>Soporte por WhatsApp</span>
+              <span className="sr-only"> (se abre en una nueva pestaña)</span>
+            </a>
+          ) : null}
         </div>
       </aside>
+
       {related.length > 0 ? (
         <nav aria-label="Guías relacionadas" className="space-y-4">
           <h2 className="text-xl font-semibold">Guías relacionadas</h2>
-          <ul className="grid gap-3 sm:grid-cols-2">
+          <ul className="grid gap-4 sm:grid-cols-2">
             {related.map((candidate) => (
-              <li key={candidate.slug} className="rounded-xl border border-border bg-card p-4">
+              <li
+                key={candidate.slug}
+                className="mnt-card-hover rounded-2xl border border-border bg-card p-5"
+              >
                 <Link
                   href={`/ayuda/${candidate.slug}`}
-                  className="font-semibold underline underline-offset-4"
+                  className="font-semibold text-foreground underline underline-offset-4 outline-hidden hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {candidate.title}
                 </Link>
-                <p className="mt-2 text-sm text-muted-foreground">{candidate.summary}</p>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">{candidate.summary}</p>
               </li>
             ))}
           </ul>

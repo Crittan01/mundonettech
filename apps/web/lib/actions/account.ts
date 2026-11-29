@@ -1,11 +1,20 @@
 "use server";
 
-import { AccountError, CatalogEngagementError } from "@mundonettech/db";
+import {
+  AccountError,
+  CartService,
+  CartStateError,
+  CartStockError,
+  CartValidationError,
+  CatalogEngagementError,
+} from "@mundonettech/db";
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { accountService } from "@/lib/account";
+import { cartForMutation, setCartQuantityHintCookie } from "@/lib/cart";
+import { getDatabase } from "@/lib/db";
 import { catalogEngagementService } from "@/lib/engagement";
 import {
   actionError,
@@ -314,6 +323,101 @@ export async function removeWishlistItemAction(
     if (error instanceof CatalogEngagementError) {
       return actionError("No pudimos actualizar tus favoritos. Inténtalo de nuevo.", values);
     }
+    return failure(error, values);
+  }
+}
+
+export async function reorderOrderAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const values = formSnapshot(formData, ["orderId"]);
+  try {
+    const { profile } = await requireCustomerPage();
+    const raw = closedFormObject(formData, ["orderId"]);
+    if (!raw) throw new z.ZodError([]);
+    const orderId = z
+      .string()
+      .uuid()
+      .parse(raw.orderId ?? "");
+    const reorder = await accountService().getOrderReorderItems(profile.id, orderId);
+    if (reorder.items.length === 0) {
+      return actionError("Este pedido no tiene productos disponibles para volver a pedir.", values);
+    }
+    const cartRef = await cartForMutation();
+    const carts = new CartService(getDatabase());
+    const currentCart = await carts.getByAccessToken(cartRef.accessTokenHash);
+    const qtyByVariant = new Map<string, number>();
+    for (const line of currentCart?.items ?? []) {
+      qtyByVariant.set(line.variantId, (qtyByVariant.get(line.variantId) ?? 0) + line.quantity);
+    }
+
+    let addedUnits = 0;
+    let addedLines = 0;
+    let latestCount = (currentCart?.items ?? []).reduce((sum, item) => sum + item.quantity, 0);
+    const adjusted: string[] = [];
+    const unavailable: string[] = [];
+    const maxed: string[] = [];
+
+    for (const item of reorder.items) {
+      if (!item.active || item.available <= 0) {
+        unavailable.push(item.titleSnapshot);
+        continue;
+      }
+      const inCart = qtyByVariant.get(item.variantId) ?? 0;
+      const remaining = Math.max(0, item.available - inCart);
+      if (remaining <= 0) {
+        maxed.push(item.titleSnapshot);
+        continue;
+      }
+      const qtyToAdd = Math.min(item.requestedQuantity, remaining);
+      try {
+        const updated = await carts.addVariant(cartRef, item.variantId, qtyToAdd);
+        qtyByVariant.set(item.variantId, inCart + qtyToAdd);
+        addedUnits += qtyToAdd;
+        addedLines += 1;
+        latestCount = updated.items.reduce((sum, line) => sum + line.quantity, 0);
+        if (qtyToAdd < item.requestedQuantity) {
+          adjusted.push(`${item.titleSnapshot} (${qtyToAdd} de ${item.requestedQuantity})`);
+        }
+      } catch (error) {
+        if (
+          error instanceof CartStockError ||
+          error instanceof CartValidationError ||
+          error instanceof CartStateError
+        ) {
+          unavailable.push(item.titleSnapshot);
+        } else {
+          throw error;
+        }
+      }
+    }
+
+    if (addedUnits === 0) {
+      const reason =
+        maxed.length > 0 && unavailable.length === 0
+          ? "Ya tienes en tu carrito el máximo disponible de los productos de este pedido."
+          : "Los productos de este pedido ya no tienen inventario disponible en este momento.";
+      return actionError(reason, values);
+    }
+
+    await setCartQuantityHintCookie(latestCount);
+    revalidatePath("/carrito");
+
+    const notes: string[] = [];
+    if (adjusted.length > 0) {
+      notes.push(`ajustamos por inventario: ${adjusted.join(", ")}`);
+    }
+    if (unavailable.length > 0) {
+      notes.push(`omitimos sin stock: ${unavailable.join(", ")}`);
+    }
+    if (maxed.length > 0) {
+      notes.push(`ya al tope en tu carrito: ${maxed.join(", ")}`);
+    }
+    const baseMessage = `Agregamos ${addedUnits} ${addedUnits === 1 ? "unidad" : "unidades"} (${addedLines} ${addedLines === 1 ? "referencia" : "referencias"}) del pedido ${reorder.orderNumber} a tu carrito.`;
+    const message = notes.length > 0 ? `${baseMessage} Nota: ${notes.join("; ")}.` : baseMessage;
+    return actionSuccess(message, { addedUnits: String(addedUnits) });
+  } catch (error) {
     return failure(error, values);
   }
 }

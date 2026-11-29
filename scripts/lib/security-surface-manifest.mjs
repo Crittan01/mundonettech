@@ -274,6 +274,7 @@ export const securitySurfaceManifest = {
     saveAddressAction: ["requireCustomerPage"],
     deleteAddressAction: ["requireCustomerPage"],
     removeWishlistItemAction: ["requireCustomerPage"],
+    reorderOrderAction: ["requireCustomerPage"],
     anonymizeAccountAction: ["requireCustomerPage"],
   },
   "apps/web/lib/actions/admin-assisted.ts": {
@@ -506,6 +507,9 @@ export const securitySurfaceManifest = {
     requestGuestCodeAction: [],
     verifyGuestCodeAction: [],
     signOutGuestOrderAction: [],
+    requestOrderTrackingCodeAction: [],
+    verifyOrderTrackingCodeAction: [],
+    signOutOrderTrackingAction: [],
     requestReturnAction: [],
     requestWarrantyAction: [],
     createReviewAction: [],

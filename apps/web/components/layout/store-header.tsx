@@ -26,7 +26,7 @@ export async function StoreHeader() {
   ]);
 
   return (
-    <div className="sticky top-0 z-40">
+    <div className="sticky top-0 z-40 print:hidden">
       <AnnouncementBar announcement={settings.announcementBar} />
       <header className="border-b border-border/80 bg-background/90 backdrop-blur-xl">
         <div className="mx-auto flex min-h-16 w-full max-w-[1440px] items-center justify-between gap-2 px-4 py-2.5 sm:gap-3 sm:px-6 lg:px-8">

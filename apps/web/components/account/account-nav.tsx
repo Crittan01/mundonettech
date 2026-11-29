@@ -1,39 +1,57 @@
 "use client";
 
+import {
+  Gift,
+  Heart,
+  LayoutDashboard,
+  LifeBuoy,
+  LogOut,
+  MapPin,
+  Package,
+  ShieldCheck,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 import { useFormStatus } from "react-dom";
 
 import { resetWishlistStore } from "@/components/catalog/wishlist-button";
-import { signOutCustomerAction } from "@/lib/actions/customer-auth";
 import { Button } from "@/components/ui/button";
+import { signOutCustomerAction } from "@/lib/actions/customer-auth";
 import { cn } from "@/lib/utils";
 
 const links = [
-  ["/mi-cuenta", "Perfil"],
-  ["/mi-cuenta/direcciones", "Direcciones"],
-  ["/mi-cuenta/favoritos", "Favoritos"],
-  ["/mi-cuenta/pedidos", "Pedidos y posventa"],
-  ["/mi-cuenta/beneficios", "Puntos y referidos"],
-  ["/mi-cuenta/soporte", "PQR"],
-  ["/mi-cuenta/privacidad", "Privacidad"],
+  { href: "/mi-cuenta", label: "Resumen", icon: LayoutDashboard },
+  { href: "/mi-cuenta/pedidos", label: "Pedidos", icon: Package },
+  { href: "/mi-cuenta/favoritos", label: "Favoritos", icon: Heart },
+  { href: "/mi-cuenta/direcciones", label: "Direcciones", icon: MapPin },
+  { href: "/mi-cuenta/beneficios", label: "Beneficios y Referidos", icon: Gift },
+  { href: "/mi-cuenta/soporte", label: "Soporte", icon: LifeBuoy },
+  { href: "/mi-cuenta/privacidad", label: "Privacidad", icon: ShieldCheck },
 ] as const;
 
 function SignOutSubmitButton() {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" variant="ghost" size="sm" disabled={pending} aria-busy={pending}>
-      {pending ? "Cerrando sesión…" : "Cerrar sesión"}
+    <Button
+      type="submit"
+      variant="ghost"
+      size="sm"
+      disabled={pending}
+      aria-busy={pending}
+      className="text-muted-foreground hover:text-foreground"
+    >
+      <LogOut className="size-4" aria-hidden="true" />
+      <span>{pending ? "Cerrando sesión…" : "Cerrar sesión"}</span>
     </Button>
   );
 }
 
-function AccountNavContent({ pathname }: { pathname: string | null }) {
+function AccountNavContent({ pathname }: { readonly pathname: string | null }) {
   return (
-    <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-border pb-5 text-sm">
-      <nav aria-label="Mi cuenta" className="flex flex-wrap items-center gap-1.5">
-        {links.map(([href, label]) => {
+    <div className="mb-8 flex flex-col gap-3 border-b border-border pb-4 text-sm lg:flex-row lg:items-center lg:justify-between">
+      <nav aria-label="Mi cuenta" className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {links.map(({ href, label, icon: Icon }) => {
           const active = pathname
             ? href === "/mi-cuenta"
               ? pathname === "/mi-cuenta"
@@ -45,13 +63,14 @@ function AccountNavContent({ pathname }: { pathname: string | null }) {
               href={href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "rounded-md px-3 py-1.5 outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                "inline-flex min-h-10 items-center gap-2 rounded-full px-3.5 py-1.5 outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
                 active
-                  ? "bg-secondary font-semibold text-foreground"
-                  : "font-medium text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
+                  ? "bg-primary font-semibold text-primary-foreground shadow-xs"
+                  : "font-medium text-muted-foreground hover:bg-secondary hover:text-foreground",
               )}
             >
-              {label}
+              <Icon className="size-4 shrink-0" aria-hidden="true" />
+              <span>{label}</span>
             </Link>
           );
         })}
@@ -59,7 +78,7 @@ function AccountNavContent({ pathname }: { pathname: string | null }) {
       <form
         action={signOutCustomerAction}
         onSubmit={() => resetWishlistStore()}
-        className="ml-auto"
+        className="shrink-0 self-start lg:self-auto"
       >
         <SignOutSubmitButton />
       </form>
