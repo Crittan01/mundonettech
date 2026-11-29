@@ -426,6 +426,13 @@ export type {
   AddressInput,
   ProfileInput,
 } from "./account-service.js";
+export { CatalogEngagementError, CatalogEngagementService } from "./catalog-engagement-service.js";
+export type {
+  BackInStockInput,
+  CatalogEngagementErrorCode,
+  WishlistProductEntry,
+  WishlistToggleMode,
+} from "./catalog-engagement-service.js";
 export { PostSaleError, PostSaleService } from "./postsale-service.js";
 export type {
   PostSaleActor,

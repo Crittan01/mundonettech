@@ -1,16 +1,15 @@
-import { formatCopCents } from "@mundonettech/core";
 import { CatalogNotFoundError, CatalogQueryError } from "@mundonettech/db";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { CompareMatrix } from "@/components/catalog/compare-matrix";
 import { ProductCard } from "@/components/catalog/product-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { defaultSocialImage } from "@/lib/brand-seo";
 import { compareCatalogProducts, searchCatalog } from "@/lib/catalog";
-import { authenticityLabels } from "@/lib/catalog-presenters";
 import { getPublicMediaOrigin } from "@/lib/env";
 
 const description =
@@ -35,11 +34,6 @@ export const metadata: Metadata = {
     images: [defaultSocialImage.url],
   },
 };
-
-const retractLabels = {
-  STANDARD: "Estándar (Ley 1480)",
-  LEGAL_EXCEPTION_REVIEW: "Revisión de excepción legal",
-} as const;
 
 async function CompareResults({
   searchParams,
@@ -143,124 +137,12 @@ async function CompareResults({
         </p>
       ) : null}
       {comparison.products.length >= 2 ? (
-        <section
-          aria-labelledby="comparison-table-title"
-          tabIndex={0}
-          className="overflow-x-auto rounded-xl border border-border outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-        >
-          <h2 id="comparison-table-title" className="sr-only">
-            Comparación detallada
-          </h2>
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <caption className="p-4 text-left font-semibold">
-              Comparación de {comparison.products.length} productos
-            </caption>
-            <thead>
-              <tr className="bg-secondary">
-                <th scope="col" className="p-4">
-                  Característica
-                </th>
-                {comparison.products.map((product) => (
-                  <th scope="col" className="p-4" key={product.id}>
-                    <Link
-                      href={`/producto/${product.slug}`}
-                      className="rounded-sm outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      {product.name}
-                    </Link>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              <tr className="border-t border-border">
-                <th scope="row" className="p-4">
-                  Marca
-                </th>
-                {comparison.products.map((product) => (
-                  <td className="p-4" key={product.id}>
-                    {product.brand.name}
-                  </td>
-                ))}
-              </tr>
-              <tr className="border-t border-border">
-                <th scope="row" className="p-4">
-                  Categoría
-                </th>
-                {comparison.products.map((product) => (
-                  <td className="p-4" key={product.id}>
-                    {product.category.name}
-                  </td>
-                ))}
-              </tr>
-              <tr className="border-t border-border">
-                <th scope="row" className="p-4">
-                  Precio desde
-                </th>
-                {comparison.products.map((product) => (
-                  <td className="p-4 font-semibold" key={product.id}>
-                    {formatCopCents(product.priceCents)}
-                  </td>
-                ))}
-              </tr>
-              <tr className="border-t border-border">
-                <th scope="row" className="p-4">
-                  Disponibilidad
-                </th>
-                {comparison.products.map((product) => (
-                  <td className="p-4" key={product.id}>
-                    {product.available > 0
-                      ? `${product.available} ${product.available === 1 ? "unidad" : "unidades"}`
-                      : "Sin unidades"}
-                  </td>
-                ))}
-              </tr>
-              <tr className="border-t border-border">
-                <th scope="row" className="p-4">
-                  Autenticidad
-                </th>
-                {comparison.products.map((product) => (
-                  <td className="p-4" key={product.id}>
-                    {authenticityLabels[product.authenticity]}
-                  </td>
-                ))}
-              </tr>
-              <tr className="border-t border-border">
-                <th scope="row" className="p-4">
-                  Garantía
-                </th>
-                {comparison.products.map((product) => (
-                  <td className="p-4" key={product.id}>
-                    {product.warrantyMonths} {product.warrantyMonths === 1 ? "mes" : "meses"}
-                  </td>
-                ))}
-              </tr>
-              <tr className="border-t border-border">
-                <th scope="row" className="p-4">
-                  Política de retracto
-                </th>
-                {comparison.products.map((product) => (
-                  <td className="p-4" key={product.id}>
-                    {retractLabels[product.retractPolicy]}
-                  </td>
-                ))}
-              </tr>
-              {comparison.rows.map((row) => (
-                <tr className="border-t border-border" key={row.key}>
-                  <th scope="row" className="p-4">
-                    {row.name}
-                    {row.unit ? ` (${row.unit})` : ""}
-                  </th>
-                  {row.values.map((value, index) => (
-                    <td className="p-4" key={comparison.products[index]?.id}>
-                      {value ?? "No registrado"}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+        <CompareMatrix
+          products={comparison.products}
+          rows={comparison.rows}
+          mediaOrigin={mediaOrigin}
+          candidateQuery={candidateQuery}
+        />
       ) : null}
       {activeSlugs.length < 4 ? (
         <section aria-labelledby="candidate-title" className="space-y-5">

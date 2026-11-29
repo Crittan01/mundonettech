@@ -1,11 +1,12 @@
 "use server";
 
-import { AccountError } from "@mundonettech/db";
+import { AccountError, CatalogEngagementError, CatalogEngagementService } from "@mundonettech/db";
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { accountService } from "@/lib/account";
+import { getDatabase } from "@/lib/db";
 import {
   actionError,
   actionSuccess,
@@ -128,6 +129,7 @@ function revalidateAccount(): void {
   revalidatePath("/mi-cuenta");
   revalidatePath("/mi-cuenta/beneficios");
   revalidatePath("/mi-cuenta/direcciones");
+  revalidatePath("/mi-cuenta/favoritos");
   revalidatePath("/mi-cuenta/pedidos");
   revalidatePath("/mi-cuenta/privacidad");
 }
@@ -289,6 +291,33 @@ export async function deleteAddressAction(
     revalidateAccount();
     return actionSuccess("Dirección eliminada de forma permanente.");
   } catch (error) {
+    return failure(error, values);
+  }
+}
+
+export async function removeWishlistItemAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const values = formSnapshot(formData, ["variantId"]);
+  try {
+    const { profile } = await requireCustomerPage();
+    const raw = closedFormObject(formData, ["variantId"]);
+    const variantId = z
+      .string()
+      .uuid()
+      .parse(raw?.variantId ?? "");
+    await new CatalogEngagementService(getDatabase()).toggleWishlistItem(
+      profile.id,
+      variantId,
+      "remove",
+    );
+    revalidateAccount();
+    return actionSuccess("Producto eliminado de tus favoritos.");
+  } catch (error) {
+    if (error instanceof CatalogEngagementError) {
+      return actionError("No pudimos actualizar tus favoritos. Inténtalo de nuevo.", values);
+    }
     return failure(error, values);
   }
 }

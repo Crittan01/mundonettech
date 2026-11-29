@@ -24,7 +24,7 @@
 - `[x]` ✅ **`M1` + Rediseño Base (`ADR-056`..`058`):** rodaje `:4010`, identidad «Titanium & Electric Sky», WOFF2 locales, Home, Auth animado y 5 vistas `/admin` con gráficas SVG + sidebar oscuro + `Cmd+K` RBAC.
 - `[x]` ✅ **`P1` (`ADR-059`, PR `#57`):** Auth Admin P0 (`<Suspense>`, `POST`, paridad Turnstile `LOCAL`), `guard:boundaries` anti-contaminación (código/docs/tests), anchos productivos + Checkout enfocado, anuncios + Mega-menú + `Cmd+K` + `/rastrear` y Cookies Ley 1581 con auditoría PG autoritativa.
 - `[x]` ✅ **`P2` (`ADR-060`, PR `#59`):** Footer 4 columnas, Newsletter (`Contact`+`Consent`+RFC 8058+`/admin/newsletter` SQL), pagos/`codEnabled` sincronizados (Footer/PDP/Checkout/Recibo), WhatsApp contextual+flotante (catálogo/PDP), `Review.featured` en Home/`ProductCard` y banners promo CMS post-cookies.
-- `[ ]` **`P3` (`feat/p3-catalog-pdp-compare`):** PLP 2 columnas + `Sheet` + facetas, PDP (lightbox + `360°`/`3D`, variantes, Favoritos, «Avísame cuando vuelva», reseñas + JSON-LD) y `/comparar`.
+- `[R]` **`P3` (`feat/p3-catalog-pdp-compare`):** PLP 2 columnas + `Sheet` + facetas, PDP (lightbox + `360°`/`3D`, variantes, Favoritos, «Avísame cuando vuelva», reseñas + JSON-LD) y `/comparar`.
 - `[ ]` **`P4` (`feat/p4-checkout-account-b2b`):** Carrito 2+1, Checkout enfocado (stepper, DANE, COD, retracto Ley 1480), Mi Cuenta (pestañas/Favoritos/reorden), `/rastrear` OTP, Ayuda/Legal `.cms-markdown` y B2B.
 - `[ ]` **`P5` (`feat/p5-admin-design-system`):** `components/admin/ui/` + `AdminMfaReauth` en 100 % de las 30+ rutas `/admin` y vistas de detalle (`/catalogo/[id]`, `/pedidos/[id]`, `/crm/[contactId]`, `/b2b/[id]`).
 - `[ ]` **`P6` (`feat/p6-live-wiring-admin-help`):** `StoreSettings` + `storefrontConfig` Zod + `updateTag`, tokens legales/CMS, edición in-place opt-in (`aal2`), `/admin/ayuda` + `?` + Novedades PG + contador RBAC.
@@ -35,6 +35,6 @@
 
 ## 3. Handoff
 
-- **Siguiente:** **Implementador `P3`** (partir de `develop` limpio, crear rama `feat/p3-catalog-pdp-compare`, implementar el 100 % de `P3` en [`PRODUCTION_CONTRACT.md`](PRODUCTION_CONTRACT.md) —PLP 2 columnas + `Sheet` + facetas, PDP lightbox/`360°`/`3D`/variantes/Favoritos/«Avísame»/reseñas+JSON-LD y `/comparar`—, pasar compuertas §4.1, marcar `[R]` y entregar al **Auditor `P3`**).
+- **Siguiente:** **Auditor `P3`** sobre rama `feat/p3-catalog-pdp-compare` (`ADR-061` + `[R]`: PLP 2 columnas/`Sheet`/facetas, PDP lightbox/`360°`/`3D`/Favoritos/«Avísame»/reseñas+JSON-LD y `/comparar`, validar compuertas, certificar `[x]` con PR squash hacia `develop` y entregar al **Implementador `P4`**).
 - **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/PRODUCTION_CONTRACT.md`, `docs/ARCHITECTURE.md` y `docs/DECISIONS.md`.
 - **Certificado `[x]` (`P2`, PR `#59`):** `696` AST, `50` mig., `133` tablas, `2.309` RLS, `1.427` pruebas, `98` E2E, OWASP, Lighthouse `97–100` (8 auditorías) y build `128/128`.

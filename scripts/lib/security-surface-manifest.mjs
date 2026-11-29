@@ -44,6 +44,15 @@ export const securitySurfaceManifest = {
     DELETE: [],
     OPTIONS: [],
   },
+  "apps/web/app/api/catalog/back-in-stock/route.ts": {
+    GET: [],
+    HEAD: [],
+    POST: ["hasValidOrigin", "consumeOperationRateLimit"],
+    PUT: [],
+    PATCH: [],
+    DELETE: [],
+    OPTIONS: [],
+  },
   "apps/web/app/api/catalog/quick-search/route.ts": {
     GET: [],
     HEAD: [],
@@ -215,6 +224,15 @@ export const securitySurfaceManifest = {
     DELETE: [],
     OPTIONS: [],
   },
+  "apps/web/app/api/wishlist/route.ts": {
+    GET: [],
+    HEAD: [],
+    POST: ["hasValidOrigin", "consumeOperationRateLimit"],
+    PUT: [],
+    PATCH: [],
+    DELETE: [],
+    OPTIONS: [],
+  },
   "apps/web/app/email/baja/[token]/route.ts": {
     GET: [],
     HEAD: [],
@@ -255,6 +273,7 @@ export const securitySurfaceManifest = {
     updateProfileAction: ["requireCustomerPage"],
     saveAddressAction: ["requireCustomerPage"],
     deleteAddressAction: ["requireCustomerPage"],
+    removeWishlistItemAction: ["requireCustomerPage"],
     anonymizeAccountAction: ["requireCustomerPage"],
   },
   "apps/web/lib/actions/admin-assisted.ts": {

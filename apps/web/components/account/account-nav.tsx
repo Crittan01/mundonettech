@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 const links = [
   ["/mi-cuenta", "Perfil"],
   ["/mi-cuenta/direcciones", "Direcciones"],
+  ["/mi-cuenta/favoritos", "Favoritos"],
   ["/mi-cuenta/pedidos", "Pedidos y posventa"],
   ["/mi-cuenta/beneficios", "Puntos y referidos"],
   ["/mi-cuenta/soporte", "PQR"],
