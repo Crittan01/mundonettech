@@ -19,24 +19,18 @@ export function CatalogBrowser({
   result,
   params,
   basePath,
-  title,
-  description,
   mediaOrigin,
   compareSlugs = [],
   error,
   fixedFilter,
-  showHeader = true,
 }: {
   result: CatalogSearchResult;
   params: Record<string, string>;
   basePath: string;
-  title: string;
-  description: string;
   mediaOrigin: string | null;
   compareSlugs?: readonly string[];
   error?: string;
   fixedFilter?: { kind: "categoria" | "marca"; value: string };
-  showHeader?: boolean;
 }) {
   const clearHref =
     compareSlugs.length > 0
@@ -54,13 +48,6 @@ export function CatalogBrowser({
 
   return (
     <div className="space-y-6">
-      {showHeader ? (
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
-          <p className="mt-3 max-w-3xl leading-7 text-muted-foreground">{description}</p>
-        </div>
-      ) : null}
-
       {compareSlugs.length > 0 ? (
         <div
           role="status"
@@ -96,18 +83,20 @@ export function CatalogBrowser({
           <CatalogMobileSheet
             basePath={basePath}
             params={params}
-            result={result}
+            total={result.total}
+            facets={result.facets}
             compareSlugs={compareSlugs}
             {...(fixedFilter ? { fixedFilter } : {})}
             clearHref={clearHref}
             activeFilterCount={activeFilterCount}
+            hasError={Boolean(error)}
           />
           <CatalogSortBar basePath={basePath} params={params} />
         </div>
       </div>
 
       {activeChips.length > 0 ? (
-        <div
+        <section
           data-testid="catalog-active-chips"
           aria-label="Filtros activos"
           className="flex flex-wrap items-center gap-2"
@@ -129,13 +118,13 @@ export function CatalogBrowser({
           >
             Limpiar filtros
           </Link>
-        </div>
+        </section>
       ) : null}
 
       <div className="grid items-start gap-8 lg:grid-cols-[288px_minmax(0,1fr)]">
         <aside
           aria-label="Filtros laterales"
-          className="hidden rounded-2xl border border-border bg-card p-5 shadow-xs lg:sticky lg:top-24 lg:block"
+          className="hidden rounded-2xl border border-border bg-card p-5 shadow-xs lg:sticky lg:top-24 lg:block lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto"
         >
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-sm font-bold tracking-wide text-foreground uppercase">Filtros</h2>
@@ -149,7 +138,7 @@ export function CatalogBrowser({
             idPrefix="catalog-"
             basePath={basePath}
             params={params}
-            result={result}
+            facets={result.facets}
             compareSlugs={compareSlugs}
             {...(fixedFilter ? { fixedFilter } : {})}
             clearHref={clearHref}

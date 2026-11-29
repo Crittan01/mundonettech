@@ -24,7 +24,7 @@
 - `[x]` ✅ **`M1` + Rediseño Base (`ADR-056`..`058`):** rodaje `:4010`, identidad «Titanium & Electric Sky», WOFF2 locales, Home, Auth animado y 5 vistas `/admin` con gráficas SVG + sidebar oscuro + `Cmd+K` RBAC.
 - `[x]` ✅ **`P1` (`ADR-059`, PR `#57`):** Auth Admin P0 (`<Suspense>`, `POST`, paridad Turnstile `LOCAL`), `guard:boundaries` anti-contaminación (código/docs/tests), anchos productivos + Checkout enfocado, anuncios + Mega-menú + `Cmd+K` + `/rastrear` y Cookies Ley 1581 con auditoría PG autoritativa.
 - `[x]` ✅ **`P2` (`ADR-060`, PR `#59`):** Footer 4 columnas, Newsletter (`Contact`+`Consent`+RFC 8058+`/admin/newsletter` SQL), pagos/`codEnabled` sincronizados (Footer/PDP/Checkout/Recibo), WhatsApp contextual+flotante (catálogo/PDP), `Review.featured` en Home/`ProductCard` y banners promo CMS post-cookies.
-- `[R]` **`P3` (`feat/p3-catalog-pdp-compare`):** PLP 2 columnas + `Sheet` + facetas, PDP (lightbox + `360°`/`3D`, variantes, Favoritos, «Avísame cuando vuelva», reseñas + JSON-LD) y `/comparar`.
+- `[x]` ✅ **`P3` (`ADR-061`, PR `#60`):** PLP 2 col./`Sheet` diferido/facetas, PDP lightbox teclado+zoom/`360°`/`3D`, Favoritos (`WishlistItem` sync SPA), «Avísame» Ley 1581 (borrado cuenta+CRM), reseñas histograma+JSON-LD y `/comparar` sticky.
 - `[ ]` **`P4` (`feat/p4-checkout-account-b2b`):** Carrito 2+1, Checkout enfocado (stepper, DANE, COD, retracto Ley 1480), Mi Cuenta (pestañas/Favoritos/reorden), `/rastrear` OTP, Ayuda/Legal `.cms-markdown` y B2B.
 - `[ ]` **`P5` (`feat/p5-admin-design-system`):** `components/admin/ui/` + `AdminMfaReauth` en 100 % de las 30+ rutas `/admin` y vistas de detalle (`/catalogo/[id]`, `/pedidos/[id]`, `/crm/[contactId]`, `/b2b/[id]`).
 - `[ ]` **`P6` (`feat/p6-live-wiring-admin-help`):** `StoreSettings` + `storefrontConfig` Zod + `updateTag`, tokens legales/CMS, edición in-place opt-in (`aal2`), `/admin/ayuda` + `?` + Novedades PG + contador RBAC.
@@ -35,6 +35,6 @@
 
 ## 3. Handoff
 
-- **Siguiente:** **Auditor `P3`** sobre rama `feat/p3-catalog-pdp-compare` (`ADR-061` + `[R]`: PLP 2 columnas/`Sheet`/facetas, PDP lightbox/`360°`/`3D`/Favoritos/«Avísame»/reseñas+JSON-LD y `/comparar`, validar compuertas, certificar `[x]` con PR squash hacia `develop` y entregar al **Implementador `P4`**).
+- **Siguiente:** **Implementador `P4`** partiendo de `develop` limpio en nueva rama `feat/p4-checkout-account-b2b` (Carrito 2+1 + venta cruzada, Checkout enfocado stepper 3 pasos/DANE/COD/retracto Ley 1480/recibo, Mi Cuenta con pestañas/Favoritos/reorden, `/rastrear` OTP, Ayuda/Legal `.cms-markdown` y B2B, marcar `[R]` sin abrir PR).
 - **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/PRODUCTION_CONTRACT.md`, `docs/ARCHITECTURE.md` y `docs/DECISIONS.md`.
-- **Certificado `[x]` (`P2`, PR `#59`):** `696` AST, `50` mig., `133` tablas, `2.309` RLS, `1.427` pruebas, `98` E2E, OWASP, Lighthouse `97–100` (8 auditorías) y build `128/128`.
+- **Certificado `[x]` (`P3`, PR `#60`):** `718` AST, `50` mig., `133` tablas, `2.309` RLS, `1.443` pruebas, `101` E2E, OWASP, Lighthouse `95–100` (8 auditorías) y build `131/131`.

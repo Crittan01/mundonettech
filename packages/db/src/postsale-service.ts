@@ -1056,6 +1056,7 @@ export class PostSaleService {
         })
       : null;
     if (options.cursor && !cursor) throw new PostSaleError("NOT_FOUND", "Review cursor not found.");
+    const hasGroupBy = typeof this.db.review.groupBy === "function";
     const [items, aggregate, groupedRatings] = await Promise.all([
       this.db.review.findMany({
         where: {
@@ -1080,12 +1081,14 @@ export class PostSaleService {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: limit + 1,
       }),
-      this.db.review.aggregate({
-        where: publishedDeliveredWhere,
-        _count: { _all: true },
-        _avg: { rating: true },
-      }),
-      typeof this.db.review.groupBy === "function"
+      hasGroupBy
+        ? Promise.resolve(null)
+        : this.db.review.aggregate({
+            where: publishedDeliveredWhere,
+            _count: { _all: true },
+            _avg: { rating: true },
+          }),
+      hasGroupBy
         ? this.db.review.groupBy({
             by: ["rating"],
             where: publishedDeliveredWhere,
@@ -1093,8 +1096,23 @@ export class PostSaleService {
           })
         : Promise.resolve([] as Array<{ rating: number; _count: { _all: number } }>),
     ]);
-    const totalCount = aggregate._count._all;
     const countByRating = new Map(groupedRatings.map((entry) => [entry.rating, entry._count._all]));
+    let totalCount: number;
+    let averageRating: number | null;
+    if (hasGroupBy) {
+      totalCount = groupedRatings.reduce((sum, entry) => sum + entry._count._all, 0);
+      const weightedSum = groupedRatings.reduce(
+        (sum, entry) => sum + entry.rating * entry._count._all,
+        0,
+      );
+      averageRating = totalCount === 0 ? null : Math.round((weightedSum / totalCount) * 100) / 100;
+    } else {
+      totalCount = aggregate?._count._all ?? 0;
+      averageRating =
+        aggregate?._avg.rating === null || aggregate?._avg.rating === undefined
+          ? null
+          : Math.round(aggregate._avg.rating * 100) / 100;
+    }
     const distribution = ([5, 4, 3, 2, 1] as const).map((rating) => {
       const ratingCount = countByRating.get(rating) ?? 0;
       return {
@@ -1107,8 +1125,7 @@ export class PostSaleService {
       items: items.slice(0, limit),
       nextCursor: items.length > limit ? items[limit - 1]!.id : null,
       count: totalCount,
-      averageRating:
-        aggregate._avg.rating === null ? null : Math.round(aggregate._avg.rating * 100) / 100,
+      averageRating,
       distribution,
     };
   }
@@ -1136,6 +1153,7 @@ export class PostSaleService {
         },
       },
       orderBy: [{ order: { createdAt: "desc" } }, { id: "asc" }],
+      take: 50,
       select: {
         id: true,
         titleSnapshot: true,

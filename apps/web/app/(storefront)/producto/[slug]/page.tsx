@@ -4,6 +4,7 @@ import { PostSaleError } from "@mundonettech/db";
 import { Star } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { z } from "zod";
 
@@ -104,6 +105,7 @@ async function ProductReviewsSlot({
       throw error;
     }
   }
+  await connection();
   const customer = await getOptionalAuthenticatedCustomer();
   const eligibility = customer
     ? await postSaleService()
@@ -163,7 +165,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           <li>
             <Link
               href="/productos"
-              className="rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-sm outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               Catálogo
             </Link>
@@ -173,7 +175,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
               <span aria-hidden="true">/</span>
               <Link
                 href={`/categoria/${crumb.slug}`}
-                className="rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded-sm outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {crumb.name}
               </Link>
@@ -199,7 +201,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
             <div>
               <Link
                 href={`/marca/${product.brand.slug}`}
-                className="rounded-sm text-sm font-semibold text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded-sm text-sm font-semibold text-primary outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {product.brand.name}
               </Link>
@@ -259,7 +261,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           role="region"
           aria-label="Tabla de variantes y disponibilidad"
           tabIndex={0}
-          className="mt-4 overflow-x-auto rounded-xl border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          className="mt-4 overflow-x-auto rounded-xl border border-border outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
           <table className="w-full min-w-[720px] text-left text-sm">
             <caption className="sr-only">

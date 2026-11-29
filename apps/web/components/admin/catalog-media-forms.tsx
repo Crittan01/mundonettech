@@ -256,12 +256,14 @@ export function CatalogMediaEditForm({
   maxPosition: number;
 }) {
   const [state, action, pending] = useActionState(updateCatalogMediaAction, initialActionState);
+  const hydrated = useHydrated();
   const values = state.status === "error" ? state.values : undefined;
   const currentAlt = values?.altText ?? altText;
   const currentPosition = values?.position ?? String(position);
   return (
     <div className="space-y-3">
       <form
+        method="post"
         onSubmit={(event) => {
           event.preventDefault();
           if (pending) return;
@@ -301,7 +303,7 @@ export function CatalogMediaEditForm({
             />
           </div>
         </div>
-        <Button type="submit" variant="outline" size="sm" disabled={pending}>
+        <Button type="submit" variant="outline" size="sm" disabled={!hydrated || pending}>
           {pending ? "Guardando…" : "Guardar texto y orden"}
           <span className="sr-only"> ({altText})</span>
         </Button>
@@ -322,8 +324,10 @@ function ArchiveCatalogMediaForm({
   altText: string;
 }) {
   const [state, action, pending] = useActionState(archiveCatalogMediaAction, initialActionState);
+  const hydrated = useHydrated();
   return (
     <form
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
         if (pending) return;
@@ -335,7 +339,7 @@ function ArchiveCatalogMediaForm({
     >
       <input type="hidden" name="productId" value={productId} />
       <input type="hidden" name="mediaId" value={mediaId} />
-      <Button type="submit" variant="outline" size="sm" disabled={pending}>
+      <Button type="submit" variant="outline" size="sm" disabled={!hydrated || pending}>
         {pending ? "Archivando…" : "Archivar medio"}
         <span className="sr-only"> ({altText})</span>
       </Button>

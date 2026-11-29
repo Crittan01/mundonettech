@@ -227,7 +227,7 @@ export const securitySurfaceManifest = {
   "apps/web/app/api/wishlist/route.ts": {
     GET: [],
     HEAD: [],
-    POST: ["hasValidOrigin", "consumeOperationRateLimit"],
+    POST: ["hasValidOrigin", "consumeOperationRateLimit", "getOptionalAuthenticatedCustomer"],
     PUT: [],
     PATCH: [],
     DELETE: [],

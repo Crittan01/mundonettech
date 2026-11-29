@@ -6,6 +6,7 @@ import {
   AccountService,
   CatalogEngagementError,
   CatalogEngagementService,
+  CrmRetentionService,
   PostSaleError,
   PostSaleService,
   createDatabaseClient,
@@ -17,6 +18,7 @@ let db;
 let engagement;
 let postSale;
 let accounts;
+let crmRetention;
 let customer;
 let admin;
 
@@ -252,6 +254,7 @@ before(async () => {
   engagement = new CatalogEngagementService(db);
   postSale = new PostSaleService(db);
   accounts = new AccountService(db, { privacyPolicyVersion: "1.0.0" });
+  crmRetention = new CrmRetentionService(db);
 
   customer = await db.customer.create({
     data: {
@@ -325,9 +328,44 @@ describe("P3 DB services — Wishlist, BackInStock, Review Histogram & Eligibili
     );
     assert.equal(toggledOff.saved, false);
     assert.equal(toggledOff.totalCount, 0);
+
+    // Concurrent add calls must serialize cleanly without P2002 / 25P02
+    const concurrentAdds = await Promise.all([
+      engagement.toggleWishlistItem(customer.id, inStockVariant.id, "add"),
+      engagement.toggleWishlistItem(customer.id, inStockVariant.id, "add"),
+      engagement.toggleWishlistItem(customer.id, inStockVariant.id, "add"),
+    ]);
+    assert.ok(concurrentAdds.every((entry) => entry.saved === true && entry.totalCount === 1));
+
+    // Removing a previously saved item still works even after the variant becomes INACTIVE
+    await db.productVariant.update({
+      where: { id: inStockVariant.id },
+      data: { status: "INACTIVE" },
+    });
+    const removedInactive = await engagement.toggleWishlistItem(
+      customer.id,
+      inStockVariant.id,
+      "remove",
+    );
+    assert.equal(removedInactive.saved, false);
+    assert.equal(removedInactive.totalCount, 0);
+
+    // Invalid mode and inactive customer on read methods
+    await assert.rejects(
+      () => engagement.toggleWishlistItem(customer.id, inStockVariant.id, "bogus"),
+      (err) => err instanceof CatalogEngagementError && err.code === "VALIDATION",
+    );
+    await assert.rejects(
+      () => engagement.listWishlistVariantIds(randomUUID()),
+      (err) => err instanceof CatalogEngagementError && err.code === "FORBIDDEN",
+    );
+    await assert.rejects(
+      () => engagement.listWishlistItems(randomUUID()),
+      (err) => err instanceof CatalogEngagementError && err.code === "FORBIDDEN",
+    );
   });
 
-  it("handles BackInStockSubscription lifecycle: rejects in-stock, deduplicates active, allows re-subscription after NOTIFIED", async () => {
+  it("handles BackInStockSubscription lifecycle: rejects in-stock, isolates cross-customer emails, handles concurrency, and re-subscribes after NOTIFIED/CANCELLED", async () => {
     const suffix = randomUUID().slice(0, 6);
     const { inStockVariant, outOfStockVariant, inactiveVariant } =
       await seedCatalogAndOrder(suffix);
@@ -360,6 +398,28 @@ describe("P3 DB services — Wishlist, BackInStock, Review Histogram & Eligibili
     await assert.rejects(
       () =>
         engagement.subscribeBackInStock({
+          variantId: outOfStockVariant.id,
+          email: "not-an-email",
+          consentAccepted: true,
+          ipHash: ipHash(),
+        }),
+      (err) => err instanceof CatalogEngagementError && err.code === "VALIDATION",
+    );
+
+    await assert.rejects(
+      () =>
+        engagement.subscribeBackInStock({
+          variantId: outOfStockVariant.id,
+          email,
+          consentAccepted: true,
+          ipHash: new Uint8Array(16),
+        }),
+      (err) => err instanceof CatalogEngagementError && err.code === "VALIDATION",
+    );
+
+    await assert.rejects(
+      () =>
+        engagement.subscribeBackInStock({
           variantId: inactiveVariant.id,
           email,
           consentAccepted: true,
@@ -368,24 +428,42 @@ describe("P3 DB services — Wishlist, BackInStock, Review Histogram & Eligibili
       (err) => err instanceof CatalogEngagementError && err.code === "NOT_FOUND",
     );
 
-    const first = await engagement.subscribeBackInStock({
+    // Cross-customer isolation: authenticated customer submitting ANOTHER email must NOT bind customerId
+    const otherEmail = `Other-${suffix}@Example.Test`;
+    const crossCustomerSub = await engagement.subscribeBackInStock({
       variantId: outOfStockVariant.id,
-      email,
+      email: otherEmail,
       consentAccepted: true,
       customerId: customer.id,
       ipHash: ipHash(),
-      userAgentHash: ipHash(),
     });
-    assert.equal(first.status, "SUBSCRIBED");
+    const storedCross = await db.backInStockSubscription.findUnique({
+      where: { id: crossCustomerSub.id },
+    });
+    assert.equal(storedCross?.customerId, null);
+    assert.equal(storedCross?.email, otherEmail.toLowerCase());
+    assert.equal(storedCross?.consentProofHash.byteLength, 32);
 
-    const duplicate = await engagement.subscribeBackInStock({
-      variantId: outOfStockVariant.id,
-      email: email.toLowerCase(),
-      consentAccepted: true,
-      ipHash: ipHash(),
-    });
-    assert.equal(duplicate.status, "ALREADY_SUBSCRIBED");
-    assert.equal(duplicate.id, first.id);
+    // Concurrent subscriptions for the exact same (variantId, email) must create 1 row without 25P02
+    const concurrent = await Promise.all([
+      engagement.subscribeBackInStock({
+        variantId: outOfStockVariant.id,
+        email,
+        consentAccepted: true,
+        ipHash: ipHash(),
+        userAgentHash: ipHash(),
+      }),
+      engagement.subscribeBackInStock({
+        variantId: outOfStockVariant.id,
+        email: email.toLowerCase(),
+        consentAccepted: true,
+        ipHash: ipHash(),
+      }),
+    ]);
+    const statuses = concurrent.map((entry) => entry.status).sort();
+    assert.deepEqual(statuses, ["ALREADY_SUBSCRIBED", "SUBSCRIBED"]);
+    const first = concurrent.find((entry) => entry.status === "SUBSCRIBED");
+    assert.ok(first);
 
     // Transition to NOTIFIED and verify re-subscription creates a fresh ACTIVE record (ADR-023)
     await db.backInStockSubscription.update({
@@ -393,26 +471,61 @@ describe("P3 DB services — Wishlist, BackInStock, Review Histogram & Eligibili
       data: { status: "NOTIFIED", notificationCount: 1, lastNotifiedAt: new Date() },
     });
 
-    const resubscribed = await engagement.subscribeBackInStock({
+    const resubAfterNotified = await engagement.subscribeBackInStock({
       variantId: outOfStockVariant.id,
       email,
       consentAccepted: true,
       ipHash: ipHash(),
     });
-    assert.equal(resubscribed.status, "SUBSCRIBED");
-    assert.notEqual(resubscribed.id, first.id);
+    assert.equal(resubAfterNotified.status, "SUBSCRIBED");
+    assert.notEqual(resubAfterNotified.id, first.id);
+
+    // Transition to CANCELLED and verify re-subscription also creates a fresh ACTIVE record
+    await db.backInStockSubscription.update({
+      where: { id: resubAfterNotified.id },
+      data: { status: "CANCELLED", cancelledAt: new Date() },
+    });
+    const resubAfterCancelled = await engagement.subscribeBackInStock({
+      variantId: outOfStockVariant.id,
+      email,
+      consentAccepted: true,
+      ipHash: ipHash(),
+    });
+    assert.equal(resubAfterCancelled.status, "SUBSCRIBED");
+    assert.notEqual(resubAfterCancelled.id, resubAfterNotified.id);
   });
 
-  it("computes 5-to-1 review histogram and product-level review eligibility, and cleans up on anonymization", async () => {
+  it("computes multi-rating histogram, pagination, eligibility enforcement, and full Ley 1581 erasure across account & CRM", async () => {
     const suffix = randomUUID().slice(0, 6);
     const { product, itemOne, itemTwo, inStockVariant, outOfStockVariant } =
       await seedCatalogAndOrder(suffix);
+
+    // Empty 0-review state
+    const emptyReviews = await postSale.publicReviews(product.slug);
+    assert.equal(emptyReviews.count, 0);
+    assert.equal(emptyReviews.averageRating, null);
+    assert.ok(emptyReviews.distribution.every((row) => row.count === 0 && row.percentage === 0));
+
+    // Customer with NO delivered purchase gets empty eligibility
+    const outsider = await db.customer.create({
+      data: {
+        authUserId: randomUUID(),
+        email: `outsider-p3-${suffix}@example.test`,
+        status: "ACTIVE",
+      },
+    });
+    const outsiderEligibility = await postSale.eligibleReviewItemsForProduct(
+      outsider.id,
+      product.id,
+    );
+    assert.equal(outsiderEligibility.eligibleItems.length, 0);
+    assert.equal(outsiderEligibility.alreadyReviewedCount, 0);
 
     const beforeReview = await postSale.eligibleReviewItemsForProduct(customer.id, product.id);
     assert.equal(beforeReview.eligibleItems.length, 2);
     assert.equal(beforeReview.alreadyReviewedCount, 0);
 
-    const created = await postSale.createReview(
+    const createdOne = await postSale.createReview(
       { kind: "CUSTOMER", customerId: customer.id },
       {
         orderId: itemOne.orderId,
@@ -421,13 +534,29 @@ describe("P3 DB services — Wishlist, BackInStock, Review Histogram & Eligibili
         title: "Excelente desempeño",
         body: "Superó mis expectativas en calidad de sonido y batería real.",
         authorDisplayName: "Camila R.",
-        idempotencyKey: `rev-p3-${suffix}`,
+        idempotencyKey: `rev-p3-1-${suffix}`,
+      },
+    );
+    // PENDING review must be excluded from publicReviews
+    const whilePending = await postSale.publicReviews(product.slug);
+    assert.equal(whilePending.count, 0);
+
+    const createdTwo = await postSale.createReview(
+      { kind: "CUSTOMER", customerId: customer.id },
+      {
+        orderId: itemTwo.orderId,
+        orderItemId: itemTwo.id,
+        rating: 4,
+        title: "Muy buena autonomía",
+        body: "Entrega puntual, empaque sellado y buena comodidad para uso diario.",
+        authorDisplayName: "Camila R.",
+        idempotencyKey: `rev-p3-2-${suffix}`,
       },
     );
 
-    // Publish the review directly in DB fixture to inspect distribution
-    await db.review.update({
-      where: { id: created.id },
+    // Publish both reviews to verify multi-rating distribution & cursor pagination
+    await db.review.updateMany({
+      where: { id: { in: [createdOne.id, createdTwo.id] } },
       data: {
         status: "PUBLISHED",
         moderatedAt: new Date(),
@@ -435,28 +564,50 @@ describe("P3 DB services — Wishlist, BackInStock, Review Histogram & Eligibili
       },
     });
 
-    const publicData = await postSale.publicReviews(product.slug);
-    assert.equal(publicData.count, 1);
-    assert.equal(publicData.averageRating, 5);
-    assert.deepEqual(publicData.distribution, [
-      { rating: 5, count: 1, percentage: 100 },
-      { rating: 4, count: 0, percentage: 0 },
+    const page1 = await postSale.publicReviews(product.slug, { limit: 1 });
+    assert.equal(page1.count, 2);
+    assert.equal(page1.averageRating, 4.5);
+    assert.equal(page1.items.length, 1);
+    assert.ok(page1.nextCursor);
+    assert.deepEqual(page1.distribution, [
+      { rating: 5, count: 1, percentage: 50 },
+      { rating: 4, count: 1, percentage: 50 },
       { rating: 3, count: 0, percentage: 0 },
       { rating: 2, count: 0, percentage: 0 },
       { rating: 1, count: 0, percentage: 0 },
     ]);
 
-    const afterOneReview = await postSale.eligibleReviewItemsForProduct(customer.id, product.id);
-    assert.equal(afterOneReview.eligibleItems.length, 1);
-    assert.equal(afterOneReview.eligibleItems[0].orderItemId, itemTwo.id);
-    assert.equal(afterOneReview.alreadyReviewedCount, 1);
+    const page2 = await postSale.publicReviews(product.slug, {
+      limit: 1,
+      cursor: page1.nextCursor,
+    });
+    assert.equal(page2.items.length, 1);
+    assert.equal(page2.nextCursor, null);
+    assert.notEqual(page2.items[0].id, page1.items[0].id);
+
+    await assert.rejects(
+      () => postSale.publicReviews(product.slug, { limit: 0 }),
+      (err) => err instanceof PostSaleError && err.code === "VALIDATION",
+    );
+    await assert.rejects(
+      () => postSale.publicReviews(product.slug, { cursor: randomUUID() }),
+      (err) => err instanceof PostSaleError && err.code === "NOT_FOUND",
+    );
+
+    const afterBothReviews = await postSale.eligibleReviewItemsForProduct(customer.id, product.id);
+    assert.equal(afterBothReviews.eligibleItems.length, 0);
+    assert.equal(afterBothReviews.alreadyReviewedCount, 2);
 
     await assert.rejects(
       () => postSale.eligibleReviewItemsForProduct(randomUUID(), product.id),
       (err) => err instanceof PostSaleError && err.code === "FORBIDDEN",
     );
+    await assert.rejects(
+      () => postSale.eligibleReviewItemsForProduct("not-a-uuid", product.id),
+      (err) => err instanceof PostSaleError && err.code === "VALIDATION",
+    );
 
-    // Test anonymization cleanup on WishlistItem + BackInStockSubscription using a separate erasable customer
+    // Account anonymization: deletes WishlistItem and cancels + redacts customer & guest BackInStockSubscription rows
     const erasable = await db.customer.create({
       data: {
         authUserId: randomUUID(),
@@ -465,7 +616,7 @@ describe("P3 DB services — Wishlist, BackInStock, Review Histogram & Eligibili
       },
     });
     await engagement.toggleWishlistItem(erasable.id, inStockVariant.id, "add");
-    await engagement.subscribeBackInStock({
+    const linkedSub = await engagement.subscribeBackInStock({
       variantId: outOfStockVariant.id,
       email: erasable.email,
       consentAccepted: true,
@@ -476,11 +627,51 @@ describe("P3 DB services — Wishlist, BackInStock, Review Histogram & Eligibili
       ipHash: ipHash(),
       userAgentHash: null,
     });
-    const remainingWishlist = await db.wishlistItem.count({ where: { customerId: erasable.id } });
-    const activeSubs = await db.backInStockSubscription.count({
-      where: { variantId: outOfStockVariant.id, email: erasable.email, status: "ACTIVE" },
+    assert.equal(await db.wishlistItem.count({ where: { customerId: erasable.id } }), 0);
+    const anonymizedSub = await db.backInStockSubscription.findUnique({
+      where: { id: linkedSub.id },
     });
-    assert.equal(remainingWishlist, 0);
-    assert.equal(activeSubs, 0);
+    assert.equal(anonymizedSub?.status, "CANCELLED");
+    assert.ok(anonymizedSub?.cancelledAt instanceof Date);
+    assert.equal(anonymizedSub?.customerId, null);
+    assert.ok(anonymizedSub?.email.startsWith("anon-"));
+
+    // CRM suppression on unlinked guest Contact must also cancel & redact BackInStockSubscription PII
+    const guestEmail = `guest-crm-p3-${suffix}@example.test`;
+    const guestContact = await db.contact.create({
+      data: {
+        email: guestEmail,
+        givenName: "Invitado",
+        source: "back-in-stock",
+        status: "ACTIVE",
+        retentionReviewAt: new Date(Date.now() + 86_400_000),
+      },
+    });
+    const guestSub = await engagement.subscribeBackInStock({
+      variantId: outOfStockVariant.id,
+      email: guestEmail,
+      consentAccepted: true,
+      ipHash: ipHash(),
+    });
+    await crmRetention.suppress(
+      {
+        contactId: guestContact.id,
+        expectedVersion: guestContact.version,
+        reason: "DATA_SUBJECT_REQUEST",
+        privacyPolicyVersion: "1.1.0",
+      },
+      {
+        actorAdminUserId: admin.id,
+        ipHash: ipHash(),
+        userAgentHash: null,
+      },
+    );
+    const suppressedGuestSub = await db.backInStockSubscription.findUnique({
+      where: { id: guestSub.id },
+    });
+    assert.equal(suppressedGuestSub?.status, "CANCELLED");
+    assert.ok(suppressedGuestSub?.cancelledAt instanceof Date);
+    assert.equal(suppressedGuestSub?.customerId, null);
+    assert.ok(suppressedGuestSub?.email.startsWith("anon-contact-"));
   });
 });

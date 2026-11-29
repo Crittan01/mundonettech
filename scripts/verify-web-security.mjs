@@ -514,6 +514,7 @@ export async function verifyWebSecurity(
     ["/admin/usuarios?next=%2F%2Fevil.example", "/admin/login"],
     ["/admin/usuarios.svg", "/admin/login"],
     ["/mi-cuenta", "/ingresar"],
+    ["/mi-cuenta/favoritos", "/ingresar"],
     ["/mi-cuenta/beneficios", "/ingresar"],
     ["/mi-cuenta.png", "/ingresar"],
   ]) {
@@ -1126,6 +1127,7 @@ export async function verifyWebSecurity(
     "/api/metrics/funnel",
     "/api/consent/cookies",
     "/api/newsletter/subscribe",
+    "/api/catalog/back-in-stock",
   ]) {
     for (const method of ["HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
       await requestMethodNotAllowed(origin, postOnlyPath, method, "POST");
@@ -1300,6 +1302,155 @@ export async function verifyWebSecurity(
     "POST /api/newsletter/subscribe must require explicit Ley 1581 consent (400).",
   );
   verifyNoStoreNoIndexNosniff(newsletterNoConsent, "POST /api/newsletter/subscribe no-consent");
+
+  // P3 — Wishlist & Back-in-Stock OWASP surface checks
+  for (const method of ["HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+    await requestMethodNotAllowed(origin, "/api/wishlist", method, "GET, POST");
+  }
+  const wishlistAnonymousGet = await request(origin, "/api/wishlist");
+  requireCondition(
+    wishlistAnonymousGet.status === 200,
+    "GET /api/wishlist anonymous must return 200.",
+  );
+  verifyNoStoreNoIndexNosniff(wishlistAnonymousGet, "GET /api/wishlist");
+  const wishlistAnonymousPayload = await wishlistAnonymousGet.json();
+  requireCondition(
+    wishlistAnonymousPayload?.authenticated === false &&
+      Array.isArray(wishlistAnonymousPayload?.variantIds) &&
+      wishlistAnonymousPayload.variantIds.length === 0,
+    "GET /api/wishlist anonymous must return empty unauthenticated list.",
+  );
+
+  const sampleVariantId = "00000000-0000-4000-8000-000000000001";
+  const wishlistCrossOrigin = await request(origin, "/api/wishlist", {
+    method: "POST",
+    headers: { Origin: "https://evil.example", "Content-Type": "application/json" },
+    body: JSON.stringify({ variantId: sampleVariantId }),
+  });
+  requireCondition(
+    wishlistCrossOrigin.status === 403,
+    "POST /api/wishlist must reject cross-origin requests with 403.",
+  );
+  verifyNoStoreNoIndexNosniff(wishlistCrossOrigin, "POST /api/wishlist cross-origin");
+
+  const wishlistWrongType = await request(origin, "/api/wishlist", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "text/plain" },
+    body: "{}",
+  });
+  requireCondition(
+    wishlistWrongType.status === 415,
+    "POST /api/wishlist must require application/json (415).",
+  );
+  verifyNoStoreNoIndexNosniff(wishlistWrongType, "POST /api/wishlist wrong-type");
+
+  const wishlistOversized = await request(origin, "/api/wishlist", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ variantId: sampleVariantId, pad: "x".repeat(5_000) }),
+  });
+  requireCondition(
+    wishlistOversized.status === 413,
+    "POST /api/wishlist must reject payloads > 4 KiB with 413.",
+  );
+  verifyNoStoreNoIndexNosniff(wishlistOversized, "POST /api/wishlist oversized");
+
+  const wishlistBadBody = await request(origin, "/api/wishlist", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ variantId: "not-a-uuid" }),
+  });
+  requireCondition(
+    wishlistBadBody.status === 400,
+    "POST /api/wishlist must reject invalid payloads with 400.",
+  );
+  verifyNoStoreNoIndexNosniff(wishlistBadBody, "POST /api/wishlist bad-body");
+
+  const wishlistUnauth = await request(origin, "/api/wishlist", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ variantId: sampleVariantId }),
+  });
+  requireCondition(
+    wishlistUnauth.status === 401,
+    "POST /api/wishlist unauthenticated must return 401.",
+  );
+  verifyNoStoreNoIndexNosniff(wishlistUnauth, "POST /api/wishlist unauthenticated");
+
+  await requestMethodNotAllowed(origin, "/api/catalog/back-in-stock", "GET", "POST");
+
+  const bisCrossOrigin = await request(origin, "/api/catalog/back-in-stock", {
+    method: "POST",
+    headers: { Origin: "https://evil.example", "Content-Type": "application/json" },
+    body: JSON.stringify({
+      variantId: sampleVariantId,
+      email: "owasp@example.test",
+      consentAccepted: true,
+    }),
+  });
+  requireCondition(
+    bisCrossOrigin.status === 403,
+    "POST /api/catalog/back-in-stock must reject cross-origin requests with 403.",
+  );
+  verifyNoStoreNoIndexNosniff(bisCrossOrigin, "POST /api/catalog/back-in-stock cross-origin");
+
+  const bisWrongType = await request(origin, "/api/catalog/back-in-stock", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "text/plain" },
+    body: "{}",
+  });
+  requireCondition(
+    bisWrongType.status === 415,
+    "POST /api/catalog/back-in-stock must require application/json (415).",
+  );
+  verifyNoStoreNoIndexNosniff(bisWrongType, "POST /api/catalog/back-in-stock wrong-type");
+
+  const bisOversized = await request(origin, "/api/catalog/back-in-stock", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      variantId: sampleVariantId,
+      email: "owasp@example.test",
+      consentAccepted: true,
+      pad: "x".repeat(5_000),
+    }),
+  });
+  requireCondition(
+    bisOversized.status === 413,
+    "POST /api/catalog/back-in-stock must reject payloads > 4 KiB with 413.",
+  );
+  verifyNoStoreNoIndexNosniff(bisOversized, "POST /api/catalog/back-in-stock oversized");
+
+  const bisExtraField = await request(origin, "/api/catalog/back-in-stock", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      variantId: sampleVariantId,
+      email: "owasp@example.test",
+      consentAccepted: true,
+      unexpected: "blocked",
+    }),
+  });
+  requireCondition(
+    bisExtraField.status === 400,
+    "POST /api/catalog/back-in-stock must reject unknown fields (.strict) with 400.",
+  );
+  verifyNoStoreNoIndexNosniff(bisExtraField, "POST /api/catalog/back-in-stock extra-field");
+
+  const bisNoConsent = await request(origin, "/api/catalog/back-in-stock", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      variantId: sampleVariantId,
+      email: "owasp@example.test",
+      consentAccepted: false,
+    }),
+  });
+  requireCondition(
+    bisNoConsent.status === 400,
+    "POST /api/catalog/back-in-stock must require Ley 1581 consent (400).",
+  );
+  verifyNoStoreNoIndexNosniff(bisNoConsent, "POST /api/catalog/back-in-stock no-consent");
 
   const newsletterInvalidTokenPath =
     "/email/baja/nl.00000000-0000-4000-8000-000000000000.invalidtokenvalue00000000000000000000000000";

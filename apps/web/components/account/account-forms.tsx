@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 
 import { FieldErrors, FormMessage } from "@/components/auth/form-message";
+import { resetWishlistStore } from "@/components/catalog/wishlist-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -449,6 +450,7 @@ export function AnonymizeAccountForm() {
   return (
     <form
       action={action}
+      onSubmit={() => resetWishlistStore()}
       aria-busy={pending}
       className="space-y-4 rounded-xl border border-destructive bg-card p-6"
     >

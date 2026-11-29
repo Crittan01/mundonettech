@@ -5,7 +5,7 @@ import type { CatalogComparison, CatalogProductDetail } from "@mundonettech/db";
 import { Cpu, ShoppingBag, Sparkles, X } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useActionState, useEffect, useState, useSyncExternalStore } from "react";
+import { useActionState, useEffect, useState } from "react";
 
 import { resolvePrimaryCatalogImage } from "@/components/catalog/media-url";
 import { Button } from "@/components/ui/button";
@@ -13,21 +13,12 @@ import { initialActionState } from "@/lib/action-state";
 import { addCartVariantAction } from "@/lib/actions/cart";
 import { authenticityLabels } from "@/lib/catalog-presenters";
 import { buildCompareHighlights } from "@/lib/catalog-ui-helpers";
+import { useHydrated } from "@/lib/use-hydrated";
 
 const retractLabels = {
   STANDARD: "Estándar (Ley 1480)",
   LEGAL_EXCEPTION_REVIEW: "Revisión de excepción legal",
 } as const;
-
-const hydrationSubscribe = () => () => {};
-
-function useHydrated(): boolean {
-  return useSyncExternalStore(
-    hydrationSubscribe,
-    () => true,
-    () => false,
-  );
-}
 
 function CompareAddToCartButton({
   variantId,
@@ -68,6 +59,11 @@ function CompareAddToCartButton({
           <span className="sr-only">{productName}</span>
         </span>
       </Button>
+      {state.status === "success" ? (
+        <p role="status" className="sr-only">
+          {productName} añadido al carrito.
+        </p>
+      ) : null}
       {state.status === "error" ? (
         <p role="alert" className="text-[11px] text-destructive">
           {state.message}
@@ -200,16 +196,16 @@ export function CompareMatrix({
 
       <section
         tabIndex={0}
-        aria-label="Tabla comparativa de productos"
+        aria-labelledby="comparison-table-title"
         className="max-h-[78vh] overflow-auto rounded-2xl border border-border bg-card shadow-xs outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
-        <table className="w-full min-w-[760px] border-collapse text-left text-sm">
+        <table className="w-full min-w-[760px] border-separate border-spacing-0 text-left text-sm">
           <caption className="sr-only">Comparación de {products.length} productos</caption>
           <thead>
-            <tr className="border-b border-border bg-secondary">
+            <tr className="bg-secondary">
               <th
                 scope="col"
-                className="sticky top-0 left-0 z-30 w-32 border-r border-border bg-secondary p-3 align-bottom text-xs font-bold tracking-wide text-muted-foreground uppercase sm:w-52 sm:p-4"
+                className="sticky top-0 left-0 z-30 w-32 border-r border-b border-border bg-secondary p-3 align-bottom text-xs font-bold tracking-wide text-muted-foreground uppercase sm:w-52 sm:p-4"
               >
                 Característica
               </th>
@@ -218,12 +214,16 @@ export function CompareMatrix({
                 const isBestPrice = highlights.bestPriceProductIds.includes(product.id);
                 const isBestAvail = highlights.bestAvailabilityProductIds.includes(product.id);
                 const isLongestWarranty = highlights.longestWarrantyProductIds.includes(product.id);
+                const defaultVariant =
+                  product.variants.find((variant) => variant.id === product.defaultVariantId) ??
+                  product.variants[0];
+                const defaultVariantAvailable = defaultVariant?.available ?? 0;
 
                 return (
                   <th
                     key={product.id}
                     scope="col"
-                    className="sticky top-0 z-20 min-w-52 border-l border-border bg-secondary/95 p-4 align-top backdrop-blur-sm"
+                    className="sticky top-0 z-20 min-w-52 border-b border-l border-border bg-secondary/95 p-4 align-top backdrop-blur-sm"
                   >
                     <div className="space-y-3">
                       <div className="flex items-start justify-between gap-2">
@@ -300,7 +300,7 @@ export function CompareMatrix({
                       <CompareAddToCartButton
                         variantId={product.defaultVariantId}
                         productName={product.name}
-                        available={product.available}
+                        available={defaultVariantAvailable}
                         slug={product.slug}
                       />
                     </div>
@@ -311,10 +311,10 @@ export function CompareMatrix({
           </thead>
           <tbody>
             {visibleBuiltIn.map((row) => (
-              <tr key={row.key} className="border-t border-border">
+              <tr key={row.key}>
                 <th
                   scope="row"
-                  className="sticky left-0 z-10 border-r border-border bg-card p-4 font-semibold text-foreground"
+                  className="sticky left-0 z-10 border-r border-b border-border bg-card p-3 font-semibold text-foreground sm:p-4"
                 >
                   {row.label}
                 </th>
@@ -329,7 +329,7 @@ export function CompareMatrix({
                   return (
                     <td
                       key={product.id}
-                      className={`border-l border-border p-4 tabular-nums ${
+                      className={`border-b border-l border-border p-4 tabular-nums ${
                         highlightCell ? "bg-accent/35 font-semibold text-foreground" : ""
                       }`}
                     >
@@ -341,10 +341,10 @@ export function CompareMatrix({
             ))}
 
             {visibleDynamicRows.map((row) => (
-              <tr key={row.key} className="border-t border-border">
+              <tr key={row.key}>
                 <th
                   scope="row"
-                  className="sticky left-0 z-10 border-r border-border bg-card p-4 font-semibold text-foreground"
+                  className="sticky left-0 z-10 border-r border-b border-border bg-card p-3 font-semibold text-foreground sm:p-4"
                 >
                   {row.name}
                   {row.unit ? ` (${row.unit})` : ""}
@@ -352,7 +352,7 @@ export function CompareMatrix({
                 {row.values.map((value, index) => (
                   <td
                     key={products[index]?.id ?? index}
-                    className={`border-l border-border p-4 ${
+                    className={`border-b border-l border-border p-4 ${
                       value === null ? "text-muted-foreground" : ""
                     }`}
                   >

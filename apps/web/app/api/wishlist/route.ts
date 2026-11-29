@@ -82,8 +82,8 @@ export async function GET() {
     security = await getRequestSecurityContext();
   } catch {
     return Response.json(
-      { authenticated: false, variantIds: [] },
-      { status: 200, headers: privateApiResponseHeaders },
+      { error: "Servicio temporalmente no disponible." },
+      { status: 503, headers: privateApiResponseHeaders },
     );
   }
 
@@ -119,10 +119,16 @@ export async function GET() {
       { authenticated: true, variantIds },
       { status: 200, headers: privateApiResponseHeaders },
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof CatalogEngagementError && error.code === "FORBIDDEN") {
+      return Response.json(
+        { authenticated: false, variantIds: [] },
+        { status: 200, headers: privateApiResponseHeaders },
+      );
+    }
     return Response.json(
-      { authenticated: false, variantIds: [] },
-      { status: 200, headers: privateApiResponseHeaders },
+      { error: "No pudimos consultar tus favoritos en este momento." },
+      { status: 503, headers: privateApiResponseHeaders },
     );
   }
 }

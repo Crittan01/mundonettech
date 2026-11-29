@@ -1,12 +1,12 @@
 "use server";
 
-import { AccountError, CatalogEngagementError, CatalogEngagementService } from "@mundonettech/db";
+import { AccountError, CatalogEngagementError } from "@mundonettech/db";
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { accountService } from "@/lib/account";
-import { getDatabase } from "@/lib/db";
+import { catalogEngagementService } from "@/lib/engagement";
 import {
   actionError,
   actionSuccess,
@@ -307,11 +307,7 @@ export async function removeWishlistItemAction(
       .string()
       .uuid()
       .parse(raw?.variantId ?? "");
-    await new CatalogEngagementService(getDatabase()).toggleWishlistItem(
-      profile.id,
-      variantId,
-      "remove",
-    );
+    await catalogEngagementService().toggleWishlistItem(profile.id, variantId, "remove");
     revalidateAccount();
     return actionSuccess("Producto eliminado de tus favoritos.");
   } catch (error) {

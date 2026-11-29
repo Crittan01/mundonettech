@@ -52,7 +52,7 @@ export function ProductCard({
   const inStock = product.available > 0;
 
   return (
-    <article className="mnt-card-hover group flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xs">
+    <article className="mnt-card-hover group flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xs [contain-intrinsic-size:auto_420px] [content-visibility:auto]">
       <div className="relative aspect-[4/3] overflow-hidden bg-secondary">
         <Link
           href={`/producto/${product.slug}`}
@@ -122,6 +122,7 @@ export function ProductCard({
           <Heading className="mt-0.5 line-clamp-2 text-base leading-snug font-semibold text-foreground">
             <Link
               href={`/producto/${product.slug}`}
+              prefetch={false}
               className="rounded-sm outline-hidden transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
             >
               {product.name}
@@ -146,10 +147,15 @@ export function ProductCard({
                   />
                 ))}
               </span>
-              <span className="font-mono font-semibold text-foreground tabular-nums">
+              <span
+                aria-hidden="true"
+                className="font-mono font-semibold text-foreground tabular-nums"
+              >
                 {product.averageRating.toFixed(1)}
               </span>
-              <span className="text-muted-foreground tabular-nums">({product.reviewCount})</span>
+              <span aria-hidden="true" className="text-muted-foreground tabular-nums">
+                ({product.reviewCount})
+              </span>
             </div>
           ) : null}
         </div>

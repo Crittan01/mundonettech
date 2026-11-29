@@ -87,12 +87,7 @@ export function ProductColombiaCard({
       </ul>
 
       <div className="border-t border-border/80 pt-3">
-        <PaymentMethodBadges
-          methods={paymentMethods}
-          codEnabled={codEnabled}
-          daneCoverageText={daneCoverageText}
-          variant="on-light"
-        />
+        <PaymentMethodBadges methods={paymentMethods} codEnabled={codEnabled} variant="on-light" />
       </div>
 
       {whatsappProductHref ? (

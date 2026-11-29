@@ -5,11 +5,12 @@ import type { WishlistProductEntry } from "@mundonettech/db";
 import { ArrowUpRight, Cpu, HeartOff, Trash2 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
 import { AddToCartForm } from "@/components/cart/add-to-cart-form";
 import { resolvePrimaryCatalogImage } from "@/components/catalog/media-url";
+import { syncWishlistStore } from "@/components/catalog/wishlist-button";
 import { Button } from "@/components/ui/button";
 import { initialActionState } from "@/lib/action-state";
 import { removeWishlistItemAction } from "@/lib/actions/account";
@@ -51,6 +52,10 @@ export function WishlistAccountList({
   readonly items: readonly WishlistProductEntry[];
   readonly mediaOrigin: string | null;
 }) {
+  useEffect(() => {
+    syncWishlistStore(items.map((item) => item.variantId));
+  }, [items]);
+
   if (items.length === 0) {
     return (
       <section
@@ -116,7 +121,7 @@ export function WishlistAccountList({
                 <div className="flex items-start justify-between gap-2">
                   <Link
                     href={`/marca/${item.product.brand.slug}`}
-                    className="text-xs font-semibold tracking-wider text-primary uppercase hover:underline"
+                    className="inline-flex min-h-9 items-center rounded-sm text-xs font-semibold tracking-wider text-primary uppercase outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {item.product.brand.name}
                   </Link>
@@ -161,7 +166,11 @@ export function WishlistAccountList({
 
             <div className="mt-auto space-y-3 border-t border-border/80 bg-secondary/35 px-5 py-4">
               {inStock ? (
-                <AddToCartForm variantId={item.variantId} available={item.available} />
+                <AddToCartForm
+                  variantId={item.variantId}
+                  available={item.available}
+                  showTopBorder={false}
+                />
               ) : (
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-xs text-muted-foreground">
@@ -178,7 +187,7 @@ export function WishlistAccountList({
                 <RemoveWishlistForm variantId={item.variantId} productName={item.product.name} />
                 <Link
                   href={`/comparar?productos=${encodeURIComponent(item.product.slug)}`}
-                  className="text-xs font-semibold text-primary underline-offset-4 hover:underline"
+                  className="inline-flex min-h-9 items-center rounded-sm text-xs font-semibold text-primary underline-offset-4 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   Comparar producto
                 </Link>

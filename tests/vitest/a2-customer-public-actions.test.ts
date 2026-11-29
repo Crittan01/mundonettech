@@ -38,6 +38,7 @@ const mocks = {
   updateAddress: vi.fn(),
   createAddress: vi.fn(),
   deleteAddress: vi.fn(),
+  toggleWishlistItem: vi.fn(),
   anonymize: vi.fn(),
   signInWithOtp: vi.fn(),
   signUp: vi.fn(),
@@ -88,6 +89,11 @@ const moduleMocks: Record<string, unknown> = {
   },
   "@/lib/cart-errors": { cartMutationMessage: () => "No pudimos actualizar el carrito." },
   "@/lib/db": { getDatabase: () => ({}) },
+  "@/lib/engagement": {
+    catalogEngagementService: () => ({
+      toggleWishlistItem: mocks.toggleWishlistItem,
+    }),
+  },
   "@/lib/growth": {
     growthService: () => ({
       createReferralCode: mocks.createReferralCode,
@@ -860,5 +866,41 @@ describe("A2 — canal público B2B", () => {
     expect(JSON.stringify(result)).not.toContain(token);
     expect(JSON.stringify(result)).not.toContain("Firmante Autorizado");
     expect(JSON.stringify(result)).not.toContain("Calle 123 # 45-67");
+  });
+});
+
+describe("P3 — removeWishlistItemAction", () => {
+  const removeWishlistItemAction = accountActions.removeWishlistItemAction!;
+  const variantId = "12345678-1234-4123-8123-123456789abc";
+
+  it("valida UUID y campos cerrados, elimina el favorito y revalida /mi-cuenta/favoritos", async () => {
+    mocks.requireCustomerPage.mockResolvedValue({
+      profile: { id: "87654321-4321-4321-8321-cba987654321" },
+    });
+    mocks.toggleWishlistItem.mockResolvedValue({ saved: false, variantId, totalCount: 0 });
+
+    const invalidForm = new FormData();
+    invalidForm.set("variantId", "not-a-uuid");
+    const badResult = await removeWishlistItemAction(idle, invalidForm);
+    expect(badResult.status).toBe("error");
+    expect(mocks.toggleWishlistItem).not.toHaveBeenCalled();
+
+    const extraFieldForm = new FormData();
+    extraFieldForm.set("variantId", variantId);
+    extraFieldForm.set("unexpected", "1");
+    const closedResult = await removeWishlistItemAction(idle, extraFieldForm);
+    expect(closedResult.status).toBe("error");
+    expect(mocks.toggleWishlistItem).not.toHaveBeenCalled();
+
+    const validForm = new FormData();
+    validForm.set("variantId", variantId);
+    const okResult = await removeWishlistItemAction(idle, validForm);
+    expect(okResult.status).toBe("success");
+    expect(mocks.toggleWishlistItem).toHaveBeenCalledWith(
+      "87654321-4321-4321-8321-cba987654321",
+      variantId,
+      "remove",
+    );
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/mi-cuenta/favoritos");
   });
 });

@@ -45,7 +45,7 @@ export function ProductReviews({
           <p className="mt-1.5 text-sm text-muted-foreground">
             {reviews.count === 0
               ? "Aún no hay reseñas publicadas para este producto."
-              : `${reviews.averageRating?.toFixed(2)} de 5 en ${reviews.count} ${reviews.count === 1 ? "reseña" : "reseñas"} de compras entregadas y moderadas.`}
+              : `${reviews.averageRating?.toFixed(1)} de 5 en ${reviews.count} ${reviews.count === 1 ? "reseña" : "reseñas"} de compras entregadas y moderadas.`}
           </p>
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/70 px-3 py-1 text-xs font-semibold text-foreground">
@@ -130,7 +130,7 @@ export function ProductReviews({
             ) : (
               <>
                 <Link
-                  href={`/ingresar?next=${encodeURIComponent(`/producto/${slug}#resenas`)}`}
+                  href={`/ingresar?next=${encodeURIComponent(`/producto/${slug}${variantId ? `?variant=${encodeURIComponent(variantId)}` : ""}`)}`}
                   className="text-primary underline underline-offset-4"
                 >
                   Iniciar sesión

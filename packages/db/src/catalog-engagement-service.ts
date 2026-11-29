@@ -4,11 +4,10 @@ import { normalizeEmail } from "@mundonettech/core";
 
 import { queryCatalogAvailability, toCatalogMedia } from "./catalog-service.js";
 import type { CatalogMedia, CatalogVariantOptionItem } from "./catalog-types.js";
-import type { PrismaClient } from "./generated/client.js";
+import type { Prisma, PrismaClient } from "./generated/client.js";
 import {
   acquireOperationLocks,
   assertUuid,
-  hasUniqueViolation,
   inInventoryTransaction,
   isSellableVariant,
 } from "./inventory-shared.js";
@@ -79,6 +78,103 @@ function requireEmail(raw: string): string {
   }
 }
 
+function tryNormalizeEmail(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  try {
+    const normalized = normalizeEmail(raw);
+    if (!emailSyntaxPattern.test(normalized) || normalized.length > 320) return null;
+    return normalized;
+  } catch {
+    return null;
+  }
+}
+
+export async function cancelAndAnonymizeBackInStockForEmailsInTransaction(
+  tx: Prisma.TransactionClient,
+  emails: readonly (string | null | undefined)[],
+  options: {
+    readonly anonymizedEmail: string;
+    readonly customerId?: string | null;
+    readonly now: Date;
+  },
+): Promise<number> {
+  const uniqueEmails = new Set<string>();
+  for (const raw of emails) {
+    const normalized = tryNormalizeEmail(raw);
+    if (normalized) uniqueEmails.add(normalized);
+  }
+  const orConditions: Prisma.BackInStockSubscriptionWhereInput[] = [];
+  if (options.customerId) {
+    orConditions.push({ customerId: options.customerId });
+  }
+  if (uniqueEmails.size > 0) {
+    orConditions.push({ email: { in: [...uniqueEmails].sort() } });
+  }
+  if (orConditions.length === 0) return 0;
+
+  const updated = await tx.backInStockSubscription.updateMany({
+    where: { OR: orConditions },
+    data: {
+      customerId: null,
+      email: options.anonymizedEmail,
+      status: "CANCELLED",
+      cancelledAt: options.now,
+    },
+  });
+  return updated.count;
+}
+
+async function lockSellableVariantForShare(
+  tx: Prisma.TransactionClient,
+  variantId: string,
+): Promise<boolean> {
+  const target = await tx.productVariant.findUnique({
+    where: { id: variantId },
+    select: {
+      id: true,
+      product: { select: { id: true, brandId: true, categoryId: true } },
+    },
+  });
+  if (!target) return false;
+  const brandRows = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "Brand"
+    WHERE "id" = ${target.product.brandId}::uuid AND "deletedAt" IS NULL
+    FOR SHARE
+  `;
+  if (!brandRows[0]) return false;
+  const categoryRows = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "Category"
+    WHERE "id" = ${target.product.categoryId}::uuid AND "deletedAt" IS NULL
+    FOR SHARE
+  `;
+  if (!categoryRows[0]) return false;
+  const productRows = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "Product"
+    WHERE "id" = ${target.product.id}::uuid AND "status" = 'ACTIVE' AND "deletedAt" IS NULL
+    FOR SHARE
+  `;
+  if (!productRows[0]) return false;
+  const variantRows = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "ProductVariant"
+    WHERE "id" = ${variantId}::uuid AND "status" = 'ACTIVE' AND "deletedAt" IS NULL
+    FOR SHARE
+  `;
+  if (!variantRows[0]) return false;
+
+  const locked = await tx.productVariant.findUnique({
+    where: { id: variantId },
+    include: {
+      product: {
+        include: {
+          brand: { select: { deletedAt: true } },
+          category: { select: { deletedAt: true } },
+        },
+      },
+    },
+  });
+  return locked !== null && isSellableVariant(locked);
+}
+
 export class CatalogEngagementService {
   constructor(private readonly db: PrismaClient) {}
 
@@ -141,7 +237,7 @@ export class CatalogEngagementService {
           include: {
             optionLinks: {
               include: { optionDefinition: true, optionValue: true },
-              orderBy: [{ optionDefinition: { position: "asc" } }],
+              orderBy: [{ optionDefinition: { position: "asc" } }, { id: "asc" }],
             },
             product: {
               include: {
@@ -212,14 +308,29 @@ export class CatalogEngagementService {
     }
 
     return inInventoryTransaction(this.db, async (tx) => {
-      await acquireOperationLocks(tx, [`wishlist:${validCustomerId}`]);
-      const customer = await tx.customer.findFirst({
-        where: { id: validCustomerId, status: "ACTIVE", deletedAt: null },
-        select: { id: true },
-      });
-      if (!customer) {
+      const activeCustomerRows = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "Customer"
+        WHERE "id" = ${validCustomerId}::uuid AND "status" = 'ACTIVE' AND "deletedAt" IS NULL
+        FOR SHARE
+      `;
+      if (!activeCustomerRows[0]) {
         throw new CatalogEngagementError("FORBIDDEN", "Customer account is not active.");
       }
+      await acquireOperationLocks(tx, [`wishlist:${validCustomerId}`]);
+
+      const sellableWishlistWhere: Prisma.WishlistItemWhereInput = {
+        customerId: validCustomerId,
+        variant: {
+          status: "ACTIVE",
+          deletedAt: null,
+          product: {
+            status: "ACTIVE",
+            deletedAt: null,
+            brand: { deletedAt: null },
+            category: { deletedAt: null },
+          },
+        },
+      };
 
       const existing = await tx.wishlistItem.findUnique({
         where: { customerId_variantId: { customerId: validCustomerId, variantId: validVariantId } },
@@ -230,36 +341,12 @@ export class CatalogEngagementService {
         if (existing) {
           await tx.wishlistItem.delete({ where: { id: existing.id } });
         }
-        const totalCount = await tx.wishlistItem.count({
-          where: {
-            customerId: validCustomerId,
-            variant: {
-              status: "ACTIVE",
-              deletedAt: null,
-              product: {
-                status: "ACTIVE",
-                deletedAt: null,
-                brand: { deletedAt: null },
-                category: { deletedAt: null },
-              },
-            },
-          },
-        });
+        const totalCount = await tx.wishlistItem.count({ where: sellableWishlistWhere });
         return { saved: false, variantId: validVariantId, totalCount };
       }
 
-      const variant = await tx.productVariant.findUnique({
-        where: { id: validVariantId },
-        include: {
-          product: {
-            include: {
-              brand: { select: { deletedAt: true } },
-              category: { select: { deletedAt: true } },
-            },
-          },
-        },
-      });
-      if (!variant || !isSellableVariant(variant)) {
+      const sellable = await lockSellableVariantForShare(tx, validVariantId);
+      if (!sellable) {
         throw new CatalogEngagementError(
           "NOT_FOUND",
           "The requested variant is not available in the catalog.",
@@ -267,39 +354,42 @@ export class CatalogEngagementService {
       }
 
       if (!existing) {
-        const currentCount = await tx.wishlistItem.count({
+        let currentCount = await tx.wishlistItem.count({
           where: { customerId: validCustomerId },
         });
         if (currentCount >= MAX_WISHLIST_ITEMS) {
-          throw new CatalogEngagementError(
-            "CONFLICT",
-            `Wishlist limit of ${MAX_WISHLIST_ITEMS} items has been reached.`,
-          );
-        }
-        try {
-          await tx.wishlistItem.create({
-            data: { customerId: validCustomerId, variantId: validVariantId },
+          await tx.wishlistItem.deleteMany({
+            where: {
+              customerId: validCustomerId,
+              NOT: {
+                variant: {
+                  status: "ACTIVE",
+                  deletedAt: null,
+                  product: {
+                    status: "ACTIVE",
+                    deletedAt: null,
+                    brand: { deletedAt: null },
+                    category: { deletedAt: null },
+                  },
+                },
+              },
+            },
           });
-        } catch (error) {
-          if (!hasUniqueViolation(error)) throw error;
+          currentCount = await tx.wishlistItem.count({ where: sellableWishlistWhere });
+          if (currentCount >= MAX_WISHLIST_ITEMS) {
+            throw new CatalogEngagementError(
+              "CONFLICT",
+              `Wishlist limit of ${MAX_WISHLIST_ITEMS} items has been reached.`,
+            );
+          }
         }
+        await tx.wishlistItem.createMany({
+          data: [{ customerId: validCustomerId, variantId: validVariantId }],
+          skipDuplicates: true,
+        });
       }
 
-      const totalCount = await tx.wishlistItem.count({
-        where: {
-          customerId: validCustomerId,
-          variant: {
-            status: "ACTIVE",
-            deletedAt: null,
-            product: {
-              status: "ACTIVE",
-              deletedAt: null,
-              brand: { deletedAt: null },
-              category: { deletedAt: null },
-            },
-          },
-        },
-      });
+      const totalCount = await tx.wishlistItem.count({ where: sellableWishlistWhere });
       return { saved: true, variantId: validVariantId, totalCount };
     });
   }
@@ -335,19 +425,23 @@ export class CatalogEngagementService {
       : null;
 
     return inInventoryTransaction(this.db, async (tx) => {
+      let activeCustomerId: string | null = null;
+      if (requestedCustomerId) {
+        const customerRows = await tx.$queryRaw<Array<{ id: string; email: string }>>`
+          SELECT "id", "email" FROM "Customer"
+          WHERE "id" = ${requestedCustomerId}::uuid AND "status" = 'ACTIVE' AND "deletedAt" IS NULL
+          FOR SHARE
+        `;
+        const customer = customerRows[0];
+        if (customer && tryNormalizeEmail(customer.email) === normalizedEmail) {
+          activeCustomerId = customer.id;
+        }
+      }
+
       await acquireOperationLocks(tx, [`back-in-stock:${validVariantId}:${normalizedEmail}`]);
-      const variant = await tx.productVariant.findUnique({
-        where: { id: validVariantId },
-        include: {
-          product: {
-            include: {
-              brand: { select: { deletedAt: true } },
-              category: { select: { deletedAt: true } },
-            },
-          },
-        },
-      });
-      if (!variant || !isSellableVariant(variant)) {
+
+      const sellable = await lockSellableVariantForShare(tx, validVariantId);
+      if (!sellable) {
         throw new CatalogEngagementError(
           "NOT_FOUND",
           "The requested variant is not available in the catalog.",
@@ -358,15 +452,6 @@ export class CatalogEngagementService {
       const available = availability.get(validVariantId) ?? 0;
       if (available > 0) {
         throw new CatalogEngagementError("CONFLICT", "This variant is currently in stock.");
-      }
-
-      let activeCustomerId: string | null = null;
-      if (requestedCustomerId) {
-        const customer = await tx.customer.findFirst({
-          where: { id: requestedCustomerId, status: "ACTIVE", deletedAt: null },
-          select: { id: true },
-        });
-        if (customer) activeCustomerId = customer.id;
       }
 
       const existing = await tx.backInStockSubscription.findFirst({
@@ -392,32 +477,43 @@ export class CatalogEngagementService {
         )
         .digest();
 
-      try {
-        const created = await tx.backInStockSubscription.create({
-          data: {
-            customerId: activeCustomerId,
-            variantId: validVariantId,
-            email: normalizedEmail,
-            consentProofHash,
-            status: "ACTIVE",
-            notificationCount: 0,
-            subscribedAt: now,
-          },
-          select: { id: true },
-        });
-        return { id: created.id, status: "SUBSCRIBED", variantId: validVariantId };
-      } catch (error) {
-        if (hasUniqueViolation(error)) {
-          const raced = await tx.backInStockSubscription.findFirst({
-            where: { variantId: validVariantId, email: normalizedEmail, status: "ACTIVE" },
-            select: { id: true },
-          });
-          if (raced) {
-            return { id: raced.id, status: "ALREADY_SUBSCRIBED", variantId: validVariantId };
-          }
-        }
-        throw error;
+      const inserted = await tx.$queryRaw<Array<{ id: string }>>`
+        INSERT INTO "BackInStockSubscription" (
+          "id",
+          "customerId",
+          "variantId",
+          "email",
+          "consentProofHash",
+          "status",
+          "notificationCount",
+          "subscribedAt",
+          "updatedAt"
+        )
+        VALUES (
+          gen_random_uuid(),
+          ${activeCustomerId}::uuid,
+          ${validVariantId}::uuid,
+          ${normalizedEmail},
+          ${consentProofHash},
+          'ACTIVE'::"SubscriptionStatus",
+          0,
+          ${now},
+          ${now}
+        )
+        ON CONFLICT ("variantId", "email") WHERE "status" = 'ACTIVE' DO NOTHING
+        RETURNING "id"
+      `;
+      if (inserted[0]) {
+        return { id: inserted[0].id, status: "SUBSCRIBED", variantId: validVariantId };
       }
+      const raced = await tx.backInStockSubscription.findFirst({
+        where: { variantId: validVariantId, email: normalizedEmail, status: "ACTIVE" },
+        select: { id: true },
+      });
+      if (raced) {
+        return { id: raced.id, status: "ALREADY_SUBSCRIBED", variantId: validVariantId };
+      }
+      throw new CatalogEngagementError("CONFLICT", "Could not persist back-in-stock subscription.");
     });
   }
 }

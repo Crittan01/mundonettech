@@ -13,8 +13,11 @@ import Image from "next/image";
 import { useState } from "react";
 
 import { resolveCatalogMediaUrl } from "./media-url";
-import { ProductLightbox } from "./product-lightbox";
 
+const ProductLightbox = dynamic(
+  () => import("@/components/catalog/product-lightbox").then(({ default: Lightbox }) => Lightbox),
+  { ssr: false },
+);
 const Spin360 = dynamic(() => import("@mundonettech/media/viewers").then((mod) => mod.Spin360));
 const Model3d = dynamic(() => import("@mundonettech/media/viewers").then((mod) => mod.Model3d));
 
@@ -81,12 +84,16 @@ function MediaItem({
   priority,
   zoomed = false,
   zoomOrigin = "50% 50%",
+  inLightbox = false,
+  onToggleZoom,
 }: {
   readonly media: CatalogMedia;
   readonly origin: string;
   readonly priority: boolean;
   readonly zoomed?: boolean;
   readonly zoomOrigin?: string;
+  readonly inLightbox?: boolean;
+  readonly onToggleZoom?: () => void;
 }) {
   const src = resolveCatalogMediaUrl(media.storageKey, origin);
   if (!src) {
@@ -103,8 +110,18 @@ function MediaItem({
   const height = media.height ?? 720;
   if (media.mediaType === "IMAGE") {
     const picture = resolveImageSources(media, origin);
+    const pictureClass =
+      inLightbox && zoomed
+        ? "block w-[150%] max-w-none rounded-xl"
+        : "block overflow-hidden rounded-xl";
+    const imageClass =
+      inLightbox && zoomed
+        ? "h-auto w-full rounded-xl object-contain cursor-zoom-out"
+        : `h-auto w-full rounded-xl object-contain transition-transform duration-200 ${
+            zoomed ? "scale-150 cursor-zoom-out" : onToggleZoom ? "cursor-zoom-in" : ""
+          }`;
     return (
-      <picture className="block overflow-hidden rounded-xl">
+      <picture className={pictureClass} onClick={onToggleZoom}>
         {picture?.sources.map((source) => (
           <source
             key={source.type}
@@ -121,10 +138,8 @@ function MediaItem({
           sizes={galleryImageSizes}
           loading={priority ? "eager" : "lazy"}
           fetchPriority={priority ? "high" : "auto"}
-          style={zoomed ? { transformOrigin: zoomOrigin } : undefined}
-          className={`h-auto w-full rounded-xl object-contain transition-transform duration-200 ${
-            zoomed ? "scale-150 cursor-zoom-out" : ""
-          }`}
+          style={!inLightbox && zoomed ? { transformOrigin: zoomOrigin } : undefined}
+          className={imageClass}
           unoptimized
         />
       </picture>
@@ -199,9 +214,20 @@ export function ProductMediaGallery({
   const lightboxItems = [...imageItems, ...interactiveItems];
 
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+  const [syncedVariantId, setSyncedVariantId] = useState<string | null>(selectedVariantId);
   const [zoomed, setZoomed] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState("50% 50%");
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+
+  if (syncedVariantId !== selectedVariantId) {
+    setSyncedVariantId(selectedVariantId);
+    const variantImageIndex = selectedVariantId
+      ? imageItems.findIndex((item) => item.variantId === selectedVariantId)
+      : -1;
+    setSelectedImageIndex(variantImageIndex >= 0 ? variantImageIndex : 0);
+    setZoomed(false);
+    setZoomOrigin("50% 50%");
+  }
 
   const safeImageIndex =
     imageItems.length > 0 ? Math.max(0, Math.min(selectedImageIndex, imageItems.length - 1)) : 0;
@@ -235,8 +261,15 @@ export function ProductMediaGallery({
                 onMouseMove={(event) => {
                   if (!zoomed) return;
                   const rect = event.currentTarget.getBoundingClientRect();
-                  const x = Math.round(((event.clientX - rect.left) / rect.width) * 100);
-                  const y = Math.round(((event.clientY - rect.top) / rect.height) * 100);
+                  if (rect.width <= 0 || rect.height <= 0) return;
+                  const x = Math.max(
+                    0,
+                    Math.min(100, Math.round(((event.clientX - rect.left) / rect.width) * 100)),
+                  );
+                  const y = Math.max(
+                    0,
+                    Math.min(100, Math.round(((event.clientY - rect.top) / rect.height) * 100)),
+                  );
                   setZoomOrigin(`${x}% ${y}%`);
                 }}
               >
@@ -302,6 +335,7 @@ export function ProductMediaGallery({
                   priority={priorityFirstImage && activeImage.id === firstImageId}
                   zoomed={zoomed}
                   zoomOrigin={zoomOrigin}
+                  onToggleZoom={() => setZoomed((prev) => !prev)}
                 />
               </div>
 
@@ -359,7 +393,9 @@ export function ProductMediaGallery({
                           ? "Vista 360°"
                           : item.mediaType === "MODEL_3D"
                             ? "Vista 3D / AR"
-                            : "Video"}
+                            : item.mediaType === "VIDEO"
+                              ? "Video"
+                              : "Vista volumétrica"}
                       </span>
                     </button>
                   ))}
@@ -404,8 +440,15 @@ export function ProductMediaGallery({
               productName={productName}
               onChangeIndex={setLightboxIndex}
               onClose={() => setLightboxIndex(null)}
-              renderMedia={(item, { zoomed: lightboxZoomed }) => (
-                <MediaItem media={item} origin={origin} priority zoomed={lightboxZoomed} />
+              renderMedia={(item, { zoomed: lightboxZoomed, onToggleZoom }) => (
+                <MediaItem
+                  media={item}
+                  origin={origin}
+                  priority
+                  zoomed={lightboxZoomed}
+                  inLightbox
+                  onToggleZoom={onToggleZoom}
+                />
               )}
             />
           ) : null}

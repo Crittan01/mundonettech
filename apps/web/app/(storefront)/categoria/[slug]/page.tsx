@@ -46,11 +46,9 @@ export async function generateMetadata({
 
 async function CategoryResults({
   category,
-  description,
   searchParams,
 }: {
   readonly category: CatalogCategory;
-  readonly description: string;
   readonly searchParams: PageProps<"/categoria/[slug]">["searchParams"];
 }) {
   const parsed = parseCatalogParams(await searchParams, { categoria: category.slug });
@@ -63,12 +61,9 @@ async function CategoryResults({
       result={visibleResult}
       params={parsed.params}
       basePath={`/categoria/${category.slug}`}
-      title={category.name}
-      description={description}
       mediaOrigin={getPublicMediaOrigin()}
       compareSlugs={parsed.compareSlugs}
       fixedFilter={{ kind: "categoria", value: category.slug }}
-      showHeader={false}
       {...(parsed.error ? { error: parsed.error } : {})}
     />
   );
@@ -83,17 +78,13 @@ export default async function CategoryPage({
   if (!category) notFound();
   const description =
     category.description ?? `Explora las opciones disponibles en ${category.name}.`;
-  const categoryCrumbs = category.breadcrumbs.length
-    ? category.breadcrumbs.map((crumb) => ({
-        name: crumb.name,
-        url: new URL(`/categoria/${crumb.slug}`, storeConfig.url).toString(),
-      }))
-    : [
-        {
-          name: category.name,
-          url: new URL(`/categoria/${category.slug}`, storeConfig.url).toString(),
-        },
-      ];
+  const visibleBreadcrumbs = category.breadcrumbs.length
+    ? category.breadcrumbs
+    : [{ slug: category.slug, name: category.name }];
+  const categoryCrumbs = visibleBreadcrumbs.map((crumb) => ({
+    name: crumb.name,
+    url: new URL(`/categoria/${crumb.slug}`, storeConfig.url).toString(),
+  }));
   const breadcrumbs = buildBreadcrumbJsonLd([
     { name: "Inicio", url: storeConfig.url },
     { name: "Catálogo", url: new URL("/productos", storeConfig.url).toString() },
@@ -107,22 +98,22 @@ export default async function CategoryPage({
           <li>
             <Link
               href="/productos"
-              className="rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-sm outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               Catálogo
             </Link>
           </li>
-          {category.breadcrumbs.map((crumb, index) => (
+          {visibleBreadcrumbs.map((crumb, index) => (
             <li key={crumb.slug} className="flex gap-2">
               <span aria-hidden="true">/</span>
-              {index === category.breadcrumbs.length - 1 ? (
+              {index === visibleBreadcrumbs.length - 1 ? (
                 <span aria-current="page" className="text-foreground">
                   {crumb.name}
                 </span>
               ) : (
                 <Link
                   href={`/categoria/${crumb.slug}`}
-                  className="rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  className="rounded-sm outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {crumb.name}
                 </Link>
@@ -143,11 +134,7 @@ export default async function CategoryPage({
           </p>
         }
       >
-        <CategoryResults
-          category={category}
-          description={description}
-          searchParams={searchParams}
-        />
+        <CategoryResults category={category} searchParams={searchParams} />
       </Suspense>
     </div>
   );

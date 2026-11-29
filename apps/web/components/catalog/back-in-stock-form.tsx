@@ -7,6 +7,7 @@ import { useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useHydrated } from "@/lib/use-hydrated";
 
 export function BackInStockForm({
   variantId,
@@ -17,6 +18,7 @@ export function BackInStockForm({
   readonly productName: string;
   readonly sku: string;
 }) {
+  const hydrated = useHydrated();
   const emailId = useId();
   const consentId = useId();
   const honeypotId = useId();
@@ -108,6 +110,7 @@ export function BackInStockForm({
       </div>
 
       <form
+        method="post"
         onSubmit={(event) => void handleSubmit(event)}
         aria-busy={pending}
         className="space-y-3"
@@ -164,7 +167,12 @@ export function BackInStockForm({
           </span>
         </label>
 
-        <Button type="submit" variant="secondary" disabled={pending} className="w-full">
+        <Button
+          type="submit"
+          variant="secondary"
+          disabled={pending || !hydrated}
+          className="w-full"
+        >
           {pending ? "Registrando aviso…" : "Avísame cuando vuelva"}
         </Button>
 

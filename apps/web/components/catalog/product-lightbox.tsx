@@ -6,9 +6,11 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 const focusableSelector =
-  'a[href], button:not([disabled]):not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not([disabled]):not([tabindex="-1"]), input:not([type="hidden"]):not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), video[controls], summary, [tabindex]:not([tabindex="-1"])';
 
-export function ProductLightbox({
+const interactiveArrowTags = new Set(["MODEL-VIEWER", "VIDEO", "INPUT", "TEXTAREA", "SELECT"]);
+
+export default function ProductLightbox({
   items,
   activeIndex,
   productName,
@@ -21,12 +23,21 @@ export function ProductLightbox({
   readonly productName: string;
   readonly onChangeIndex: (index: number) => void;
   readonly onClose: () => void;
-  readonly renderMedia: (media: CatalogMedia, options: { readonly zoomed: boolean }) => ReactNode;
+  readonly renderMedia: (
+    media: CatalogMedia,
+    options: { readonly zoomed: boolean; readonly onToggleZoom: () => void },
+  ) => ReactNode;
 }) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const [zoomed, setZoomed] = useState(false);
+  const [syncedIndex, setSyncedIndex] = useState(activeIndex);
+
+  if (syncedIndex !== activeIndex) {
+    setSyncedIndex(activeIndex);
+    setZoomed(false);
+  }
 
   const safeIndex = Math.max(0, Math.min(activeIndex, items.length - 1));
   const current = items[safeIndex];
@@ -54,13 +65,16 @@ export function ProductLightbox({
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        if (event.defaultPrevented) return;
         event.preventDefault();
         onClose();
         return;
       }
       if (!hasMultiple) return;
-      const activeRole = document.activeElement?.getAttribute("role");
-      if (activeRole === "slider") return;
+      const activeEl = document.activeElement;
+      const activeRole = activeEl?.getAttribute("role");
+      const activeTag = activeEl?.tagName?.toUpperCase() ?? "";
+      if (activeRole === "slider" || interactiveArrowTags.has(activeTag)) return;
       if (event.key === "ArrowRight") {
         event.preventDefault();
         setZoomed(false);
@@ -170,7 +184,10 @@ export function ProductLightbox({
         ) : null}
 
         <div className="max-h-full w-full max-w-4xl overflow-auto rounded-2xl border border-brand-surface-border bg-background p-4 text-foreground shadow-2xl">
-          {renderMedia(current, { zoomed })}
+          {renderMedia(current, {
+            zoomed,
+            onToggleZoom: () => setZoomed((prev) => !prev),
+          })}
         </div>
 
         {hasMultiple ? (
@@ -200,7 +217,9 @@ export function ProductLightbox({
                   ? "3D"
                   : item.mediaType === "VIDEO"
                     ? "Video"
-                    : `Foto ${index + 1}`;
+                    : item.mediaType === "GAUSSIAN_SPLAT"
+                      ? "Volumétrica"
+                      : `Foto ${index + 1}`;
             return (
               <button
                 key={item.id}

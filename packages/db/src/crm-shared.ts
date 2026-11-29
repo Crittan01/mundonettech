@@ -10,6 +10,7 @@ import {
   type AdminPermission,
 } from "@mundonettech/core";
 
+import { cancelAndAnonymizeBackInStockForEmailsInTransaction } from "./catalog-engagement-service.js";
 import type { AdminUser, Contact, Prisma } from "./generated/client.js";
 import { acquireOperationLocks, assertUuid } from "./inventory-shared.js";
 import { revokeNewsletterConsentForEmailsInTransaction } from "./newsletter-shared.js";
@@ -563,19 +564,21 @@ export async function suppressCustomerCrmLineageInTransaction(
     where: { contactId: { in: lineageIds }, kind: "EMAIL" },
     select: { normalizedValue: true },
   });
-  await revokeNewsletterConsentForEmailsInTransaction(
-    tx,
-    [
-      ...contacts.map((contact) => contact.email),
-      ...emailIdentities.map((identity) => identity.normalizedValue),
-    ],
-    {
-      source: "customer-anonymization",
-      policyVersion: "1.1.0",
-      reason: "UNSUBSCRIBE",
-      suppress: true,
-    },
-  );
+  const lineageEmails = [
+    ...contacts.map((contact) => contact.email),
+    ...emailIdentities.map((identity) => identity.normalizedValue),
+  ];
+  await revokeNewsletterConsentForEmailsInTransaction(tx, lineageEmails, {
+    source: "customer-anonymization",
+    policyVersion: "1.1.0",
+    reason: "UNSUBSCRIBE",
+    suppress: true,
+  });
+  await cancelAndAnonymizeBackInStockForEmailsInTransaction(tx, lineageEmails, {
+    anonymizedEmail: `anon-${customerId.replaceAll("-", "")}@anonymized.invalid`,
+    customerId,
+    now,
+  });
   for (const contact of contacts) {
     if (contact.status === "ANONYMIZED") continue;
     await tx.contact.update({

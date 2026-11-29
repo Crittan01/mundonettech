@@ -193,7 +193,7 @@ test.beforeAll(async () => {
     },
   });
 
-  // Two images so lightbox Prev/Next/ArrowRight/ArrowLeft/Escape work on real gallery media
+  // Seed 2 images + SPIN_360 + MODEL_3D so gallery zoom, lightbox keyboard, and 360°/3D integration are verified
   await db.productMedia.createMany({
     data: [
       {
@@ -217,6 +217,33 @@ test.beforeAll(async () => {
         width: 800,
         height: 600,
         position: 1,
+      },
+      {
+        productId: createdProduct.id,
+        mediaType: "SPIN_360",
+        status: "READY",
+        storageKey: `catalog/p3-e2e-${runSuffix}-spin-0.png`,
+        mimeType: "image/png",
+        altText: `Vista 360 ${runSuffix}`,
+        width: 800,
+        height: 600,
+        frames: [
+          { frame: 0, key: `catalog/p3-e2e-${runSuffix}-spin-0.png` },
+          { frame: 1, key: `catalog/p3-e2e-${runSuffix}-spin-1.png` },
+        ],
+        position: 2,
+      },
+      {
+        productId: createdProduct.id,
+        mediaType: "MODEL_3D",
+        status: "READY",
+        storageKey: `catalog/p3-e2e-${runSuffix}-model.glb`,
+        posterKey: `catalog/p3-e2e-${runSuffix}-poster.png`,
+        mimeType: "model/gltf-binary",
+        altText: `Modelo 3D ${runSuffix}`,
+        width: 800,
+        height: 600,
+        position: 3,
       },
     ],
   });
@@ -377,23 +404,37 @@ test.afterAll(async () => {
   if (db) await db.$disconnect();
 });
 
-test("PLP renders 2-column desktop filters, removable chips, and mobile Sheet at 375px with 0 axe/overflow", async ({
+test("PLP renders 2-column desktop filters, COP price range, chips, category/brand routes, and mobile Sheet at 375px", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/productos?marca=sony&stock=1");
+  await page.goto(
+    "/productos?marca=sony&stock=1&precioMin=100000&precioMax=2500000&orden=price_asc",
+  );
 
   await expect(page.locator('aside[aria-label="Filtros laterales"]')).toBeVisible();
   const chipsBar = page.getByTestId("catalog-active-chips");
   await expect(chipsBar).toBeVisible();
   await expect(chipsBar).toContainText("Marca: Sony");
   await expect(chipsBar).toContainText("Solo disponibles");
+  await expect(chipsBar).toContainText(/100\.000/);
+  await expect(chipsBar).toContainText(/2\.500\.000/);
   await expectAccessibleAndNoOverflow(page, "PLP desktop 1440px");
 
-  // Remove only the stock chip and verify marca=sony remains
+  // Remove only the stock chip and verify marca=sony and price range remain
   await chipsBar.getByRole("link", { name: /Solo disponibles/ }).click();
   await expect(page).toHaveURL(/marca=sony/);
+  await expect(page).toHaveURL(/precioMin=100000/);
   await expect(page).not.toHaveURL(/stock=1/);
+
+  // Verify /categoria/[slug] and /marca/[slug] render 2-column PLP cleanly
+  await page.goto("/categoria/audio");
+  await expect(page.locator('aside[aria-label="Filtros laterales"]')).toBeVisible();
+  await expectAccessibleAndNoOverflow(page, "Category PLP desktop 1440px");
+
+  await page.goto("/marca/sony");
+  await expect(page.locator('aside[aria-label="Filtros laterales"]')).toBeVisible();
+  await expectAccessibleAndNoOverflow(page, "Brand PLP desktop 1440px");
 
   // Mobile 375px Sheet
   await page.setViewportSize({ width: 375, height: 812 });
@@ -405,21 +446,30 @@ test("PLP renders 2-column desktop filters, removable chips, and mobile Sheet at
 
   const sheet = page.getByTestId("catalog-mobile-sheet");
   await expect(sheet).toBeVisible();
+  const applyButton = page.getByTestId("catalog-sheet-apply");
+  await expect(applyButton).toContainText(/Ver \d+ producto/);
   await sheet.getByLabel("Solo disponibles").check();
-  await expect(page.getByTestId("catalog-sheet-apply")).toContainText(/Ver \d+ producto/);
-  await page.getByTestId("catalog-sheet-apply").click();
+  await expect(applyButton).toContainText("Aplicar filtros");
+  await applyButton.click();
   await expect(page).toHaveURL(/stock=1/);
   await expectAccessibleAndNoOverflow(page, "PLP mobile 375px");
 });
 
-test("PDP flagship supports lightbox keyboard, back-in-stock, Colombia card, wishlist, and verified review", async ({
+test("PDP flagship supports zoom, lightbox keyboard + 360/3D, back-in-stock, Colombia card, wishlist sync, JSON-LD, and verified review", async ({
   page,
 }) => {
   await page.route(`**/catalog/p3-e2e-${runSuffix}-*`, async (route) => {
     await route.fulfill({ status: 200, contentType: "image/png", body: pngPixel });
   });
 
+  // Verify JSON-LD AggregateRating is ABSENT when a product has 0 published reviews
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/producto/jbl-charge-5");
+  const zeroReviewJsonLd = await page
+    .locator('script[type="application/ld+json"]')
+    .allTextContents();
+  expect(zeroReviewJsonLd.some((text) => text.includes('"AggregateRating"'))).toBe(false);
+
   await page.goto(`/producto/${seededProduct.slug}`);
 
   await expect(page.getByTestId("pdp-savings-badge")).toContainText("-18%");
@@ -428,21 +478,32 @@ test("PDP flagship supports lightbox keyboard, back-in-stock, Colombia card, wis
   );
   await expect(page.getByTestId("pdp-whatsapp-link")).toBeVisible();
   await expect(page.getByTestId("pdp-reviews-histogram")).toContainText("5 estrellas");
+  await expectAccessibleAndNoOverflow(page, "PDP desktop 1440px");
 
   // JSON-LD AggregateRating must be emitted when reviewCount > 0
   const jsonLdScripts = await page.locator('script[type="application/ld+json"]').allTextContents();
   expect(jsonLdScripts.some((text) => text.includes('"AggregateRating"'))).toBe(true);
 
-  // Lightbox keyboard navigation & Escape focus restore
+  // Inline zoom toggle
+  const zoomToggle = page.getByTestId("pdp-zoom-toggle");
+  await expect(zoomToggle).toHaveAttribute("aria-pressed", "false");
+  await zoomToggle.click();
+  await expect(zoomToggle).toHaveAttribute("aria-pressed", "true");
+  await zoomToggle.click();
+  await expect(zoomToggle).toHaveAttribute("aria-pressed", "false");
+
+  // Lightbox keyboard navigation, 360°/3D items, & Escape focus restore
   const openLightbox = page.getByTestId("pdp-open-lightbox");
   await openLightbox.click();
   const lightbox = page.getByTestId("pdp-lightbox");
   await expect(lightbox).toBeVisible();
-  await expect(lightbox).toContainText("1 / 2");
+  await expect(lightbox).toContainText("1 / 4");
+  await expect(lightbox.getByRole("button", { name: "360°", exact: true })).toBeVisible();
+  await expect(lightbox.getByRole("button", { name: "3D", exact: true })).toBeVisible();
   await page.keyboard.press("ArrowRight");
-  await expect(lightbox).toContainText("2 / 2");
+  await expect(lightbox).toContainText("2 / 4");
   await page.keyboard.press("ArrowLeft");
-  await expect(lightbox).toContainText("1 / 2");
+  await expect(lightbox).toContainText("1 / 4");
   await page.keyboard.press("Escape");
   await expect(lightbox).toHaveCount(0);
   await expect(openLightbox).toBeFocused();
@@ -466,7 +527,7 @@ test("PDP flagship supports lightbox keyboard, back-in-stock, Colombia card, wis
   await page.getByTestId("pdp-wishlist-button").click();
   await expect(page).toHaveURL(/\/ingresar\?next=/);
 
-  // Authenticated customer: save to favorites, inspect /mi-cuenta/favoritos, and submit verified review
+  // Authenticated customer: save to favorites, inspect /mi-cuenta/favoritos (1440px & 375px), remove, and submit verified review
   await authenticateCustomer(page, buyer);
   await page.goto(`/producto/${seededProduct.slug}`);
   const wishlistBtn = page.getByTestId("pdp-wishlist-button");
@@ -474,8 +535,20 @@ test("PDP flagship supports lightbox keyboard, back-in-stock, Colombia card, wis
   await expect(wishlistBtn).toHaveAttribute("aria-pressed", "true");
 
   await page.goto("/mi-cuenta/favoritos");
-  await expect(page.getByTestId(`wishlist-item-${seededProduct.inStockVariantId}`)).toBeVisible();
+  const wishlistCard = page.getByTestId(`wishlist-item-${seededProduct.inStockVariantId}`);
+  await expect(wishlistCard).toBeVisible();
   await expectAccessibleAndNoOverflow(page, "Favoritos desktop 1440px");
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expectAccessibleAndNoOverflow(page, "Favoritos mobile 375px");
+
+  // Remove favorite and verify empty state + client store sync back on PDP
+  await wishlistCard.getByRole("button", { name: /Quitar de favoritos/ }).click();
+  await expect(page.getByTestId("account-wishlist-empty")).toBeVisible();
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/producto/${seededProduct.slug}`);
+  await expect(page.getByTestId("pdp-wishlist-button")).toHaveAttribute("aria-pressed", "false");
 
   // Submit verified review from PDP
   await page.goto(`/producto/${seededProduct.slug}#resenas`);
@@ -501,19 +574,33 @@ test("PDP flagship supports lightbox keyboard, back-in-stock, Colombia card, wis
   await expectAccessibleAndNoOverflow(page, "PDP mobile 375px");
 });
 
-test("Comparator renders sticky headers, best-price/stock highlights, only-differences toggle, and add-to-cart CTA", async ({
+test("Comparator renders sticky headers, best-price/stock highlights, only-differences row filtering, and add-to-cart CTA", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/comparar?productos=${seededProduct.slug},jbl-charge-5`);
 
-  await expect(page.getByRole("table")).toBeVisible();
-  await expect(page.getByTestId(`compare-best-price-jbl-charge-5`)).toContainText("Mejor precio");
+  const table = page.getByRole("table");
+  await expect(table).toBeVisible();
+  await expect(page.getByTestId("compare-best-price-jbl-charge-5")).toContainText("Mejor precio");
+  await expect(page.getByTestId("compare-best-stock-jbl-charge-5")).toContainText(
+    "Mayor disponibilidad",
+  );
 
+  // Verify sticky positioning on header and first column
+  const headerPosition = await table
+    .locator("thead th")
+    .first()
+    .evaluate((el) => getComputedStyle(el).position);
+  expect(headerPosition).toBe("sticky");
+
+  const initialRowCount = await table.locator("tbody tr").count();
   const diffSwitch = page.getByTestId("compare-only-differences");
   await expect(diffSwitch).toHaveAttribute("aria-checked", "false");
   await diffSwitch.click();
   await expect(diffSwitch).toHaveAttribute("aria-checked", "true");
+  const filteredRowCount = await table.locator("tbody tr").count();
+  expect(filteredRowCount).toBeLessThan(initialRowCount);
 
   // Add from comparator directly to cart
   await page.getByRole("button", { name: `Añadir al carrito ${seededProduct.name}` }).click();

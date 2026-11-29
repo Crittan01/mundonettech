@@ -34,6 +34,9 @@ export async function readBoundedTextBody(
       }
       chunks.push(value);
     }
+  } catch {
+    await reader.cancel().catch(() => undefined);
+    return { ok: false, status: 400 };
   } finally {
     reader.releaseLock();
   }

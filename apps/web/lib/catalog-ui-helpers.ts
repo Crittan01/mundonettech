@@ -179,7 +179,7 @@ export function buildActiveFilterChips({
       .filter(Boolean);
     const formattedValues = values.map((val) => {
       if (facet?.valueType === "BOOLEAN") {
-        return val === "true" ? "Sí" : "No";
+        return val === "true" ? "Sí" : val === "false" ? "No" : val;
       }
       const opt = facet?.values.find((entry) => entry.value === val);
       const display = opt?.label ?? val;
@@ -264,7 +264,7 @@ export function buildCompareHighlights(
 
   const rowsWithDiff: CompareRowWithDiff[] = rows.map((row) => ({
     ...row,
-    hasDifference: new Set(row.values.map((value) => value ?? "__NONE__")).size > 1,
+    hasDifference: new Set(row.values).size > 1,
   }));
 
   return {

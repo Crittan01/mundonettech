@@ -46,11 +46,8 @@ async function CatalogResults({
       result={visibleResult}
       params={parsed.params}
       basePath="/productos"
-      title={title}
-      description={description}
       mediaOrigin={getPublicMediaOrigin()}
       compareSlugs={parsed.compareSlugs}
-      showHeader={false}
       {...(parsed.error ? { error: parsed.error } : {})}
     />
   );

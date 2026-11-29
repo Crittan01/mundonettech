@@ -97,7 +97,13 @@ export async function getCatalogProductsBySlugs(slugs: readonly string[]) {
 async function readComparedProducts(slugs: readonly string[]) {
   "use cache";
   cacheLife(catalogLife);
-  cacheTag("catalog", "catalog:inventory", "catalog:compare");
+  cacheTag(
+    "catalog",
+    "catalog:inventory",
+    "catalog:compare",
+    "reviews",
+    ...slugs.map((slug) => `catalog:product:${slug}`),
+  );
   return catalogService().compare(slugs);
 }
 

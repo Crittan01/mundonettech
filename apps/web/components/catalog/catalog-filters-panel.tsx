@@ -19,23 +19,25 @@ export function CatalogFiltersPanel({
   formId,
   basePath,
   params,
-  result,
+  facets,
   compareSlugs,
   fixedFilter,
   clearHref,
   showFooterButtons = true,
   onNavigate,
+  onFormChange,
 }: {
   readonly idPrefix: string;
   readonly formId?: string;
   readonly basePath: string;
   readonly params: Readonly<Record<string, string>>;
-  readonly result: CatalogSearchResult;
+  readonly facets: CatalogSearchResult["facets"];
   readonly compareSlugs: readonly string[];
   readonly fixedFilter?: { readonly kind: "categoria" | "marca"; readonly value: string };
   readonly clearHref: string;
   readonly showFooterButtons?: boolean;
   readonly onNavigate?: () => void;
+  readonly onFormChange?: () => void;
 }) {
   const showCategorySection = !fixedFilter || fixedFilter.kind !== "categoria";
   const showBrandSection = !fixedFilter || fixedFilter.kind !== "marca";
@@ -47,6 +49,7 @@ export function CatalogFiltersPanel({
       action={basePath}
       role="search"
       aria-label="Filtros del catálogo"
+      {...(onFormChange ? { onChange: onFormChange, onInput: onFormChange } : {})}
       className="space-y-5"
     >
       {compareSlugs.length > 0 ? (
@@ -85,7 +88,7 @@ export function CatalogFiltersPanel({
 
       {showCategorySection ? (
         <details open className="group border-t border-border pt-4">
-          <summary className="flex list-none items-center justify-between text-sm font-semibold text-foreground">
+          <summary className="flex list-none items-center justify-between rounded-sm text-sm font-semibold text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
             <span>Categoría</span>
             <ChevronDown
               className="size-4 text-muted-foreground transition-transform group-open:rotate-180"
@@ -102,15 +105,15 @@ export function CatalogFiltersPanel({
               defaultValue={params.categoria ?? ""}
             >
               <option value="">Todas las categorías</option>
-              {result.facets.categories.map((category) => (
+              {facets.categories.map((category) => (
                 <option key={category.slug} value={category.slug}>
                   {category.name} ({category.count})
                 </option>
               ))}
             </Select>
-            {result.facets.categories.length > 0 ? (
+            {facets.categories.length > 0 ? (
               <div className="flex flex-wrap gap-1.5 pt-1">
-                {result.facets.categories.slice(0, 6).map((category) => {
+                {facets.categories.slice(0, 6).map((category) => {
                   const selected = params.categoria === category.slug;
                   return (
                     <Link
@@ -118,8 +121,10 @@ export function CatalogFiltersPanel({
                       href={buildCatalogHref(basePath, params, {
                         categoria: selected ? null : category.slug,
                       })}
+                      prefetch={false}
+                      aria-current={selected ? "true" : undefined}
                       {...(onNavigate ? { onClick: onNavigate } : {})}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
                         selected
                           ? "border-primary bg-primary text-primary-foreground"
                           : "border-input bg-secondary/60 text-foreground hover:border-primary hover:bg-accent"
@@ -142,7 +147,7 @@ export function CatalogFiltersPanel({
 
       {showBrandSection ? (
         <details open className="group border-t border-border pt-4">
-          <summary className="flex list-none items-center justify-between text-sm font-semibold text-foreground">
+          <summary className="flex list-none items-center justify-between rounded-sm text-sm font-semibold text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
             <span>Marca</span>
             <ChevronDown
               className="size-4 text-muted-foreground transition-transform group-open:rotate-180"
@@ -155,15 +160,15 @@ export function CatalogFiltersPanel({
             </Label>
             <Select id={`${idPrefix}brand`} name="marca" defaultValue={params.marca ?? ""}>
               <option value="">Todas las marcas</option>
-              {result.facets.brands.map((brand) => (
+              {facets.brands.map((brand) => (
                 <option key={brand.slug} value={brand.slug}>
                   {brand.name} ({brand.count})
                 </option>
               ))}
             </Select>
-            {result.facets.brands.length > 0 ? (
+            {facets.brands.length > 0 ? (
               <div className="flex flex-wrap gap-1.5 pt-1">
-                {result.facets.brands.slice(0, 6).map((brand) => {
+                {facets.brands.slice(0, 6).map((brand) => {
                   const selected = params.marca === brand.slug;
                   return (
                     <Link
@@ -171,8 +176,10 @@ export function CatalogFiltersPanel({
                       href={buildCatalogHref(basePath, params, {
                         marca: selected ? null : brand.slug,
                       })}
+                      prefetch={false}
+                      aria-current={selected ? "true" : undefined}
                       {...(onNavigate ? { onClick: onNavigate } : {})}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
                         selected
                           ? "border-primary bg-primary text-primary-foreground"
                           : "border-input bg-secondary/60 text-foreground hover:border-primary hover:bg-accent"
@@ -194,7 +201,7 @@ export function CatalogFiltersPanel({
       ) : null}
 
       <details open className="group border-t border-border pt-4">
-        <summary className="flex list-none items-center justify-between text-sm font-semibold text-foreground">
+        <summary className="flex list-none items-center justify-between rounded-sm text-sm font-semibold text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
           <span>Rango de precio (COP)</span>
           <ChevronDown
             className="size-4 text-muted-foreground transition-transform group-open:rotate-180"
@@ -246,8 +253,10 @@ export function CatalogFiltersPanel({
                     precioMin: isSelected ? null : preset.precioMin,
                     precioMax: isSelected ? null : preset.precioMax,
                   })}
+                  prefetch={false}
+                  aria-current={isSelected ? "true" : undefined}
                   {...(onNavigate ? { onClick: onNavigate } : {})}
-                  className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
                     isSelected
                       ? "border-primary bg-primary text-primary-foreground"
                       : "border-input bg-secondary/60 text-foreground hover:border-primary hover:bg-accent"
@@ -261,9 +270,9 @@ export function CatalogFiltersPanel({
         </div>
       </details>
 
-      {result.facets.attributes.length > 0 ? (
+      {facets.attributes.length > 0 ? (
         <details open className="group border-t border-border pt-4">
-          <summary className="flex list-none items-center justify-between text-sm font-semibold text-foreground">
+          <summary className="flex list-none items-center justify-between rounded-sm text-sm font-semibold text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
             <span>Especificaciones técnicas</span>
             <ChevronDown
               className="size-4 text-muted-foreground transition-transform group-open:rotate-180"
@@ -271,7 +280,7 @@ export function CatalogFiltersPanel({
             />
           </summary>
           <div className="mt-3 space-y-3">
-            {result.facets.attributes.map((facet) => (
+            {facets.attributes.map((facet) => (
               <div className="space-y-1.5" key={facet.key}>
                 <Label htmlFor={`${idPrefix}${facet.key}`} className="text-xs font-medium">
                   {facet.name}
@@ -306,7 +315,9 @@ export function CatalogFiltersPanel({
             Aplicar filtros
           </Button>
           <Button asChild variant="ghost" className="w-full">
-            <Link href={clearHref}>Limpiar filtros</Link>
+            <Link href={clearHref} prefetch={false}>
+              Limpiar filtros
+            </Link>
           </Button>
         </div>
       ) : null}

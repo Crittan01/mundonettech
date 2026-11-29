@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 import { useFormStatus } from "react-dom";
 
+import { resetWishlistStore } from "@/components/catalog/wishlist-button";
 import { signOutCustomerAction } from "@/lib/actions/customer-auth";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -44,7 +45,7 @@ function AccountNavContent({ pathname }: { pathname: string | null }) {
               href={href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "rounded-md px-3 py-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                "rounded-md px-3 py-1.5 outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
                 active
                   ? "bg-secondary font-semibold text-foreground"
                   : "font-medium text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
@@ -55,7 +56,11 @@ function AccountNavContent({ pathname }: { pathname: string | null }) {
           );
         })}
       </nav>
-      <form action={signOutCustomerAction} className="ml-auto">
+      <form
+        action={signOutCustomerAction}
+        onSubmit={() => resetWishlistStore()}
+        className="ml-auto"
+      >
         <SignOutSubmitButton />
       </form>
     </div>

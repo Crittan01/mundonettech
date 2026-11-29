@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useActionState, useEffect, useId, useRef, useState } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
 import { Button } from "@/components/ui/button";
@@ -27,7 +29,13 @@ export function PdpReviewForm({
   readonly eligibleItems: readonly EligiblePdpReviewItem[];
   readonly defaultDisplayName?: string;
 }) {
+  const router = useRouter();
+  const bodyHelpId = useId();
   const [state, action, pending] = useActionState(createReviewAction, initialActionState);
+  const [submittedIds, setSubmittedIds] = useState<readonly string[]>([]);
+  const lastSubmittedRef = useRef<string | null>(null);
+  const remainingItems = eligibleItems.filter((item) => !submittedIds.includes(item.orderItemId));
+
   const [selectedOrderItemId, setSelectedOrderItemId] = useState(
     eligibleItems[0]?.orderItemId ?? "",
   );
@@ -36,13 +44,45 @@ export function PdpReviewForm({
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
 
+  useEffect(() => {
+    if (state.status !== "success") return;
+    const submittedId = lastSubmittedRef.current;
+    if (submittedId) {
+      setSubmittedIds((prev) => (prev.includes(submittedId) ? prev : [...prev, submittedId]));
+    }
+    setRating("5");
+    setTitle("");
+    setBody("");
+    router.refresh();
+  }, [router, state]);
+
+  if (remainingItems.length === 0) {
+    return (
+      <div
+        role="status"
+        data-testid="pdp-review-submitted"
+        className="rounded-xl border border-success/40 bg-card p-4 text-sm text-foreground shadow-xs"
+      >
+        <p className="font-semibold text-success">
+          Ya enviaste tu reseña verificada para este producto.
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {state.message ??
+            "Aparecerá publicada en esta página en cuanto nuestro equipo complete la verificación."}
+        </p>
+      </div>
+    );
+  }
+
   const selectedItem =
-    eligibleItems.find((item) => item.orderItemId === selectedOrderItemId) ?? eligibleItems[0];
-  if (!selectedItem) return null;
+    remainingItems.find((item) => item.orderItemId === selectedOrderItemId) ?? remainingItems[0]!;
 
   return (
     <form
       action={action}
+      onSubmit={() => {
+        lastSubmittedRef.current = selectedItem.orderItemId;
+      }}
       aria-busy={pending}
       data-testid="pdp-verified-review-form"
       className="space-y-4 rounded-2xl border border-primary/25 bg-card p-5 shadow-xs"
@@ -61,7 +101,7 @@ export function PdpReviewForm({
         </p>
       </div>
 
-      {eligibleItems.length > 1 ? (
+      {remainingItems.length > 1 ? (
         <div className="space-y-1.5">
           <Label htmlFor="pdp-review-order-item">Compra entregada a calificar</Label>
           <Select
@@ -70,7 +110,7 @@ export function PdpReviewForm({
             onChange={(event) => setSelectedOrderItemId(event.target.value)}
             disabled={pending}
           >
-            {eligibleItems.map((item) => (
+            {remainingItems.map((item) => (
               <option key={item.orderItemId} value={item.orderItemId}>
                 {item.orderNumber} · {item.skuSnapshot}
               </option>
@@ -135,11 +175,25 @@ export function PdpReviewForm({
           onChange={(event) => setBody(event.target.value)}
           minLength={20}
           maxLength={2000}
+          aria-describedby={bodyHelpId}
           required
           disabled={pending}
         />
-        <p className="text-xs text-muted-foreground">Mínimo 20 caracteres sobre tu compra real.</p>
+        <p id={bodyHelpId} className="text-xs text-muted-foreground">
+          Mínimo 20 caracteres sobre tu compra real.
+        </p>
       </div>
+
+      <p className="text-xs leading-5 text-muted-foreground">
+        Al publicar autorizas mostrar tu nombre público y opinión en esta ficha conforme a nuestra{" "}
+        <Link
+          href="/legal/privacidad"
+          className="font-medium text-primary underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          política de tratamiento de datos (Ley 1581)
+        </Link>
+        .
+      </p>
 
       <Button type="submit" disabled={pending} aria-busy={pending}>
         {pending ? "Enviando…" : "Enviar reseña a moderación"}

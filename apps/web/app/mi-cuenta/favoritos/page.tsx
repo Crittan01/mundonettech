@@ -1,11 +1,13 @@
+import type { Metadata } from "next";
+
 import { WishlistAccountList } from "@/components/account/wishlist-account-list";
 import { catalogEngagementService } from "@/lib/engagement";
 import { getPublicMediaOrigin } from "@/lib/env";
 import { requireCustomerPage } from "@/lib/security/customer-auth";
 
-export const metadata = {
+export const metadata: Metadata = {
   title: "Mis favoritos",
-  robots: { index: false, follow: false },
+  robots: { index: false, follow: false, nocache: true },
 };
 
 export default async function FavoritesPage() {
