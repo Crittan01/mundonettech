@@ -1123,6 +1123,7 @@ export async function verifyWebSecurity(
     "/api/webhooks/mercado-libre",
     "/api/metrics/funnel",
     "/api/consent/cookies",
+    "/api/newsletter/subscribe",
   ]) {
     for (const method of ["HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
       await requestMethodNotAllowed(origin, postOnlyPath, method, "POST");
@@ -1207,6 +1208,48 @@ export async function verifyWebSecurity(
     "POST /api/consent/cookies must reject stale/forged policyVersion with 409.",
   );
   verifyNoStoreNoIndexNosniff(consentVersionMismatch, "POST /api/consent/cookies version mismatch");
+
+  const newsletterCrossOrigin = await request(origin, "/api/newsletter/subscribe", {
+    method: "POST",
+    headers: { Origin: "https://evil.example", "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "owasp@example.test", consentAccepted: true }),
+  });
+  requireCondition(
+    newsletterCrossOrigin.status === 403,
+    "POST /api/newsletter/subscribe must reject cross-origin requests with 403.",
+  );
+  verifyNoStoreNoIndexNosniff(newsletterCrossOrigin, "POST /api/newsletter/subscribe cross-origin");
+
+  const newsletterWrongType = await request(origin, "/api/newsletter/subscribe", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "text/plain" },
+    body: "{}",
+  });
+  requireCondition(
+    newsletterWrongType.status === 415,
+    "POST /api/newsletter/subscribe must require application/json (415).",
+  );
+
+  const newsletterNoConsent = await request(origin, "/api/newsletter/subscribe", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "owasp@example.test", consentAccepted: false }),
+  });
+  requireCondition(
+    newsletterNoConsent.status === 400,
+    "POST /api/newsletter/subscribe must require explicit Ley 1581 consent (400).",
+  );
+
+  const newsletterInvalidToken = await request(
+    origin,
+    "/email/baja/nl.00000000-0000-4000-8000-000000000000.invalidtokenvalue0000000000000000000000000",
+    {},
+    { expectedReferrerPolicy: "no-referrer" },
+  );
+  requireCondition(
+    newsletterInvalidToken.status === 404,
+    "GET /email/baja/nl.* with invalid token must return 404.",
+  );
 
   const trackPage = await request(origin, "/rastrear");
   requireCondition(trackPage.status === 200, "GET /rastrear must return 200.");

@@ -11,15 +11,20 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { cacheLife, cacheTag } from "next/cache";
+import { Suspense } from "react";
 
 import { helpArticles } from "@mundonettech/config/help";
 import { storeConfig } from "@mundonettech/config/store";
 import { ProductCard } from "@/components/catalog/product-card";
+import { VerifiedReviewsSection } from "@/components/home/verified-reviews-section";
+import { HomePromoBanner } from "@/components/layout/home-promo-banner";
 import { FadeIn, SpotlightCard } from "@/components/motion/primitives";
 import { defaultSocialImage } from "@/lib/brand-seo";
 import { searchCatalog } from "@/lib/catalog";
 import { getPublicCmsPageLinks } from "@/lib/cms";
 import { getPublicMediaOrigin } from "@/lib/env";
+import { getHomeFeaturedReviews } from "@/lib/reviews";
+import { getHomePromoBanner, getStorefrontPublicSettings } from "@/lib/storefront";
 
 export const metadata: Metadata = {
   title: "Tecnología que conecta tu mundo",
@@ -138,13 +143,19 @@ export default async function HomePage() {
   "use cache";
   cacheLife({ stale: 30, revalidate: 60, expire: 3600 });
   cacheTag("storefront:home");
+  cacheTag("storefront:settings");
+  cacheTag("storefront:reviews");
+  cacheTag("reviews");
   cacheTag("catalog");
   cacheTag("catalog:inventory");
   cacheTag("cms");
 
-  const [latest, cmsPages] = await Promise.all([
+  const [latest, cmsPages, verifiedReviews, publicSettings, homePromo] = await Promise.all([
     searchCatalog({ pageSize: 4, sort: "newest" }),
     getPublicCmsPageLinks(),
+    getHomeFeaturedReviews(6),
+    getStorefrontPublicSettings(),
+    getHomePromoBanner(),
   ]);
   const mediaOrigin = getPublicMediaOrigin();
   const featuredGuides = helpArticles.slice(0, 3);
@@ -496,6 +507,11 @@ export default async function HomePage() {
         </section>
       </FadeIn>
 
+      {/* Verified Customer Reviews (featured with top-rated automatic fallback) */}
+      <FadeIn delay={0.05}>
+        <VerifiedReviewsSection data={verifiedReviews} />
+      </FadeIn>
+
       {/* Guides & Editorial Discovery */}
       <FadeIn delay={0.06}>
         <section aria-labelledby="home-guides" className="space-y-6">
@@ -623,6 +639,15 @@ export default async function HomePage() {
             </div>
           </section>
         </SpotlightCard>
+      ) : null}
+
+      {homePromo ? (
+        <Suspense fallback={null}>
+          <HomePromoBanner
+            promo={homePromo}
+            privacyPolicyVersion={publicSettings.privacyPolicyVersion}
+          />
+        </Suspense>
       ) : null}
     </div>
   );

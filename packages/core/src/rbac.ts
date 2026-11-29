@@ -275,6 +275,7 @@ export function adminNavigation(role: AdminRoleValue): readonly {
     | "/admin/pedidos"
     | "/admin/posventa"
     | "/admin/crm"
+    | "/admin/newsletter"
     | "/admin/fidelizacion"
     | "/admin/segmentos"
     | "/admin/lifecycle"
@@ -314,6 +315,7 @@ export function adminNavigation(role: AdminRoleValue): readonly {
     ...(hasAdminPermission(role, "crm:read")
       ? [
           { href: "/admin/crm" as const, label: "CRM 360" },
+          { href: "/admin/newsletter" as const, label: "Newsletter" },
           { href: "/admin/fidelizacion" as const, label: "Fidelización" },
           { href: "/admin/segmentos" as const, label: "Segmentos" },
           { href: "/admin/lifecycle" as const, label: "Ciclo de vida" },

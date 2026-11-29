@@ -31,14 +31,14 @@ function normalizeCacheSlug(raw: string): string | null {
 export async function searchCatalog(filters: CatalogSearchFilters): Promise<CatalogSearchResult> {
   "use cache";
   cacheLife(catalogLife);
-  cacheTag("catalog", "catalog:search", "catalog:inventory");
+  cacheTag("catalog", "catalog:search", "catalog:inventory", "reviews");
   return catalogService().search(filters);
 }
 
 async function readCachedProduct(slug: string): Promise<CatalogProductDetail | null> {
   "use cache";
   cacheLife(catalogLife);
-  cacheTag("catalog", "catalog:inventory", `catalog:product:${slug}`);
+  cacheTag("catalog", "catalog:inventory", "reviews", `catalog:product:${slug}`);
   return catalogService().getProductBySlug(slug);
 }
 
@@ -81,6 +81,7 @@ async function readCachedProductList(slugs: readonly string[]) {
     "catalog",
     "catalog:inventory",
     "catalog:cms-grid",
+    "reviews",
     ...slugs.map((slug) => `catalog:product:${slug}`),
   );
   return catalogService().getProductsBySlugs(slugs);

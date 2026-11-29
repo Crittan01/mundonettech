@@ -26,6 +26,10 @@ export default async function StoreSettingsPage() {
   const stored = await new StoreSettingsService(getDatabase()).get();
   const resolvedStorefront = resolveStorefrontConfig(stored?.storefrontConfig, {
     announcementBar: storeConfig.storefront.announcementBar,
+    whatsapp: storeConfig.storefront.whatsapp,
+    footer: storeConfig.storefront.footer,
+    paymentMethods: storeConfig.storefront.paymentMethods,
+    promoBanner: storeConfig.storefront.promoBanner,
   });
   const settings = {
     taxRegime: stored?.taxRegime ?? storeConfig.tax.regime,
@@ -42,6 +46,8 @@ export default async function StoreSettingsPage() {
     reservationMinutes: stored?.reservationMinutes ?? storeConfig.checkout.reservationMinutes,
     clickAndCollectEnabled: stored?.clickAndCollectEnabled ?? false,
     localDeliveryEnabled: stored?.localDeliveryEnabled ?? false,
+    codEnabled: stored?.codEnabled ?? storeConfig.storefront.codEnabled,
+    whatsappE164: stored?.whatsappE164?.trim() || storeConfig.storefront.whatsappE164,
     privacyPolicyVersion:
       stored?.privacyPolicyVersion ?? storeConfig.storefront.privacyPolicyVersion,
     storefrontConfig: {
@@ -54,6 +60,27 @@ export default async function StoreSettingsPage() {
           : {}),
         ...(resolvedStorefront.announcementBar.ctaHref
           ? { ctaHref: resolvedStorefront.announcementBar.ctaHref }
+          : {}),
+      },
+      whatsapp: resolvedStorefront.whatsapp,
+      footer: resolvedStorefront.footer,
+      paymentMethods: resolvedStorefront.paymentMethods,
+      promoBanner: {
+        enabled: resolvedStorefront.promoBanner.enabled,
+        id: resolvedStorefront.promoBanner.id,
+        ...(resolvedStorefront.promoBanner.cmsPageSlug
+          ? { cmsPageSlug: resolvedStorefront.promoBanner.cmsPageSlug }
+          : {}),
+        ...(resolvedStorefront.promoBanner.badge
+          ? { badge: resolvedStorefront.promoBanner.badge }
+          : {}),
+        title: resolvedStorefront.promoBanner.title,
+        body: resolvedStorefront.promoBanner.body,
+        ...(resolvedStorefront.promoBanner.ctaLabel
+          ? { ctaLabel: resolvedStorefront.promoBanner.ctaLabel }
+          : {}),
+        ...(resolvedStorefront.promoBanner.ctaHref
+          ? { ctaHref: resolvedStorefront.promoBanner.ctaHref }
           : {}),
       },
     },
@@ -108,10 +135,17 @@ export default async function StoreSettingsPage() {
               "Reserva de inventario": `${settings.reservationMinutes} minutos`,
               "Recogida en sede": settings.clickAndCollectEnabled ? "Sí" : "No",
               "Entrega local Flex": settings.localDeliveryEnabled ? "Sí" : "No",
+              "Pago contraentrega (COD)": settings.codEnabled ? "Habilitado" : "Desactivado",
+              "WhatsApp comercial": settings.whatsappE164 ?? "No configurado",
               "Versión política de privacidad": settings.privacyPolicyVersion,
               "Barra de anuncios": settings.storefrontConfig.announcementBar.enabled
                 ? settings.storefrontConfig.announcementBar.message
                 : "Desactivada",
+              "Banner promo Home": settings.storefrontConfig.promoBanner.enabled
+                ? settings.storefrontConfig.promoBanner.title ||
+                  settings.storefrontConfig.promoBanner.cmsPageSlug ||
+                  "Activo"
+                : "Desactivado",
             }).map(([label, value]) => (
               <div key={label}>
                 <dt className="text-sm text-muted-foreground">{label}</dt>

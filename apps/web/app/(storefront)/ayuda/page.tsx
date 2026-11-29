@@ -1,3 +1,4 @@
+import { buildWhatsAppUrl } from "@mundonettech/cms";
 import {
   helpArticles,
   helpCategories,
@@ -7,12 +8,14 @@ import {
 } from "@mundonettech/config/help";
 import { storeConfig } from "@mundonettech/config/store";
 import { buildBreadcrumbJsonLd, buildFaqJsonLd } from "@mundonettech/core";
+import { MessageCircle } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 
 import { JsonLd } from "@/components/seo/json-ld";
 import { defaultSocialImage } from "@/lib/brand-seo";
+import { getStorefrontPublicSettings } from "@/lib/storefront";
 
 const canonicalUrl = new URL("/ayuda", storeConfig.url).toString();
 
@@ -210,7 +213,12 @@ async function HelpExplorer({
   );
 }
 
-export default function HelpCenterPage({ searchParams }: PageProps<"/ayuda">) {
+export default async function HelpCenterPage({ searchParams }: PageProps<"/ayuda">) {
+  const storefrontSettings = await getStorefrontPublicSettings();
+  const whatsappSupportHref = buildWhatsAppUrl(
+    storefrontSettings.whatsappE164,
+    storefrontSettings.whatsapp.supportMessage,
+  );
   const breadcrumbs = buildBreadcrumbJsonLd([
     { name: "Inicio", url: storeConfig.url },
     { name: "Centro de ayuda", url: canonicalUrl },
@@ -267,7 +275,7 @@ export default function HelpCenterPage({ searchParams }: PageProps<"/ayuda">) {
           y los términos aplicables consulta el centro legal. Nunca envíes contraseñas, códigos OTP
           ni números financieros completos.
         </p>
-        <div className="mt-5 flex flex-wrap gap-4 text-sm font-semibold">
+        <div className="mt-5 flex flex-wrap items-center gap-4 text-sm font-semibold">
           <Link href="/mi-cuenta/soporte" className="underline underline-offset-4">
             Radicar o seguir una PQR
           </Link>
@@ -277,6 +285,19 @@ export default function HelpCenterPage({ searchParams }: PageProps<"/ayuda">) {
           <Link href="/ayuda/seguimiento-de-pedidos" className="underline underline-offset-4">
             Ayuda con un pedido
           </Link>
+          {whatsappSupportHref ? (
+            <a
+              href={whatsappSupportHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="support-whatsapp-link"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-input bg-card px-4 text-foreground no-underline outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <MessageCircle className="size-4 shrink-0 text-primary" aria-hidden="true" />
+              <span>Soporte por WhatsApp</span>
+              <span className="sr-only"> (se abre en una nueva pestaña)</span>
+            </a>
+          ) : null}
         </div>
       </aside>
     </div>

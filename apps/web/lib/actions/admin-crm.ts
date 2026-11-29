@@ -495,6 +495,8 @@ export async function suppressCrmContactAction(_previous: ActionState, formData:
       );
       if (!result.replayed && result.customers.length > 0) {
         updateTag("reviews");
+        updateTag("storefront:reviews");
+        updateTag("storefront:home");
         for (const slug of result.affectedReviewProductSlugs) {
           updateTag(`reviews:${slug}`);
           revalidatePath(`/producto/${slug}`);

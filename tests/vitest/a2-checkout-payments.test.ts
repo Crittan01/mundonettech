@@ -8,6 +8,7 @@ import {
   phoneInputPattern,
 } from "../../apps/web/lib/form-validation";
 
+import { storeConfig } from "../../config/dist/store.config.js";
 import { parseCoordinateE6 } from "../../packages/core/dist/index.js";
 import {
   IntegrationEnvironment,
@@ -57,6 +58,7 @@ const mocks = {
 
 type ServerAction = (previous: ActionState, formData: FormData) => Promise<ActionState>;
 const moduleMocks: Record<string, unknown> = {
+  "@mundonettech/config/store": { storeConfig },
   "@mundonettech/core": { parseCoordinateE6 },
   "@mundonettech/db": {
     OperationRateLimitError,
@@ -96,6 +98,7 @@ const moduleMocks: Record<string, unknown> = {
       paymentTransaction: { findFirst: mocks.transactionFindFirst },
       shipment: { findFirst: vi.fn(async () => null) },
       shipmentPackage: { findFirst: vi.fn(async () => null) },
+      storeSettings: { findUnique: vi.fn(async () => ({ codEnabled: true })) },
     }),
   },
   "@/lib/env": { getSecurityEventPepper: () => new Uint8Array(32).fill(9) },

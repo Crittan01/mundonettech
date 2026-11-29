@@ -1094,4 +1094,84 @@ export class PostSaleService {
         aggregate._avg.rating === null ? null : Math.round(aggregate._avg.rating * 100) / 100,
     };
   }
+
+  async homeFeaturedReviews(options: { readonly limit?: number } = {}) {
+    const limit = options.limit ?? 6;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 12) {
+      throw new PostSaleError("VALIDATION", "Home review limit must be between 1 and 12.");
+    }
+    const verifiedPublishedWhere: Prisma.ReviewWhereInput = {
+      status: "PUBLISHED",
+      product: {
+        status: "ACTIVE",
+        deletedAt: null,
+        brand: { deletedAt: null },
+        category: { deletedAt: null },
+      },
+      orderItem: {
+        shipmentItems: {
+          some: { shipment: { status: "DELIVERED", deliveredAt: { not: null } } },
+        },
+      },
+    };
+    const select = {
+      id: true,
+      rating: true,
+      title: true,
+      body: true,
+      authorDisplayName: true,
+      featured: true,
+      createdAt: true,
+      product: {
+        select: {
+          slug: true,
+          name: true,
+          brand: { select: { name: true } },
+        },
+      },
+    } as const;
+
+    const [featuredItems, aggregate] = await Promise.all([
+      this.db.review.findMany({
+        where: { ...verifiedPublishedWhere, featured: true },
+        select,
+        orderBy: [{ rating: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+        take: limit,
+      }),
+      this.db.review.aggregate({
+        where: verifiedPublishedWhere,
+        _count: { _all: true },
+        _avg: { rating: true },
+      }),
+    ]);
+
+    const useFeatured = featuredItems.length > 0;
+    const rawItems = useFeatured
+      ? featuredItems
+      : await this.db.review.findMany({
+          where: verifiedPublishedWhere,
+          select,
+          orderBy: [{ rating: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+          take: limit,
+        });
+
+    return {
+      mode: (useFeatured ? "featured" : "top_rated") as "featured" | "top_rated",
+      totalPublishedCount: aggregate._count._all,
+      overallAverageRating:
+        aggregate._avg.rating === null ? null : Math.round(aggregate._avg.rating * 100) / 100,
+      items: rawItems.map((item) => ({
+        id: item.id,
+        rating: item.rating,
+        title: item.title,
+        body: item.body,
+        authorDisplayName: item.authorDisplayName,
+        featured: item.featured,
+        createdAt: item.createdAt.toISOString(),
+        productSlug: item.product.slug,
+        productName: item.product.name,
+        brandName: item.product.brand.name,
+      })),
+    };
+  }
 }

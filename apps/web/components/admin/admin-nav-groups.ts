@@ -116,6 +116,12 @@ const itemMetadataByHref: Readonly<Record<string, AdminNavMetadata>> = {
     description: "Organizaciones, contactos 360, duplicados, tareas y retención.",
     keywords: ["contactos", "clientes", "organizaciones", "duplicados", "habeas data"],
   },
+  "/admin/newsletter": {
+    groupId: "clientes",
+    groupTitle: "Clientes y crecimiento",
+    description: "Suscriptores del boletín, consentimientos Ley 1581 y bajas RFC 8058.",
+    keywords: ["newsletter", "boletin", "suscriptores", "club", "correo", "consentimiento"],
+  },
   "/admin/fidelizacion": {
     groupId: "clientes",
     groupTitle: "Clientes y crecimiento",

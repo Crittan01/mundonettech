@@ -433,7 +433,7 @@ describe("A6 — posventa admin con RBAC transaccional y mínima exposición", (
       { selfDealing: true },
     );
     const service = source("packages/db/src/postsale-admin-service.ts");
-    expect(service.match(/isAdminSelfDealingCustomer\(tx, actor/g)).toHaveLength(5);
+    expect(service.match(/isAdminSelfDealingCustomer\(tx, actor/g)).toHaveLength(6);
   });
 
   it("sincroniza cancelaciones activas, admite reembolso rechazado y bloquea uno en ejecución", async () => {

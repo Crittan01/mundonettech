@@ -31,6 +31,7 @@ export interface StorefrontCheckoutPreview extends CheckoutPreview {
   }[];
   readonly paymentMethods: {
     readonly wompiAccounts: readonly { id: string; accountName: string }[];
+    readonly codEnabled: boolean;
     readonly bankTransferEnabled: boolean;
     readonly storeCreditAvailableCents: string | null;
   };
@@ -61,7 +62,7 @@ export async function readCheckoutPreview(): Promise<StorefrontCheckoutPreview |
   if (!reference) return null;
   const preview = await orderService().preview(reference);
   if (!preview) return null;
-  const [credentials, credit, savedAddresses] = await Promise.all([
+  const [credentials, credit, savedAddresses, storeSettings] = await Promise.all([
     getIntegrationCredentialVault().forSystemProvider("wompi").list({ limit: 100 }),
     preview.customer?.authenticated
       ? storeCreditService().get(preview.customer.id)
@@ -94,7 +95,12 @@ export async function readCheckoutPreview(): Promise<StorefrontCheckoutPreview |
           })
           .then((record) => record?.addresses ?? [])
       : Promise.resolve([]),
+    getDatabase().storeSettings.findUnique({
+      where: { key: "default" },
+      select: { codEnabled: true },
+    }),
   ]);
+  const codEnabled = storeSettings?.codEnabled ?? storeConfig.storefront.codEnabled;
   return {
     ...preview,
     savedAddresses,
@@ -105,6 +111,7 @@ export async function readCheckoutPreview(): Promise<StorefrontCheckoutPreview |
           id: credential.id,
           accountName: `Cuenta Wompi ${index + 1}`,
         })),
+      codEnabled,
       bankTransferEnabled: getBankTransferInstructions() !== null,
       storeCreditAvailableCents:
         credit?.active && BigInt(credit.availableCents) > 0n ? credit.availableCents : null,

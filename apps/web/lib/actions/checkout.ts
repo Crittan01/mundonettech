@@ -2,6 +2,7 @@
 
 import { createHash } from "node:crypto";
 
+import { storeConfig } from "@mundonettech/config/store";
 import { parseCoordinateE6 as coordinateE6 } from "@mundonettech/core";
 import {
   PaymentProvider,
@@ -17,6 +18,7 @@ import { actionError, formSnapshot, formString, type ActionState } from "@/lib/a
 import { clearCartAccessToken, optionalCustomerId } from "@/lib/cart";
 import { orderService, readCheckoutCartReference, receiptTokenForSubmission } from "@/lib/checkout";
 import { checkoutMutationMessage } from "@/lib/checkout-errors";
+import { getDatabase } from "@/lib/db";
 import { normalizePhoneE164, phoneInputPattern } from "@/lib/form-validation";
 import {
   blockedIdentityService,
@@ -395,6 +397,19 @@ export async function confirmCheckoutAction(
         "La transferencia bancaria no está disponible en este momento. Elige otro método de pago.",
         values,
       );
+    }
+    if (input.paymentMethod === "COD") {
+      const storedSettings = await getDatabase().storeSettings.findUnique({
+        where: { key: "default" },
+        select: { codEnabled: true },
+      });
+      const codEnabled = storedSettings?.codEnabled ?? storeConfig.storefront.codEnabled;
+      if (!codEnabled) {
+        return actionError(
+          "El pago contraentrega no está habilitado en este momento. Elige otro método de pago.",
+          values,
+        );
+      }
     }
     const codIdentityHashes =
       input.paymentMethod === "COD"

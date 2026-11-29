@@ -1,5 +1,7 @@
+import { buildWhatsAppUrl, formatProductWhatsAppMessage } from "@mundonettech/cms";
 import { formatCopCents } from "@mundonettech/core";
 import { PostSaleError } from "@mundonettech/db";
+import { MessageCircle } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -9,6 +11,7 @@ import { AddBundleToCartForm } from "@/components/cart/add-to-cart-form";
 import { ProductCard } from "@/components/catalog/product-card";
 import { ProductReviews } from "@/components/catalog/product-reviews";
 import { ProductShowcase } from "@/components/catalog/product-variant-panel";
+import { PaymentMethodBadges } from "@/components/layout/payment-method-badges";
 import { JsonLd } from "@/components/seo/json-ld";
 import { defaultSocialImage } from "@/lib/brand-seo";
 import { getCatalogProduct, searchCatalog } from "@/lib/catalog";
@@ -16,6 +19,7 @@ import { authenticityLabels } from "@/lib/catalog-presenters";
 import { getPublicMediaOrigin } from "@/lib/env";
 import { getPublicReviews } from "@/lib/reviews";
 import { getProductImageUrls, getProductStructuredData, productUrl } from "@/lib/product-seo";
+import { getStorefrontPublicSettings } from "@/lib/storefront";
 
 const retractLabels = {
   STANDARD: "Retracto estándar (Ley 1480)",
@@ -112,8 +116,9 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   if (!product) notFound();
   let related;
   let reviews;
+  let storefrontSettings;
   try {
-    [related, reviews] = await Promise.all([
+    [related, reviews, storefrontSettings] = await Promise.all([
       searchCatalog({
         categorySlug: product.category.slug,
         excludeProductId: product.id,
@@ -121,6 +126,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
         sort: "newest",
       }),
       getPublicReviews(product.slug),
+      getStorefrontPublicSettings(),
     ]);
   } catch (error) {
     if (error instanceof PostSaleError && error.code === "NOT_FOUND") notFound();
@@ -131,8 +137,12 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
     reviews.count > 0 && reviews.averageRating !== null
       ? { count: reviews.count, averageRating: reviews.averageRating }
       : undefined;
+  const whatsappProductHref = buildWhatsAppUrl(
+    storefrontSettings.whatsappE164,
+    formatProductWhatsAppMessage(storefrontSettings.whatsapp.productMessageTemplate, product.name),
+  );
   return (
-    <div className="space-y-12">
+    <div className="space-y-12" data-whatsapp-product-name={product.name}>
       <JsonLd data={getProductStructuredData(product, mediaOrigin, reviewSummary)} />
       <nav aria-label="Migas de pan" className="text-sm text-muted-foreground">
         <ol className="flex flex-wrap gap-2">
@@ -193,7 +203,34 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
             ) : null}
           </>
         }
-        footer={product.description ? <p className="leading-7">{product.description}</p> : null}
+        footer={
+          <div className="space-y-4">
+            {product.description ? <p className="leading-7">{product.description}</p> : null}
+            <div className="space-y-4 rounded-2xl border border-border bg-card p-5">
+              <PaymentMethodBadges
+                methods={storefrontSettings.paymentMethods}
+                codEnabled={storefrontSettings.codEnabled}
+                daneCoverageText={storefrontSettings.footer.daneCoverageText}
+                variant="on-light"
+              />
+              {whatsappProductHref ? (
+                <div className="border-t border-border/80 pt-3">
+                  <a
+                    href={whatsappProductHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="pdp-whatsapp-link"
+                    className="inline-flex min-h-11 items-center gap-2 rounded-full border border-input bg-secondary px-4 text-sm font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <MessageCircle className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                    <span>Consultar este producto por WhatsApp</span>
+                    <span className="sr-only"> (se abre en una nueva pestaña)</span>
+                  </a>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        }
       />
 
       <section aria-labelledby="variants-title">

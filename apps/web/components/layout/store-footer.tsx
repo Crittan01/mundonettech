@@ -1,19 +1,51 @@
-import { ShieldCheck } from "lucide-react";
+import { buildWhatsAppUrl } from "@mundonettech/cms";
+import { storeConfig } from "@mundonettech/config/store";
+import { Clock, ExternalLink, Mail, MessageCircle, ShieldCheck } from "lucide-react";
 import { cacheLife, cacheTag } from "next/cache";
 import Link from "next/link";
 
-import { storeConfig } from "@mundonettech/config/store";
 import { BrandWordmark } from "@/components/brand/brand-mark";
 import { CookiePreferencesTrigger } from "@/components/layout/cookie-preferences-trigger";
+import { NewsletterForm } from "@/components/layout/newsletter-form";
+import { PaymentMethodBadges } from "@/components/layout/payment-method-badges";
+import { getStorefrontNavigationData, getStorefrontPublicSettings } from "@/lib/storefront";
+
+const socialLabels: ReadonlyArray<{
+  readonly key: "instagram" | "facebook" | "youtube" | "tiktok" | "linkedin";
+  readonly label: string;
+}> = [
+  { key: "instagram", label: "Instagram" },
+  { key: "facebook", label: "Facebook" },
+  { key: "youtube", label: "YouTube" },
+  { key: "tiktok", label: "TikTok" },
+  { key: "linkedin", label: "LinkedIn" },
+];
 
 export async function StoreFooter() {
   "use cache";
 
   cacheLife("max");
   cacheTag("storefront:footer");
+  cacheTag("storefront:settings");
+  cacheTag("catalog");
   cacheTag("legal");
 
+  const [settings, navigation] = await Promise.all([
+    getStorefrontPublicSettings(),
+    getStorefrontNavigationData(),
+  ]);
+
   const linkClass = "mnt-footer-link";
+  const whatsappHref = buildWhatsAppUrl(settings.whatsappE164, settings.whatsapp.defaultMessage);
+  const activeSocials = socialLabels
+    .map((item) => ({
+      ...item,
+      href: settings.footer.socialLinks[item.key],
+    }))
+    .filter((item): item is { key: typeof item.key; label: string; href: string } =>
+      Boolean(item.href),
+    );
+  const footerCategories = navigation.categories.slice(0, 6);
 
   return (
     <footer className="relative overflow-hidden border-t border-brand-surface-border bg-brand-surface text-brand-surface-foreground">
@@ -21,8 +53,31 @@ export async function StoreFooter() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-cyan/60 to-transparent"
       />
-      <div className="mx-auto w-full max-w-[1440px] px-4 pt-14 pb-24 text-sm sm:px-6 sm:pb-16 lg:px-8">
+      <div className="mx-auto w-full max-w-[1440px] space-y-12 px-4 pt-12 pb-24 text-sm sm:px-6 sm:pb-16 lg:px-8">
+        <div
+          className="rounded-2xl border border-brand-surface-border bg-brand-surface-elevated p-5 sm:p-6"
+          data-testid="footer-newsletter"
+        >
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] lg:items-center">
+            <div className="space-y-2">
+              <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-wider text-brand-cyan uppercase">
+                <Mail className="size-3.5" aria-hidden="true" />
+                <span>Club {storeConfig.name}</span>
+              </p>
+              <h2 className="text-lg font-bold tracking-tight text-brand-surface-foreground sm:text-xl">
+                Lanzamientos, ofertas verificadas y guías de compra
+              </h2>
+              <p className="text-xs leading-5 text-brand-surface-muted sm:text-sm">
+                Recibe novedades reales de inventario y beneficios exclusivos. Cero spam y baja en
+                un clic bajo Ley 1581.
+              </p>
+            </div>
+            <NewsletterForm storeName={storeConfig.name} source="footer" />
+          </div>
+        </div>
+
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
+          {/* Columna 1: Marca, propuesta de valor, WhatsApp/horarios y redes */}
           <div className="space-y-4">
             <Link
               href="/"
@@ -34,60 +89,118 @@ export async function StoreFooter() {
             <p className="leading-6 text-brand-surface-muted">{storeConfig.description}</p>
             <p className="inline-flex items-center gap-2 rounded-full border border-brand-surface-border bg-brand-surface-elevated px-3 py-1.5 text-xs font-medium text-brand-cyan">
               <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
-              <span>Tecnología en Colombia · Precios en COP</span>
+              <span>Tecnología en Colombia · Precios en {storeConfig.currency}</span>
             </p>
+
+            <div className="space-y-2 pt-1 text-xs text-brand-surface-muted">
+              {settings.footer.businessHours ? (
+                <p className="flex items-start gap-2">
+                  <Clock className="mt-0.5 size-3.5 shrink-0 text-brand-cyan" aria-hidden="true" />
+                  <span>{settings.footer.businessHours}</span>
+                </p>
+              ) : null}
+              {settings.footer.supportEmail ? (
+                <p className="flex items-center gap-2">
+                  <Mail className="size-3.5 shrink-0 text-brand-cyan" aria-hidden="true" />
+                  <a
+                    href={`mailto:${settings.footer.supportEmail}`}
+                    className="rounded-sm text-brand-surface-foreground/90 underline-offset-4 outline-hidden hover:text-brand-cyan hover:underline focus-visible:ring-2 focus-visible:ring-brand-cyan"
+                  >
+                    {settings.footer.supportEmail}
+                  </a>
+                </p>
+              ) : null}
+              {whatsappHref ? (
+                <div className="pt-1">
+                  <a
+                    href={whatsappHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="footer-whatsapp-link"
+                    className="inline-flex min-h-10 items-center gap-2 rounded-full border border-brand-cyan/40 bg-brand-cyan-muted px-3.5 text-xs font-semibold text-brand-cyan outline-hidden transition-colors hover:border-brand-cyan hover:bg-brand-cyan hover:text-brand-cyan-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan"
+                  >
+                    <MessageCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span>Asesoría por WhatsApp</span>
+                    <span className="sr-only"> (se abre en una nueva pestaña)</span>
+                  </a>
+                </div>
+              ) : null}
+            </div>
+
+            {activeSocials.length > 0 ? (
+              <div className="pt-1">
+                <p className="text-[11px] font-semibold tracking-wider text-brand-surface-muted uppercase">
+                  Redes oficiales
+                </p>
+                <ul className="mt-2 flex flex-wrap gap-2">
+                  {activeSocials.map((social) => (
+                    <li key={social.key}>
+                      <a
+                        href={social.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-9 items-center gap-1 rounded-full border border-brand-surface-border bg-brand-surface-elevated px-3 text-xs font-medium text-brand-surface-foreground/90 outline-hidden transition-colors hover:border-brand-cyan hover:text-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan"
+                      >
+                        <span>{social.label}</span>
+                        <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
+                        <span className="sr-only"> (se abre en una nueva pestaña)</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </div>
 
-          <nav aria-label="Tienda y cuenta" className="space-y-3">
+          {/* Columna 2: Categorías activas vivas desde PostgreSQL */}
+          <nav aria-label="Categorías del catálogo" className="space-y-3">
             <h2 className="text-xs font-semibold tracking-wider text-brand-surface-foreground uppercase">
-              Tienda y cuenta
+              Categorías
             </h2>
-            <ul className="space-y-1.5">
+            <ul className="space-y-1.5" data-testid="footer-categories">
+              {footerCategories.map((category) => (
+                <li key={category.id}>
+                  <Link href={`/categoria/${category.slug}`} prefetch={false} className={linkClass}>
+                    {category.name}
+                  </Link>
+                </li>
+              ))}
               <li>
                 <Link href="/productos" prefetch={false} className={linkClass}>
-                  Catálogo
+                  Todo el catálogo
                 </Link>
               </li>
               <li>
                 <Link href="/comparar" prefetch={false} className={linkClass}>
-                  Comparador
+                  Comparador técnico
                 </Link>
               </li>
               {storeConfig.modules.wholesale ? (
                 <li>
                   <Link href="/empresas" prefetch={false} className={linkClass}>
-                    Ventas empresariales
+                    Ventas empresariales B2B
                   </Link>
                 </li>
               ) : null}
+            </ul>
+          </nav>
+
+          {/* Columna 3: Atención al cliente, /rastrear, garantías, retracto, PQR y SIC */}
+          <nav aria-label="Atención al cliente y consumidor" className="space-y-3">
+            <h2 className="text-xs font-semibold tracking-wider text-brand-surface-foreground uppercase">
+              Atención al cliente
+            </h2>
+            <ul className="space-y-1.5">
               <li>
-                <Link href="/carrito" prefetch={false} className={linkClass}>
-                  Carrito de compras
+                <Link href="/rastrear" prefetch={false} className={linkClass}>
+                  Rastrear tu pedido
                 </Link>
               </li>
               <li>
                 <Link href="/mi-cuenta" prefetch={false} className={linkClass}>
-                  Mi cuenta
+                  Mi cuenta y pedidos
                 </Link>
               </li>
-              <li>
-                <Link href="/ingresar" prefetch={false} className={linkClass}>
-                  Ingresar a tu cuenta
-                </Link>
-              </li>
-              <li>
-                <Link href="/registro" prefetch={false} className={linkClass}>
-                  Crear cuenta
-                </Link>
-              </li>
-            </ul>
-          </nav>
-
-          <nav aria-label="Ayuda y protección al consumidor" className="space-y-3">
-            <h2 className="text-xs font-semibold tracking-wider text-brand-surface-foreground uppercase">
-              Ayuda y consumidor
-            </h2>
-            <ul className="space-y-1.5">
               <li>
                 <Link href="/ayuda" prefetch={false} className={linkClass}>
                   Centro de ayuda
@@ -110,7 +223,7 @@ export async function StoreFooter() {
               </li>
               <li>
                 <Link href="/legal/pqrs" prefetch={false} className={linkClass}>
-                  PQR
+                  PQR y soporte
                 </Link>
               </li>
               <li>
@@ -127,6 +240,7 @@ export async function StoreFooter() {
             </ul>
           </nav>
 
+          {/* Columna 4: Legal, privacidad, datos personales y Preferencias de cookies */}
           <nav aria-label="Legal y privacidad" className="space-y-3">
             <h2 className="text-xs font-semibold tracking-wider text-brand-surface-foreground uppercase">
               Legal y privacidad
@@ -134,7 +248,7 @@ export async function StoreFooter() {
             <ul className="space-y-1.5">
               <li>
                 <Link href="/legal" prefetch={false} className={linkClass}>
-                  Legal y privacidad
+                  Centro legal
                 </Link>
               </li>
               <li>
@@ -144,7 +258,7 @@ export async function StoreFooter() {
               </li>
               <li>
                 <Link href="/legal/privacidad" prefetch={false} className={linkClass}>
-                  Privacidad
+                  Aviso de privacidad
                 </Link>
               </li>
               <li>
@@ -153,12 +267,12 @@ export async function StoreFooter() {
                   prefetch={false}
                   className={linkClass}
                 >
-                  Datos personales
+                  Datos personales (Ley 1581)
                 </Link>
               </li>
               <li>
                 <Link href="/legal/cookies" prefetch={false} className={linkClass}>
-                  Cookies
+                  Política de cookies
                 </Link>
               </li>
               <li>
@@ -168,7 +282,16 @@ export async function StoreFooter() {
           </nav>
         </div>
 
-        <div className="mt-12 flex flex-col gap-2 border-t border-brand-surface-border pt-6 text-xs text-brand-surface-muted sm:flex-row sm:items-center sm:justify-between">
+        <div className="border-t border-brand-surface-border pt-8">
+          <PaymentMethodBadges
+            methods={settings.paymentMethods}
+            codEnabled={settings.codEnabled}
+            daneCoverageText={settings.footer.daneCoverageText}
+            variant="on-dark"
+          />
+        </div>
+
+        <div className="flex flex-col gap-2 border-t border-brand-surface-border pt-6 text-xs text-brand-surface-muted sm:flex-row sm:items-center sm:justify-between">
           <p>
             {storeConfig.name} · {storeConfig.domain} · Colombia
           </p>

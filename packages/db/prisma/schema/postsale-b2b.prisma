@@ -284,6 +284,7 @@ model Review {
   body                    String             @db.VarChar(2000)
   authorDisplayName       String             @db.VarChar(80)
   status                  ReviewStatus       @default(PENDING)
+  featured                Boolean            @default(false)
   moderationNote          String?            @db.VarChar(500)
   moderatedByAdminUserId  String?            @db.Uuid
   moderatedAt             DateTime?          @db.Timestamptz(6)
@@ -299,6 +300,7 @@ model Review {
   @@index([requesterCustomerId, createdAt])
   @@index([requesterGuestSessionId, createdAt])
   @@index([status, createdAt])
+  @@index([status, featured, rating, createdAt])
   @@map("Review")
 }
 

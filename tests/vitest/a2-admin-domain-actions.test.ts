@@ -263,6 +263,7 @@ const specialPermissions: Record<string, string> = {
   saveStoreSettingsAction: "settings:write",
   markNotificationReadAction: "dashboard:read",
   moderateReviewAction: "reviews:write",
+  toggleReviewFeaturedAction: "reviews:write",
   mergeCrmContactsAction: "crm:merge",
   rejectCrmMergeAction: "crm:merge",
   reverseCrmMergeAction: "crm:merge",
@@ -304,7 +305,7 @@ describe("A2/A4 — autorización y cierre de los 82 actions administrativos asi
         expect(options.requireRecentMfa, actionName).toBe(true);
       }
     }
-    expect(count).toBe(82);
+    expect(count).toBe(83);
     for (const [name, effect] of Object.entries(effects)) {
       expect(effect, name).not.toHaveBeenCalled();
     }

@@ -32,6 +32,8 @@ model StoreSettings {
   reservationMinutes     Int            @default(120)
   clickAndCollectEnabled Boolean        @default(false)
   localDeliveryEnabled   Boolean        @default(false)
+  codEnabled             Boolean        @default(true)
+  whatsappE164           String?        @db.VarChar(16)
   privacyPolicyVersion   String         @default("1.1.0") @db.VarChar(50)
   storefrontConfig       Json           @default("{}") @db.JsonB
   updatedByAdminUserId   String?        @db.Uuid

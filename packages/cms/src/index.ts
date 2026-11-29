@@ -25,13 +25,20 @@ export type { CmsSeoFields, CmsSeoImage, CmsSeoSite } from "./seo.js";
 export { StoreSettingsService } from "./store-settings-service.js";
 export type { StoreSettingsInput } from "./store-settings-service.js";
 export {
+  buildWhatsAppUrl,
+  formatProductWhatsAppMessage,
   parseStorefrontConfig,
   resolveStorefrontConfig,
   storefrontConfigSchema,
 } from "./storefront-config.js";
 export type {
   ResolvedAnnouncementBar,
+  ResolvedFooterConfig,
+  ResolvedPaymentMethodsConfig,
+  ResolvedPromoBannerConfig,
+  ResolvedSocialLinks,
   ResolvedStorefrontConfig,
+  ResolvedWhatsAppConfig,
   StorefrontConfigData,
   StorefrontConfigFallback,
 } from "./storefront-config.js";

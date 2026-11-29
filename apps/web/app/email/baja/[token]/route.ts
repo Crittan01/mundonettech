@@ -1,8 +1,11 @@
 import { storeConfig } from "@mundonettech/config/store";
 import { themeConfig } from "@mundonettech/config/theme";
+import { NewsletterError } from "@mundonettech/db";
 import { EmailNotFoundError, EmailValidationError } from "@mundonettech/integrations";
 
 import { emailService } from "@/lib/integrations";
+import { newsletterService } from "@/lib/newsletter";
+import { getRequestSecurityContext } from "@/lib/security/request-context";
 
 const headers = {
   "Cache-Control": "no-store",
@@ -22,6 +25,7 @@ const topicLabels: Record<string, string> = {
   carts: "recordatorios de carrito",
   "cart-recovery": "recordatorios de carrito",
   lifecycle: "comunicaciones comerciales",
+  newsletter: "boletín informativo",
   support: "avisos de soporte y PQR",
 };
 
@@ -69,12 +73,19 @@ function methodNotAllowed(): Response {
 export async function GET(_request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   try {
-    const topic = await emailService().unsubscribeTopic(token);
+    const topic = token.startsWith("nl.")
+      ? (await newsletterService().inspectUnsubscribeToken(token)).topic
+      : await emailService().unsubscribeTopic(token);
     return new Response(page(token, topic, false), {
       headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
     });
   } catch (error) {
-    if (error instanceof EmailValidationError || error instanceof EmailNotFoundError) {
+    if (
+      error instanceof EmailValidationError ||
+      error instanceof EmailNotFoundError ||
+      (error instanceof NewsletterError &&
+        (error.code === "VALIDATION" || error.code === "NOT_FOUND"))
+    ) {
       return new Response(
         errorPage(
           "Enlace no disponible",
@@ -151,13 +162,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   }
   const { token } = await params;
   try {
-    const result = await emailService().unsubscribe(token);
+    const result = token.startsWith("nl.")
+      ? await newsletterService().unsubscribeByToken(
+          token,
+          await getRequestSecurityContext().catch(() => ({ ipHash: null, userAgentHash: null })),
+        )
+      : await emailService().unsubscribe(token);
     return new Response(page(token, result.topic, true), {
       status: 200,
       headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
     });
   } catch (error) {
-    if (error instanceof EmailValidationError || error instanceof EmailNotFoundError) {
+    if (
+      error instanceof EmailValidationError ||
+      error instanceof EmailNotFoundError ||
+      (error instanceof NewsletterError &&
+        (error.code === "VALIDATION" || error.code === "NOT_FOUND"))
+    ) {
       return new Response(
         errorPage(
           "Enlace no disponible",

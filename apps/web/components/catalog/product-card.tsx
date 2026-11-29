@@ -1,6 +1,6 @@
 import { formatCopCents } from "@mundonettech/core";
 import type { CatalogProductSummary } from "@mundonettech/db";
-import { ArrowUpRight, Cpu, GitCompareArrows } from "lucide-react";
+import { ArrowUpRight, Cpu, GitCompareArrows, Star } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 
@@ -182,6 +182,31 @@ export function ProductCard({
               {product.name}
             </Link>
           </Heading>
+          {product.reviewCount > 0 && product.averageRating !== null ? (
+            <div
+              className="mt-1.5 inline-flex items-center gap-1.5 text-xs"
+              data-testid="product-card-rating"
+            >
+              <span className="sr-only">
+                Calificación promedio {product.averageRating.toFixed(1)} de 5 con{" "}
+                {product.reviewCount}{" "}
+                {product.reviewCount === 1 ? "reseña verificada" : "reseñas verificadas"}
+              </span>
+              <span className="inline-flex items-center gap-0.5 text-warning" aria-hidden="true">
+                {[1, 2, 3, 4, 5].map((index) => (
+                  <Star
+                    key={index}
+                    className={`size-3.5 ${index <= Math.round(product.averageRating ?? 0) ? "fill-current" : "text-border"}`}
+                    strokeWidth={1.8}
+                  />
+                ))}
+              </span>
+              <span className="font-mono font-semibold text-foreground tabular-nums">
+                {product.averageRating.toFixed(1)}
+              </span>
+              <span className="text-muted-foreground tabular-nums">({product.reviewCount})</span>
+            </div>
+          ) : null}
         </div>
 
         {product.shortDescription ? (

@@ -1,6 +1,15 @@
 import "server-only";
 
-import { resolveStorefrontConfig, type ResolvedAnnouncementBar } from "@mundonettech/cms";
+import {
+  renderCmsBlock,
+  resolveStorefrontConfig,
+  type CmsTokens,
+  type ResolvedAnnouncementBar,
+  type ResolvedFooterConfig,
+  type ResolvedPaymentMethodsConfig,
+  type ResolvedPromoBannerConfig,
+  type ResolvedWhatsAppConfig,
+} from "@mundonettech/cms";
 import { storeConfig } from "@mundonettech/config/store";
 import { cacheLife, cacheTag } from "next/cache";
 
@@ -10,7 +19,23 @@ const storefrontLife = { stale: 30, revalidate: 60, expire: 3600 } as const;
 
 export interface StorefrontPublicSettings {
   readonly privacyPolicyVersion: string;
+  readonly codEnabled: boolean;
+  readonly whatsappE164: string | null;
   readonly announcementBar: ResolvedAnnouncementBar;
+  readonly whatsapp: ResolvedWhatsAppConfig;
+  readonly footer: ResolvedFooterConfig;
+  readonly paymentMethods: ResolvedPaymentMethodsConfig;
+  readonly promoBanner: ResolvedPromoBannerConfig;
+}
+
+export interface ResolvedHomePromoBanner {
+  readonly campaignId: string;
+  readonly badge: string | null;
+  readonly title: string;
+  readonly body: string;
+  readonly ctaLabel: string | null;
+  readonly ctaHref: string | null;
+  readonly source: "cms" | "settings";
 }
 
 export interface StorefrontNavCategoryChild {
@@ -41,6 +66,16 @@ export interface StorefrontNavigationData {
   readonly totalActiveProducts: number;
 }
 
+function storefrontFallback() {
+  return {
+    announcementBar: storeConfig.storefront.announcementBar,
+    whatsapp: storeConfig.storefront.whatsapp,
+    footer: storeConfig.storefront.footer,
+    paymentMethods: storeConfig.storefront.paymentMethods,
+    promoBanner: storeConfig.storefront.promoBanner,
+  };
+}
+
 export async function getStorefrontPublicSettings(): Promise<StorefrontPublicSettings> {
   "use cache";
   cacheLife(storefrontLife);
@@ -48,18 +83,128 @@ export async function getStorefrontPublicSettings(): Promise<StorefrontPublicSet
 
   const stored = await getDatabase().storeSettings.findUnique({
     where: { key: "default" },
-    select: { privacyPolicyVersion: true, storefrontConfig: true },
+    select: {
+      privacyPolicyVersion: true,
+      codEnabled: true,
+      whatsappE164: true,
+      storefrontConfig: true,
+    },
   });
 
   const privacyPolicyVersion =
     stored?.privacyPolicyVersion?.trim() || storeConfig.storefront.privacyPolicyVersion;
-  const resolved = resolveStorefrontConfig(stored?.storefrontConfig, {
-    announcementBar: storeConfig.storefront.announcementBar,
-  });
+  const codEnabled = stored?.codEnabled ?? storeConfig.storefront.codEnabled;
+  const whatsappE164 = stored?.whatsappE164?.trim() || storeConfig.storefront.whatsappE164;
+  const resolved = resolveStorefrontConfig(stored?.storefrontConfig, storefrontFallback());
 
   return {
     privacyPolicyVersion,
+    codEnabled,
+    whatsappE164,
     announcementBar: resolved.announcementBar,
+    whatsapp: resolved.whatsapp,
+    footer: resolved.footer,
+    paymentMethods: resolved.paymentMethods,
+    promoBanner: resolved.promoBanner,
+  };
+}
+
+export async function getHomePromoBanner(): Promise<ResolvedHomePromoBanner | null> {
+  "use cache";
+  cacheLife(storefrontLife);
+  cacheTag("storefront:settings");
+  cacheTag("cms");
+  cacheTag("storefront:home");
+
+  const settings = await getStorefrontPublicSettings();
+  const promo = settings.promoBanner;
+  if (!promo.enabled) return null;
+
+  if (promo.cmsPageSlug) {
+    const db = getDatabase();
+    const now = new Date();
+    const cmsPage = await db.cmsPage.findFirst({
+      where: {
+        slug: promo.cmsPageSlug,
+        status: "PUBLISHED",
+        deletedAt: null,
+        OR: [{ publishedAt: null }, { publishedAt: { lte: now } }],
+      },
+      select: {
+        slug: true,
+        title: true,
+        blocks: {
+          where: { isVisible: true, blockType: { in: ["CTA", "HERO"] } },
+          orderBy: [{ position: "asc" }],
+          select: {
+            blockType: true,
+            versions: {
+              where: {
+                status: "PUBLISHED",
+                OR: [{ effectiveAt: null }, { effectiveAt: { lte: now } }],
+              },
+              orderBy: [{ effectiveAt: "desc" }, { version: "desc" }],
+              take: 1,
+              select: { id: true, content: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (cmsPage) {
+      const tokens: CmsTokens = {
+        "store.name": storeConfig.name,
+        "store.domain": storeConfig.domain,
+        "store.currency": storeConfig.currency,
+        "store.locale": storeConfig.locale,
+        "store.timeZone": storeConfig.timeZone,
+      };
+      for (const block of cmsPage.blocks) {
+        const latestVersion = block.versions[0];
+        if (!latestVersion) continue;
+        try {
+          if (block.blockType === "CTA") {
+            const rendered = renderCmsBlock("CTA", latestVersion.content, tokens);
+            return {
+              campaignId: `cms:${cmsPage.slug}:${latestVersion.id}`,
+              badge: promo.badge ?? cmsPage.title,
+              title: rendered.title,
+              body: rendered.body ?? promo.body,
+              ctaLabel: rendered.primaryCta?.label ?? promo.ctaLabel,
+              ctaHref: rendered.primaryCta?.href ?? promo.ctaHref,
+              source: "cms",
+            };
+          }
+          if (block.blockType === "HERO") {
+            const rendered = renderCmsBlock("HERO", latestVersion.content, tokens);
+            return {
+              campaignId: `cms:${cmsPage.slug}:${latestVersion.id}`,
+              badge: promo.badge ?? cmsPage.title,
+              title: rendered.heading,
+              body: rendered.subheading ?? promo.body,
+              ctaLabel: rendered.primaryCta?.label ?? promo.ctaLabel,
+              ctaHref: rendered.primaryCta?.href ?? promo.ctaHref,
+              source: "cms",
+            };
+          }
+        } catch {
+          continue;
+        }
+      }
+    }
+  }
+
+  if (!promo.title.trim() || !promo.body.trim()) return null;
+
+  return {
+    campaignId: `cfg:${promo.id}`,
+    badge: promo.badge,
+    title: promo.title,
+    body: promo.body,
+    ctaLabel: promo.ctaLabel,
+    ctaHref: promo.ctaHref,
+    source: "settings",
   };
 }
 

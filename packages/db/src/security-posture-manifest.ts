@@ -8645,6 +8645,17 @@ export const securityPostureManifest = {
     },
     {
       table: "Review",
+      name: "Review_featured_requires_published",
+      kind: "c",
+      columns: ["featured", "status"],
+      referencedTable: null,
+      referencedColumns: [],
+      deleteAction: null,
+      validated: true,
+      definition: "CHECK (NOT featured OR status = 'PUBLISHED'::\"ReviewStatus\")",
+    },
+    {
+      table: "Review",
       name: "Review_moderatedByAdminUserId_fkey",
       kind: "f",
       columns: ["moderatedByAdminUserId"],
@@ -9757,6 +9768,18 @@ export const securityPostureManifest = {
       deleteAction: null,
       validated: true,
       definition: 'CHECK ("uvtValueCents" > 0 AND "uvtYear" >= 2000 AND "uvtYear" <= 9999)',
+    },
+    {
+      table: "StoreSettings",
+      name: "StoreSettings_whatsappE164_valid",
+      kind: "c",
+      columns: ["whatsappE164"],
+      referencedTable: null,
+      referencedColumns: [],
+      deleteAction: null,
+      validated: true,
+      definition:
+        'CHECK ("whatsappE164" IS NULL OR "whatsappE164"::text ~ \'^\\+[1-9][0-9]{7,14}$\'::text)',
     },
     {
       table: "Supplier",
@@ -17779,6 +17802,18 @@ export const securityPostureManifest = {
         'CREATE INDEX "Review_status_createdAt_idx" ON public."Review" USING btree (status, "createdAt")',
     },
     {
+      name: "Review_status_featured_rating_createdAt_idx",
+      table: "Review",
+      method: "btree",
+      unique: false,
+      valid: true,
+      ready: true,
+      columns: ["status", "featured", "rating", '"createdAt"'],
+      predicate: null,
+      definition:
+        'CREATE INDEX "Review_status_featured_rating_createdAt_idx" ON public."Review" USING btree (status, featured, rating, "createdAt")',
+    },
+    {
       name: "SecurityEvent_adminUserId_occurredAt_idx",
       table: "SecurityEvent",
       method: "btree",
@@ -22613,6 +22648,7 @@ export const securityPostureManifest = {
     "20261126120000_a8_audit_hardening",
     "20261126220000_a10_ops_audit_indexes",
     "20261128150000_p1_settings_and_cookie_consent",
+    "20261128220000_p2_reviews_featured_and_settings",
   ],
   signedColumns: [
     {

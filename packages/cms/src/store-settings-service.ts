@@ -26,12 +26,15 @@ export interface StoreSettingsInput {
   readonly reservationMinutes: number;
   readonly clickAndCollectEnabled: boolean;
   readonly localDeliveryEnabled: boolean;
+  readonly codEnabled?: boolean;
+  readonly whatsappE164?: string | null;
   readonly privacyPolicyVersion?: string;
   readonly storefrontConfig?: StorefrontConfigData;
 }
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ianaTimeZonePattern = /^(?:UTC|[A-Za-z]+(?:\/[A-Za-z0-9_+-]+){1,2})$/;
+const whatsappE164Pattern = /^\+[1-9][0-9]{7,14}$/;
 
 function cents(value: string, field: string, positive: boolean): bigint {
   if (typeof value !== "string" || !/^[0-9]{1,20}$/.test(value.trim())) {
@@ -98,9 +101,22 @@ function validateSettings(input: StoreSettingsInput) {
   }
   if (
     typeof input.clickAndCollectEnabled !== "boolean" ||
-    typeof input.localDeliveryEnabled !== "boolean"
+    typeof input.localDeliveryEnabled !== "boolean" ||
+    (input.codEnabled !== undefined && typeof input.codEnabled !== "boolean")
   ) {
     throw new CmsValidationError("Operational feature flags must be boolean.");
+  }
+  let whatsappE164: string | null | undefined;
+  if (input.whatsappE164 !== undefined) {
+    if (input.whatsappE164 === null || input.whatsappE164.trim() === "") {
+      whatsappE164 = null;
+    } else {
+      const cleaned = input.whatsappE164.trim().replace(/[\s()-]/g, "");
+      if (!whatsappE164Pattern.test(cleaned)) {
+        throw new CmsValidationError("WhatsApp number must use international E.164 format.");
+      }
+      whatsappE164 = cleaned;
+    }
   }
   let privacyPolicyVersion: string | undefined;
   if (input.privacyPolicyVersion !== undefined) {
@@ -132,6 +148,8 @@ function validateSettings(input: StoreSettingsInput) {
     reservationMinutes: input.reservationMinutes,
     clickAndCollectEnabled: input.clickAndCollectEnabled,
     localDeliveryEnabled: input.localDeliveryEnabled,
+    ...(input.codEnabled !== undefined ? { codEnabled: input.codEnabled } : {}),
+    ...(whatsappE164 !== undefined ? { whatsappE164 } : {}),
     ...(privacyPolicyVersion !== undefined ? { privacyPolicyVersion } : {}),
     ...(storefrontConfig !== undefined ? { storefrontConfig } : {}),
   };
@@ -157,6 +175,8 @@ function settingsAuditState(settings: StoreSettings): Prisma.JsonObject {
     reservationMinutes: settings.reservationMinutes,
     clickAndCollectEnabled: settings.clickAndCollectEnabled,
     localDeliveryEnabled: settings.localDeliveryEnabled,
+    codEnabled: settings.codEnabled,
+    whatsappConfigured: settings.whatsappE164 !== null,
     privacyPolicyVersion: settings.privacyPolicyVersion,
     storefrontConfig: settings.storefrontConfig,
   };

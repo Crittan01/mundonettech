@@ -157,17 +157,6 @@ export const cacheExceptions = Object.freeze([
     callsite: "apps/web/lib/seo-data.ts:readSitemapEntries",
     reason: "The sitemap reads build-time help configuration.",
   },
-  {
-    tag: "storefront:footer",
-    callsite: "apps/web/components/layout/store-footer.tsx:StoreFooter",
-    reason: "The storefront footer is a static shell.",
-  },
-  {
-    tag: "storefront:home",
-    callsite: "apps/web/app/(storefront)/page.tsx:HomePage",
-    reason: "The home shell is static and the same entry also tags mutable catalog data.",
-    requiresFamily: "catalog",
-  },
 ]);
 
 function slash(value) {

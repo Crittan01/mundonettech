@@ -256,13 +256,18 @@ export async function moderateReviewAction(
     const auditContext = await audit("reviews:write", formData, [
       "reviewId",
       "status",
+      "featured",
       "note",
       "expectedUpdatedAt",
     ]);
     const reviewId = z.string().uuid().parse(formString(formData, "reviewId"));
+    const featuredRaw = formData.get("featured");
+    const featured =
+      featuredRaw === null ? undefined : ["on", "true", "1"].includes(String(featuredRaw));
     const result = await new PostSaleAdminService(getDatabase()).moderateReview({
       reviewId,
       status: z.enum(["PUBLISHED", "REJECTED"]).parse(formString(formData, "status")),
+      ...(featured !== undefined ? { featured } : {}),
       note: z.string().trim().max(500).parse(formString(formData, "note")),
       expectedUpdatedAt: new Date(
         z.string().datetime().parse(formString(formData, "expectedUpdatedAt")),
@@ -271,12 +276,57 @@ export async function moderateReviewAction(
     });
     revalidateAdmin(result.orderId);
     updateTag("reviews");
+    updateTag("storefront:reviews");
+    updateTag("storefront:home");
     updateTag(`reviews:${result.productSlug}`);
+    updateTag("catalog");
+    updateTag("catalog:search");
+    updateTag("catalog:cms-grid");
+    updateTag(`catalog:product:${result.productSlug}`);
     revalidatePath(`/producto/${result.productSlug}`);
     return actionSuccess(
       result.replayed
         ? "La moderación ya estaba aplicada."
         : `Reseña ${result.status === "PUBLISHED" ? "publicada" : "rechazada"} (${result.status}) con auditoría.`,
+    );
+  } catch (error) {
+    return failure(error, values);
+  }
+}
+
+export async function toggleReviewFeaturedAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const values = safeSnapshot(formData);
+  try {
+    const auditContext = await audit("reviews:write", formData, [
+      "reviewId",
+      "featured",
+      "expectedUpdatedAt",
+    ]);
+    const reviewId = z.string().uuid().parse(formString(formData, "reviewId"));
+    const featured = z.enum(["true", "false"]).parse(formString(formData, "featured")) === "true";
+    const result = await new PostSaleAdminService(getDatabase()).setReviewFeatured({
+      reviewId,
+      featured,
+      expectedUpdatedAt: new Date(
+        z.string().datetime().parse(formString(formData, "expectedUpdatedAt")),
+      ),
+      audit: auditContext,
+    });
+    revalidateAdmin(result.orderId);
+    updateTag("reviews");
+    updateTag("storefront:reviews");
+    updateTag("storefront:home");
+    updateTag(`reviews:${result.productSlug}`);
+    revalidatePath("/admin/resenas");
+    return actionSuccess(
+      result.replayed
+        ? "El estado destacado ya estaba actualizado."
+        : result.featured
+          ? "Reseña marcada como destacada en Home con auditoría."
+          : "Reseña retirada de destacadas en Home con auditoría.",
     );
   } catch (error) {
     return failure(error, values);

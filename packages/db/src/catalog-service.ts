@@ -966,9 +966,46 @@ export class CatalogService {
     return records.map((record) => ({ slug: record.slug, name: record.name }));
   }
 
+  private async reviewSummaries(
+    productIds: readonly string[],
+  ): Promise<Map<string, { readonly count: number; readonly averageRating: number | null }>> {
+    if (productIds.length === 0) return new Map();
+    const rows = await this.db.$queryRaw<
+      Array<{ productId: string; count: number; avg: number | null }>
+    >(Prisma.sql`
+      SELECT r."productId",
+             COUNT(*)::int AS "count",
+             ROUND(AVG(r."rating")::numeric, 2)::float8 AS "avg"
+      FROM "Review" r
+      WHERE r."productId" = ANY(${productIds}::uuid[])
+        AND r."status" = 'PUBLISHED'::"ReviewStatus"
+        AND EXISTS (
+          SELECT 1
+          FROM "ShipmentItem" si
+          JOIN "Shipment" s ON s."id" = si."shipmentId"
+          WHERE si."orderItemId" = r."orderItemId"
+            AND s."status" = 'DELIVERED'::"ShipmentStatus"
+            AND s."deliveredAt" IS NOT NULL
+        )
+      GROUP BY r."productId"
+    `);
+    const map = new Map<
+      string,
+      { readonly count: number; readonly averageRating: number | null }
+    >();
+    for (const row of rows) {
+      map.set(row.productId, {
+        count: Number(row.count) || 0,
+        averageRating: row.avg === null ? null : Math.round(Number(row.avg) * 100) / 100,
+      });
+    }
+    return map;
+  }
+
   private summary(
     product: SummaryRecord,
     availability: ReadonlyMap<string, number>,
+    reviews: ReadonlyMap<string, { readonly count: number; readonly averageRating: number | null }>,
   ): CatalogProductSummary {
     const variants = product.variants;
     const defaultVariant = variants.find((variant) => variant.isDefault) ?? variants[0];
@@ -994,6 +1031,7 @@ export class CatalogService {
       lowestVariant.compareAtPriceCents > lowestVariant.priceCents
         ? lowestVariant.compareAtPriceCents.toString()
         : null;
+    const reviewSummary = reviews.get(product.id);
     return {
       id: product.id,
       slug: product.slug,
@@ -1010,14 +1048,20 @@ export class CatalogService {
       ),
       variantCount: variants.length,
       defaultVariantId: defaultVariant.id,
+      reviewCount: reviewSummary?.count ?? 0,
+      averageRating: reviewSummary && reviewSummary.count > 0 ? reviewSummary.averageRating : null,
       media: product.media.map(toMedia),
     };
   }
 
   private async summaries(products: SummaryRecord[]): Promise<CatalogProductSummary[]> {
     const variantIds = products.flatMap((product) => product.variants.map((variant) => variant.id));
-    const availability = await this.availability(variantIds);
-    return products.map((product) => this.summary(product, availability));
+    const productIds = products.map((product) => product.id);
+    const [availability, reviews] = await Promise.all([
+      this.availability(variantIds),
+      this.reviewSummaries(productIds),
+    ]);
+    return products.map((product) => this.summary(product, availability, reviews));
   }
 
   private async facets(filters: NormalizedFilters): Promise<CatalogSearchResult["facets"]> {
@@ -1356,11 +1400,12 @@ export class CatalogService {
     const availabilityVariantIds = [
       ...new Set([...product.variants.map((variant) => variant.id), ...bundleVariantIds]),
     ];
-    const [availability, categoryBreadcrumbs] = await Promise.all([
+    const [availability, categoryBreadcrumbs, reviews] = await Promise.all([
       this.availability(availabilityVariantIds),
       this.breadcrumbsForPath(product.category.materializedPath),
+      this.reviewSummaries([product.id]),
     ]);
-    const summary = this.summary(product, availability);
+    const summary = this.summary(product, availability, reviews);
     const variants: CatalogVariant[] = product.variants.map((variant) => ({
       id: variant.id,
       sku: variant.sku,

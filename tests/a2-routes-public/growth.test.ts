@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   storeReferralCode: vi.fn(),
   unsubscribe: vi.fn(),
   unsubscribeTopic: vi.fn(),
+  inspectNewsletterToken: vi.fn(),
+  unsubscribeNewsletterToken: vi.fn(),
 }));
 
 vi.mock("@mundonettech/db", async () => {
@@ -35,6 +37,12 @@ vi.mock("@/lib/integrations", () => ({
     unsubscribeTopic: mocks.unsubscribeTopic,
   }),
   getPublicSiteUrl: mocks.getPublicSiteUrl,
+}));
+vi.mock("@/lib/newsletter", () => ({
+  newsletterService: () => ({
+    inspectUnsubscribeToken: mocks.inspectNewsletterToken,
+    unsubscribeByToken: mocks.unsubscribeNewsletterToken,
+  }),
 }));
 vi.mock("@/lib/security/referral", () => ({ storeReferralCode: mocks.storeReferralCode }));
 vi.mock("@/lib/security/request-context", () => ({
