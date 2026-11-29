@@ -41,12 +41,14 @@ export default function StoreQuickSearchDialog({
 }: StoreQuickSearchDialogProps) {
   const router = useRouter();
   const [query, setQuery] = useState("");
+  const [retryTick, setRetryTick] = useState(0);
   const [searchResult, setSearchResult] = useState<{
     readonly query: string;
+    readonly attempt: number;
     readonly items: readonly QuickSearchItem[];
     readonly total: number;
     readonly error: string | null;
-  }>({ query: "", items: [], total: 0, error: null });
+  }>({ query: "", attempt: 0, items: [], total: 0, error: null });
   const [activeIndex, setActiveIndex] = useState(0);
 
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -65,7 +67,7 @@ export default function StoreQuickSearchDialog({
   }, []);
 
   const trimmedQuery = query.trim();
-  const isCurrentResult = searchResult.query === trimmedQuery;
+  const isCurrentResult = searchResult.query === trimmedQuery && searchResult.attempt === retryTick;
   const items = trimmedQuery && isCurrentResult ? searchResult.items : [];
   const total = trimmedQuery && isCurrentResult ? searchResult.total : 0;
   const fetchError = trimmedQuery && isCurrentResult ? searchResult.error : null;
@@ -87,6 +89,7 @@ export default function StoreQuickSearchDialog({
           if (!controller.signal.aborted) {
             setSearchResult({
               query: trimmedQuery,
+              attempt: retryTick,
               items: data.items ?? [],
               total: data.total ?? 0,
               error: null,
@@ -98,6 +101,7 @@ export default function StoreQuickSearchDialog({
           if (error instanceof DOMException && error.name === "AbortError") return;
           setSearchResult({
             query: trimmedQuery,
+            attempt: retryTick,
             items: [],
             total: 0,
             error: "No pudimos completar la búsqueda rápida. Inténtalo de nuevo.",
@@ -109,10 +113,18 @@ export default function StoreQuickSearchDialog({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [trimmedQuery]);
+  }, [trimmedQuery, retryTick]);
 
   const clampedIndex = items.length > 0 ? Math.min(activeIndex, items.length - 1) : 0;
   const activeOptionId = items.length > 0 ? `${listboxId}-opt-${clampedIndex}` : undefined;
+
+  useEffect(() => {
+    if (!activeOptionId) return;
+    const option = document.getElementById(activeOptionId);
+    if (option && typeof option.scrollIntoView === "function") {
+      option.scrollIntoView({ block: "nearest" });
+    }
+  }, [activeOptionId]);
 
   function navigateTo(href: string) {
     onClose();
@@ -210,9 +222,16 @@ export default function StoreQuickSearchDialog({
 
         <div className="max-h-[65vh] overflow-y-auto p-3">
           {fetchError ? (
-            <p role="alert" className="px-3 py-6 text-center text-sm text-destructive">
-              {fetchError}
-            </p>
+            <div role="alert" className="space-y-3 px-3 py-6 text-center">
+              <p className="text-sm text-destructive">{fetchError}</p>
+              <button
+                type="button"
+                onClick={() => setRetryTick((value) => value + 1)}
+                className="inline-flex min-h-10 items-center justify-center rounded-full border border-input bg-background px-4 text-xs font-semibold text-foreground outline-hidden transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Reintentar búsqueda
+              </button>
+            </div>
           ) : query.trim().length === 0 ? (
             <div className="space-y-3 p-2">
               <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
@@ -262,65 +281,67 @@ export default function StoreQuickSearchDialog({
               </Link>
             </div>
           ) : (
-            <div
-              id={listboxId}
-              role="listbox"
-              aria-label="Resultados rápidos"
-              className="space-y-1"
-            >
-              {items.map((item, index) => {
-                const selected = index === clampedIndex;
-                return (
-                  <button
-                    key={item.id}
-                    id={`${listboxId}-opt-${index}`}
-                    type="button"
-                    role="option"
-                    tabIndex={-1}
-                    aria-selected={selected}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => navigateTo(`/producto/${item.slug}`)}
-                    className={`flex w-full items-center gap-3.5 rounded-2xl p-2.5 text-left outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
-                      selected
-                        ? "bg-accent text-accent-foreground"
-                        : "text-foreground hover:bg-secondary/70"
-                    }`}
-                  >
-                    <div className="relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-secondary">
-                      {item.thumbnailUrl ? (
-                        <Image
-                          src={item.thumbnailUrl}
-                          alt={item.thumbnailAlt}
-                          width={56}
-                          height={56}
-                          unoptimized
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <Package className="size-5 text-muted-foreground" aria-hidden="true" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold">{item.name}</p>
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                        {item.brandName} · {item.categoryName}
-                      </p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <p className="font-mono text-sm font-bold tabular-nums">
-                        {formatCopCents(item.minPriceCents)}
-                      </p>
-                      <p
-                        className={`mt-0.5 text-[11px] font-medium ${
-                          item.inStock ? "text-success" : "text-muted-foreground"
-                        }`}
-                      >
-                        {item.inStock ? "Disponible" : "Agotado"}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
+            <div className="space-y-2">
+              <div
+                id={listboxId}
+                role="listbox"
+                aria-label="Resultados rápidos"
+                className="space-y-1"
+              >
+                {items.map((item, index) => {
+                  const selected = index === clampedIndex;
+                  return (
+                    <button
+                      key={item.id}
+                      id={`${listboxId}-opt-${index}`}
+                      type="button"
+                      role="option"
+                      tabIndex={-1}
+                      aria-selected={selected}
+                      onMouseEnter={() => setActiveIndex(index)}
+                      onClick={() => navigateTo(`/producto/${item.slug}`)}
+                      className={`flex w-full items-center gap-3.5 rounded-2xl p-2.5 text-left outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                        selected
+                          ? "bg-accent text-accent-foreground"
+                          : "text-foreground hover:bg-secondary/70"
+                      }`}
+                    >
+                      <div className="relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-secondary">
+                        {item.thumbnailUrl ? (
+                          <Image
+                            src={item.thumbnailUrl}
+                            alt={item.thumbnailAlt}
+                            width={56}
+                            height={56}
+                            unoptimized
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <Package className="size-5 text-muted-foreground" aria-hidden="true" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold">{item.name}</p>
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                          {item.brandName} · {item.categoryName}
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="font-mono text-sm font-bold tabular-nums">
+                          {formatCopCents(item.minPriceCents)}
+                        </p>
+                        <p
+                          className={`mt-0.5 text-[11px] font-medium ${
+                            item.inStock ? "text-success" : "text-muted-foreground"
+                          }`}
+                        >
+                          {item.inStock ? "Disponible" : "Agotado"}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
               {total > items.length ? (
                 <div className="border-t border-border pt-2">
                   <Link

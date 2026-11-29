@@ -170,16 +170,17 @@ test("P1 global chrome: announcement bar, mega-menu, Cmd+K live search, mobile a
   await announcement.getByRole("button", { name: "Cerrar anuncio" }).click();
   await expect(announcement).toHaveCount(0);
 
-  // Mega-menu with live PG categories and brands
+  // Mega-menu with live PG categories and brands + axe accessibility check while open
   await page.getByRole("button", { name: "Abrir menú de categorías y marcas" }).click();
   const megaMenu = page.getByRole("region", { name: "Categorías y marcas del catálogo" });
   await expect(megaMenu).toBeVisible();
   await expect(megaMenu.getByText("Categorías activas")).toBeVisible();
   await expect(megaMenu.getByText("Marcas oficiales")).toBeVisible();
+  await expectAccessibleAndNoOverflow(page, "Desktop 1440px Mega-menu open");
   await page.keyboard.press("Escape");
   await expect(megaMenu).toHaveCount(0);
 
-  // Cmd+K quick search with live PG results and COP price
+  // Cmd+K quick search with live PG results, COP price, keyboard ArrowDown & axe check
   await page.keyboard.press("Control+k");
   const searchDialog = page.getByRole("dialog", { name: "Búsqueda rápida de productos" });
   await expect(searchDialog).toBeVisible();
@@ -188,6 +189,8 @@ test("P1 global chrome: announcement bar, mega-menu, Cmd+K live search, mobile a
   const firstOption = searchDialog.getByRole("option").first();
   await expect(firstOption).toBeVisible({ timeout: 10_000 });
   await expect(firstOption).toContainText("$");
+  await searchBox.press("ArrowDown");
+  await expectAccessibleAndNoOverflow(page, "Desktop 1440px Cmd+K open");
   await page.keyboard.press("Escape");
   await expect(searchDialog).toHaveCount(0);
 
@@ -242,11 +245,14 @@ test("P1 Ley 1581 cookies: strict FunnelMetrics gate, PG audit persistence, Foot
   await page.waitForTimeout(2_300);
   expect(funnelRequests).toHaveLength(0);
 
-  // Open from Footer "Configurar cookies", enable Analytics and save -> persists in PG and unlocks FunnelMetrics
+  // Open from Footer "Configurar cookies", verify marketing gate default OFF, enable Analytics + Marketing and save
+  expect(await page.evaluate(() => document.documentElement.dataset.marketingConsent)).toBe("0");
   await page.getByRole("button", { name: "Configurar cookies" }).click();
   const modal = page.getByRole("dialog", { name: "Configura tus preferencias de cookies" });
   await expect(modal).toBeVisible();
+  await expectAccessibleAndNoOverflow(page, "Desktop 1440px Cookie preferences modal");
   await modal.getByLabel("Analíticas").check();
+  await modal.getByLabel("Marketing").check();
 
   const [auditResponse] = await Promise.all([
     page.waitForResponse(
@@ -256,6 +262,7 @@ test("P1 Ley 1581 cookies: strict FunnelMetrics gate, PG audit persistence, Foot
   ]);
   expect(auditResponse.status()).toBe(202);
   await expect(modal).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.dataset.marketingConsent)).toBe("1");
 
   // Verify PostgreSQL audit row exists with 0-PII (customerId null, anonymousSubjectHash set)
   const anonConsentCount = await db.consent.count({
@@ -277,25 +284,32 @@ test("P1 Ley 1581 cookies: strict FunnelMetrics gate, PG audit persistence, Foot
     page.locator("article").getByRole("button", { name: "Configurar cookies" }),
   ).toBeVisible();
 
-  // Bump privacyPolicyVersion from Admin -> triggers automatic re-consent on storefront
+  // Bump privacyPolicyVersion from Admin -> triggers automatic re-consent on storefront (with guaranteed cleanup)
   const adminContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const adminPage = await adminContext.newPage();
-  await authenticateAdminForHost(adminPage, "127.0.0.1", adminProfile, "aal2");
-  await adminPage.goto("http://127.0.0.1:4110/admin/configuracion", {
-    waitUntil: "domcontentloaded",
-  });
-  const versionInput = adminPage.getByLabel("Versión de política de privacidad");
-  await expect(versionInput).toBeVisible();
-  await versionInput.fill("1.2.0");
-  await adminPage.getByRole("button", { name: "Guardar configuración" }).click();
-  await expect(adminPage.getByRole("status")).toContainText("Configuración");
+  try {
+    await authenticateAdminForHost(adminPage, "127.0.0.1", adminProfile, "aal2");
+    await adminPage.goto("http://127.0.0.1:4110/admin/configuracion", {
+      waitUntil: "domcontentloaded",
+    });
+    const versionInput = adminPage.getByLabel("Versión de política de privacidad");
+    await expect(versionInput).toBeVisible();
+    await versionInput.fill("1.2.0");
+    await adminPage.getByRole("button", { name: "Guardar configuración" }).click();
+    await expect(adminPage.getByRole("status")).toContainText("Configuración");
 
-  await page.goto("/", { waitUntil: "domcontentloaded" });
-  await expect(page.getByTestId("cookie-consent-banner")).toBeVisible({ timeout: 10_000 });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("cookie-consent-banner")).toBeVisible({ timeout: 10_000 });
+    expect(await page.evaluate(() => document.documentElement.dataset.marketingConsent)).toBe("0");
 
-  // Restore baseline version so subsequent tests observe default privacyPolicyVersion
-  await versionInput.fill("1.1.0");
-  await adminPage.getByRole("button", { name: "Guardar configuración" }).click();
-  await expect(adminPage.getByRole("status")).toContainText("Configuración");
-  await adminContext.close();
+    // Restore baseline version via Admin UI so subsequent tests observe default privacyPolicyVersion
+    await versionInput.fill("1.1.0");
+    await adminPage.getByRole("button", { name: "Guardar configuración" }).click();
+    await expect(adminPage.getByRole("status")).toContainText("Configuración");
+  } finally {
+    await db.storeSettings
+      .updateMany({ where: { key: "default" }, data: { privacyPolicyVersion: "1.1.0" } })
+      .catch(() => undefined);
+    await adminContext.close();
+  }
 });

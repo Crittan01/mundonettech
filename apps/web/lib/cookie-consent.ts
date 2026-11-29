@@ -29,17 +29,24 @@ interface StoredCookiePayload {
 }
 
 const anonymousIdPattern = /^[a-f0-9]{32}$/;
+const policyVersionPattern = /^[A-Za-z0-9._-]+$/;
 
 function generateAnonymousId(): string {
-  if (
-    typeof globalThis.crypto !== "undefined" &&
-    typeof globalThis.crypto.getRandomValues === "function"
-  ) {
-    const bytes = new Uint8Array(16);
-    globalThis.crypto.getRandomValues(bytes);
-    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  if (typeof globalThis.crypto !== "undefined") {
+    if (typeof globalThis.crypto.getRandomValues === "function") {
+      const bytes = new Uint8Array(16);
+      globalThis.crypto.getRandomValues(bytes);
+      return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    }
+    if (typeof globalThis.crypto.randomUUID === "function") {
+      return globalThis.crypto.randomUUID().replaceAll("-", "").toLowerCase();
+    }
   }
-  return "00000000000000000000000000000000";
+  const timeHex = Date.now().toString(16).padStart(12, "0").slice(-12);
+  const randHex = Array.from({ length: 20 }, () =>
+    Math.floor(Math.random() * 16).toString(16),
+  ).join("");
+  return `${timeHex}${randHex}`;
 }
 
 export function serializeCookieConsent(record: CookieConsentRecord): string {
@@ -62,24 +69,27 @@ export function parseCookieConsent(
   try {
     const decoded = decodeURIComponent(rawValue);
     const parsed = JSON.parse(decoded) as Partial<StoredCookiePayload>;
+    const trimmedVersion = typeof parsed.v === "string" ? parsed.v.trim() : "";
+    const parsedTime = typeof parsed.t === "string" ? Date.parse(parsed.t) : Number.NaN;
     if (
       typeof parsed !== "object" ||
       parsed === null ||
-      typeof parsed.v !== "string" ||
-      parsed.v.trim().length === 0 ||
-      parsed.v.length > 50 ||
+      trimmedVersion.length === 0 ||
+      trimmedVersion.length > 50 ||
+      !policyVersionPattern.test(trimmedVersion) ||
       parsed.n !== true ||
       typeof parsed.f !== "boolean" ||
       typeof parsed.a !== "boolean" ||
       typeof parsed.m !== "boolean" ||
       typeof parsed.t !== "string" ||
+      Number.isNaN(parsedTime) ||
       typeof parsed.id !== "string" ||
       !anonymousIdPattern.test(parsed.id)
     ) {
       return null;
     }
     return {
-      policyVersion: parsed.v.trim(),
+      policyVersion: trimmedVersion,
       necessary: true,
       functional: parsed.f,
       analytics: parsed.a,
@@ -126,12 +136,12 @@ export function readAnyCookieConsent(): CookieConsentRecord | null {
   return readCookieConsentFromString(document.cookie);
 }
 
-export function hasAnalyticsConsent(expectedPolicyVersion?: string): boolean {
+export function hasAnalyticsConsent(expectedPolicyVersion: string): boolean {
   const record = readStoredCookieConsent(expectedPolicyVersion);
   return record !== null && record.analytics === true;
 }
 
-export function hasMarketingConsent(expectedPolicyVersion?: string): boolean {
+export function hasMarketingConsent(expectedPolicyVersion: string): boolean {
   const record = readStoredCookieConsent(expectedPolicyVersion);
   return record !== null && record.marketing === true;
 }

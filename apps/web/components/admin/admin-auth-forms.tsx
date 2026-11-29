@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { startTransition, useActionState, useEffect, useState, useSyncExternalStore } from "react";
+import { startTransition, useActionState, useEffect, useState } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
 import { TurnstileField } from "@/components/auth/turnstile-field";
@@ -18,20 +18,11 @@ import {
   verifyAdminMfaAction,
 } from "@/lib/actions/admin-auth";
 import { initialMfaState } from "@/lib/security/mfa-state";
+import { useHydrated } from "@/lib/use-hydrated";
 
 interface SecurityProps {
   siteKey: string;
   nonce: string;
-}
-
-const emptySubscribe = () => () => undefined;
-
-function useHydrated() {
-  return useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false,
-  );
 }
 
 export function AdminLoginForm({ siteKey, nonce }: SecurityProps) {

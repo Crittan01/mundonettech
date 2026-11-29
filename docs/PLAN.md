@@ -22,7 +22,7 @@
 - `[x]` ✅ **Fases 0–6 (`F0.1`–`F6.4`, `ADR-001`..`045`):** núcleo retail/mayorista completo en PG 17 + Next 16 (`29` Cliente, `43` Admin, `24` APIs, `133` tablas).
 - `[x]` ✅ **Auditoría Integral (`A1`–`A10`, `ADR-046`..`055`):** `guard:ast` + `guard:security-surface`, CSRF/SSRF/uploads, manifiesto PG17 (`133` tablas/`48` mig./`629` índices/`2.309` RLS), espejos `Admin ↔ Cliente`, WCAG AA/tuteo, backup GPG/DR, CI SHA-pinned y rulesets.
 - `[x]` ✅ **`M1` + Rediseño Base (`ADR-056`..`058`):** rodaje `:4010`, identidad «Titanium & Electric Sky», WOFF2 locales, Home, Auth animado y 5 vistas `/admin` con gráficas SVG + sidebar oscuro + `Cmd+K` RBAC.
-- `[R]` **`P1` (`feat/p1-auth-chrome-cookies`):** Auth Admin P0 (`<Suspense>`, `POST`, paridad Turnstile `LOCAL`), guarda anti-contaminación en `guard:boundaries`, anchos productivos, anuncios, Mega-menú + `Cmd+K` y Cookies Ley 1581 (gate + auditoría PG).
+- `[x]` ✅ **`P1` (`ADR-059`, PR `#57`):** Auth Admin P0 (`<Suspense>`, `POST`, paridad Turnstile `LOCAL`), `guard:boundaries` anti-contaminación (código/docs/tests), anchos productivos + Checkout enfocado, anuncios + Mega-menú + `Cmd+K` + `/rastrear` y Cookies Ley 1581 con auditoría PG autoritativa.
 - `[ ]` **`P2` (`feat/p2-footer-reviews-banners`):** Footer 4 columnas, Newsletter (`Contact`+`Consent`), medios de pago sincronizados, WhatsApp contextual + flotante en catálogo/PDP, `Review.featured` en Home/`ProductCard` y banners promo post-cookies.
 - `[ ]` **`P3` (`feat/p3-catalog-pdp-compare`):** PLP 2 columnas + `Sheet` + facetas, PDP (lightbox + `360°`/`3D`, variantes, Favoritos, «Avísame cuando vuelva», reseñas + JSON-LD) y `/comparar`.
 - `[ ]` **`P4` (`feat/p4-checkout-account-b2b`):** Carrito 2+1, Checkout enfocado (stepper, DANE, COD, retracto Ley 1480), Mi Cuenta (pestañas/Favoritos/reorden), `/rastrear` OTP, Ayuda/Legal `.cms-markdown` y B2B.
@@ -35,6 +35,6 @@
 
 ## 3. Handoff
 
-- **Siguiente:** **Auditor `P1`** (rama `feat/p1-auth-chrome-cookies` en `[R]`): auditar contra `PRODUCTION_CONTRACT.md` (§4.1, §4.2, §6.2), `ARCHITECTURE.md` y `DECISIONS.md` (`ADR-059`), abrir PR, validar CI en verde y fusionar en `develop`.
-- **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/PRODUCTION_CONTRACT.md`, `docs/ARCHITECTURE.md` y `docs/SECURITY.md`.
-- **Certificado `[x]` (`M1`–`V3` + Sesión 0):** contrato `P1`–`P7` cerrado; base verde (`648` AST, `48` mig., `133` tablas, `2.309` RLS, `1.390` pruebas, `92` E2E, OWASP, k6, Lighthouse `99–100`, build `122/122`).
+- **Siguiente:** **Implementador `P2`** (crear rama `feat/p2-footer-reviews-banners` desde `develop` limpio): Footer modular 4 columnas, Newsletter (`Contact` + `Consent` + vista Admin), insignias de pago sincronizadas, WhatsApp contextual + flotante (catálogo/PDP), `Review.featured` en Home/`ProductCard` y banners promo CMS post-cookies según `PRODUCTION_CONTRACT.md` (§3.1, §4.1, §4.2, §6.1).
+- **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/PRODUCTION_CONTRACT.md`, `docs/ARCHITECTURE.md` y `docs/DECISIONS.md`.
+- **Certificado `[x]` (`P1`, PR `#57`):** `678` AST, `49` mig., `133` tablas, `2.309` RLS, `1.406` pruebas, `95` E2E, OWASP, k6 (`0` deadlocks/`76` inv.), Lighthouse `≥ 95` (8 auditorías), `0` vuln. high/critical y build `126/126`.

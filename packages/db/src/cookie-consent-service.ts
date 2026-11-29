@@ -11,6 +11,7 @@ export type CookieConsentSubject =
 export interface CookiePreferencesAuditInput {
   readonly subject: CookieConsentSubject;
   readonly policyVersion: string;
+  readonly fallbackPolicyVersion?: string;
   readonly source: string;
   readonly functional: boolean;
   readonly analytics: boolean;
@@ -26,13 +27,17 @@ export interface CookiePreferencesAuditResult {
 
 export class CookieConsentError extends Error {
   constructor(
-    readonly code: "VALIDATION" | "NOT_FOUND",
+    readonly code: "VALIDATION" | "NOT_FOUND" | "POLICY_VERSION_MISMATCH",
     message: string,
+    readonly currentPolicyVersion?: string,
   ) {
     super(message);
     this.name = "CookieConsentError";
   }
 }
+
+const policyVersionPattern = /^[A-Za-z0-9._-]+$/;
+const sourcePattern = /^[A-Za-z0-9._:-]+$/;
 
 const cookiePurposes: ReadonlyArray<{
   readonly purpose: ConsentPurpose;
@@ -42,6 +47,17 @@ const cookiePurposes: ReadonlyArray<{
   { purpose: "ANALYTICS", key: "analytics" },
   { purpose: "ADVERTISING", key: "marketing" },
 ];
+
+function buildProofHash(payload: {
+  readonly subject: string;
+  readonly purpose: ConsentPurpose;
+  readonly status: "GRANTED" | "REVOKED";
+  readonly policyVersion: string;
+  readonly source: string;
+  readonly revokesId?: string;
+}): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(createHash("sha256").update(JSON.stringify(payload)).digest());
+}
 
 function validateHash(value: Uint8Array<ArrayBuffer>, field: string): Uint8Array<ArrayBuffer> {
   if (!(value instanceof Uint8Array) || value.byteLength !== 32) {
@@ -57,12 +73,30 @@ export class CookieConsentService {
     input: CookiePreferencesAuditInput,
   ): Promise<CookiePreferencesAuditResult> {
     const policyVersion = input.policyVersion.trim();
-    if (!policyVersion || policyVersion.length > 50) {
-      throw new CookieConsentError("VALIDATION", "policyVersion must be 1 to 50 characters.");
+    if (!policyVersion || policyVersion.length > 50 || !policyVersionPattern.test(policyVersion)) {
+      throw new CookieConsentError(
+        "VALIDATION",
+        "policyVersion must be 1 to 50 safe identifier characters.",
+      );
+    }
+    const fallbackPolicyVersion = input.fallbackPolicyVersion?.trim();
+    if (
+      fallbackPolicyVersion !== undefined &&
+      (!fallbackPolicyVersion ||
+        fallbackPolicyVersion.length > 50 ||
+        !policyVersionPattern.test(fallbackPolicyVersion))
+    ) {
+      throw new CookieConsentError(
+        "VALIDATION",
+        "fallbackPolicyVersion must be 1 to 50 safe identifier characters.",
+      );
     }
     const source = input.source.trim();
-    if (!source || source.length > 100) {
-      throw new CookieConsentError("VALIDATION", "source must be 1 to 100 characters.");
+    if (!source || source.length > 100 || !sourcePattern.test(source)) {
+      throw new CookieConsentError(
+        "VALIDATION",
+        "source must be 1 to 100 safe identifier characters.",
+      );
     }
     const ipHash = validateHash(input.ipHash, "ipHash");
     const userAgentHash =
@@ -79,6 +113,21 @@ export class CookieConsentService {
     }
 
     return inInventoryTransaction(this.db, async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('store-settings-default'))`;
+      const settings = await tx.storeSettings.findUnique({
+        where: { key: "default" },
+        select: { privacyPolicyVersion: true },
+      });
+      const authoritativePolicyVersion =
+        settings?.privacyPolicyVersion?.trim() || fallbackPolicyVersion || "1.1.0";
+      if (policyVersion !== authoritativePolicyVersion) {
+        throw new CookieConsentError(
+          "POLICY_VERSION_MISMATCH",
+          `Policy version ${policyVersion} does not match active version ${authoritativePolicyVersion}.`,
+          authoritativePolicyVersion,
+        );
+      }
+
       let subjectWhere:
         | { customerId: string; anonymousSubjectHash: null }
         | { customerId: null; anonymousSubjectHash: Uint8Array<ArrayBuffer> };
@@ -124,49 +173,54 @@ export class CookieConsentService {
       for (const entry of cookiePurposes) {
         const desired = input[entry.key];
         const matchingActive = activeConsents.filter((item) => item.purpose === entry.purpose);
-        const proofHash = Uint8Array.from(
-          createHash("sha256")
-            .update(
-              JSON.stringify({
-                subject: subjectIdentity,
-                purpose: entry.purpose,
-                granted: desired,
-                policyVersion,
-                source,
-              }),
-            )
-            .digest(),
-        );
 
         if (desired) {
-          const alreadyActiveForVersion = matchingActive.some(
-            (item) => item.policyVersion === policyVersion,
+          const currentVersionActive = matchingActive.find(
+            (item) => item.policyVersion === authoritativePolicyVersion,
           );
-          if (!alreadyActiveForVersion) {
-            for (const stale of matchingActive) {
-              await tx.consent.create({
-                data: {
-                  ...subjectWhere,
+          const staleConsents = currentVersionActive
+            ? matchingActive.filter((item) => item.id !== currentVersionActive.id)
+            : matchingActive;
+
+          for (const stale of staleConsents) {
+            await tx.consent.create({
+              data: {
+                ...subjectWhere,
+                purpose: entry.purpose,
+                status: "REVOKED",
+                source,
+                policyVersion: authoritativePolicyVersion,
+                proofHash: buildProofHash({
+                  subject: subjectIdentity,
                   purpose: entry.purpose,
                   status: "REVOKED",
+                  policyVersion: authoritativePolicyVersion,
                   source,
-                  policyVersion,
-                  proofHash,
-                  ipHash,
-                  userAgentHash,
                   revokesId: stale.id,
-                },
-              });
-              recordedCount += 1;
-            }
+                }),
+                ipHash,
+                userAgentHash,
+                revokesId: stale.id,
+              },
+            });
+            recordedCount += 1;
+          }
+
+          if (!currentVersionActive) {
             await tx.consent.create({
               data: {
                 ...subjectWhere,
                 purpose: entry.purpose,
                 status: "GRANTED",
                 source,
-                policyVersion,
-                proofHash,
+                policyVersion: authoritativePolicyVersion,
+                proofHash: buildProofHash({
+                  subject: subjectIdentity,
+                  purpose: entry.purpose,
+                  status: "GRANTED",
+                  policyVersion: authoritativePolicyVersion,
+                  source,
+                }),
                 ipHash,
                 userAgentHash,
                 revokesId: null,
@@ -182,8 +236,15 @@ export class CookieConsentService {
                 purpose: entry.purpose,
                 status: "REVOKED",
                 source,
-                policyVersion,
-                proofHash,
+                policyVersion: authoritativePolicyVersion,
+                proofHash: buildProofHash({
+                  subject: subjectIdentity,
+                  purpose: entry.purpose,
+                  status: "REVOKED",
+                  policyVersion: authoritativePolicyVersion,
+                  source,
+                  revokesId: active.id,
+                }),
                 ipHash,
                 userAgentHash,
                 revokesId: active.id,
@@ -201,7 +262,7 @@ export class CookieConsentService {
         await cancelPendingMetaCapiForCustomerInTransaction(tx, input.subject.customerId, now);
       }
 
-      return { recordedCount, policyVersion };
+      return { recordedCount, policyVersion: authoritativePolicyVersion };
     });
   }
 }

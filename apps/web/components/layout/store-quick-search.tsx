@@ -62,6 +62,8 @@ export function StoreQuickSearch({ categories }: StoreQuickSearchProps) {
       <button
         type="button"
         onClick={openModal}
+        aria-haspopup="dialog"
+        aria-keyshortcuts="Control+K Meta+K"
         className="hidden h-10 max-w-md flex-1 items-center justify-between gap-3 rounded-full border border-input bg-secondary/70 px-4 text-sm text-muted-foreground outline-hidden transition-colors hover:border-primary/60 hover:bg-secondary hover:text-foreground focus-visible:border-primary focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring lg:flex"
       >
         <span className="flex min-w-0 items-center gap-2.5">
@@ -81,6 +83,8 @@ export function StoreQuickSearch({ categories }: StoreQuickSearchProps) {
       <button
         type="button"
         onClick={openModal}
+        aria-haspopup="dialog"
+        aria-keyshortcuts="Control+K Meta+K"
         aria-label="Buscar en el catálogo"
         className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-input bg-secondary/70 text-foreground outline-hidden transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
       >

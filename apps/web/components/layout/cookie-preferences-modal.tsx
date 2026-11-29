@@ -148,6 +148,7 @@ export default function CookiePreferencesModal({
           {cookieCategories.map((category) => {
             const checked = category.key === "necessary" ? true : draft[category.key];
             const controlId = `cookie-category-${category.key}`;
+            const descriptionId = `${controlId}-desc`;
             return (
               <div key={category.key} className="flex items-start justify-between gap-4 py-4">
                 <div className="space-y-1">
@@ -162,23 +163,28 @@ export default function CookiePreferencesModal({
                       </span>
                     ) : null}
                   </label>
-                  <p className="text-xs leading-5 text-muted-foreground">{category.description}</p>
+                  <p id={descriptionId} className="text-xs leading-5 text-muted-foreground">
+                    {category.description}
+                  </p>
                 </div>
-                <input
-                  id={controlId}
-                  type="checkbox"
-                  checked={checked}
-                  disabled={category.locked}
-                  onChange={(event) => {
-                    if (category.key === "necessary") return;
-                    const nextChecked = event.target.checked;
-                    setDraft((previous) => ({
-                      ...previous,
-                      [category.key]: nextChecked,
-                    }));
-                  }}
-                  className="mt-1 size-5 shrink-0 accent-primary"
-                />
+                <span className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center">
+                  <input
+                    id={controlId}
+                    type="checkbox"
+                    checked={checked}
+                    disabled={category.locked}
+                    aria-describedby={descriptionId}
+                    onChange={(event) => {
+                      if (category.key === "necessary") return;
+                      const nextChecked = event.target.checked;
+                      setDraft((previous) => ({
+                        ...previous,
+                        [category.key]: nextChecked,
+                      }));
+                    }}
+                    className="size-5 shrink-0 rounded accent-primary outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                  />
+                </span>
               </div>
             );
           })}

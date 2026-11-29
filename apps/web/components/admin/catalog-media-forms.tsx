@@ -15,6 +15,7 @@ import {
   adminMediaUploadMessage,
   uploadAdminMedia,
 } from "@/lib/media-upload-client";
+import { useHydrated } from "@/lib/use-hydrated";
 
 type MediaKind = "IMAGE" | "SPIN_360" | "MODEL_3D";
 
@@ -26,6 +27,7 @@ export function CatalogMediaUploadForm({
   variants: Array<{ id: string; sku: string }>;
 }) {
   const router = useRouter();
+  const hydrated = useHydrated();
   const submitting = useRef(false);
   const [mediaType, setMediaType] = useState<MediaKind>("IMAGE");
   const [status, setStatus] = useState<{
@@ -78,6 +80,7 @@ export function CatalogMediaUploadForm({
 
   return (
     <form
+      method="post"
       onSubmit={submit}
       aria-label="Añadir medio del producto"
       aria-busy={pending}
@@ -92,7 +95,7 @@ export function CatalogMediaUploadForm({
             name="mediaType"
             value={mediaType}
             onChange={(event) => setMediaType(event.target.value as MediaKind)}
-            disabled={pending}
+            disabled={!hydrated || pending}
           >
             <option value="IMAGE">Imagen con derivados AVIF/WebP</option>
             <option value="SPIN_360">Secuencia 360°</option>
@@ -195,7 +198,7 @@ export function CatalogMediaUploadForm({
           </div>
         </div>
       ) : null}
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={!hydrated || pending}>
         {pending ? "Validando, procesando y subiendo…" : "Procesar y publicar medio"}
       </Button>
       {pending ? (

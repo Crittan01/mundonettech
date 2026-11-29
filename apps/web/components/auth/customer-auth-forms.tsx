@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useState, useSyncExternalStore } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 
 import { FieldErrors, FormMessage } from "@/components/auth/form-message";
@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { useHydrated } from "@/lib/use-hydrated";
 import {
   cancelCustomerAuthRequestAction,
   registerCustomerAction,
@@ -134,16 +135,6 @@ function CancelRequestForm() {
     <form action={cancelCustomerAuthRequestAction}>
       <CancelRequestSubmitButton />
     </form>
-  );
-}
-
-const emptySubscribe = () => () => undefined;
-
-function useHydrated() {
-  return useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false,
   );
 }
 

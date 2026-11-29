@@ -6,12 +6,18 @@ import { getPublicMediaOrigin } from "@/lib/env";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
 
 const headers = {
-  "Cache-Control": "no-store",
+  "Cache-Control": "private, no-store, max-age=0",
   "X-Content-Type-Options": "nosniff",
   "X-Robots-Tag": "noindex, nofollow, noarchive",
 } as const;
 
-const querySchema = z.string().trim().min(1).max(100);
+const controlCharsPattern = /[\u0000-\u001f\u007f]/;
+const querySchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .refine((value) => !controlCharsPattern.test(value), "Invalid control characters.");
 
 const rateState = globalThis as typeof globalThis & {
   __quickSearchWindow?: {
@@ -75,13 +81,19 @@ export async function GET(request: Request) {
   }
 
   const url = new URL(request.url);
-  const parsed = querySchema.safeParse(url.searchParams.get("q") ?? "");
+  const rawQuery = url.searchParams.get("q") ?? "";
+  if (controlCharsPattern.test(rawQuery)) {
+    return Response.json({ error: "Invalid search query." }, { status: 400, headers });
+  }
+  const parsed = querySchema.safeParse(rawQuery);
   if (!parsed.success) {
     return Response.json({ items: [], total: 0 }, { status: 200, headers });
   }
 
+  const normalizedQuery = parsed.data.replace(/\s+/g, " ").toLowerCase();
+
   try {
-    const result = await searchCatalog({ q: parsed.data, pageSize: 6, sort: "relevance" });
+    const result = await searchCatalog({ q: normalizedQuery, pageSize: 6, sort: "relevance" });
     const mediaOrigin = getPublicMediaOrigin();
     const items = result.items.map((product) => {
       const primaryImage =

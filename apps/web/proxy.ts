@@ -360,6 +360,8 @@ export async function proxy(request: NextRequest) {
   }
   if (
     isCapabilityTokenPath(pathname) ||
+    (hasProtectedPathPrefix(pathname, "/admin/invitacion") &&
+      request.nextUrl.searchParams.has("email")) ||
     ((hasProtectedPathPrefix(pathname, "/ingresar") ||
       hasProtectedPathPrefix(pathname, "/registro")) &&
       request.nextUrl.searchParams.has("next"))

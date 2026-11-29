@@ -72,6 +72,8 @@ export async function getStorefrontNavigationData(): Promise<StorefrontNavigatio
   const activeProductWhere = {
     status: "ACTIVE" as const,
     deletedAt: null,
+    brand: { deletedAt: null },
+    category: { deletedAt: null },
     variants: { some: { status: "ACTIVE" as const, deletedAt: null } },
   };
 
@@ -110,6 +112,29 @@ export async function getStorefrontNavigationData(): Promise<StorefrontNavigatio
     byParent.set(category.parentId, list);
   }
 
+  const subtreeCounts = new Map<string, number>();
+  function computeSubtreeCount(
+    categoryId: string,
+    directCount: number,
+    visited: Set<string>,
+  ): number {
+    const cached = subtreeCounts.get(categoryId);
+    if (cached !== undefined) return cached;
+    if (visited.has(categoryId)) return directCount;
+    visited.add(categoryId);
+    const children = byParent.get(categoryId) ?? [];
+    let total = directCount;
+    for (const child of children) {
+      total += computeSubtreeCount(child.id, child._count.products, visited);
+    }
+    subtreeCounts.set(categoryId, total);
+    return total;
+  }
+
+  for (const category of categories) {
+    computeSubtreeCount(category.id, category._count.products, new Set());
+  }
+
   const roots = byParent.get(null) ?? [];
   const structuredCategories: StorefrontNavCategory[] = roots
     .map((root) => {
@@ -117,14 +142,13 @@ export async function getStorefrontNavigationData(): Promise<StorefrontNavigatio
         id: child.id,
         slug: child.slug,
         name: child.name,
-        productCount: child._count.products,
+        productCount: subtreeCounts.get(child.id) ?? child._count.products,
       }));
-      const childrenTotal = children.reduce((sum, child) => sum + child.productCount, 0);
       return {
         id: root.id,
         slug: root.slug,
         name: root.name,
-        productCount: root._count.products + childrenTotal,
+        productCount: subtreeCounts.get(root.id) ?? root._count.products,
         children,
       };
     })

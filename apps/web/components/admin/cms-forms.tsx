@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { useHydrated } from "@/lib/use-hydrated";
 import {
   addCmsBlockAction,
   archiveCmsMediaAction,
@@ -129,6 +130,7 @@ function StatefulForm({
   children: (values: Record<string, string> | undefined, pending: boolean) => ReactNode;
 }) {
   const [state, run, pending] = useActionState(action, initialActionState);
+  const hydrated = useHydrated();
   const formRef = useRef<HTMLFormElement>(null);
   const handledSuccess = useRef<ActionState | null>(null);
   useEffect(() => {
@@ -140,9 +142,10 @@ function StatefulForm({
   return (
     <form
       ref={formRef}
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (!hydrated || pending) return;
         const formData = new FormData(event.currentTarget);
         startTransition(() => run(formData));
       }}
@@ -150,7 +153,7 @@ function StatefulForm({
       className={className}
     >
       {children(state.values, pending)}
-      <Button type="submit" variant="outline" size="sm" disabled={pending}>
+      <Button type="submit" variant="outline" size="sm" disabled={!hydrated || pending}>
         {pending ? "Procesando…" : submitLabel}
         {srSuffix ? <span className="sr-only">{srSuffix}</span> : null}
       </Button>
@@ -829,6 +832,7 @@ export function StoreSettingsForm({ settings }: { settings: StoreSettingsInput }
                     name="announcementId"
                     defaultValue={announcementIdDefault}
                     maxLength={64}
+                    pattern="[A-Za-z0-9][A-Za-z0-9_-]*"
                     disabled={pending}
                   />
                 </div>

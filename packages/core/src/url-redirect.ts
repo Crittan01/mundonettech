@@ -128,6 +128,7 @@ const reservedRedirectSourcePrefixes = [
   "/empresas",
   "/productos",
   "/comparar",
+  "/rastrear",
 ] as const;
 
 const reservedRedirectTargetPrefixes = [

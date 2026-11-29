@@ -1122,11 +1122,102 @@ export async function verifyWebSecurity(
     "/api/webhooks/resend",
     "/api/webhooks/mercado-libre",
     "/api/metrics/funnel",
+    "/api/consent/cookies",
   ]) {
     for (const method of ["HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
       await requestMethodNotAllowed(origin, postOnlyPath, method, "POST");
     }
   }
+
+  for (const getOnlyPath of ["/api/cart/summary", "/api/catalog/quick-search"]) {
+    for (const method of ["HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+      await requestMethodNotAllowed(origin, getOnlyPath, method, "GET");
+    }
+  }
+
+  const cartSummary = await request(origin, "/api/cart/summary");
+  requireCondition(cartSummary.status === 200, "GET /api/cart/summary must return 200.");
+  verifyNoStoreNoIndexNosniff(cartSummary, "GET /api/cart/summary");
+
+  const quickSearch = await request(origin, "/api/catalog/quick-search?q=sony");
+  requireCondition(quickSearch.status === 200, "GET /api/catalog/quick-search must return 200.");
+  verifyNoStoreNoIndexNosniff(quickSearch, "GET /api/catalog/quick-search");
+
+  const quickSearchControl = await request(origin, "/api/catalog/quick-search?q=sony%00");
+  requireCondition(
+    quickSearchControl.status === 400,
+    "GET /api/catalog/quick-search must reject control characters with 400.",
+  );
+  verifyNoStoreNoIndexNosniff(quickSearchControl, "GET /api/catalog/quick-search?q=sony%00");
+
+  const consentCrossOrigin = await request(origin, "/api/consent/cookies", {
+    method: "POST",
+    headers: {
+      Origin: "https://evil.example",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      policyVersion: "1.1.0",
+      anonymousId: "0123456789abcdef0123456789abcdef",
+      functional: false,
+      analytics: false,
+      marketing: false,
+    }),
+  });
+  requireCondition(
+    consentCrossOrigin.status === 403,
+    "POST /api/consent/cookies must reject cross-origin requests with 403.",
+  );
+  verifyNoStoreNoIndexNosniff(consentCrossOrigin, "POST /api/consent/cookies cross-origin");
+
+  const consentWrongType = await request(origin, "/api/consent/cookies", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "text/plain" },
+    body: "{}",
+  });
+  requireCondition(
+    consentWrongType.status === 415,
+    "POST /api/consent/cookies must require application/json (415).",
+  );
+
+  const consentOversized = await request(origin, "/api/consent/cookies", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ pad: "x".repeat(5_000) }),
+  });
+  requireCondition(
+    consentOversized.status === 413,
+    "POST /api/consent/cookies must reject payloads > 4 KiB with 413.",
+  );
+
+  const consentVersionMismatch = await request(origin, "/api/consent/cookies", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      policyVersion: "99.9.9",
+      anonymousId: "0123456789abcdef0123456789abcdef",
+      functional: true,
+      analytics: false,
+      marketing: false,
+      source: "cookie-banner",
+    }),
+  });
+  requireCondition(
+    consentVersionMismatch.status === 409,
+    "POST /api/consent/cookies must reject stale/forged policyVersion with 409.",
+  );
+  verifyNoStoreNoIndexNosniff(consentVersionMismatch, "POST /api/consent/cookies version mismatch");
+
+  const trackPage = await request(origin, "/rastrear");
+  requireCondition(trackPage.status === 200, "GET /rastrear must return 200.");
+
+  const invitationPage = await request(
+    origin,
+    "/admin/invitacion?email=audit@example.test",
+    {},
+    { expectedReferrerPolicy: "no-referrer" },
+  );
+  requireCondition(invitationPage.status === 200, "GET /admin/invitacion must return 200.");
 
   const mpaWithoutOrigin = await request(origin, "/carrito", {
     method: "POST",

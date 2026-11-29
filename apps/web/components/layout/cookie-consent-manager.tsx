@@ -104,7 +104,7 @@ export function CookieConsentManager({
   const openModal = useCallback(() => {
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const base = readStoredCookieConsent(privacyPolicyVersion) ?? readAnyCookieConsent();
+    const base = readStoredCookieConsent(privacyPolicyVersion);
     setModalInitialPrefs({
       functional: base?.functional ?? false,
       analytics: base?.analytics ?? false,
@@ -134,6 +134,11 @@ export function CookieConsentManager({
       persistCookieAudit(record, source);
       setModalOpen(false);
       setVersionTick((value) => value + 1);
+      const target = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (target && target.isConnected) {
+        window.requestAnimationFrame(() => target.focus());
+      }
     },
     [privacyPolicyVersion],
   );

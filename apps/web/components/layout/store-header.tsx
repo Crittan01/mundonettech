@@ -52,14 +52,14 @@ export async function StoreHeader() {
               <StoreNavLink
                 href="/comparar"
                 prefetch={false}
-                className="hidden rounded-full px-3 xl:inline-flex"
+                className="hidden rounded-full px-2.5 lg:inline-flex xl:px-3"
               >
                 Comparar
               </StoreNavLink>
               <StoreNavLink
                 href="/rastrear"
                 prefetch={false}
-                className="hidden rounded-full px-3 lg:inline-flex"
+                className="hidden rounded-full px-2.5 lg:inline-flex xl:px-3"
               >
                 Rastrear
               </StoreNavLink>
@@ -67,7 +67,7 @@ export async function StoreHeader() {
                 <StoreNavLink
                   href="/empresas"
                   prefetch={false}
-                  className="hidden rounded-full px-3 lg:inline-flex"
+                  className="hidden rounded-full px-2.5 lg:inline-flex xl:px-3"
                 >
                   Empresas
                 </StoreNavLink>
@@ -75,14 +75,14 @@ export async function StoreHeader() {
               <StoreNavLink
                 href="/ayuda"
                 prefetch={false}
-                className="hidden rounded-full px-3 xl:inline-flex"
+                className="hidden rounded-full px-2.5 lg:inline-flex xl:px-3"
               >
                 Ayuda
               </StoreNavLink>
               <StoreNavLink
                 href="/mi-cuenta"
                 prefetch={false}
-                className="hidden rounded-full px-3 lg:inline-flex"
+                className="hidden rounded-full px-2.5 lg:inline-flex xl:px-3"
               >
                 Mi cuenta
               </StoreNavLink>

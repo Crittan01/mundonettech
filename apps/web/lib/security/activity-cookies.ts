@@ -8,6 +8,7 @@ import {
   adminAbsoluteSeconds,
   adminActivityCookie,
   adminIdleSeconds,
+  cartQtyHintCookie,
   cartTokenCookie,
   customerAbsoluteSeconds,
   customerActivityCookie,
@@ -105,4 +106,12 @@ export async function clearActivityCookies(): Promise<void> {
 export async function clearCustomerCartCookie(): Promise<void> {
   const store = await cookies();
   expireCookie(store, cartTokenCookie);
+  store.set(cartQtyHintCookie, "", {
+    httpOnly: false,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 0,
+    expires: new Date(0),
+  });
 }

@@ -19,11 +19,7 @@ const emptyCounters = (): PendingCounters => ({
   checkoutStarts: 0,
 });
 
-export function FunnelMetrics({
-  privacyPolicyVersion,
-}: {
-  readonly privacyPolicyVersion?: string;
-}) {
+export function FunnelMetrics({ privacyPolicyVersion }: { readonly privacyPolicyVersion: string }) {
   const pathname = usePathname();
   const previousPath = useRef<string | null>(null);
   const counters = useRef<PendingCounters>(emptyCounters());

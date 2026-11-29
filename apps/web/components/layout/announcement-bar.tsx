@@ -6,8 +6,12 @@ import { useCallback, useState, useSyncExternalStore } from "react";
 
 import type { ResolvedAnnouncementBar } from "@mundonettech/cms";
 
-const DISMISSED_STORAGE_KEY = "mnt_announcement_dismissed_id";
+const DISMISSED_STORAGE_KEY = "mnt_announcement_dismissed_key";
 const DISMISSED_EVENT = "mnt:announcement-dismissed";
+
+function announcementFingerprint(announcement: ResolvedAnnouncementBar): string {
+  return `${announcement.id}::${announcement.message}::${announcement.ctaLabel ?? ""}::${announcement.ctaHref ?? ""}`;
+}
 
 function subscribeDismissed(listener: () => void): () => void {
   if (typeof window === "undefined") return () => undefined;
@@ -19,10 +23,10 @@ function subscribeDismissed(listener: () => void): () => void {
   };
 }
 
-function readDismissedId(): string | null {
+function readDismissedKey(): string | null {
   if (typeof window === "undefined") return null;
   try {
-    return window.sessionStorage.getItem(DISMISSED_STORAGE_KEY);
+    return window.localStorage.getItem(DISMISSED_STORAGE_KEY);
   } catch {
     return null;
   }
@@ -33,23 +37,25 @@ export function AnnouncementBar({
 }: {
   readonly announcement: ResolvedAnnouncementBar;
 }) {
-  const [localDismissedId, setLocalDismissedId] = useState<string | null>(null);
-  const storedDismissedId = useSyncExternalStore(subscribeDismissed, readDismissedId, () => null);
+  const fingerprint = announcementFingerprint(announcement);
+  const [localDismissedKey, setLocalDismissedKey] = useState<string | null>(null);
+  const storedDismissedKey = useSyncExternalStore(subscribeDismissed, readDismissedKey, () => null);
 
   const dismiss = useCallback(() => {
-    setLocalDismissedId(announcement.id);
+    setLocalDismissedKey(fingerprint);
     try {
-      window.sessionStorage.setItem(DISMISSED_STORAGE_KEY, announcement.id);
+      window.localStorage.setItem(DISMISSED_STORAGE_KEY, fingerprint);
       window.dispatchEvent(new Event(DISMISSED_EVENT));
     } catch {
-      // sessionStorage may be restricted in private browsing contexts.
+      // localStorage may be restricted in private browsing contexts.
     }
-  }, [announcement.id]);
+  }, [fingerprint]);
 
   if (
     !announcement.enabled ||
-    localDismissedId === announcement.id ||
-    storedDismissedId === announcement.id
+    !announcement.message.trim() ||
+    localDismissedKey === fingerprint ||
+    storedDismissedKey === fingerprint
   ) {
     return null;
   }
@@ -96,7 +102,7 @@ export function AnnouncementBar({
           type="button"
           onClick={dismiss}
           aria-label="Cerrar anuncio"
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-brand-surface-muted outline-hidden transition-colors hover:bg-brand-surface-elevated hover:text-brand-surface-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan"
+          className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-full text-brand-surface-muted outline-hidden transition-colors hover:bg-brand-surface-elevated hover:text-brand-surface-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan"
         >
           <X className="size-3.5" strokeWidth={2} aria-hidden="true" />
         </button>

@@ -4,11 +4,29 @@ import Link from "next/link";
 
 import { storeConfig } from "@mundonettech/config/store";
 
+import { defaultSocialImage } from "@/lib/brand-seo";
+
 export const metadata: Metadata = {
   title: "Rastrear pedido",
   description:
     "Consulta el estado de tu pedido, envío y comprobante con tu cuenta o desde tu enlace de compra.",
   alternates: { canonical: "/rastrear" },
+  openGraph: {
+    type: "website",
+    locale: "es_CO",
+    title: `Rastrear pedido | ${storeConfig.name}`,
+    description:
+      "Consulta el estado de tu pedido, envío y comprobante con tu cuenta o desde tu enlace de compra.",
+    url: "/rastrear",
+    images: [defaultSocialImage],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `Rastrear pedido | ${storeConfig.name}`,
+    description:
+      "Consulta el estado de tu pedido, envío y comprobante con tu cuenta o desde tu enlace de compra.",
+    images: [defaultSocialImage.url],
+  },
 };
 
 export default function TrackOrderHubPage() {

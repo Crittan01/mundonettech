@@ -20,11 +20,21 @@ interface StoreMegaMenuProps {
 
 export function StoreMegaMenu({ categories, brands, totalActiveProducts }: StoreMegaMenuProps) {
   const [open, setOpen] = useState(false);
+  const [panelTopPx, setPanelTopPx] = useState(64);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const closeTimerRef = useRef<number | null>(null);
   const openedByHoverAtRef = useRef<number>(0);
   const panelId = useId();
+
+  const updatePanelTop = useCallback(() => {
+    const header = wrapperRef.current?.closest("header");
+    const rect = header?.getBoundingClientRect() ?? wrapperRef.current?.getBoundingClientRect();
+    if (rect && rect.bottom > 0) {
+      setPanelTopPx(Math.round(rect.bottom));
+    }
+  }, []);
 
   const clearCloseTimer = useCallback(() => {
     if (closeTimerRef.current !== null) {
@@ -32,6 +42,20 @@ export function StoreMegaMenu({ categories, brands, totalActiveProducts }: Store
       closeTimerRef.current = null;
     }
   }, []);
+
+  const openMenu = useCallback(
+    (viaHover = false) => {
+      clearCloseTimer();
+      updatePanelTop();
+      setOpen((current) => {
+        if (!current && viaHover) {
+          openedByHoverAtRef.current = Date.now();
+        }
+        return true;
+      });
+    },
+    [clearCloseTimer, updatePanelTop],
+  );
 
   const closeMenu = useCallback(
     (restoreFocus = false) => {
@@ -57,18 +81,27 @@ export function StoreMegaMenu({ categories, brands, totalActiveProducts }: Store
         closeMenu(true);
       }
     }
-    function onPointerDown(event: MouseEvent) {
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target as Node;
+      if (
+        wrapperRef.current &&
+        !wrapperRef.current.contains(target) &&
+        !panelRef.current?.contains(target)
+      ) {
         closeMenu(false);
       }
     }
     window.addEventListener("keydown", onKeyDown);
-    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("resize", updatePanelTop);
+    window.addEventListener("scroll", updatePanelTop, { passive: true });
+    document.addEventListener("pointerdown", onPointerDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("resize", updatePanelTop);
+      window.removeEventListener("scroll", updatePanelTop);
+      document.removeEventListener("pointerdown", onPointerDown);
     };
-  }, [open, closeMenu]);
+  }, [open, closeMenu, updatePanelTop]);
 
   useEffect(() => () => clearCloseTimer(), [clearCloseTimer]);
 
@@ -76,16 +109,18 @@ export function StoreMegaMenu({ categories, brands, totalActiveProducts }: Store
     <div
       ref={wrapperRef}
       className="relative hidden items-center lg:inline-flex"
-      onMouseEnter={() => {
-        clearCloseTimer();
-        setOpen((current) => {
-          if (!current) {
-            openedByHoverAtRef.current = Date.now();
-          }
-          return true;
-        });
-      }}
+      onMouseEnter={() => openMenu(true)}
       onMouseLeave={scheduleClose}
+      onBlur={(event) => {
+        const nextFocus = event.relatedTarget as Node | null;
+        if (
+          open &&
+          !wrapperRef.current?.contains(nextFocus) &&
+          !panelRef.current?.contains(nextFocus)
+        ) {
+          closeMenu(false);
+        }
+      }}
     >
       <div className="inline-flex items-center rounded-full">
         <StoreNavLink
@@ -104,14 +139,29 @@ export function StoreMegaMenu({ categories, brands, totalActiveProducts }: Store
           aria-label={
             open ? "Cerrar menú de categorías y marcas" : "Abrir menú de categorías y marcas"
           }
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown") {
+              event.preventDefault();
+              openMenu(false);
+              window.requestAnimationFrame(() => {
+                const panel = document.getElementById(panelId);
+                const firstLink = panel?.querySelector<HTMLElement>("a[href]");
+                firstLink?.focus();
+              });
+            }
+          }}
           onClick={() => {
             const recentlyOpenedByHover = Date.now() - openedByHoverAtRef.current < 400;
             openedByHoverAtRef.current = 0;
             if (recentlyOpenedByHover) {
-              setOpen(true);
+              openMenu(false);
               return;
             }
-            setOpen((current) => !current);
+            if (open) {
+              closeMenu(false);
+            } else {
+              openMenu(false);
+            }
           }}
           className="inline-flex min-h-9 items-center justify-center rounded-l-none rounded-r-full pr-2.5 pl-1 text-foreground outline-hidden transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
@@ -125,12 +175,23 @@ export function StoreMegaMenu({ categories, brands, totalActiveProducts }: Store
 
       {open ? (
         <StoreMegaMenuPanel
+          panelRef={panelRef}
           panelId={panelId}
+          topOffsetPx={panelTopPx}
           categories={categories}
           brands={brands}
           totalActiveProducts={totalActiveProducts}
           onMouseEnter={clearCloseTimer}
           onMouseLeave={scheduleClose}
+          onBlur={(event) => {
+            const nextFocus = event.relatedTarget as Node | null;
+            if (
+              !wrapperRef.current?.contains(nextFocus) &&
+              !panelRef.current?.contains(nextFocus)
+            ) {
+              closeMenu(false);
+            }
+          }}
           onClose={() => closeMenu(false)}
         />
       ) : null}

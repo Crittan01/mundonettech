@@ -1,9 +1,16 @@
 import { createHmac } from "node:crypto";
 
-import { CookieConsentError, CookieConsentService } from "@mundonettech/db";
+import { storeConfig } from "@mundonettech/config/store";
+import {
+  consumeOperationRateLimit,
+  CookieConsentError,
+  CookieConsentService,
+  OperationRateLimitError,
+} from "@mundonettech/db";
 import { z } from "zod";
 
 import { optionalCustomerId } from "@/lib/cart";
+import { COOKIE_CONSENT_NAME, serializeCookieConsent } from "@/lib/cookie-consent";
 import { getDatabase } from "@/lib/db";
 import { getSecurityEventPepper } from "@/lib/env";
 import { hasCanonicalSameOrigin } from "@/lib/security/origin";
@@ -11,7 +18,7 @@ import { getRequestSecurityContext } from "@/lib/security/request-context";
 
 const maximumBodyBytes = 4_096;
 const headers = {
-  "Cache-Control": "no-store",
+  "Cache-Control": "private, no-store, max-age=0",
   "X-Content-Type-Options": "nosniff",
   "X-Robots-Tag": "noindex, nofollow, noarchive",
 } as const;
@@ -163,8 +170,16 @@ export async function POST(request: Request) {
   try {
     const text = await readBody(request);
     const parsed = payloadSchema.parse(JSON.parse(text));
+    const db = getDatabase();
+    await consumeOperationRateLimit(db, {
+      operation: "cookie.consent.record",
+      subject: { type: "IP" },
+      ipHash: context.ipHash,
+      limit: 30,
+      windowSeconds: 60,
+    });
     const customerId = await optionalCustomerId();
-    const service = new CookieConsentService(getDatabase());
+    const service = new CookieConsentService(db);
     const result = await service.recordPreferences({
       subject: customerId
         ? { kind: "CUSTOMER", customerId }
@@ -175,6 +190,7 @@ export async function POST(request: Request) {
               .digest(),
           },
       policyVersion: parsed.policyVersion,
+      fallbackPolicyVersion: storeConfig.storefront.privacyPolicyVersion,
       source: parsed.source,
       functional: parsed.functional,
       analytics: parsed.analytics,
@@ -182,19 +198,59 @@ export async function POST(request: Request) {
       ipHash: context.ipHash,
       userAgentHash: context.userAgentHash,
     });
+    const serializedCookie = serializeCookieConsent({
+      policyVersion: result.policyVersion,
+      necessary: true,
+      functional: parsed.functional,
+      analytics: parsed.analytics,
+      marketing: parsed.marketing,
+      updatedAt: new Date().toISOString(),
+      anonymousId: parsed.anonymousId,
+    });
+    const isSecure =
+      request.url.startsWith("https://") || request.headers.get("x-forwarded-proto") === "https";
+    const responseHeaders = new Headers(headers);
+    responseHeaders.append(
+      "Set-Cookie",
+      `${COOKIE_CONSENT_NAME}=${serializedCookie}; Path=/; Max-Age=31536000; SameSite=Lax${isSecure ? "; Secure" : ""}`,
+    );
     return Response.json(
       { recorded: true, recordedCount: result.recordedCount, policyVersion: result.policyVersion },
-      { status: 202, headers },
+      { status: 202, headers: responseHeaders },
     );
   } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return Response.json(
+        { error: "Rate limit exceeded." },
+        { status: 429, headers: { ...headers, "Retry-After": String(error.retryAfterSeconds) } },
+      );
+    }
     if (error instanceof RangeError) {
       return Response.json({ error: "Invalid payload size." }, { status: 413, headers });
     }
     if (error instanceof z.ZodError || error instanceof SyntaxError) {
       return Response.json({ error: "Invalid consent preferences." }, { status: 400, headers });
     }
-    if (error instanceof CookieConsentError && error.code === "VALIDATION") {
-      return Response.json({ error: "Invalid consent preferences." }, { status: 400, headers });
+    if (error instanceof CookieConsentError) {
+      if (error.code === "POLICY_VERSION_MISMATCH") {
+        return Response.json(
+          {
+            error: "Policy version mismatch.",
+            policyVersion:
+              error.currentPolicyVersion ?? storeConfig.storefront.privacyPolicyVersion,
+          },
+          { status: 409, headers },
+        );
+      }
+      if (error.code === "NOT_FOUND") {
+        return Response.json(
+          { error: "Active customer account not found." },
+          { status: 404, headers },
+        );
+      }
+      if (error.code === "VALIDATION") {
+        return Response.json({ error: "Invalid consent preferences." }, { status: 400, headers });
+      }
     }
     return Response.json({ error: "Consent could not be recorded." }, { status: 500, headers });
   }

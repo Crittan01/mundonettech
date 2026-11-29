@@ -375,9 +375,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const brandIsolationTargets = allFiles.filter(
     (file) =>
       file !== "scripts/check-boundaries.mjs" &&
-      /^(?:apps|config|docs|packages|scripts)\/.*\.(?:ts|tsx|js|jsx|mts|cts|mjs|cjs|css|md|mdx|json|prisma|sql)$/.test(
+      (/^(?:apps|config|docs|e2e|packages|scripts|supabase|tests)\/.*\.(?:ts|tsx|js|jsx|mts|cts|mjs|cjs|css|md|mdx|json|prisma|sql)$/.test(
         file,
-      ),
+      ) ||
+        /^(?:AGENTS\.md|README\.md|Makefile|package\.json)$/.test(file)),
   );
   const errors = [];
 

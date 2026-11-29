@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { storeConfig } from "@mundonettech/config/store";
 import { BrandWordmark } from "@/components/brand/brand-mark";
 import type { StorefrontNavCategory } from "@/lib/storefront";
 
@@ -103,7 +104,11 @@ export default function StoreMobileDrawer({
       matchPrefixes: ["/categoria", "/marca", "/producto"],
     },
     { href: "/comparar", label: "Comparar productos", description: "Especificaciones lado a lado" },
-    { href: "/rastrear", label: "Rastrear pedido", description: "Sigue tu orden MNT-YYYY-NNNN" },
+    {
+      href: "/rastrear",
+      label: "Rastrear pedido",
+      description: `Sigue tu orden ${storeConfig.orderNumber.pattern}`,
+    },
     ...(showWholesale
       ? [
           {
@@ -204,7 +209,7 @@ export default function StoreMobileDrawer({
               <button
                 type="button"
                 aria-expanded={categoriesOpen}
-                aria-controls={categoriesPanelId}
+                aria-controls={categoriesOpen ? categoriesPanelId : undefined}
                 onClick={() => setCategoriesOpen((current) => !current)}
                 className="flex min-h-12 w-full items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-left text-sm font-semibold text-foreground outline-hidden hover:bg-secondary/80 focus-visible:ring-2 focus-visible:ring-ring"
               >
