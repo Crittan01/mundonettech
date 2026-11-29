@@ -39,6 +39,11 @@ function wrapCartAction(
   };
 }
 
+const wrappedUpdateCartQuantityAction = wrapCartAction(updateCartQuantityAction);
+const wrappedAddCartVariantAction = wrapCartAction(addCartVariantAction);
+const wrappedRemoveCartItemAction = wrapCartAction(removeCartItemAction);
+const wrappedClearCartAction = wrapCartAction(clearCartAction);
+
 export function CartQuantityForm({
   itemId,
   bundleId,
@@ -53,29 +58,39 @@ export function CartQuantityForm({
   itemName: string;
 }) {
   const [state, action, pending] = useActionState(
-    wrapCartAction(updateCartQuantityAction),
+    wrappedUpdateCartQuantityAction,
     initialActionState,
   );
   const hydrated = useHydrated();
   const formRef = useRef<HTMLFormElement>(null);
+  const submittingRef = useRef(false);
   const [draftValue, setDraftValue] = useState(String(quantity));
   const [prevQuantity, setPrevQuantity] = useState(quantity);
   if (prevQuantity !== quantity) {
     setPrevQuantity(quantity);
     setDraftValue(String(quantity));
   }
+  useEffect(() => {
+    if (!pending) {
+      submittingRef.current = false;
+    }
+  }, [pending]);
 
   const id = bundleId ? `bundle-${bundleId}` : `item-${itemId}`;
   const contextId = `context-${id}`;
+  const stockHintId = available !== undefined ? `stock-hint-${id}` : undefined;
   const parsedDraft = Number.parseInt(draftValue, 10);
   const currentNumeric = Number.isFinite(parsedDraft) ? parsedDraft : quantity;
   const maxStock = available !== undefined ? Math.max(0, available) : undefined;
-  const canDecrement = hydrated && !pending && currentNumeric > 1;
+  const canDecrement =
+    hydrated && !pending && currentNumeric > 1 && (maxStock === undefined || maxStock > 0);
   const canIncrement =
     hydrated && !pending && (maxStock === undefined || currentNumeric < maxStock);
 
   function submitSteppedQuantity(nextQty: number) {
-    if (!hydrated || pending) return;
+    if (!hydrated || pending || submittingRef.current) return;
+    if (maxStock === 0) return;
+    submittingRef.current = true;
     const bounded = Math.max(1, maxStock !== undefined ? Math.min(nextQty, maxStock) : nextQty);
     const input = formRef.current?.elements.namedItem("quantity") as HTMLInputElement | null;
     if (input) input.value = String(bounded);
@@ -116,7 +131,7 @@ export function CartQuantityForm({
             onChange={(event) => setDraftValue(event.target.value)}
             required
             disabled={pending}
-            aria-describedby={contextId}
+            aria-describedby={stockHintId ? `${contextId} ${stockHintId}` : contextId}
             className="h-9 w-16 rounded-none border-0 text-center tabular-nums shadow-none focus-visible:ring-inset"
           />
           <Button
@@ -143,11 +158,13 @@ export function CartQuantityForm({
         </Button>
       </div>
       {maxStock !== undefined ? (
-        <p className="text-xs text-muted-foreground tabular-nums">
+        <p id={stockHintId} className="text-xs text-muted-foreground tabular-nums">
           {maxStock === 0
             ? "Sin inventario disponible actualmente."
             : maxStock === 1
-              ? "1 unidad disponible."
+              ? bundleId
+                ? "1 paquete disponible."
+                : "1 unidad disponible."
               : `Máx. ${maxStock} ${bundleId ? "paquetes" : "unidades"} disponibles.`}
         </p>
       ) : null}
@@ -165,10 +182,7 @@ export function CartCrossSellAddButton({
   productName: string;
   disabled: boolean;
 }) {
-  const [state, action, pending] = useActionState(
-    wrapCartAction(addCartVariantAction),
-    initialActionState,
-  );
+  const [state, action, pending] = useActionState(wrappedAddCartVariantAction, initialActionState);
   const hydrated = useHydrated();
   return (
     <form action={action} className="space-y-2" aria-busy={pending}>
@@ -200,10 +214,7 @@ export function RemoveCartItemForm({
   bundle?: boolean;
   itemName: string;
 }) {
-  const [state, action, pending] = useActionState(
-    wrapCartAction(removeCartItemAction),
-    initialActionState,
-  );
+  const [state, action, pending] = useActionState(wrappedRemoveCartItemAction, initialActionState);
   return (
     <form action={action} className="space-y-1" aria-busy={pending}>
       <input type="hidden" name="itemId" value={itemId} />
@@ -229,10 +240,7 @@ export function RemoveCartItemForm({
 }
 
 export function ClearCartForm() {
-  const [state, action, pending] = useActionState(
-    wrapCartAction(clearCartAction),
-    initialActionState,
-  );
+  const [state, action, pending] = useActionState(wrappedClearCartAction, initialActionState);
   return (
     <form action={action} className="space-y-2" aria-busy={pending}>
       <Button type="submit" variant="outline" disabled={pending} aria-busy={pending}>

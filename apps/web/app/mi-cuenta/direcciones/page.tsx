@@ -1,4 +1,4 @@
-import { MapPin } from "lucide-react";
+import { ChevronDown, MapPin } from "lucide-react";
 
 import {
   AddressForm,
@@ -8,7 +8,10 @@ import {
 import { accountService } from "@/lib/account";
 import { requireCustomerPage } from "@/lib/security/customer-auth";
 
-export const metadata = { title: "Mis direcciones", robots: { index: false, follow: false } };
+export const metadata = {
+  title: "Mis direcciones",
+  robots: { index: false, follow: false, nocache: true },
+};
 
 export default async function AddressesPage() {
   const { profile } = await requireCustomerPage();
@@ -53,15 +56,21 @@ export default async function AddressesPage() {
             {account.addresses.map((address) => (
               <details
                 key={address.id}
-                className="rounded-2xl border border-border bg-card p-5 shadow-xs"
+                className="group rounded-2xl border border-border bg-card p-5 shadow-xs"
               >
-                <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-semibold outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+                <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 font-semibold outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
                   <span>{address.label}</span>
-                  {address.isDefault ? (
-                    <span className="rounded-full bg-primary px-2.5 py-0.5 text-xs font-semibold text-primary-foreground">
-                      Predeterminada
-                    </span>
-                  ) : null}
+                  <span className="inline-flex items-center gap-2">
+                    {address.isDefault ? (
+                      <span className="rounded-full bg-primary px-2.5 py-0.5 text-xs font-semibold text-primary-foreground">
+                        Predeterminada
+                      </span>
+                    ) : null}
+                    <ChevronDown
+                      className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-180"
+                      aria-hidden="true"
+                    />
+                  </span>
                 </summary>
                 <p className="mt-3 text-sm text-muted-foreground">
                   {address.recipientName} · {address.addressLine1}, {address.municipality.name},{" "}

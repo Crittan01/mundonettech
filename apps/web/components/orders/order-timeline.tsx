@@ -15,6 +15,7 @@ import {
   Truck,
   XCircle,
 } from "lucide-react";
+import { useId } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -159,24 +160,44 @@ function extractShipmentCodes(shipment: OrderTimelineShipment): string[] {
   return codes;
 }
 
-function computeTimelineData(order: OrderTimelineOrder) {
+const statusEventReasonLabels: Readonly<Record<string, string>> = {
+  CHECKOUT_CONFIRMED: "Pedido registrado en checkout",
+  B2B_PROPOSAL_ACCEPTED: "Propuesta empresarial B2B aceptada",
+  PAYMENT_LEDGER_UPDATED: "Estado financiero actualizado",
+  RESERVATION_EXPIRED: "Reserva vencida por falta de pago",
+  ORDER_CANCELLED: "Pedido cancelado",
+  REFUND_COMPLETED: "Reembolso completado",
+  "Carrier or Flex dispatch confirmed": "Despacho confirmado por transportador o entrega Flex",
+  "Delivery confirmed": "Entrega confirmada en destino",
+};
+
+export function formatStatusEventReason(reason: string | null): string | null {
+  const trimmed = reason?.trim();
+  if (!trimmed) return null;
+  const mapped = statusEventReasonLabels[trimmed];
+  if (mapped) return mapped;
+  if (/^[A-Z0-9_]+$/.test(trimmed)) return "Actualización operativa";
+  return trimmed;
+}
+
+export function computeTimelineData(order: OrderTimelineOrder) {
   const events = order.statusEvents ?? [];
   const shipments = order.shipments ?? [];
   const activeShipments = shipments.filter((shipment) => shipment.status !== "CANCELLED");
   const relevantShipments = activeShipments.length > 0 ? activeShipments : shipments;
   const deliveredShipments = activeShipments.filter((shipment) => shipment.status === "DELIVERED");
+  const hasReadyShipment = activeShipments.some((shipment) => shipment.status === "READY");
 
   const isCancelled = order.orderStatus === "CANCELLED" || order.fulfillmentStatus === "CANCELLED";
   const isRefunded =
     order.paymentStatus === "REFUNDED" || order.paymentStatus === "PARTIALLY_REFUNDED";
   const isPaymentFailed = order.paymentStatus === "FAILED";
+  const isPartiallyPaid = order.paymentStatus === "PARTIALLY_PAID";
 
   const paymentConfirmed =
     order.paymentStatus === "PAID" ||
     order.paymentStatus === "PARTIALLY_REFUNDED" ||
-    order.paymentStatus === "REFUNDED" ||
-    order.orderStatus === "CONFIRMED" ||
-    order.orderStatus === "COMPLETED";
+    order.paymentStatus === "REFUNDED";
 
   const dispatched =
     order.fulfillmentStatus === "FULFILLED" ||
@@ -187,12 +208,16 @@ function computeTimelineData(order: OrderTimelineOrder) {
 
   const delivered =
     order.orderStatus === "COMPLETED" ||
-    (activeShipments.length > 0 && deliveredShipments.length === activeShipments.length) ||
-    (order.fulfillmentStatus === "FULFILLED" && deliveredShipments.length > 0);
+    (activeShipments.length > 0 && deliveredShipments.length === activeShipments.length);
 
-  const paymentDate =
-    events.find((event) => event.paymentStatus === "PAID" || event.orderStatus === "CONFIRMED")
-      ?.occurredAt ?? (paymentConfirmed ? (order.confirmedAt ?? null) : null);
+  const paymentDate = paymentConfirmed
+    ? (events.find((event) => event.paymentStatus === "PAID")?.occurredAt ??
+      events.find(
+        (event) =>
+          event.paymentStatus === "PARTIALLY_REFUNDED" || event.paymentStatus === "REFUNDED",
+      )?.occurredAt ??
+      null)
+    : null;
 
   const dispatchDate =
     earliestDate(activeShipments.map((shipment) => shipment.shippedAt)) ??
@@ -212,7 +237,7 @@ function computeTimelineData(order: OrderTimelineOrder) {
     {
       key: "registered",
       label: "Pedido registrado",
-      compactLabel: "Pedido registrado",
+      compactLabel: "Registrado",
       state: "completed",
       date: order.createdAt,
       detail: "Orden creada y verificada",
@@ -220,7 +245,7 @@ function computeTimelineData(order: OrderTimelineOrder) {
     {
       key: "payment",
       label: "Pago confirmado",
-      compactLabel: "Pago confirmado",
+      compactLabel: "Pago",
       state: paymentConfirmed
         ? "completed"
         : isCancelled
@@ -235,24 +260,26 @@ function computeTimelineData(order: OrderTimelineOrder) {
           ? "Pago rechazado o fallido"
           : isCancelled
             ? "Sin confirmación de pago"
-            : "Esperando confirmación",
+            : isPartiallyPaid
+              ? "Pago parcial · saldo pendiente"
+              : "Esperando confirmación",
     },
     {
       key: "dispatch",
       label: "Alistamiento y despacho",
-      compactLabel: "Alistamiento/Despacho",
+      compactLabel: "Despacho",
       state: dispatched
         ? "completed"
         : isCancelled
           ? "cancelled"
-          : paymentConfirmed
+          : paymentConfirmed || hasReadyShipment
             ? "active"
             : "pending",
       date: dispatchDate,
       detail: dispatched
         ? fulfillmentStatusLabels[order.fulfillmentStatus]
-        : paymentConfirmed && !isCancelled
-          ? activeShipments.some((shipment) => shipment.status === "READY")
+        : (paymentConfirmed || hasReadyShipment) && !isCancelled
+          ? hasReadyShipment
             ? "Listo para entrega al transportador"
             : "En preparación logística"
           : isCancelled
@@ -274,7 +301,9 @@ function computeTimelineData(order: OrderTimelineOrder) {
       detail: delivered
         ? "Entrega completada"
         : dispatched && !isCancelled
-          ? "En tránsito hacia destino"
+          ? deliveredShipments.length > 0
+            ? "Entrega parcial · envíos pendientes en tránsito"
+            : "En tránsito hacia destino"
           : isCancelled
             ? "Entrega cancelada"
             : "Por entregar",
@@ -335,6 +364,7 @@ export function OrderTimeline({
   readonly compact?: boolean;
   readonly className?: string;
 }) {
+  const headingId = useId();
   const {
     stages,
     completedStages,
@@ -406,33 +436,39 @@ export function OrderTimeline({
           aria-valuemin={0}
           aria-valuemax={stages.length}
           aria-valuenow={completedStages}
+          aria-valuetext={`Paso ${completedStages} de ${stages.length}`}
           className="grid grid-cols-4 gap-1.5"
         >
           {stages.map((stage) => (
-            <div key={stage.key} className="min-w-0 space-y-1">
-              <div
-                className={cn(
-                  "h-1.5 w-full rounded-full transition-colors",
-                  stage.state === "completed" && "bg-success",
-                  stage.state === "active" && "bg-primary",
-                  stage.state === "cancelled" && "bg-destructive/55",
-                  stage.state === "failed" && "bg-destructive",
-                  stage.state === "pending" && "bg-border",
-                )}
-              />
-              <p
-                className={cn(
-                  "truncate text-[11px] leading-tight",
-                  stage.state === "completed" || stage.state === "active"
-                    ? "font-medium text-foreground"
-                    : "text-muted-foreground",
-                )}
-              >
-                {stage.compactLabel}
-              </p>
-            </div>
+            <div
+              key={stage.key}
+              className={cn(
+                "h-1.5 w-full rounded-full transition-colors",
+                stage.state === "completed" && "bg-success",
+                stage.state === "active" && "bg-primary",
+                stage.state === "cancelled" && "bg-destructive/55",
+                stage.state === "failed" && "bg-destructive",
+                stage.state === "pending" && "bg-border",
+              )}
+            />
           ))}
         </div>
+
+        <ol aria-label="Etapas del pedido" className="grid grid-cols-4 gap-1.5">
+          {stages.map((stage) => (
+            <li
+              key={stage.key}
+              className={cn(
+                "min-w-0 truncate text-[11px] leading-tight",
+                stage.state === "completed" || stage.state === "active"
+                  ? "font-medium text-foreground"
+                  : "text-muted-foreground",
+              )}
+            >
+              {stage.compactLabel}
+            </li>
+          ))}
+        </ol>
 
         {carriersWithCodes.length > 0 ? (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/70 pt-2 text-xs text-muted-foreground">
@@ -443,7 +479,7 @@ export function OrderTimeline({
                   <span className="font-medium text-foreground">{entry.carrier}</span>
                 ) : null}
                 {entry.codes.length > 0 ? (
-                  <span className="font-mono text-foreground tabular-nums">
+                  <span className="font-mono break-all text-foreground tabular-nums">
                     {entry.codes.join(", ")}
                   </span>
                 ) : null}
@@ -458,7 +494,7 @@ export function OrderTimeline({
   return (
     <section
       data-testid="order-timeline"
-      aria-labelledby="order-timeline-heading"
+      aria-labelledby={headingId}
       className={cn(
         "space-y-6 rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-6",
         className,
@@ -466,7 +502,7 @@ export function OrderTimeline({
     >
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
         <div className="space-y-1">
-          <h2 id="order-timeline-heading" className="text-xl font-semibold sm:text-2xl">
+          <h2 id={headingId} className="text-xl font-semibold sm:text-2xl">
             Línea de tiempo y envío
           </h2>
           <p className="text-sm text-muted-foreground">
@@ -567,7 +603,7 @@ export function OrderTimeline({
                 {shipment.codes.length > 0 ? (
                   <p className="text-xs text-muted-foreground">
                     Guía(s):{" "}
-                    <span className="font-mono font-semibold text-foreground tabular-nums">
+                    <span className="font-mono font-semibold break-all text-foreground tabular-nums">
                       {shipment.codes.join(" · ")}
                     </span>
                   </p>
@@ -614,9 +650,12 @@ export function OrderTimeline({
                     {bogotaDateTimeFormatter.format(event.occurredAt)}
                   </time>
                 </div>
-                {event.reason ? (
-                  <p className="mt-0.5 text-xs text-muted-foreground">{event.reason}</p>
-                ) : null}
+                {(() => {
+                  const formattedReason = formatStatusEventReason(event.reason);
+                  return formattedReason ? (
+                    <p className="mt-0.5 text-xs text-muted-foreground">{formattedReason}</p>
+                  ) : null;
+                })()}
               </li>
             ))}
           </ol>

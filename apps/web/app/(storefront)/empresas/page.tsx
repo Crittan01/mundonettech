@@ -86,7 +86,7 @@ export default async function BusinessPage() {
 
         <aside
           aria-label="Beneficios y proceso empresarial"
-          className="min-w-0 space-y-6 lg:sticky lg:top-6 lg:col-span-5"
+          className="min-w-0 space-y-6 lg:sticky lg:top-28 lg:col-span-5"
         >
           <section
             aria-labelledby="b2b-benefits"

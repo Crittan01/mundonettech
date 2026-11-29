@@ -367,79 +367,127 @@ export function ProposalAcceptanceForm({
           <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
           <span>Declaraciones y consentimientos</span>
         </legend>
-        <label className="flex items-start gap-3">
-          <input
-            type="checkbox"
-            name="termsAccepted"
-            value="true"
-            checked={acceptances.termsAccepted}
-            onChange={(event) =>
-              setAcceptances((current) => ({ ...current, termsAccepted: event.target.checked }))
-            }
-            className="mt-1 size-4 shrink-0 accent-primary"
-            required
+        <div className="space-y-1">
+          <label className="flex items-start gap-3">
+            <input
+              type="checkbox"
+              name="termsAccepted"
+              value="true"
+              checked={acceptances.termsAccepted}
+              onChange={(event) =>
+                setAcceptances((current) => ({ ...current, termsAccepted: event.target.checked }))
+              }
+              className="mt-1 size-4 shrink-0 accent-primary"
+              required
+              aria-invalid={state.fieldErrors?.termsAccepted ? true : undefined}
+              aria-describedby={
+                state.fieldErrors?.termsAccepted ? "proposal-terms-error" : undefined
+              }
+            />
+            <span>
+              Acepto los{" "}
+              <Link
+                href="/legal/terminos-y-condiciones"
+                className="rounded-sm text-primary underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                términos y condiciones
+                <span className="sr-only"> (se abre en una nueva pestaña)</span>
+              </Link>{" "}
+              y las condiciones de esta versión.
+            </span>
+          </label>
+          <FieldErrors id="proposal-terms-error" messages={state.fieldErrors?.termsAccepted} />
+        </div>
+        <div className="space-y-1">
+          <label className="flex items-start gap-3">
+            <input
+              type="checkbox"
+              name="dataProcessingAccepted"
+              value="true"
+              checked={acceptances.dataProcessingAccepted}
+              onChange={(event) =>
+                setAcceptances((current) => ({
+                  ...current,
+                  dataProcessingAccepted: event.target.checked,
+                }))
+              }
+              className="mt-1 size-4 shrink-0 accent-primary"
+              required
+              aria-invalid={state.fieldErrors?.dataProcessingAccepted ? true : undefined}
+              aria-describedby={
+                state.fieldErrors?.dataProcessingAccepted ? "proposal-data-error" : undefined
+              }
+            />
+            <span>
+              Autorizo el tratamiento de datos necesario para el pedido según la{" "}
+              <Link
+                href="/legal/tratamiento-datos-personales"
+                className="rounded-sm text-primary underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                política de datos
+                <span className="sr-only"> (se abre en una nueva pestaña)</span>
+              </Link>
+              .
+            </span>
+          </label>
+          <FieldErrors
+            id="proposal-data-error"
+            messages={state.fieldErrors?.dataProcessingAccepted}
           />
-          <span>
-            Acepto los{" "}
-            <Link
-              href="/legal/terminos-y-condiciones"
-              className="text-primary underline underline-offset-4"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              términos y condiciones
-              <span className="sr-only"> (se abre en una nueva pestaña)</span>
-            </Link>{" "}
-            y las condiciones de esta versión.
-          </span>
-        </label>
-        <label className="flex items-start gap-3">
-          <input
-            type="checkbox"
-            name="dataProcessingAccepted"
-            value="true"
-            checked={acceptances.dataProcessingAccepted}
-            onChange={(event) =>
-              setAcceptances((current) => ({
-                ...current,
-                dataProcessingAccepted: event.target.checked,
-              }))
-            }
-            className="mt-1 size-4 shrink-0 accent-primary"
-            required
+        </div>
+        <div className="space-y-1">
+          <label className="flex items-start gap-3">
+            <input
+              type="checkbox"
+              name="signatureAccepted"
+              value="true"
+              checked={acceptances.signatureAccepted}
+              onChange={(event) =>
+                setAcceptances((current) => ({
+                  ...current,
+                  signatureAccepted: event.target.checked,
+                }))
+              }
+              className="mt-1 size-4 shrink-0 accent-primary"
+              required
+              aria-invalid={state.fieldErrors?.signatureAccepted ? true : undefined}
+              aria-describedby={
+                state.fieldErrors?.signatureAccepted ? "proposal-signature-error" : undefined
+              }
+            />
+            <span>
+              Declaro que estoy autorizado para aceptar esta propuesta a nombre de la empresa y que
+              la firma registrada es veraz.
+            </span>
+          </label>
+          <FieldErrors
+            id="proposal-signature-error"
+            messages={state.fieldErrors?.signatureAccepted}
           />
-          <span>
-            Autorizo el tratamiento de datos necesario para el pedido según la{" "}
-            <Link
-              href="/legal/tratamiento-datos-personales"
-              className="text-primary underline underline-offset-4"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              política de datos
-              <span className="sr-only"> (se abre en una nueva pestaña)</span>
-            </Link>
-            .
-          </span>
-        </label>
-        <label className="flex items-start gap-3">
-          <input
-            type="checkbox"
-            name="signatureAccepted"
-            value="true"
-            checked={acceptances.signatureAccepted}
-            onChange={(event) =>
-              setAcceptances((current) => ({ ...current, signatureAccepted: event.target.checked }))
-            }
-            className="mt-1 size-4 shrink-0 accent-primary"
-            required
-          />
-          <span>
-            Declaro que estoy autorizado para aceptar esta propuesta a nombre de la empresa y que la
-            firma registrada es veraz.
-          </span>
-        </label>
+        </div>
       </fieldset>
+
+      <div className="rounded-xl border border-primary/25 bg-accent/30 p-3.5 text-xs leading-5 text-muted-foreground">
+        <p className="font-semibold text-foreground">Devoluciones, garantía y Ley 1480 de 2011</p>
+        <p className="mt-1">
+          Consulta las condiciones de garantía legal, trazabilidad serial/IMEI y el alcance del
+          derecho de retracto (art. 47 Ley 1480 de 2011) en nuestra{" "}
+          <Link
+            href="/legal/retracto-y-devoluciones"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-sm font-medium text-primary underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            política de retracto y devoluciones
+            <span className="sr-only"> (se abre en una nueva pestaña)</span>
+          </Link>
+          .
+        </p>
+      </div>
 
       <FormMessage state={state} />
       {!municipalityCode ? (

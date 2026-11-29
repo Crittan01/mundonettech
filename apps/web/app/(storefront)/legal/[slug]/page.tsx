@@ -121,7 +121,7 @@ async function CachedLegalArticle({ document }: { document: LegalDocument }) {
             key={section.id}
             id={section.id}
             aria-labelledby={`${section.id}-title`}
-            className="scroll-mt-8 rounded-2xl border border-border bg-card p-6 shadow-xs sm:p-8"
+            className="scroll-mt-28 rounded-2xl border border-border bg-card p-6 shadow-xs sm:p-8"
           >
             <h2 id={`${section.id}-title`} className="text-2xl font-bold">
               {section.title}

@@ -41,16 +41,19 @@ export function CopyReferralValueButton({
     try {
       await navigator.clipboard.writeText(value);
       setStatus("copied");
+      timeoutRef.current = setTimeout(() => {
+        setStatus("idle");
+      }, 2500);
     } catch {
       setStatus("error");
+      timeoutRef.current = setTimeout(() => {
+        setStatus("idle");
+      }, 5000);
     }
-    timeoutRef.current = setTimeout(() => {
-      setStatus("idle");
-    }, 2500);
   }
 
   return (
-    <div className="inline-flex items-center gap-2">
+    <div className="inline-flex flex-col items-start gap-1.5">
       <Button
         type="button"
         variant="outline"
@@ -73,12 +76,13 @@ export function CopyReferralValueButton({
         )}
       </Button>
       <span className="sr-only" aria-live="polite" role="status">
-        {status === "copied"
-          ? copiedAnnouncement
-          : status === "error"
-            ? "No pudimos copiar automáticamente. Selecciona y copia el texto."
-            : ""}
+        {status === "copied" ? copiedAnnouncement : ""}
       </span>
+      {status === "error" ? (
+        <p role="alert" className="text-xs font-medium text-destructive">
+          No pudimos copiar automáticamente. Selecciona y copia el texto.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -86,8 +90,8 @@ export function CopyReferralValueButton({
 export function CreateReferralCodeForm() {
   const [state, action, pending] = useActionState(createReferralCodeAction, initialActionState);
   return (
-    <form action={action} className="space-y-3">
-      <Button type="submit" disabled={pending}>
+    <form action={action} aria-busy={pending} className="space-y-3">
+      <Button type="submit" disabled={pending} aria-busy={pending}>
         {pending ? "Generando…" : "Generar mi código de referidos"}
       </Button>
       <FormMessage state={state} />
@@ -101,6 +105,7 @@ export function AttributeReferralForm({ initialCode }: { readonly initialCode: s
   return (
     <form
       action={action}
+      aria-busy={pending}
       className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xs"
     >
       <div className="space-y-2">
@@ -121,7 +126,7 @@ export function AttributeReferralForm({ initialCode }: { readonly initialCode: s
             aria-describedby="referral-code-help"
             className="font-mono uppercase"
           />
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" disabled={pending} aria-busy={pending}>
             {pending ? "Validando…" : "Atribuir código"}
           </Button>
         </div>

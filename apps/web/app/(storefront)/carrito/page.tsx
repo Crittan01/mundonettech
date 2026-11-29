@@ -50,6 +50,8 @@ function linePrice(line: CartLineSnapshot): string {
   return formatCopCents(line.lineTotalCents);
 }
 
+const safeSlugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 function bundleAvailableSets(items: readonly CartLineSnapshot[], bundleId: string): number {
   const bundleLines = items.filter((item) => item.bundle?.id === bundleId);
   if (bundleLines.length === 0) return 0;
@@ -57,10 +59,26 @@ function bundleAvailableSets(items: readonly CartLineSnapshot[], bundleId: strin
   for (const line of bundleLines) {
     const bundleQty = Math.max(1, line.bundle?.quantity ?? 1);
     const unitsPerBundle = Math.max(1, Math.floor(line.quantity / bundleQty));
-    const setsForLine = Math.floor(Math.max(0, line.available) / unitsPerBundle);
+    const otherLinesQty = items
+      .filter(
+        (candidate) => candidate.variantId === line.variantId && candidate.bundle?.id !== bundleId,
+      )
+      .reduce((sum, candidate) => sum + candidate.quantity, 0);
+    const effectiveAvailable = Math.max(0, line.available - otherLinesQty);
+    const setsForLine = Math.floor(effectiveAvailable / unitsPerBundle);
     if (setsForLine < maxSets) maxSets = setsForLine;
   }
   return Number.isFinite(maxSets) ? maxSets : 0;
+}
+
+function standaloneAvailableUnits(
+  items: readonly CartLineSnapshot[],
+  line: CartLineSnapshot,
+): number {
+  const otherLinesQty = items
+    .filter((candidate) => candidate.variantId === line.variantId && candidate.id !== line.id)
+    .reduce((sum, candidate) => sum + candidate.quantity, 0);
+  return Math.max(0, line.available - otherLinesQty);
 }
 
 async function resolveCrossSellProducts(
@@ -110,15 +128,15 @@ export default async function CartPage({ searchParams }: PageProps<"/carrito">) 
   const cartItemCount = cart ? cart.items.reduce((sum, item) => sum + item.quantity, 0) : 0;
 
   const uniqueSlugs = cart
-    ? [...new Set(cart.items.map((item) => item.productSlug))].slice(0, 24)
+    ? [
+        ...new Set(
+          cart.items.map((item) => item.productSlug).filter((slug) => safeSlugPattern.test(slug)),
+        ),
+      ].slice(0, 24)
     : [];
   const cartProducts = uniqueSlugs.length > 0 ? await getCatalogProductsBySlugs(uniqueSlugs) : [];
   const productBySlug = new Map(cartProducts.map((product) => [product.slug, product]));
-  const cartProductIds = new Set<string>();
-  for (const item of cart?.items ?? []) {
-    const found = productBySlug.get(item.productSlug);
-    if (found) cartProductIds.add(found.id);
-  }
+  const cartProductIds = new Set((cart?.items ?? []).map((item) => item.productId));
   const primaryCategorySlug = cartProducts[0]?.category.slug;
   const crossSellProducts = await resolveCrossSellProducts(cartProductIds, primaryCategorySlug);
 
@@ -313,7 +331,7 @@ export default async function CartPage({ searchParams }: PageProps<"/carrito">) 
                             <CartQuantityForm
                               itemId={line.id}
                               quantity={line.quantity}
-                              available={line.available}
+                              available={standaloneAvailableUnits(cart.items, line)}
                               itemName={line.productName}
                             />
                             <RemoveCartItemForm itemId={line.id} itemName={line.productName} />
@@ -400,6 +418,7 @@ export default async function CartPage({ searchParams }: PageProps<"/carrito">) 
                   codEnabled={publicSettings.codEnabled}
                   daneCoverageText={publicSettings.footer.daneCoverageText}
                   variant="on-light"
+                  testId="cart-payment-methods"
                 />
               </div>
             </aside>
@@ -492,11 +511,21 @@ export default async function CartPage({ searchParams }: PageProps<"/carrito">) 
                       </p>
                     </div>
                   </div>
-                  <CartCrossSellAddButton
-                    variantId={product.defaultVariantId}
-                    productName={product.name}
-                    disabled={product.available <= 0}
-                  />
+                  {product.variantCount === 1 ? (
+                    <CartCrossSellAddButton
+                      variantId={product.defaultVariantId}
+                      productName={product.name}
+                      disabled={product.available <= 0}
+                    />
+                  ) : (
+                    <Link
+                      href={`/producto/${product.slug}`}
+                      className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-input bg-background px-3 text-sm font-medium text-foreground outline-hidden transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                    >
+                      <span>Elegir variante</span>
+                      <ArrowRight className="size-3.5" aria-hidden="true" />
+                    </Link>
+                  )}
                 </article>
               );
             })}

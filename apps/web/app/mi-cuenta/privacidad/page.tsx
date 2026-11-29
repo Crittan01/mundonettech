@@ -1,3 +1,4 @@
+import type { ConsentPurpose } from "@mundonettech/db";
 import { ShieldCheck } from "lucide-react";
 import Link from "next/link";
 
@@ -7,7 +8,7 @@ import { requireCustomerPage } from "@/lib/security/customer-auth";
 
 export const metadata = {
   title: "Privacidad y eliminación de cuenta",
-  robots: { index: false, follow: false },
+  robots: { index: false, follow: false, nocache: true },
 };
 
 const dateFormatter = new Intl.DateTimeFormat("es-CO", {
@@ -15,8 +16,9 @@ const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   dateStyle: "medium",
   timeStyle: "short",
 });
-const purposeLabels: Record<string, string> = {
+const purposeLabels: Record<ConsentPurpose, string> = {
   DATA_PROCESSING: "Tratamiento de datos contractuales",
+  FUNCTIONAL: "Cookies y preferencias funcionales",
   MARKETING_EMAIL: "Comunicaciones comerciales por correo",
   MARKETING_SMS: "Comunicaciones comerciales por SMS",
   ANALYTICS: "Analítica opcional",
@@ -32,6 +34,15 @@ const consentSourceLabels: Record<string, string> = {
   checkout: "Proceso de compra",
   "storefront-b2b": "Formulario empresarial B2B",
   "admin-crm": "Gestión administrativa CRM",
+  "cookie-banner": "Banner de cookies",
+  "cookie-modal": "Preferencias de cookies",
+  "cookie-legal-page": "Página legal de cookies",
+  "newsletter:footer": "Boletín en pie de página",
+  "newsletter:home": "Boletín en inicio",
+  "newsletter:promo": "Boletín promocional",
+  "newsletter:one_click_unsubscribe": "Baja del boletín en 1 clic",
+  "newsletter:admin_unsubscribe": "Baja administrativa del boletín",
+  "crm-retention-suppression": "Supresión por política de retención",
 };
 
 export default async function PrivacyPage() {

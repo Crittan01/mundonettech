@@ -268,6 +268,9 @@
   }
 
   .cms-markdown table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
     margin-top: 1.25rem;
     margin-bottom: 1.25rem;
     width: 100%;
@@ -298,6 +301,35 @@
     margin-bottom: 1.75rem;
     border: 0;
     border-top: 1px solid var(--border);
+  }
+
+  summary.list-none::-webkit-details-marker {
+    display: none;
+  }
+}
+
+@media print {
+  .cms-markdown h2,
+  .cms-markdown h3,
+  .cms-markdown h4 {
+    break-after: avoid;
+  }
+
+  .cms-markdown blockquote,
+  .cms-markdown pre,
+  .cms-markdown tr {
+    break-inside: avoid;
+  }
+
+  .cms-markdown pre {
+    overflow: visible;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .cms-markdown table {
+    display: table;
+    overflow: visible;
   }
 }
 

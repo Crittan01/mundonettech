@@ -312,7 +312,7 @@ export async function proxy(request: NextRequest) {
     !isPrefetch &&
     (pathname === "/carrito" ||
       pathname === "/empresas" ||
-      pathname === "/rastrear" ||
+      hasPathPrefix(pathname, "/rastrear") ||
       hasPathPrefix(pathname, "/checkout") ||
       pathname.startsWith("/pagar/") ||
       pathname.startsWith("/pedido/") ||
@@ -356,14 +356,18 @@ export async function proxy(request: NextRequest) {
     response.headers.set("Cache-Control", "no-store");
     response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
   }
-  const hasGuestOrderTrackingSession =
-    hasProtectedPathPrefix(pathname, "/rastrear") && request.cookies.has(guestOrderCookie);
+  const isOrderTrackingPath = hasProtectedPathPrefix(pathname, "/rastrear");
+  const hasGuestOrderTrackingSession = isOrderTrackingPath && request.cookies.has(guestOrderCookie);
+  if (isOrderTrackingPath) {
+    response.headers.append("Vary", "Cookie");
+  }
   if (isPrivateNoStorePath(pathname) || isLiveEditRequest || hasGuestOrderTrackingSession) {
     response.headers.set("Cache-Control", "private, no-store, max-age=0");
     response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
   }
   if (
     isCapabilityTokenPath(pathname) ||
+    hasGuestOrderTrackingSession ||
     (hasProtectedPathPrefix(pathname, "/admin/invitacion") &&
       request.nextUrl.searchParams.has("email")) ||
     ((hasProtectedPathPrefix(pathname, "/ingresar") ||

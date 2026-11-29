@@ -8,7 +8,10 @@ import { OrderTimeline } from "@/components/orders/order-timeline";
 import { accountService } from "@/lib/account";
 import { requireCustomerPage } from "@/lib/security/customer-auth";
 
-export const metadata = { title: "Mis pedidos", robots: { index: false, follow: false } };
+export const metadata = {
+  title: "Mis pedidos",
+  robots: { index: false, follow: false, nocache: true },
+};
 const pageSize = 10;
 const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   timeZone: "America/Bogota",

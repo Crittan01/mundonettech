@@ -8,14 +8,29 @@ import { connection } from "next/server";
 import { guestOrderAccessService } from "@/lib/integrations";
 import { guestOrderCookie, sessionCookieOptions } from "@/lib/security/session-policy";
 
+const guestOrderSessionMaxAgeSeconds = 30 * 60;
+
 export async function establishGuestOrderSession(
   sessionToken: string,
   expiresAt: Date,
 ): Promise<void> {
   const store = await cookies();
+  const previousToken = store.get(guestOrderCookie)?.value;
+  if (previousToken && previousToken !== sessionToken) {
+    try {
+      await guestOrderAccessService().revokeSession(previousToken);
+    } catch {
+      // Best-effort revocation of previous guest session before replacing cookie.
+    }
+  }
+  const remainingSeconds = Math.floor((expiresAt.getTime() - Date.now()) / 1000);
+  const maxAge =
+    Number.isFinite(remainingSeconds) && remainingSeconds > 60
+      ? Math.min(guestOrderSessionMaxAgeSeconds, remainingSeconds)
+      : guestOrderSessionMaxAgeSeconds;
   store.set(guestOrderCookie, sessionToken, {
     ...sessionCookieOptions,
-    maxAge: Math.max(1, Math.floor((expiresAt.getTime() - Date.now()) / 1000)),
+    maxAge,
   });
 }
 

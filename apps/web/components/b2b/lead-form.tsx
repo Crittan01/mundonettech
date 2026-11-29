@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { captureB2bOpportunityAction } from "@/lib/actions/b2b-public";
 import { initialActionState } from "@/lib/action-state";
+import { useHydrated } from "@/lib/use-hydrated";
 
 const initialTextValues = {
   legalName: "",
@@ -26,6 +27,7 @@ const initialTextValues = {
 type TextField = keyof typeof initialTextValues;
 
 export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(captureB2bOpportunityAction, initialActionState);
   const submissionIdRef = useRef<string | null>(null);
   const [values, setValues] = useState(initialTextValues);
@@ -62,9 +64,10 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
   }
   return (
     <form
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (!hydrated || pending) return;
         const formData = new FormData(event.currentTarget);
         submissionIdRef.current ??= crypto.randomUUID();
         formData.set("submissionId", submissionIdRef.current);
@@ -241,41 +244,51 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
         </p>
       </div>
 
-      <label className="flex items-start gap-3 rounded-xl border border-border bg-secondary/30 p-4 text-sm">
-        <input
-          type="checkbox"
-          name="dataProcessingAccepted"
-          value="true"
-          checked={dataProcessingAccepted}
-          onChange={(event) => setDataProcessingAccepted(event.target.checked)}
-          className="mt-1 size-4 shrink-0 accent-primary"
-          disabled={pending}
-          required
+      <div className="space-y-2">
+        <label className="flex items-start gap-3 rounded-xl border border-border bg-secondary/30 p-4 text-sm">
+          <input
+            type="checkbox"
+            name="dataProcessingAccepted"
+            value="true"
+            checked={dataProcessingAccepted}
+            onChange={(event) => setDataProcessingAccepted(event.target.checked)}
+            className="mt-1 size-4 shrink-0 accent-primary"
+            disabled={pending}
+            required
+            aria-invalid={state.fieldErrors?.dataProcessingAccepted ? true : undefined}
+            aria-describedby={
+              state.fieldErrors?.dataProcessingAccepted ? "b2b-data-processing-error" : undefined
+            }
+          />
+          <span>
+            Autorizo el tratamiento de datos para gestionar esta solicitud según la{" "}
+            <Link
+              href="/legal/tratamiento-datos-personales"
+              className="rounded-sm text-primary underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              política de tratamiento de datos
+              <span className="sr-only"> (se abre en una nueva pestaña)</span>
+            </Link>{" "}
+            y la{" "}
+            <Link
+              href="/legal/privacidad"
+              className="rounded-sm text-primary underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              política de privacidad
+              <span className="sr-only"> (se abre en una nueva pestaña)</span>
+            </Link>
+            .
+          </span>
+        </label>
+        <FieldErrors
+          id="b2b-data-processing-error"
+          messages={state.fieldErrors?.dataProcessingAccepted}
         />
-        <span>
-          Autorizo el tratamiento de datos para gestionar esta solicitud según la{" "}
-          <Link
-            href="/legal/tratamiento-datos-personales"
-            className="text-primary underline underline-offset-4"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            política de tratamiento de datos
-            <span className="sr-only"> (se abre en una nueva pestaña)</span>
-          </Link>{" "}
-          y la{" "}
-          <Link
-            href="/legal/privacidad"
-            className="text-primary underline underline-offset-4"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            política de privacidad
-            <span className="sr-only"> (se abre en una nueva pestaña)</span>
-          </Link>
-          .
-        </span>
-      </label>
+      </div>
 
       <TurnstileField siteKey={siteKey} nonce={nonce} action="b2b_lead" state={state} />
       <FormMessage state={state} />
@@ -283,7 +296,7 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
         type="submit"
         size="lg"
         className="w-full sm:w-auto"
-        disabled={pending}
+        disabled={!hydrated || pending}
         aria-busy={pending}
       >
         {pending ? "Registrando solicitud…" : "Solicitar propuesta comercial"}

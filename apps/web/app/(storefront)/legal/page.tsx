@@ -141,6 +141,7 @@ export default async function LegalIndexPage() {
                     className="inline-flex items-center gap-1 font-semibold text-primary underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span>Consultar</span>
+                    <span className="sr-only">: {document.title}</span>
                     <ArrowRight className="size-3.5" aria-hidden="true" />
                   </Link>
                 </div>

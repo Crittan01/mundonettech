@@ -28,7 +28,11 @@ export function ReorderOrderForm({
 
   useEffect(() => {
     if (state.status === "success") {
-      dispatchCartUpdated();
+      const rawCount = state.values?.cartItemCount;
+      const parsedCount = rawCount ? Number(rawCount) : NaN;
+      dispatchCartUpdated(
+        Number.isSafeInteger(parsedCount) && parsedCount >= 0 ? parsedCount : undefined,
+      );
     }
   }, [state]);
 
@@ -54,6 +58,7 @@ export function ReorderOrderForm({
         {state.status === "success" ? (
           <Link
             href="/carrito"
+            prefetch={false}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground outline-hidden transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
             <span>Ir al carrito</span>

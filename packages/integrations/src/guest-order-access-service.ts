@@ -78,15 +78,26 @@ function normalizeTrackOrderNumber(orderNumber: string): string {
 }
 
 function normalizeTrackEmail(email: string): string {
-  const normalized = normalizeEmail(email);
-  if (!normalized || normalized.length > 320 || !normalized.includes("@")) {
+  try {
+    return normalizeEmail(email);
+  } catch {
     throw new GuestOrderAccessError("INVALID", "Order email is malformed.");
   }
-  return normalized;
 }
 
 function sha256Text(value: string): Uint8Array<ArrayBuffer> {
   return createHash("sha256").update(value).digest();
+}
+
+function scopedTrackingIdempotencyKey(
+  orderId: string,
+  ipHash: Uint8Array,
+  idempotencyKey: string,
+): string {
+  const digest = createHash("sha256")
+    .update(`${orderId}:${Buffer.from(ipHash).toString("hex")}:${idempotencyKey}`)
+    .digest("hex");
+  return `track:${digest}`;
 }
 
 export class GuestOrderAccessService {
@@ -109,6 +120,27 @@ export class GuestOrderAccessService {
     return createHmac("sha256", this.options.secret)
       .update(`guest-order-access:v1:${challengeId}:${orderId}:${code}`)
       .digest();
+  }
+
+  private async enforceIpRateLimit(
+    operation: "guest-order-code" | "guest-order-verify",
+    ipHash: Uint8Array<ArrayBuffer>,
+    limit: number,
+    message: string,
+  ): Promise<void> {
+    await inInventoryTransaction(this.db, async (tx) => {
+      const ipRate = await consumeOperationRateLimit(tx, {
+        operation,
+        subject: { type: "IP" },
+        ipHash,
+        limit,
+        windowSeconds: 3_600,
+        throwOnLimit: false,
+      });
+      if (!ipRate.allowed) {
+        throw new GuestOrderAccessError("RATE_LIMIT", message);
+      }
+    });
   }
 
   private async credentials(): Promise<{ id: string; values: EmailCredentials }> {
@@ -135,6 +167,27 @@ export class GuestOrderAccessService {
     const receiptHash = tokenHash(input.token);
     const ipHash = hash32(input.ipHash);
     const idempotencyKey = normalizeOperationKey(input.idempotencyKey, "idempotencyKey");
+    const [preExisting, preReceipt] = await Promise.all([
+      this.db.guestOrderChallenge.findUnique({ where: { idempotencyKey } }),
+      this.db.orderReceipt.findFirst({
+        where: { accessTokenHash: receiptHash },
+        select: { orderId: true },
+      }),
+    ]);
+    const isVerifiedReplay = Boolean(
+      preExisting &&
+      preReceipt &&
+      preExisting.orderId === preReceipt.orderId &&
+      timingSafeEqual(Uint8Array.from(preExisting.requestIpHash), ipHash),
+    );
+    if (!isVerifiedReplay) {
+      await this.enforceIpRateLimit(
+        "guest-order-code",
+        ipHash,
+        20,
+        "Too many guest access codes were requested.",
+      );
+    }
     let prepared: {
       challengeId: string;
       orderId: string;
@@ -181,20 +234,6 @@ export class GuestOrderAccessService {
             code: null,
             status: existing.status,
           };
-        }
-        const ipRate = await consumeOperationRateLimit(tx, {
-          operation: "guest-order-code",
-          subject: { type: "IP" },
-          ipHash,
-          limit: 20,
-          windowSeconds: 3_600,
-          throwOnLimit: false,
-        });
-        if (!ipRate.allowed) {
-          throw new GuestOrderAccessError(
-            "RATE_LIMIT",
-            "Too many guest access codes were requested.",
-          );
         }
         if (!receipt) {
           return null;
@@ -393,6 +432,12 @@ export class GuestOrderAccessService {
     const ipHash = hash32(input.ipHash);
     const idempotencyKey = normalizeOperationKey(input.idempotencyKey, "idempotencyKey");
     const emailDigest = sha256Text(email);
+    await this.enforceIpRateLimit(
+      "guest-order-code",
+      ipHash,
+      20,
+      "Too many guest tracking codes were requested.",
+    );
     let prepared: {
       challengeId: string;
       orderNumber: string;
@@ -402,20 +447,6 @@ export class GuestOrderAccessService {
     } | null = null;
     try {
       prepared = await inInventoryTransaction(this.db, async (tx) => {
-        const ipRate = await consumeOperationRateLimit(tx, {
-          operation: "guest-order-track-code",
-          subject: { type: "IP" },
-          ipHash,
-          limit: 20,
-          windowSeconds: 3_600,
-          throwOnLimit: false,
-        });
-        if (!ipRate.allowed) {
-          throw new GuestOrderAccessError(
-            "RATE_LIMIT",
-            "Too many guest tracking codes were requested.",
-          );
-        }
         const lockedOrders = await tx.$queryRaw<
           Array<{
             id: string;
@@ -433,16 +464,16 @@ export class GuestOrderAccessService {
           return null;
         }
         await acquireOperationLocks(tx, [`guest-order:${order.id}`]);
-        const existing = await tx.guestOrderChallenge.findUnique({ where: { idempotencyKey } });
+        const scopedKey = scopedTrackingIdempotencyKey(order.id, ipHash, idempotencyKey);
+        const existing = await tx.guestOrderChallenge.findUnique({
+          where: { idempotencyKey: scopedKey },
+        });
         if (existing) {
           if (
             existing.orderId !== order.id ||
             !timingSafeEqual(Uint8Array.from(existing.requestIpHash), ipHash)
           ) {
-            throw new GuestOrderAccessError(
-              "CONFLICT",
-              "The guest access idempotency key belongs to another request.",
-            );
+            return null;
           }
           return {
             challengeId: existing.id,
@@ -484,7 +515,7 @@ export class GuestOrderAccessService {
           data: {
             id,
             orderId: order.id,
-            idempotencyKey,
+            idempotencyKey: scopedKey,
             codeHash: this.codeHash(id, order.id, code),
             requestIpHash: ipHash,
             expiresAt: new Date(now.getTime() + 10 * 60_000),
@@ -500,33 +531,33 @@ export class GuestOrderAccessService {
       });
     } catch (error) {
       if (hasUniqueViolation(error)) {
-        const [order, existing] = await Promise.all([
-          this.db.order.findUnique({
-            where: { orderNumber },
-            select: { id: true, emailSnapshot: true, anonymizedAt: true },
-          }),
-          this.db.guestOrderChallenge.findUnique({ where: { idempotencyKey } }),
-        ]);
-        if (existing) {
+        const order = await this.db.order.findUnique({
+          where: { orderNumber },
+          select: { id: true, emailSnapshot: true, anonymizedAt: true },
+        });
+        if (
+          order &&
+          !order.anonymizedAt &&
+          order.emailSnapshot &&
+          timingSafeEqual(sha256Text(normalizeEmail(order.emailSnapshot)), emailDigest)
+        ) {
+          const scopedKey = scopedTrackingIdempotencyKey(order.id, ipHash, idempotencyKey);
+          const existing = await this.db.guestOrderChallenge.findUnique({
+            where: { idempotencyKey: scopedKey },
+          });
           if (
-            !order ||
-            order.anonymizedAt ||
-            !order.emailSnapshot ||
-            !timingSafeEqual(sha256Text(normalizeEmail(order.emailSnapshot)), emailDigest) ||
-            existing.orderId !== order.id ||
-            !timingSafeEqual(Uint8Array.from(existing.requestIpHash), ipHash)
+            existing &&
+            existing.orderId === order.id &&
+            timingSafeEqual(Uint8Array.from(existing.requestIpHash), ipHash)
           ) {
-            throw new GuestOrderAccessError(
-              "CONFLICT",
-              "The guest access idempotency key belongs to another request.",
-            );
+            return {
+              accepted: true as const,
+              delivered: existing.status === "SENT",
+              replayed: true,
+            };
           }
-          return {
-            accepted: true as const,
-            delivered: existing.status === "SENT",
-            replayed: true,
-          };
         }
+        return { accepted: true as const, delivered: false, replayed: false };
       }
       throw error;
     }
@@ -560,18 +591,13 @@ export class GuestOrderAccessService {
     const ipHash = hash32(input.ipHash);
     if (!/^[0-9]{6}$/.test(input.code))
       throw new GuestOrderAccessError("INVALID", "The access code is invalid.");
+    await this.enforceIpRateLimit(
+      "guest-order-verify",
+      ipHash,
+      60,
+      "Too many verification attempts.",
+    );
     const outcome = await inInventoryTransaction(this.db, async (tx) => {
-      const ipRate = await consumeOperationRateLimit(tx, {
-        operation: "guest-order-verify",
-        subject: { type: "IP" },
-        ipHash,
-        limit: 60,
-        windowSeconds: 3_600,
-        throwOnLimit: false,
-      });
-      if (!ipRate.allowed) {
-        throw new GuestOrderAccessError("RATE_LIMIT", "Too many verification attempts.");
-      }
       const peekChallenge = await tx.guestOrderChallenge.findUnique({
         where: { id: input.challengeId },
         select: { orderId: true },
@@ -597,6 +623,7 @@ export class GuestOrderAccessService {
       ) {
         throw new GuestOrderAccessError("INVALID", "The access code is invalid or expired.");
       }
+      await acquireOperationLocks(tx, [`guest-order:${lockedOrder.id}`]);
       const challenges = await tx.$queryRaw<
         import("@mundonettech/db").GuestOrderChallenge[]
       >`SELECT * FROM "GuestOrderChallenge" WHERE "id" = ${input.challengeId}::uuid FOR UPDATE`;
@@ -693,18 +720,13 @@ export class GuestOrderAccessService {
       throw new GuestOrderAccessError("INVALID", "The access code is invalid.");
     }
     const emailDigest = sha256Text(email);
+    await this.enforceIpRateLimit(
+      "guest-order-verify",
+      ipHash,
+      60,
+      "Too many verification attempts.",
+    );
     const outcome = await inInventoryTransaction(this.db, async (tx) => {
-      const ipRate = await consumeOperationRateLimit(tx, {
-        operation: "guest-order-track-verify",
-        subject: { type: "IP" },
-        ipHash,
-        limit: 60,
-        windowSeconds: 3_600,
-        throwOnLimit: false,
-      });
-      if (!ipRate.allowed) {
-        throw new GuestOrderAccessError("RATE_LIMIT", "Too many verification attempts.");
-      }
       const lockedOrders = await tx.$queryRaw<
         Array<{
           id: string;
@@ -721,6 +743,7 @@ export class GuestOrderAccessService {
       ) {
         throw new GuestOrderAccessError("INVALID", "The access code is invalid or expired.");
       }
+      await acquireOperationLocks(tx, [`guest-order:${lockedOrder.id}`]);
       const challenges = await tx.$queryRaw<
         import("@mundonettech/db").GuestOrderChallenge[]
       >`SELECT * FROM "GuestOrderChallenge" WHERE "orderId" = ${lockedOrder.id}::uuid AND "status" = 'SENT' ORDER BY "createdAt" DESC, "id" DESC LIMIT 1 FOR UPDATE`;

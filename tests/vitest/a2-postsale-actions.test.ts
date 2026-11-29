@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { storeConfig } from "../../config/dist/store.config.js";
 import { PostSaleError } from "../../packages/db/dist/index.js";
 import { GuestOrderAccessError } from "../../packages/integrations/dist/index.js";
 import {
@@ -34,6 +35,7 @@ const mocks = {
 
 type ServerAction = (previous: ActionState, formData: FormData) => Promise<ActionState>;
 const actions = loadActionModule<Record<string, ServerAction>>("postsale", {
+  "@mundonettech/config/store": { storeConfig },
   "@mundonettech/db": { PostSaleError },
   "@mundonettech/integrations": { GuestOrderAccessError },
   "next/cache": { revalidatePath: mocks.revalidatePath },

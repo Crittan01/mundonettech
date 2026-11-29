@@ -28,6 +28,20 @@ function secret(): Buffer {
   return Buffer.from(value, "base64");
 }
 
+function pepper(): Buffer {
+  const value = process.env.SECURITY_EVENT_PEPPER;
+  if (!value) throw new Error("SECURITY_EVENT_PEPPER is required for authenticated E2E.");
+  return Buffer.from(value, "base64");
+}
+
+async function expectAccessibleResponsive(page: Page, label: string) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expectAccessibleAndNoOverflow(page, `${label} 1440px`);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expectAccessibleAndNoOverflow(page, `${label} 375px`);
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
 async function authenticateCustomer(page: Page, profile: { authUserId: string; email: string }) {
   await page.context().clearCookies();
   const session = createSupabaseFixtureSession({
@@ -296,12 +310,7 @@ test.beforeAll(async () => {
       codeHash: createHmac("sha256", secret())
         .update(`guest-order-access:v1:${challengeId}:${orderId}:${trackGuestCode}`)
         .digest(),
-      requestIpHash: createHmac(
-        "sha256",
-        Buffer.from(process.env.SECURITY_EVENT_PEPPER ?? "", "base64"),
-      )
-        .update("127.0.0.1", "utf8")
-        .digest(),
+      requestIpHash: createHmac("sha256", pepper()).update("127.0.0.1", "utf8").digest(),
       status: "SENT",
       lastSentAt: new Date(),
       providerMessageId: `msg_p4_${runSuffix}`,
@@ -365,7 +374,7 @@ test.afterAll(async () => {
   await db.$disconnect();
 });
 
-test("P4 Cart 2+1 steppers, real cross-sell, and Checkout Ley 1480 retracto notice", async ({
+test("P4 Cart 2+1 steppers, real cross-sell, focused Checkout (COD + Ley 1480 retracto), and printable /recibo/[token]", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -375,34 +384,36 @@ test("P4 Cart 2+1 steppers, real cross-sell, and Checkout Ley 1480 retracto noti
 
   await page.goto("/carrito");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tu carrito");
-  await expect(page.getByText(seededProductA.sku)).toBeVisible();
+  const cardA = page.locator("article", { hasText: seededProductA.sku });
+  await expect(cardA).toBeVisible();
 
-  // Cross-sell block excludes productA and allows adding productB
+  // Cross-sell block excludes productA and deterministically exposes productB from same category
   const crossSell = page.getByTestId("cart-cross-sell");
   await expect(crossSell).toBeVisible();
   await expect(crossSell.getByTestId(`cart-cross-sell-card-${seededProductA.slug}`)).toHaveCount(0);
 
-  // Increment stepper (+) to 2
-  await page.getByRole("button", { name: `Aumentar cantidad de ${seededProductA.name}` }).click();
+  // Increment stepper (+) to 2, then decrement (-) back to 1
+  await cardA.getByRole("button", { name: `Aumentar cantidad de ${seededProductA.name}` }).click();
   await expect(page.getByText(/Cantidad actualizada/)).toBeVisible();
-  await expect(page.getByLabel("Cantidad", { exact: true })).toHaveValue("2");
+  await expect(cardA.getByLabel("Cantidad", { exact: true })).toHaveValue("2");
+  await cardA.getByRole("button", { name: `Disminuir cantidad de ${seededProductA.name}` }).click();
+  await expect(cardA.getByLabel("Cantidad", { exact: true })).toHaveValue("1");
 
-  // Add cross-sell product B if present in the top-4 newest in-stock items
+  // Add cross-sell product B deterministically (no silent skip)
   const crossSellBtnB = page.getByTestId(`cart-cross-sell-add-${seededProductB.variantId}`);
-  if ((await crossSellBtnB.count()) > 0) {
-    await crossSellBtnB.click();
-    await expect(page.getByText(seededProductB.sku)).toBeVisible();
-  }
+  await expect(crossSellBtnB).toBeVisible();
+  await crossSellBtnB.click();
+  await expect(page.locator("article", { hasText: seededProductB.sku })).toBeVisible();
+  await expect(crossSell.getByTestId(`cart-cross-sell-card-${seededProductB.slug}`)).toHaveCount(0);
 
-  await expectAccessibleAndNoOverflow(page, "Cart 1440px");
-  await page.setViewportSize({ width: 375, height: 812 });
-  await expectAccessibleAndNoOverflow(page, "Cart 375px");
+  await expectAccessibleResponsive(page, "Cart");
 
-  // Proceed to Checkout and inspect Step 1 -> Step 2 -> Step 3 retracto notice
-  await page.setViewportSize({ width: 1440, height: 900 });
+  // Proceed to focused Checkout shell (no commercial header/footer/WhatsApp floating widget)
   await page.getByRole("link", { name: "Finalizar compra" }).click();
   await expect(page).toHaveURL(/\/checkout$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Finalizar compra");
+  await expect(page.getByTestId("store-footer")).toHaveCount(0);
+  await expect(page.getByTestId("whatsapp-floating-button")).toHaveCount(0);
 
   await page.getByLabel("Correo electrónico").fill("p4-checkout@example.test");
   await page.getByLabel("Nombres", { exact: true }).fill("Sofía");
@@ -423,12 +434,30 @@ test("P4 Cart 2+1 steppers, real cross-sell, and Checkout Ley 1480 retracto noti
   await expect(retractoNotice).toContainText("5 días hábiles");
   await expect(retractoNotice).toContainText("Ley 1480 de 2011");
 
-  await expectAccessibleAndNoOverflow(page, "Checkout Step 3 1440px");
-  await page.setViewportSize({ width: 375, height: 812 });
-  await expectAccessibleAndNoOverflow(page, "Checkout Step 3 375px");
+  // Verify COD conditional option matches StoreSettings.codEnabled
+  const settings = await db.storeSettings.findFirst({ select: { codEnabled: true } });
+  const codEnabled = settings?.codEnabled ?? true;
+  const codRadio = page.locator('input[name="paymentMethod"][value="COD"]');
+  if (codEnabled) {
+    await expect(codRadio).toBeVisible();
+    await codRadio.check();
+  } else {
+    await expect(codRadio).toHaveCount(0);
+  }
+
+  await expectAccessibleResponsive(page, "Checkout Step 3");
+
+  // Complete Checkout Step 3 -> /recibo/[token] printable receipt
+  await page.locator('input[name="termsAccepted"]').check();
+  await page.locator('input[name="dataProcessingAccepted"]').check();
+  await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
+  await expect(page).toHaveURL(/\/recibo\/[A-Za-z0-9_-]+/);
+  await expect(page.getByRole("button", { name: "Imprimir comprobante" })).toBeVisible();
+  await expect(page.getByText(/Este documento no acredita ningún cobro/)).toBeVisible();
+  await expectAccessibleResponsive(page, "Receipt");
 });
 
-test("P4 Account tabs, visual timeline, quick reorder, and public /rastrear OTP", async ({
+test("P4 Account 7 tabs, visual timeline, quick reorder, and public /rastrear OTP", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -448,16 +477,21 @@ test("P4 Account tabs, visual timeline, quick reorder, and public /rastrear OTP"
   ]) {
     await expect(accountNav.getByRole("link", { name: label })).toBeVisible();
   }
-  await expectAccessibleAndNoOverflow(page, "Mi Cuenta Resumen 1440px");
+  await expectAccessibleResponsive(page, "Mi Cuenta Resumen");
 
-  // Orders list: compact timeline + quick reorder
+  // Orders list: compact timeline + quick reorder -> verify in /carrito
   await page.goto("/mi-cuenta/pedidos");
   await expect(page.getByTestId("order-timeline-compact").first()).toBeVisible();
+  await expectAccessibleResponsive(page, "Mi Cuenta Pedidos");
   const reorderButton = page.getByTestId(`reorder-order-${seededOrder.id}`);
   await expect(reorderButton).toBeVisible();
   await reorderButton.click();
   await expect(page.getByText(/Agregamos 1 unidad/)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Ir al carrito" })).toBeVisible();
+  const goToCartLink = page.getByRole("link", { name: "Ir al carrito" });
+  await expect(goToCartLink).toBeVisible();
+  await goToCartLink.click();
+  await expect(page).toHaveURL(/\/carrito$/);
+  await expect(page.getByText(seededProductA.sku)).toBeVisible();
 
   // Order detail: full timeline + carrier/tracking
   await page.goto(`/mi-cuenta/pedidos/${seededOrder.id}`);
@@ -465,18 +499,30 @@ test("P4 Account tabs, visual timeline, quick reorder, and public /rastrear OTP"
   await expect(timeline).toBeVisible();
   await expect(timeline).toContainText("Coordinadora");
   await expect(timeline).toContainText(`GUIA-P4-${runSuffix}`);
-  await expectAccessibleAndNoOverflow(page, "Mi Cuenta Pedido Detalle 1440px");
+  await expectAccessibleResponsive(page, "Mi Cuenta Pedido Detalle");
 
   // Benefits: generate code + 1-click copy
   await page.goto("/mi-cuenta/beneficios");
   await page.getByRole("button", { name: "Generar mi código de referidos" }).click();
   await expect(page.getByRole("button", { name: /Copiar enlace/ })).toBeVisible();
-  await expectAccessibleAndNoOverflow(page, "Mi Cuenta Beneficios 1440px");
+  await expectAccessibleResponsive(page, "Mi Cuenta Beneficios");
 
-  // Public /rastrear OTP (anti-enumeration + full seeded OTP sign-in & sign-out)
+  // Remaining account tabs: Favoritos, Direcciones, Soporte, Privacidad (1440px + 375px)
+  for (const [route, label] of [
+    ["/mi-cuenta/favoritos", "Mi Cuenta Favoritos"],
+    ["/mi-cuenta/direcciones", "Mi Cuenta Direcciones"],
+    ["/mi-cuenta/soporte", "Mi Cuenta Soporte"],
+    ["/mi-cuenta/privacidad", "Mi Cuenta Privacidad"],
+  ] as const) {
+    await page.goto(route);
+    await expectAccessibleResponsive(page, label);
+  }
+
+  // Public /rastrear OTP (anti-enumeration + full seeded OTP sign-in, private no-store header & sign-out)
   await page.context().clearCookies();
   await page.goto("/rastrear");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Rastrea tu pedido");
+  await expectAccessibleResponsive(page, "Rastrear Sin Sesion");
 
   await page.getByLabel("Número de pedido", { exact: true }).fill("MNT-2026-999999");
   await page.getByLabel("Correo electrónico", { exact: true }).fill("nadie@example.test");
@@ -497,42 +543,54 @@ test("P4 Account tabs, visual timeline, quick reorder, and public /rastrear OTP"
 
   await expect(page.getByText(`Pedido ${seededOrder.orderNumber}`)).toBeVisible();
   await expect(page.getByTestId("order-timeline")).toBeVisible();
-  await expectAccessibleAndNoOverflow(page, "Rastrear Autenticado 1440px");
 
-  await page.setViewportSize({ width: 375, height: 812 });
-  await expectAccessibleAndNoOverflow(page, "Rastrear Autenticado 375px");
+  // Verify Cache-Control: private, no-store on authenticated /rastrear reload
+  const authTrackRes = await page.reload();
+  expect(authTrackRes?.headers()["cache-control"] ?? "").toContain("no-store");
+  expect(authTrackRes?.headers()["cache-control"] ?? "").toContain("private");
+  await expectAccessibleResponsive(page, "Rastrear Autenticado");
 
   await page.getByTestId("order-tracking-signout").click();
   await expect(page.getByRole("button", { name: "Enviar código de seguimiento" })).toBeVisible();
+  // Confirm sign-out persisted across reload
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Enviar código de seguimiento" })).toBeVisible();
+  await expect(page.getByTestId("order-timeline")).toHaveCount(0);
 });
 
 test("P4 Help FAQ search, .cms-markdown on Help/Legal, and B2B /empresas & /propuesta/[token]", async ({
   page,
 }) => {
-  // Help FAQ live filter
+  // Help FAQ live filter + empty state
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/ayuda");
   const faqInput = page.getByLabel("Filtrar preguntas frecuentes");
   await expect(faqInput).toBeVisible();
   await faqInput.fill("devolucion");
   await expect(page.getByText(/1 de \d+ pregunta frecuente/)).toBeVisible();
-  await page.getByRole("button", { name: "Limpiar" }).click();
-  await expectAccessibleAndNoOverflow(page, "Ayuda 1440px");
+  await faqInput.fill("sin-coincidencia-p4-xyz");
+  await expect(page.getByText(/No encontramos preguntas frecuentes/)).toBeVisible();
+  await page.getByRole("button", { name: "Limpiar" }).first().click();
+  await expectAccessibleResponsive(page, "Ayuda");
 
-  // Help article & Legal document .cms-markdown
+  // Help article & Legal index/document .cms-markdown
   await page.goto("/ayuda/comprar-y-pagar");
   await expect(page.locator("article .cms-markdown").first()).toBeVisible();
-  await expectAccessibleAndNoOverflow(page, "Ayuda Articulo 1440px");
+  await expectAccessibleResponsive(page, "Ayuda Articulo");
+
+  await page.goto("/legal");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expectAccessibleResponsive(page, "Legal Index");
 
   await page.goto("/legal/privacidad");
   await expect(page.locator("article .cms-markdown").first()).toBeVisible();
-  await expectAccessibleAndNoOverflow(page, "Legal Privacidad 1440px");
+  await expectAccessibleResponsive(page, "Legal Privacidad");
 
   // B2B /empresas 2-column & WhatsApp
   await page.goto("/empresas");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tecnología para tu operación");
   await expect(page.getByTestId("b2b-whatsapp-link")).toBeVisible();
-  await expectAccessibleAndNoOverflow(page, "Empresas 1440px");
+  await expectAccessibleResponsive(page, "Empresas");
 
   // B2B /propuesta/[token] masked PII + contextual WhatsApp
   await page.goto(`/propuesta/${seededProposalToken}`);
@@ -542,8 +600,6 @@ test("P4 Help FAQ search, .cms-markdown on Help/Legal, and B2B /empresas & /prop
   ).toBeVisible();
   const html = await page.content();
   expect(html).not.toContain(`compras-${runSuffix.toLowerCase()}@example.test`);
-  await expectAccessibleAndNoOverflow(page, "Propuesta 1440px");
-
-  await page.setViewportSize({ width: 375, height: 812 });
-  await expectAccessibleAndNoOverflow(page, "Propuesta 375px");
+  expect(html).not.toContain("+573009998877");
+  await expectAccessibleResponsive(page, "Propuesta");
 });

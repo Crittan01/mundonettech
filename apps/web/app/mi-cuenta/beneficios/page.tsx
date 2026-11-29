@@ -19,7 +19,10 @@ import { getPublicSiteUrl } from "@/lib/integrations";
 import { requireCustomerPage } from "@/lib/security/customer-auth";
 import { readReferralCode } from "@/lib/security/referral";
 
-export const metadata = { title: "Puntos y referidos", robots: { index: false, follow: false } };
+export const metadata = {
+  title: "Puntos y referidos",
+  robots: { index: false, follow: false, nocache: true },
+};
 
 const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   timeZone: "America/Bogota",
@@ -176,7 +179,12 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
                 Enlace para compartir
               </label>
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <Input id="share-url" readOnly value={shareUrl} className="font-mono text-xs" />
+                <Input
+                  id="share-url"
+                  readOnly
+                  value={shareUrl}
+                  className="font-mono text-base sm:text-xs"
+                />
                 <CopyReferralValueButton
                   value={shareUrl}
                   label="Copiar enlace"
@@ -317,7 +325,7 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
               role="region"
               aria-label="Tabla de historial de puntos y reversas"
               tabIndex={0}
-              className="overflow-x-auto rounded-2xl border border-border bg-card shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="overflow-x-auto rounded-2xl border border-border bg-card shadow-xs outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <table className="w-full min-w-[42rem] text-left text-sm">
                 <caption className="sr-only">Historial de puntos y reversas</caption>
@@ -356,7 +364,9 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
                                 : "bg-secondary text-secondary-foreground"
                           }`}
                         >
-                          {entry.points > 0 ? `+${entry.points}` : entry.points}
+                          {entry.points > 0
+                            ? `+${numberFormatter.format(entry.points)}`
+                            : numberFormatter.format(entry.points)}
                         </span>
                       </td>
                       <td className="p-4 text-right font-semibold tabular-nums">

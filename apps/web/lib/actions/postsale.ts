@@ -1,5 +1,6 @@
 "use server";
 
+import { storeConfig } from "@mundonettech/config/store";
 import { GuestOrderAccessError } from "@mundonettech/integrations";
 import { PostSaleError, type PostSaleActor } from "@mundonettech/db";
 import { revalidatePath } from "next/cache";
@@ -31,7 +32,10 @@ const orderNumberSchema = z
   .transform((value) => value.toUpperCase())
   .pipe(z.string().regex(/^[A-Z][A-Z0-9-]{0,11}-[0-9]{4}-[0-9]{1,12}$/));
 const trackingEmailSchema = z.string().trim().email().max(320);
-const keySchema = z.string().min(3).max(128);
+const keySchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9._:/-]{3,128}$/);
 const guestSessionMessage = "La sesión de posventa expiró. Verifica un código nuevo.";
 const neutralTrackingCodeSentMessage =
   "Si el número de pedido y el correo coinciden con una compra activa, enviaremos un código de seis dígitos. Expira en diez minutos.";
@@ -113,8 +117,13 @@ async function orderActor(
     return { actor: { kind: "CUSTOMER", customerId: profile.id }, orderId };
   }
   if (channel === "guest-track") {
+    if ((raw.token ?? "").trim() !== "") throw new z.ZodError([]);
     const access = await getGuestOrderTrackingAccess();
     if (!access) throw new Error(guestSessionMessage);
+    if (rawOrderId !== "") {
+      const requestedOrderId = z.string().uuid().parse(rawOrderId);
+      if (requestedOrderId !== access.orderId) throw new Error(guestSessionMessage);
+    }
     return { actor: access.actor, orderId: access.orderId };
   }
   const token = tokenSchema.parse(raw.token ?? "");
@@ -231,7 +240,7 @@ export async function requestOrderTrackingCodeAction(
   } catch (error) {
     if (error instanceof z.ZodError) {
       return actionError(
-        "Ingresa un número de pedido válido (por ejemplo MNT-2026-0001) y tu correo electrónico.",
+        `Ingresa un número de pedido válido (por ejemplo ${storeConfig.orderNumber.prefix}-2026-0001) y tu correo electrónico.`,
         values,
       );
     }
@@ -240,6 +249,13 @@ export async function requestOrderTrackingCodeAction(
         "Alcanzaste el límite de solicitudes. Inténtalo más tarde o contacta soporte.",
         values,
       );
+    }
+    if (error instanceof GuestOrderAccessError && error.code === "CONFLICT") {
+      return actionSuccess(neutralTrackingCodeSentMessage, {
+        orderNumber: (values.orderNumber ?? "").trim().toUpperCase(),
+        email: (values.email ?? "").trim(),
+        step: "verify",
+      });
     }
     return actionError(
       "No pudimos procesar la solicitud en este momento. Inténtalo de nuevo.",

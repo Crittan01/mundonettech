@@ -238,7 +238,8 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
         </div>
       </div>
 
-      {receipt.paymentStatus === "UNPAID" && receipt.orderStatus !== "CANCELLED" ? (
+      {(receipt.paymentStatus === "UNPAID" || receipt.paymentStatus === "FAILED") &&
+      receipt.orderStatus !== "CANCELLED" ? (
         <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm">
           La aceptación definitiva del pedido queda sujeta a la validación del pago, el inventario y
           las condiciones de la operación. Este registro no acredita un cobro ni una venta cerrada.
@@ -252,18 +253,27 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
       ) : null}
 
       {query.pago === "pendiente" ? (
-        <p role="status" className="rounded-xl border border-warning bg-card p-4 text-sm">
+        <p
+          role="status"
+          className="rounded-xl border border-warning bg-card p-4 text-sm print:hidden"
+        >
           Tu pedido quedó registrado, pero el método de pago inicial no pudo abrirse. Selecciona un
           medio disponible abajo para completar el pago sin perder tu reserva.
         </p>
       ) : null}
       {query.pago === "iniciado" ? (
-        <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm">
+        <p
+          role="status"
+          className="rounded-xl border border-border bg-card p-4 text-sm print:hidden"
+        >
           Intento de pago registrado. Revisa el estado y las instrucciones en el panel de pagos.
         </p>
       ) : null}
       {query.verificado === "1" ? (
-        <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm">
+        <p
+          role="status"
+          className="rounded-xl border border-border bg-card p-4 text-sm print:hidden"
+        >
           Consultamos el estado de la transacción con Wompi y actualizamos el comprobante.
         </p>
       ) : null}
@@ -321,7 +331,7 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
             Estado del pedido: {orderStatusLabels[receipt.orderStatus]}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            {receipt.paymentStatus === "UNPAID"
+            {receipt.paymentStatus === "UNPAID" || receipt.paymentStatus === "FAILED"
               ? "Este documento no acredita ningún cobro."
               : "Consulta el detalle transaccional asociado a la orden."}
           </p>

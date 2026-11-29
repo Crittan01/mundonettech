@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { confirmCheckoutAction, quoteLocalDeliveryAction } from "@/lib/actions/checkout";
 import { initialActionState } from "@/lib/action-state";
 import type { StorefrontCheckoutPreview } from "@/lib/checkout";
+import { useHydrated } from "@/lib/use-hydrated";
 
 const flexPromiseDateFormatter = new Intl.DateTimeFormat("es-CO", {
   timeZone: "America/Bogota",
@@ -50,6 +51,15 @@ const stepOneFieldKeys = new Set([
   "postalCode",
 ]);
 
+const stepTwoFieldKeys = new Set([
+  "fulfillmentMethod",
+  "clickCollectLocationId",
+  "localDeliveryZoneId",
+  "deliveryLatitude",
+  "deliveryLongitude",
+  "deliveryNotes",
+]);
+
 const initialFlexQuoteState = { status: "idle", message: "", quotes: [] } as const;
 
 export function CheckoutForm({
@@ -59,6 +69,7 @@ export function CheckoutForm({
   preview: StorefrontCheckoutPreview;
   submissionId: string;
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(confirmCheckoutAction, initialActionState);
   const [step, setStep] = useState(1);
   const [localError, setLocalError] = useState("");
@@ -168,6 +179,7 @@ export function CheckoutForm({
   const stepHeadingRefs = useRef<Record<number, HTMLHeadingElement | null>>({});
   const errorContainerRef = useRef<HTMLDivElement>(null);
   const checkoutForm = useRef<HTMLFormElement>(null);
+  const submittingRef = useRef(false);
   const lastStepRef = useRef(step);
   const lastErrorStateRef = useRef(state);
 
@@ -175,18 +187,26 @@ export function CheckoutForm({
   if (prevState !== state) {
     setPrevState(state);
     if (state.status === "error") {
-      const hasStepOneFieldError = Object.keys(state.fieldErrors ?? {}).some((key) =>
-        stepOneFieldKeys.has(key),
-      );
+      const errorKeys = Object.keys(state.fieldErrors ?? {});
+      const hasStepOneFieldError = errorKeys.some((key) => stepOneFieldKeys.has(key));
+      const hasStepTwoFieldError = errorKeys.some((key) => stepTwoFieldKeys.has(key));
       const mentionsStepOne =
         /correo|teléfono|documento|dirección|departamento|municipio|cuenta registrada|inicia sesión/i.test(
           state.message,
         );
       if (hasStepOneFieldError || mentionsStepOne) {
         setStep(1);
+      } else if (hasStepTwoFieldError) {
+        setStep(2);
       }
     }
   }
+
+  useEffect(() => {
+    if (!pending) {
+      submittingRef.current = false;
+    }
+  }, [pending]);
 
   useEffect(() => {
     const isNewError = state !== lastErrorStateRef.current && state.status === "error";
@@ -425,7 +445,16 @@ export function CheckoutForm({
   }
 
   function completeCheckout() {
-    if (pending || !submissionId || !reviewFingerprint || !hasAnyPaymentMethod) return;
+    if (
+      !hydrated ||
+      pending ||
+      submittingRef.current ||
+      !submissionId ||
+      !reviewFingerprint ||
+      !hasAnyPaymentMethod
+    ) {
+      return;
+    }
     setLocalError("");
     if (method !== "CLICK_COLLECT") {
       const missingFields = findMissingStepOneDeliveryFields();
@@ -438,6 +467,7 @@ export function CheckoutForm({
     if (!validateVisibleSection(3)) return;
     const currentForm = checkoutForm.current;
     if (!currentForm) return;
+    submittingRef.current = true;
     startTransition(() => action(new FormData(currentForm)));
   }
 
@@ -448,7 +478,7 @@ export function CheckoutForm({
         action={action}
         onSubmit={(event) => {
           event.preventDefault();
-          if (pending) return;
+          if (!hydrated || pending || submittingRef.current) return;
           if (step < 3) continueForward();
           else completeCheckout();
         }}
@@ -474,12 +504,11 @@ export function CheckoutForm({
             const isCompleted = item.number < step;
             const isCurrent = item.number === step;
             return (
-              <li key={item.number}>
+              <li key={item.number} aria-current={isCurrent ? "step" : undefined}>
                 <button
                   type="button"
                   onClick={() => isCompleted && setStep(item.number)}
                   disabled={item.number >= step || pending}
-                  aria-current={isCurrent ? "step" : undefined}
                   className={`flex w-full items-center gap-3 rounded-xl border bg-card p-3.5 text-left text-sm outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
                     isCurrent
                       ? "border-primary bg-accent/40 text-foreground shadow-xs"
@@ -987,7 +1016,7 @@ export function CheckoutForm({
                 />
                 <span>
                   <span className="block font-semibold">Envío a domicilio</span>
-                  <span className="mt-1 block text-sm text-muted-foreground">
+                  <span className="mt-1 block text-sm text-muted-foreground tabular-nums">
                     {formatCopCents(preview.homeDelivery.shippingCents)} · tarifa estándar
                     configurada
                   </span>
@@ -1164,7 +1193,7 @@ export function CheckoutForm({
                         className="mt-1 size-4 shrink-0 accent-primary"
                       />
                       <span>
-                        <span className="block font-semibold">
+                        <span className="block font-semibold tabular-nums">
                           {quote.zoneCode} · {formatCopCents(quote.shippingCents)}
                         </span>
                         <span className="mt-1 block text-sm text-muted-foreground">
@@ -1365,7 +1394,7 @@ export function CheckoutForm({
                 />
                 <span>
                   <span className="block font-semibold">Crédito de tienda</span>
-                  <span className="mt-1 block text-sm text-muted-foreground">
+                  <span className="mt-1 block text-sm text-muted-foreground tabular-nums">
                     Se aplicarán {formatCopCents(creditAmount)} de tu saldo disponible.
                     {creditAmount < BigInt(totalCents)
                       ? ` Después podrás pagar el saldo restante de ${formatCopCents(BigInt(totalCents) - creditAmount)} con otro método.`
@@ -1536,14 +1565,16 @@ export function CheckoutForm({
             Anterior
           </Button>
           {step < 3 ? (
-            <Button key="continue" type="submit" disabled={pending}>
+            <Button key="continue" type="submit" disabled={!hydrated || pending}>
               Continuar al paso {step + 1}
             </Button>
           ) : (
             <Button
               key="submit"
               type="submit"
-              disabled={pending || !submissionId || !reviewFingerprint || !hasAnyPaymentMethod}
+              disabled={
+                !hydrated || pending || !submissionId || !reviewFingerprint || !hasAnyPaymentMethod
+              }
               aria-busy={pending}
               aria-describedby="checkout-confirmation-note"
             >
@@ -1573,10 +1604,10 @@ export function CheckoutForm({
               <li key={item.id} className="border-b border-border pb-3 last:border-0">
                 <p className="font-medium">{item.productName}</p>
                 <p className="mt-1 font-mono text-xs text-muted-foreground">{item.sku}</p>
-                <p className="mt-1 text-sm text-muted-foreground">
+                <p className="mt-1 text-sm text-muted-foreground tabular-nums">
                   {item.quantity} × {formatCopCents(item.unitPriceCents)}
                 </p>
-                <p className="mt-1 text-sm font-semibold">
+                <p className="mt-1 text-sm font-semibold tabular-nums">
                   {formatCopCents(BigInt(item.lineTotalCents) + BigInt(tax?.taxCents ?? "0"))}
                 </p>
               </li>

@@ -874,6 +874,10 @@ export class AccountService {
             readyAt: true,
             shippedAt: true,
             deliveredAt: true,
+            packages: {
+              select: { id: true, packageNumber: true, trackingCode: true, status: true },
+              orderBy: { packageNumber: "asc" },
+            },
           },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         },
@@ -978,6 +982,7 @@ export class AccountService {
           orderBy: { id: "asc" },
           select: {
             variantId: true,
+            bundleId: true,
             titleSnapshot: true,
             skuSnapshot: true,
             quantity: true,
@@ -1050,6 +1055,7 @@ export class AccountService {
     return {
       orderId: order.id,
       orderNumber: order.orderNumber,
+      hadBundles: order.items.some((item) => item.bundleId !== null),
       items: [...aggregated.values()],
     };
   }

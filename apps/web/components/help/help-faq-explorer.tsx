@@ -16,8 +16,7 @@ export function HelpFaqExplorer({
 
   const filteredFaqs = useMemo(() => {
     if (!trimmedQuery) return faqs;
-    const matchedQuestions = new Set(searchHelpFaqs(trimmedQuery).map((item) => item.question));
-    return faqs.filter((faq) => matchedQuestions.has(faq.question));
+    return searchHelpFaqs(trimmedQuery, faqs);
   }, [faqs, trimmedQuery]);
 
   return (
@@ -40,7 +39,7 @@ export function HelpFaqExplorer({
                 maxLength={120}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Escribe una palabra clave, por ejemplo: pedido, garantía o PQR"
-                className="min-h-11 w-full rounded-md border border-input bg-background py-2 pr-3 pl-9 text-sm text-foreground outline-hidden placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                className="min-h-11 w-full rounded-md border border-input bg-background py-2 pr-3 pl-9 text-base text-foreground outline-hidden placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
               />
             </div>
           </div>
@@ -85,14 +84,16 @@ export function HelpFaqExplorer({
               key={faq.question}
               className="group rounded-2xl border border-border bg-card p-5 transition-colors open:border-primary/40"
             >
-              <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-4 rounded-sm font-semibold text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+              <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-4 rounded-sm font-semibold text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
                 <span>{faq.question}</span>
                 <ChevronDown
                   className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none"
                   aria-hidden="true"
                 />
               </summary>
-              <p className="cms-markdown mt-3 text-sm text-muted-foreground">{faq.answer}</p>
+              <div className="cms-markdown mt-3 text-sm">
+                <p>{faq.answer}</p>
+              </div>
             </details>
           ))}
         </div>

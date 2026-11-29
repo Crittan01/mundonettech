@@ -73,7 +73,7 @@ export default async function HelpArticlePage({ params }: PageProps<"/ayuda/[slu
           <li>
             <Link
               href="/ayuda"
-              className="rounded-sm underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-sm underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               Centro de ayuda
             </Link>
@@ -84,7 +84,7 @@ export default async function HelpArticlePage({ params }: PageProps<"/ayuda/[slu
               <li>
                 <Link
                   href={`/ayuda?categoria=${article.category}`}
-                  className="rounded-sm underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="rounded-sm underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {category.label}
                 </Link>
@@ -147,7 +147,7 @@ export default async function HelpArticlePage({ params }: PageProps<"/ayuda/[slu
             key={section.heading}
             id={`help-section-${index}`}
             aria-labelledby={`help-section-${index}-title`}
-            className="scroll-mt-8 rounded-2xl border border-border bg-card p-6 shadow-xs sm:p-8"
+            className="scroll-mt-28 rounded-2xl border border-border bg-card p-6 shadow-xs sm:p-8"
           >
             <h2 id={`help-section-${index}-title`} className="text-2xl font-semibold">
               {section.heading}

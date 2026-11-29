@@ -74,6 +74,30 @@ export default async function ProposalPage({ params }: PageProps<"/propuesta/[to
     storefrontSettings.whatsapp.b2bMessage,
   );
   const totalDiscountCents = BigInt(proposal.discountCents);
+  const effectiveStatus = proposal.unavailableReason ?? proposal.status;
+  const expiryDateText = dateFormatter.format(new Date(proposal.expiresAt));
+  const expirySummary =
+    effectiveStatus === "EXPIRED"
+      ? `Venció el ${expiryDateText} (hora de Colombia).`
+      : effectiveStatus === "SENT"
+        ? `Vigente hasta ${expiryDateText} (hora de Colombia).`
+        : `Vigencia original hasta ${expiryDateText} (hora de Colombia).`;
+  const unavailableHeading =
+    proposal.unavailableReason === "EXPIRED"
+      ? "Esta propuesta venció"
+      : proposal.unavailableReason === "SUPERSEDED"
+        ? "Esta versión fue reemplazada"
+        : proposal.unavailableReason === "CANCELLED"
+          ? "Esta propuesta fue cancelada"
+          : "Esta versión no admite aceptación";
+  const unavailableDescription =
+    proposal.unavailableReason === "EXPIRED"
+      ? "El plazo de vigencia expiró y el enlace ya no puede aceptarse. Solicita a tu asesor una versión actualizada."
+      : proposal.unavailableReason === "SUPERSEDED"
+        ? "Tu asesor emitió una versión más reciente para esta oportunidad. Usa el enlace nuevo para continuar."
+        : proposal.unavailableReason === "CANCELLED"
+          ? "Esta propuesta fue cancelada comercialmente y no admite confirmación."
+          : "Solicita a tu asesor un enlace vigente. No se creó ningún pedido desde esta pantalla.";
 
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-8">
@@ -87,7 +111,7 @@ export default async function ProposalPage({ params }: PageProps<"/propuesta/[to
                 <span>Propuesta comercial · versión {proposal.version}</span>
               </span>
               <span className="inline-flex items-center rounded-full border border-brand-surface-border bg-brand-surface-elevated px-3 py-1 text-xs font-medium text-brand-surface-foreground">
-                Estado: {opportunityProposalStatusLabels[proposal.status]}
+                Estado: {opportunityProposalStatusLabels[effectiveStatus]}
               </span>
             </div>
             <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
@@ -95,10 +119,7 @@ export default async function ProposalPage({ params }: PageProps<"/propuesta/[to
             </h1>
             <p className="inline-flex items-center gap-2 text-sm text-brand-surface-muted">
               <CalendarClock className="size-4 shrink-0 text-brand-cyan" aria-hidden="true" />
-              <span>
-                Vigente hasta {dateFormatter.format(new Date(proposal.expiresAt))} (hora de
-                Colombia).
-              </span>
+              <span>{expirySummary}</span>
             </p>
           </div>
 
@@ -213,7 +234,9 @@ export default async function ProposalPage({ params }: PageProps<"/propuesta/[to
                       : "font-medium text-foreground tabular-nums"
                   }
                 >
-                  −{formatCopCents(totalDiscountCents)}
+                  {totalDiscountCents > 0n
+                    ? `−${formatCopCents(totalDiscountCents)}`
+                    : formatCopCents(0n)}
                 </dd>
               </div>
               <div className="flex justify-between gap-4">
@@ -249,14 +272,14 @@ export default async function ProposalPage({ params }: PageProps<"/propuesta/[to
               <h2 id="proposal-commercial-notes" className="text-base font-semibold">
                 Condiciones comerciales
               </h2>
-              <p className="cms-markdown mt-2 text-sm whitespace-pre-wrap text-muted-foreground">
-                {proposal.commercialNotes}
-              </p>
+              <div className="cms-markdown mt-2 text-sm">
+                <p className="whitespace-pre-wrap">{proposal.commercialNotes}</p>
+              </div>
             </section>
           ) : null}
         </div>
 
-        <div className="min-w-0 lg:sticky lg:top-6 lg:col-span-5">
+        <div className="min-w-0 lg:sticky lg:top-28 lg:col-span-5">
           {proposal.status === "CONVERTED" ? (
             <section className="rounded-2xl border border-success bg-card p-6 shadow-xs sm:p-8">
               <div className="flex items-start gap-3">
@@ -286,10 +309,9 @@ export default async function ProposalPage({ params }: PageProps<"/propuesta/[to
               <div className="flex items-start gap-3">
                 <AlertTriangle className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden="true" />
                 <div className="space-y-2">
-                  <h2 className="text-xl font-semibold">Esta versión no admite aceptación</h2>
+                  <h2 className="text-xl font-semibold">{unavailableHeading}</h2>
                   <p className="text-sm leading-6 text-muted-foreground">
-                    Solicita a tu asesor un enlace vigente. No se creó ningún pedido desde esta
-                    pantalla.
+                    {unavailableDescription}
                   </p>
                 </div>
               </div>

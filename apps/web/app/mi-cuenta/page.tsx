@@ -8,7 +8,10 @@ import { accountService } from "@/lib/account";
 import { catalogEngagementService } from "@/lib/engagement";
 import { requireCustomerPage } from "@/lib/security/customer-auth";
 
-export const metadata = { title: "Mi cuenta", robots: { index: false, follow: false } };
+export const metadata = {
+  title: "Mi cuenta",
+  robots: { index: false, follow: false, nocache: true },
+};
 
 const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   timeZone: "America/Bogota",

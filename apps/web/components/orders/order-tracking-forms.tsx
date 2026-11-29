@@ -1,7 +1,7 @@
 "use client";
 
 import { KeyRound, LogOut, Mail, PackageSearch, Send, ShieldCheck } from "lucide-react";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 
 import { FormMessage } from "@/components/auth/form-message";
@@ -64,10 +64,14 @@ export function OrderTrackingForms({
   const [orderNumber, setOrderNumber] = useState("");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
+  const [showRequestFeedback, setShowRequestFeedback] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const previousStepRef = useRef(step);
 
   const [prevRequestState, setPrevRequestState] = useState(requestState);
   if (prevRequestState !== requestState) {
     setPrevRequestState(requestState);
+    setShowRequestFeedback(true);
     if (requestState.status === "success" && requestState.values?.step === "verify") {
       setStep("verify");
       setCode("");
@@ -77,6 +81,19 @@ export function OrderTrackingForms({
       if (requestState.values.email) {
         setEmail(requestState.values.email);
       }
+    }
+  }
+
+  useEffect(() => {
+    if (previousStepRef.current !== step) {
+      previousStepRef.current = step;
+      headingRef.current?.focus();
+    }
+  }, [step]);
+
+  function rotateRequestKey() {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      setRequestKey(crypto.randomUUID());
     }
   }
 
@@ -100,7 +117,12 @@ export function OrderTrackingForms({
         </div>
 
         <div className="space-y-1.5">
-          <h2 id="track-guest-form-heading" className="text-xl font-bold">
+          <h2
+            ref={headingRef}
+            id="track-guest-form-heading"
+            tabIndex={-1}
+            className="text-xl font-bold outline-hidden"
+          >
             {step === "request" ? "Seguimiento como invitado" : "Ingresa tu código de acceso"}
           </h2>
           <p className="text-sm leading-6 text-muted-foreground">
@@ -113,11 +135,6 @@ export function OrderTrackingForms({
         {step === "request" ? (
           <form
             action={requestAction}
-            onSubmit={() => {
-              if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-                setRequestKey(crypto.randomUUID());
-              }
-            }}
             aria-busy={requestPending}
             className="space-y-4"
             data-testid="order-tracking-request-form"
@@ -131,6 +148,7 @@ export function OrderTrackingForms({
                 value={orderNumber}
                 onChange={(event) => setOrderNumber(event.target.value.toUpperCase())}
                 placeholder={orderNumberPattern}
+                maxLength={30}
                 autoCapitalize="characters"
                 autoComplete="off"
                 spellCheck={false}
@@ -149,6 +167,7 @@ export function OrderTrackingForms({
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   placeholder="tu@correo.com"
+                  maxLength={320}
                   autoComplete="email"
                   required
                   disabled={requestPending}
@@ -176,7 +195,7 @@ export function OrderTrackingForms({
                 <span>Ya tengo un código</span>
               </Button>
             </div>
-            <FormMessage state={requestState} />
+            {showRequestFeedback ? <FormMessage state={requestState} /> : null}
           </form>
         ) : (
           <form
@@ -185,7 +204,10 @@ export function OrderTrackingForms({
             className="space-y-4"
             data-testid="order-tracking-verify-form"
           >
-            {requestState.status === "success" && requestState.message ? (
+            {showRequestFeedback &&
+            requestState.status === "success" &&
+            requestState.message &&
+            verifyState.status !== "error" ? (
               <div className="rounded-xl border border-primary/30 bg-accent/50 p-3 text-sm text-accent-foreground">
                 <p role="status" className="flex items-start gap-2">
                   <Mail className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
@@ -203,6 +225,7 @@ export function OrderTrackingForms({
                   value={orderNumber}
                   onChange={(event) => setOrderNumber(event.target.value.toUpperCase())}
                   placeholder={orderNumberPattern}
+                  maxLength={30}
                   autoCapitalize="characters"
                   autoComplete="off"
                   spellCheck={false}
@@ -220,6 +243,7 @@ export function OrderTrackingForms({
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   placeholder="tu@correo.com"
+                  maxLength={320}
                   autoComplete="email"
                   required
                   disabled={verifyPending}
@@ -260,7 +284,11 @@ export function OrderTrackingForms({
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => setStep("request")}
+                onClick={() => {
+                  rotateRequestKey();
+                  setShowRequestFeedback(false);
+                  setStep("request");
+                }}
                 disabled={verifyPending}
               >
                 Solicitar otro código

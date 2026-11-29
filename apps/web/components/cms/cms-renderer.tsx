@@ -297,16 +297,16 @@ function FaqBlock({
             key={`${block.id}-question-${index}`}
             className="group p-5 transition-colors open:bg-secondary/25"
           >
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 rounded-sm py-1.5 font-semibold text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 rounded-sm py-1.5 font-semibold text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
               <span>{item.question}</span>
               <ChevronDown
                 aria-hidden="true"
                 className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none"
               />
             </summary>
-            <p className="cms-markdown pt-3 text-sm whitespace-pre-line text-muted-foreground">
-              {item.answer}
-            </p>
+            <div className="cms-markdown pt-3 text-sm">
+              <p className="whitespace-pre-line">{item.answer}</p>
+            </div>
           </details>
         ))}
       </div>

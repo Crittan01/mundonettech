@@ -211,7 +211,7 @@ async function HelpExplorer({
       <section
         id="resultados"
         aria-labelledby="help-results-title"
-        className="scroll-mt-8 space-y-5"
+        className="scroll-mt-28 space-y-5"
       >
         <div>
           <h2 id="help-results-title" className="text-2xl font-semibold">
