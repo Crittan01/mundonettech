@@ -165,7 +165,7 @@ export function CookieConsentManager({
               role="region"
               aria-label="Preferencias de cookies"
               data-testid="cookie-consent-banner"
-              className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card text-card-foreground shadow-xl"
+              className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card text-card-foreground shadow-xl print:hidden"
             >
               <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-2.5 px-4 py-3 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
                 <div className="flex min-w-0 items-start gap-2.5">

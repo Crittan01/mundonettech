@@ -248,7 +248,26 @@ export class PostSaleService {
             reviews: true,
           },
         },
-        shipments: { include: { items: true } },
+        shipments: {
+          include: {
+            items: true,
+            packages: {
+              select: { id: true, packageNumber: true, trackingCode: true, status: true },
+              orderBy: { packageNumber: "asc" },
+            },
+          },
+        },
+        statusEvents: {
+          orderBy: [{ occurredAt: "asc" }, { id: "asc" }],
+          select: {
+            id: true,
+            orderStatus: true,
+            paymentStatus: true,
+            fulfillmentStatus: true,
+            reason: true,
+            occurredAt: true,
+          },
+        },
         serializedUnits: true,
         returnRequests: { include: { items: { include: { units: true } } } },
         warrantyClaims: true,

@@ -93,15 +93,15 @@ export default async function AssistedPaymentPage({ params }: PageProps<"/pagar/
                 ) : null}
                 <h2 className="font-semibold">{line.productName}</h2>
                 <p className="mt-1 font-mono text-xs text-muted-foreground">{line.sku}</p>
-                <p className="mt-2 text-sm text-muted-foreground">
+                <p className="mt-2 text-sm text-muted-foreground tabular-nums">
                   {line.quantity} × {formatCopCents(line.unitPriceCents)}
                 </p>
               </div>
-              <p className="font-semibold">{formatCopCents(line.lineTotalCents)}</p>
+              <p className="font-semibold tabular-nums">{formatCopCents(line.lineTotalCents)}</p>
             </li>
           ))}
         </ul>
-        <dl className="space-y-3 border-t border-border bg-secondary/30 p-5 text-sm">
+        <dl className="space-y-3 border-t border-border bg-secondary/30 p-5 text-sm tabular-nums">
           <div className="flex justify-between">
             <dt>Subtotal</dt>
             <dd>{formatCopCents(cart.subtotalCents)}</dd>

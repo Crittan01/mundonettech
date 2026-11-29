@@ -5,14 +5,28 @@ import {
   helpFaqs,
   isHelpCategory,
   searchHelpArticles,
+  type HelpCategoryId,
 } from "@mundonettech/config/help";
 import { storeConfig } from "@mundonettech/config/store";
 import { buildBreadcrumbJsonLd, buildFaqJsonLd } from "@mundonettech/core";
-import { MessageCircle } from "lucide-react";
+import {
+  ArrowRight,
+  BookOpen,
+  LifeBuoy,
+  MessageCircle,
+  MessageSquareWarning,
+  PackageCheck,
+  RotateCcw,
+  Search,
+  ShoppingBag,
+  UserCheck,
+  type LucideIcon,
+} from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { HelpFaqExplorer } from "@/components/help/help-faq-explorer";
 import { JsonLd } from "@/components/seo/json-ld";
 import { defaultSocialImage } from "@/lib/brand-seo";
 import { getStorefrontPublicSettings } from "@/lib/storefront";
@@ -40,6 +54,22 @@ export const metadata: Metadata = {
   },
 };
 
+const categoryIcons: Record<HelpCategoryId, LucideIcon> = {
+  compras: ShoppingBag,
+  pedidos: PackageCheck,
+  posventa: RotateCcw,
+  cuenta: UserCheck,
+  soporte: MessageSquareWarning,
+};
+
+const articleCountsByCategory: Record<HelpCategoryId, number> = {
+  compras: helpArticles.filter((article) => article.category === "compras").length,
+  pedidos: helpArticles.filter((article) => article.category === "pedidos").length,
+  posventa: helpArticles.filter((article) => article.category === "posventa").length,
+  cuenta: helpArticles.filter((article) => article.category === "cuenta").length,
+  soporte: helpArticles.filter((article) => article.category === "soporte").length,
+};
+
 function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
@@ -62,11 +92,14 @@ async function HelpExplorer({
     <>
       <section
         aria-labelledby="help-search-title"
-        className="rounded-2xl border border-border bg-card p-6"
+        className="rounded-2xl border border-border bg-card p-6 shadow-xs"
       >
-        <h2 id="help-search-title" className="text-2xl font-semibold">
-          Buscar en las guías
-        </h2>
+        <div className="flex items-center gap-2.5">
+          <Search className="size-5 text-primary" aria-hidden="true" />
+          <h2 id="help-search-title" className="text-2xl font-semibold">
+            Buscar en las guías
+          </h2>
+        </div>
         <form
           key={`${query}|${category ?? ""}`}
           method="get"
@@ -112,14 +145,14 @@ async function HelpExplorer({
           <div className="flex items-end gap-3">
             <button
               type="submit"
-              className="min-h-11 rounded-md bg-primary px-5 py-2 font-semibold text-primary-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="min-h-11 rounded-md bg-primary px-5 py-2 font-semibold text-primary-foreground outline-hidden transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               Buscar
             </button>
             {hasFilters || invalidQuery || invalidCategory ? (
               <Link
                 href="/ayuda"
-                className="min-h-11 content-center px-2 text-sm font-medium underline"
+                className="min-h-11 content-center px-2 text-sm font-medium underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Limpiar
               </Link>
@@ -143,74 +176,122 @@ async function HelpExplorer({
           </p>
         ) : null}
       </section>
+
       <nav aria-label="Temas de ayuda" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        {helpCategories.map((item) => (
-          <Link
-            key={item.id}
-            href={`/ayuda?categoria=${item.id}#resultados`}
-            aria-current={category === item.id ? "page" : undefined}
-            className="rounded-xl border border-border bg-card p-4 outline-hidden hover:border-primary focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-secondary"
-          >
-            <span className="font-semibold">{item.label}</span>
-            <span className="mt-2 block text-sm text-muted-foreground">{item.description}</span>
-          </Link>
-        ))}
+        {helpCategories.map((item) => {
+          const Icon = categoryIcons[item.id];
+          const count = articleCountsByCategory[item.id];
+          const isCurrent = category === item.id;
+          return (
+            <Link
+              key={item.id}
+              href={`/ayuda?categoria=${item.id}#resultados`}
+              aria-current={isCurrent ? "page" : undefined}
+              className="mnt-card-hover flex flex-col justify-between rounded-2xl border border-border bg-card p-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:border-primary aria-[current=page]:bg-secondary"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex size-9 items-center justify-center rounded-xl border border-border bg-secondary text-primary">
+                    <Icon className="size-4" aria-hidden="true" />
+                  </span>
+                  <span className="rounded-full border border-border bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
+                    {count} {count === 1 ? "guía" : "guías"}
+                  </span>
+                </div>
+                <span className="mt-3 block font-semibold text-foreground">{item.label}</span>
+                <span className="mt-1.5 block text-sm text-muted-foreground">
+                  {item.description}
+                </span>
+              </div>
+            </Link>
+          );
+        })}
       </nav>
+
       <section
         id="resultados"
         aria-labelledby="help-results-title"
-        className="scroll-mt-8 space-y-5"
+        className="scroll-mt-28 space-y-5"
       >
         <div>
           <h2 id="help-results-title" className="text-2xl font-semibold">
             {hasFilters ? "Resultados de búsqueda" : "Todas las guías"}
           </h2>
-          <p role="status" className="mt-2 text-sm text-muted-foreground">
+          <p role="status" className="mt-2 text-sm text-muted-foreground tabular-nums">
             {results.length} de {helpArticles.length} guías
             {category ? ` en ${helpCategories.find((item) => item.id === category)?.label}` : ""}
             {query ? ` para «${query}»` : ""}.
           </p>
         </div>
         {results.length === 0 ? (
-          <div role="status" className="rounded-xl border border-border bg-card p-6">
+          <div role="status" className="rounded-2xl border border-border bg-card p-6">
             <h3 className="font-semibold">No encontramos guías con esos criterios</h3>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
               Prueba una palabra más general, otro tema o consulta los canales de atención. La
               búsqueda se limita a estas guías y no crea un historial en tu cuenta.
             </p>
-            <Link href="/ayuda" className="mt-4 inline-block font-semibold underline">
+            <Link
+              href="/ayuda"
+              className="mt-4 inline-flex min-h-10 items-center font-semibold text-primary underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            >
               Ver todas las guías
             </Link>
           </div>
         ) : (
           <div className="grid gap-5 md:grid-cols-2">
-            {results.map((article) => (
-              <article key={article.slug} className="rounded-2xl border border-border bg-card p-6">
-                <p className="text-xs font-medium text-muted-foreground">
-                  {helpCategories.find((item) => item.id === article.category)?.label}
-                </p>
-                <h3 className="mt-2 text-xl font-semibold">
+            {results.map((article) => {
+              const CategoryIcon = categoryIcons[article.category];
+              const categoryLabel = helpCategories.find(
+                (item) => item.id === article.category,
+              )?.label;
+              return (
+                <article
+                  key={article.slug}
+                  className="mnt-card-hover flex flex-col justify-between rounded-2xl border border-border bg-card p-6"
+                >
+                  <div>
+                    <p className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+                      <CategoryIcon className="size-3.5 text-primary" aria-hidden="true" />
+                      <span>{categoryLabel}</span>
+                    </p>
+                    <h3 className="mt-3 text-xl font-semibold">
+                      <Link
+                        href={`/ayuda/${article.slug}`}
+                        className="outline-hidden hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {article.title}
+                      </Link>
+                    </h3>
+                    <p className="mt-3 text-sm leading-6 text-muted-foreground">
+                      {article.summary}
+                    </p>
+                  </div>
                   <Link
                     href={`/ayuda/${article.slug}`}
-                    className="outline-hidden hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                    className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-primary underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    {article.title}
+                    <span>Leer guía: {article.title}</span>
+                    <ArrowRight className="size-3.5 shrink-0" aria-hidden="true" />
                   </Link>
-                </h3>
-                <p className="mt-3 text-sm leading-6 text-muted-foreground">{article.summary}</p>
-                <Link
-                  href={`/ayuda/${article.slug}`}
-                  className="mt-4 inline-block text-sm font-semibold underline underline-offset-4"
-                >
-                  Leer guía: {article.title}
-                </Link>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
         )}
       </section>
     </>
   );
+}
+
+async function HelpFaqSection({
+  searchParams,
+}: {
+  searchParams: PageProps<"/ayuda">["searchParams"];
+}) {
+  const queryParams = await searchParams;
+  const rawQuery = first(queryParams.q)?.trim() ?? "";
+  const query = rawQuery.length > 120 ? "" : rawQuery;
+  return <HelpFaqExplorer key={query} faqs={helpFaqs} initialQuery={query} />;
 }
 
 export default async function HelpCenterPage({ searchParams }: PageProps<"/ayuda">) {
@@ -227,14 +308,31 @@ export default async function HelpCenterPage({ searchParams }: PageProps<"/ayuda
     <div className="mx-auto w-full max-w-4xl space-y-12">
       <JsonLd data={breadcrumbs} />
       <JsonLd data={buildFaqJsonLd(helpFaqs)} />
-      <header className="max-w-3xl space-y-4">
-        <p className="text-sm font-semibold text-primary">Centro de ayuda</p>
-        <h1 className="text-4xl font-bold tracking-tight">¿Cómo podemos ayudarte?</h1>
-        <p className="text-lg leading-8 text-muted-foreground">
-          Consulta guías prácticas y procedimientos vigentes. Cuando necesites atención personal,
-          encontrarás el canal adecuado sin compartir contraseñas ni códigos de verificación.
-        </p>
+
+      <header className="relative overflow-hidden rounded-3xl border border-brand-surface-border bg-brand-surface p-7 text-brand-surface-foreground shadow-lg sm:p-10">
+        <div aria-hidden="true" className="mnt-hero-glow pointer-events-none absolute inset-0" />
+        <div className="relative max-w-3xl space-y-4">
+          <p className="inline-flex items-center gap-2 rounded-full border border-brand-surface-border bg-brand-cyan-muted px-3 py-1 text-xs font-semibold tracking-wider text-brand-cyan uppercase">
+            <LifeBuoy className="size-3.5" aria-hidden="true" />
+            <span>Centro de ayuda</span>
+          </p>
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">¿Cómo podemos ayudarte?</h1>
+          <p className="text-base leading-7 text-brand-surface-muted sm:text-lg sm:leading-8">
+            Consulta guías prácticas y procedimientos vigentes. Cuando necesites atención personal,
+            encontrarás el canal adecuado sin compartir contraseñas ni códigos de verificación.
+          </p>
+          <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-brand-surface-muted tabular-nums">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-surface-border bg-brand-surface-elevated px-3 py-1">
+              <BookOpen className="size-3.5 text-brand-cyan" aria-hidden="true" />
+              <span>{helpArticles.length} guías prácticas</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-surface-border bg-brand-surface-elevated px-3 py-1">
+              <span>{helpFaqs.length} preguntas frecuentes</span>
+            </span>
+          </div>
+        </div>
       </header>
+
       <Suspense
         fallback={
           <p
@@ -248,24 +346,29 @@ export default async function HelpCenterPage({ searchParams }: PageProps<"/ayuda
       >
         <HelpExplorer searchParams={searchParams} />
       </Suspense>
+
       <section aria-labelledby="help-faq-title" className="space-y-5">
         <h2 id="help-faq-title" className="text-2xl font-semibold">
           Preguntas frecuentes
         </h2>
-        <div className="space-y-3">
-          {helpFaqs.map((faq) => (
-            <details key={faq.question} className="rounded-xl border border-border bg-card p-5">
-              <summary className="cursor-pointer font-semibold outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
-                {faq.question}
-              </summary>
-              <p className="mt-3 text-sm leading-6 text-muted-foreground">{faq.answer}</p>
-            </details>
-          ))}
-        </div>
+        <Suspense
+          fallback={
+            <p
+              role="status"
+              aria-busy="true"
+              className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground"
+            >
+              Cargando preguntas frecuentes…
+            </p>
+          }
+        >
+          <HelpFaqSection searchParams={searchParams} />
+        </Suspense>
       </section>
+
       <aside
         aria-labelledby="help-contact-title"
-        className="rounded-2xl border border-border bg-secondary p-6"
+        className="rounded-2xl border border-border bg-secondary p-6 sm:p-8"
       >
         <h2 id="help-contact-title" className="text-2xl font-semibold">
           ¿Necesitas atención sobre un caso?
@@ -276,13 +379,22 @@ export default async function HelpCenterPage({ searchParams }: PageProps<"/ayuda
           ni números financieros completos.
         </p>
         <div className="mt-5 flex flex-wrap items-center gap-4 text-sm font-semibold">
-          <Link href="/mi-cuenta/soporte" className="underline underline-offset-4">
+          <Link
+            href="/mi-cuenta/soporte"
+            className="underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          >
             Radicar o seguir una PQR
           </Link>
-          <Link href="/legal/pqrs" className="underline underline-offset-4">
+          <Link
+            href="/legal/pqrs"
+            className="underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          >
             Procedimiento PQR
           </Link>
-          <Link href="/ayuda/seguimiento-de-pedidos" className="underline underline-offset-4">
+          <Link
+            href="/ayuda/seguimiento-de-pedidos"
+            className="underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          >
             Ayuda con un pedido
           </Link>
           {whatsappSupportHref ? (

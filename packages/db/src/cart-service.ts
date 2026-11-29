@@ -1128,6 +1128,150 @@ export class CartService {
     });
   }
 
+  async addVariantsBatch(
+    reference: CartReference,
+    items: readonly {
+      readonly variantId: string;
+      readonly requestedQuantity: number;
+      readonly label: string;
+    }[],
+  ): Promise<{
+    readonly snapshot: CartSnapshot;
+    readonly addedUnits: number;
+    readonly addedLines: number;
+    readonly adjusted: string[];
+    readonly archived: string[];
+    readonly outOfStock: string[];
+    readonly maxed: string[];
+    readonly lineLimitExceeded: string[];
+  }> {
+    if (items.length === 0) {
+      throw new CartValidationError("At least one variant is required.");
+    }
+    const maxLineQuantity = 1_000_000;
+    for (const item of items) {
+      assertUuid(item.variantId, "variantId");
+      assertCartQuantity(item.requestedQuantity);
+    }
+    return inInventoryTransaction(this.db, async (tx) => {
+      const { cart, now } = await lockCart(tx, reference);
+      assertActiveCart(cart, now);
+      if (cart.kind === "B2B") {
+        throw new CartStateError("B2B carts are mutable only through proposal versioning.");
+      }
+      const uniqueVariantIds = [...new Set(items.map((item) => item.variantId))];
+      const [variants, availability] = await Promise.all([
+        tx.productVariant.findMany({
+          where: { id: { in: uniqueVariantIds }, deletedAt: null },
+          include: { product: { include: { brand: true, category: true } } },
+        }),
+        availabilityFor(tx, uniqueVariantIds),
+      ]);
+      const variantMap = new Map(variants.map((variant) => [variant.id, variant]));
+      const qtyByVariant = new Map<string, number>();
+      const standaloneByVariant = new Map<string, (typeof cart.items)[number]>();
+      for (const line of cart.items) {
+        qtyByVariant.set(line.variantId, (qtyByVariant.get(line.variantId) ?? 0) + line.quantity);
+        if (line.bundleId === null) {
+          standaloneByVariant.set(line.variantId, line);
+        }
+      }
+
+      let lineCount = cart.items.length;
+      let addedUnits = 0;
+      let addedLines = 0;
+      const adjusted: string[] = [];
+      const archived: string[] = [];
+      const outOfStock: string[] = [];
+      const maxed: string[] = [];
+      const lineLimitExceeded: string[] = [];
+
+      for (const item of items) {
+        const variant = variantMap.get(item.variantId);
+        if (!variant || !isSellable(variant as VariantWithProduct)) {
+          archived.push(item.label);
+          continue;
+        }
+        const available = availability.get(item.variantId) ?? 0;
+        if (available <= 0) {
+          outOfStock.push(item.label);
+          continue;
+        }
+        const inCart = qtyByVariant.get(item.variantId) ?? 0;
+        const existingStandalone = standaloneByVariant.get(item.variantId);
+        const standaloneQty = existingStandalone?.quantity ?? 0;
+        const remaining = Math.min(
+          Math.max(0, available - inCart),
+          Math.max(0, maxLineQuantity - standaloneQty),
+        );
+        if (remaining <= 0) {
+          maxed.push(item.label);
+          continue;
+        }
+        if (!existingStandalone && lineCount >= maxCartLines) {
+          lineLimitExceeded.push(item.label);
+          continue;
+        }
+        const qtyToAdd = Math.min(item.requestedQuantity, remaining);
+        const nextStandaloneQuantity = standaloneQty + qtyToAdd;
+        if (existingStandalone) {
+          const updatedLine = await tx.cartItem.update({
+            where: { id: existingStandalone.id },
+            data: repricedQuantityData(existingStandalone, nextStandaloneQuantity),
+          });
+          standaloneByVariant.set(item.variantId, {
+            ...existingStandalone,
+            quantity: updatedLine.quantity,
+            lineTotalCents: updatedLine.lineTotalCents,
+          });
+        } else {
+          const typedVariant = variant as VariantWithProduct;
+          const created = await tx.cartItem.create({
+            data: {
+              cartId: cart.id,
+              variantId: item.variantId,
+              quantity: qtyToAdd,
+              productNameSnapshot: typedVariant.product.name,
+              productSlugSnapshot: typedVariant.product.slug,
+              skuSnapshot: typedVariant.sku,
+              unitPriceCents: typedVariant.priceCents,
+              lineTotalCents: assertMoney(
+                typedVariant.priceCents * BigInt(qtyToAdd),
+                "lineTotalCents",
+              ),
+            },
+            include: {
+              variant: { include: { product: { include: { brand: true, category: true } } } },
+            },
+          });
+          standaloneByVariant.set(item.variantId, created);
+          lineCount += 1;
+        }
+        qtyByVariant.set(item.variantId, inCart + qtyToAdd);
+        addedUnits += qtyToAdd;
+        addedLines += 1;
+        if (qtyToAdd < item.requestedQuantity) {
+          adjusted.push(`${item.label} (${qtyToAdd} de ${item.requestedQuantity})`);
+        }
+      }
+
+      const snapshot =
+        addedUnits > 0
+          ? await this.revalidateLocked(tx, cart.id, now)
+          : await storedSnapshot(tx, cart.id, now);
+      return {
+        snapshot,
+        addedUnits,
+        addedLines,
+        adjusted,
+        archived,
+        outOfStock,
+        maxed,
+        lineLimitExceeded,
+      };
+    });
+  }
+
   async setVariantQuantity(
     reference: CartReference,
     itemId: string,

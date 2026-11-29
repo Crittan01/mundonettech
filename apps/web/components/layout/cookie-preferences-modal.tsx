@@ -105,7 +105,7 @@ export default function CookiePreferencesModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-brand-surface/75 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-brand-surface/75 p-4 backdrop-blur-xs print:hidden"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}

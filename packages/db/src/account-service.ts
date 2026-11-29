@@ -854,7 +854,34 @@ export class AccountService {
         acceptanceIpHash: true,
         acceptanceUserAgentHash: true,
       },
-      include: { items: { select: { id: true, titleSnapshot: true, quantity: true } } },
+      include: {
+        items: {
+          select: {
+            id: true,
+            variantId: true,
+            titleSnapshot: true,
+            skuSnapshot: true,
+            quantity: true,
+          },
+        },
+        shipments: {
+          select: {
+            id: true,
+            status: true,
+            carrier: true,
+            trackingCode: true,
+            promisedAt: true,
+            readyAt: true,
+            shippedAt: true,
+            deliveredAt: true,
+            packages: {
+              select: { id: true, packageNumber: true, trackingCode: true, status: true },
+              orderBy: { packageNumber: "asc" },
+            },
+          },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        },
+      },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (page - 1) * pageSize,
       take: pageSize,
@@ -907,7 +934,26 @@ export class AccountService {
             reviews: true,
           },
         },
-        shipments: { include: { items: true } },
+        shipments: {
+          include: {
+            items: true,
+            packages: {
+              select: { id: true, packageNumber: true, trackingCode: true, status: true },
+              orderBy: { packageNumber: "asc" },
+            },
+          },
+        },
+        statusEvents: {
+          orderBy: [{ occurredAt: "asc" }, { id: "asc" }],
+          select: {
+            id: true,
+            orderStatus: true,
+            paymentStatus: true,
+            fulfillmentStatus: true,
+            reason: true,
+            occurredAt: true,
+          },
+        },
         serializedUnits: true,
         returnRequests: { include: { items: { include: { units: true } } } },
         warrantyClaims: true,
@@ -917,6 +963,101 @@ export class AccountService {
     });
     if (!order) throw new AccountError("NOT_FOUND", "Order not found.");
     return order;
+  }
+
+  async getOrderReorderItems(customerId: string, orderId: string) {
+    assertUuid(customerId, "customerId");
+    assertUuid(orderId, "orderId");
+    const activeCustomer = await this.db.customer.findFirst({
+      where: { id: customerId, status: "ACTIVE", deletedAt: null },
+      select: { id: true },
+    });
+    if (!activeCustomer) throw new AccountError("NOT_FOUND", "Active customer account not found.");
+    const order = await this.db.order.findFirst({
+      where: { id: orderId, customerId, anonymizedAt: null },
+      select: {
+        id: true,
+        orderNumber: true,
+        items: {
+          orderBy: { id: "asc" },
+          select: {
+            variantId: true,
+            bundleId: true,
+            titleSnapshot: true,
+            skuSnapshot: true,
+            quantity: true,
+            variant: {
+              select: {
+                id: true,
+                deletedAt: true,
+                status: true,
+                product: {
+                  select: {
+                    deletedAt: true,
+                    status: true,
+                    brand: { select: { deletedAt: true } },
+                    category: { select: { deletedAt: true } },
+                  },
+                },
+                stockLevels: {
+                  where: { location: { deletedAt: null, type: { not: "QUARANTINE" } } },
+                  select: { onHand: true, committed: true, safetyStock: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!order) throw new AccountError("NOT_FOUND", "Order not found.");
+    const aggregated = new Map<
+      string,
+      {
+        variantId: string;
+        titleSnapshot: string;
+        skuSnapshot: string;
+        requestedQuantity: number;
+        active: boolean;
+        available: number;
+      }
+    >();
+    for (const item of order.items) {
+      const existing = aggregated.get(item.variantId);
+      if (existing) {
+        existing.requestedQuantity += item.quantity;
+        continue;
+      }
+      const variant = item.variant;
+      const isActive = Boolean(
+        variant &&
+        variant.deletedAt === null &&
+        variant.status === "ACTIVE" &&
+        variant.product.deletedAt === null &&
+        variant.product.status === "ACTIVE" &&
+        variant.product.brand.deletedAt === null &&
+        variant.product.category.deletedAt === null,
+      );
+      const available = variant
+        ? variant.stockLevels.reduce(
+            (sum, level) => sum + Math.max(0, level.onHand - level.committed - level.safetyStock),
+            0,
+          )
+        : 0;
+      aggregated.set(item.variantId, {
+        variantId: item.variantId,
+        titleSnapshot: item.titleSnapshot,
+        skuSnapshot: item.skuSnapshot,
+        requestedQuantity: item.quantity,
+        active: isActive,
+        available,
+      });
+    }
+    return {
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      hadBundles: order.items.some((item) => item.bundleId !== null),
+      items: [...aggregated.values()],
+    };
   }
 
   async anonymize(customerId: string, confirmation: string, auditInput: AccountAudit) {

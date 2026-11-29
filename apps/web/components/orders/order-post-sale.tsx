@@ -14,6 +14,9 @@ import type {
 import { addColombianCalendarMonths, evaluateRetractWindow } from "@mundonettech/legal-co";
 import Link from "next/link";
 
+import { ReorderOrderForm } from "@/components/account/reorder-order-form";
+import { OrderTimeline } from "@/components/orders/order-timeline";
+import { OrderTrackingSignOutForm } from "@/components/orders/order-tracking-forms";
 import {
   GuestOrderSignOutButton,
   ReviewForm,
@@ -232,25 +235,29 @@ export function OrderPostSaleView({
   return (
     <div className="space-y-10">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           {channel.channel === "account" ? (
             <Link
               href="/mi-cuenta/pedidos"
-              className="inline-flex min-h-11 items-center rounded-sm text-sm font-medium underline outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-11 items-center rounded-sm text-sm font-medium underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               ← Volver a pedidos
             </Link>
           ) : null}
-          <h1 className="mt-3 text-3xl font-bold">Pedido {order.orderNumber}</h1>
+          <h1 className="mt-3 text-3xl font-bold tracking-tight">Pedido {order.orderNumber}</h1>
           <p className="mt-2 text-muted-foreground">
             Consulta transaccional de pedido, entregas y posventa.
           </p>
         </div>
-        {channel.channel === "guest" ? (
+        {channel.channel === "account" ? (
+          <ReorderOrderForm orderId={order.id} variant="outline" size="default" />
+        ) : channel.channel === "guest" && channel.token ? (
           <form action={signOutGuestOrderAction}>
             <input type="hidden" name="token" value={channel.token} />
             <GuestOrderSignOutButton />
           </form>
+        ) : channel.channel === "guest-track" ? (
+          <OrderTrackingSignOutForm />
         ) : null}
       </div>
       <section aria-label="Resumen del pedido" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -260,12 +267,13 @@ export function OrderPostSaleView({
           ["Entrega", fulfillmentStatusLabels[order.fulfillmentStatus]],
           ["Total", formatCopCents(order.totalCents)],
         ].map(([name, value]) => (
-          <article key={name} className="rounded-xl border border-border bg-card p-5">
+          <article key={name} className="rounded-2xl border border-border bg-card p-5 shadow-xs">
             <h2 className="text-sm text-muted-foreground">{name}</h2>
-            <p className="mt-2 text-xl font-semibold">{value}</p>
+            <p className="mt-2 text-xl font-semibold tabular-nums">{value}</p>
           </article>
         ))}
       </section>
+      <OrderTimeline order={order} />
       <section aria-labelledby="order-items-title" className="space-y-4">
         <h2 id="order-items-title" className="text-2xl font-semibold">
           Productos y entregas

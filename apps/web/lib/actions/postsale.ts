@@ -1,5 +1,6 @@
 "use server";
 
+import { storeConfig } from "@mundonettech/config/store";
 import { GuestOrderAccessError } from "@mundonettech/integrations";
 import { PostSaleError, type PostSaleActor } from "@mundonettech/db";
 import { revalidatePath } from "next/cache";
@@ -20,12 +21,26 @@ import {
   clearGuestOrderSession,
   establishGuestOrderSession,
   getGuestOrderAccess,
+  getGuestOrderTrackingAccess,
 } from "@/lib/security/guest-order-access";
 import { guestOrderAccessService } from "@/lib/integrations";
 
 const tokenSchema = z.string().regex(/^[A-Za-z0-9_-]{32,128}$/);
-const keySchema = z.string().min(3).max(128);
+const orderNumberSchema = z
+  .string()
+  .trim()
+  .transform((value) => value.toUpperCase())
+  .pipe(z.string().regex(/^[A-Z][A-Z0-9-]{0,11}-[0-9]{4}-[0-9]{1,12}$/));
+const trackingEmailSchema = z.string().trim().email().max(320);
+const keySchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9._:/-]{3,128}$/);
 const guestSessionMessage = "La sesión de posventa expiró. Verifica un código nuevo.";
+const neutralTrackingCodeSentMessage =
+  "Si el número de pedido y el correo coinciden con una compra activa, enviaremos un código de seis dígitos. Expira en diez minutos.";
+const neutralTrackingVerifyFailedMessage =
+  "No pudimos validar el código con esos datos. Verifica el número de pedido, el correo o solicita un código nuevo.";
 const channelFields = ["channel", "orderId", "token"] as const;
 
 function parseClosed(formData: FormData, allowedFields: readonly string[]): Record<string, string> {
@@ -85,6 +100,7 @@ function revalidate(orderId: string, token?: string): void {
   revalidatePath("/mi-cuenta/pedidos");
   revalidatePath(`/mi-cuenta/pedidos/${orderId}`);
   revalidatePath("/mi-cuenta/soporte");
+  revalidatePath("/rastrear");
   if (token) revalidatePath(`/pedido/${token}`);
 }
 
@@ -93,12 +109,22 @@ async function orderActor(
   allowGeneralAccountTicket = false,
 ): Promise<{ actor: PostSaleActor; orderId: string; token?: string }> {
   const rawOrderId = raw.orderId ?? "";
-  const channel = z.enum(["account", "guest"]).parse(raw.channel ?? "");
+  const channel = z.enum(["account", "guest", "guest-track"]).parse(raw.channel ?? "");
   if (channel === "account") {
     const { profile } = await requireCustomerPage();
     const orderId =
       allowGeneralAccountTicket && rawOrderId === "" ? "" : z.string().uuid().parse(rawOrderId);
     return { actor: { kind: "CUSTOMER", customerId: profile.id }, orderId };
+  }
+  if (channel === "guest-track") {
+    if ((raw.token ?? "").trim() !== "") throw new z.ZodError([]);
+    const access = await getGuestOrderTrackingAccess();
+    if (!access) throw new Error(guestSessionMessage);
+    if (rawOrderId !== "") {
+      const requestedOrderId = z.string().uuid().parse(rawOrderId);
+      if (requestedOrderId !== access.orderId) throw new Error(guestSessionMessage);
+    }
+    return { actor: access.actor, orderId: access.orderId };
   }
   const token = tokenSchema.parse(raw.token ?? "");
   const access = await getGuestOrderAccess(token);
@@ -188,6 +214,115 @@ export async function signOutGuestOrderAction(formData: FormData): Promise<void>
     await clearGuestOrderSession();
   }
   redirect(`/pedido/${token}`);
+}
+
+export async function requestOrderTrackingCodeAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const values = formSnapshot(formData, ["orderNumber", "email"]);
+  try {
+    const raw = parseClosed(formData, ["orderNumber", "email", "idempotencyKey"]);
+    const orderNumber = orderNumberSchema.parse(raw.orderNumber ?? "");
+    const email = trackingEmailSchema.parse(raw.email ?? "");
+    const context = await getRequestSecurityContext();
+    await guestOrderAccessService().requestCodeByOrderNumber({
+      orderNumber,
+      email,
+      idempotencyKey: keySchema.parse(raw.idempotencyKey),
+      ipHash: context.ipHash,
+    });
+    return actionSuccess(neutralTrackingCodeSentMessage, {
+      orderNumber,
+      email,
+      step: "verify",
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return actionError(
+        `Ingresa un número de pedido válido (por ejemplo ${storeConfig.orderNumber.prefix}-2026-0001) y tu correo electrónico.`,
+        values,
+      );
+    }
+    if (error instanceof GuestOrderAccessError && error.code === "RATE_LIMIT") {
+      return actionError(
+        "Alcanzaste el límite de solicitudes. Inténtalo más tarde o contacta soporte.",
+        values,
+      );
+    }
+    if (error instanceof GuestOrderAccessError && error.code === "CONFLICT") {
+      return actionSuccess(neutralTrackingCodeSentMessage, {
+        orderNumber: (values.orderNumber ?? "").trim().toUpperCase(),
+        email: (values.email ?? "").trim(),
+        step: "verify",
+      });
+    }
+    return actionError(
+      "No pudimos procesar la solicitud en este momento. Inténtalo de nuevo.",
+      values,
+    );
+  }
+}
+
+export async function verifyOrderTrackingCodeAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const values = formSnapshot(formData, ["orderNumber", "email"]);
+  try {
+    const raw = parseClosed(formData, ["orderNumber", "email", "code"]);
+    const orderNumber = orderNumberSchema.parse(raw.orderNumber ?? "");
+    const email = trackingEmailSchema.parse(raw.email ?? "");
+    const code = z
+      .string()
+      .regex(/^[0-9]{6}$/)
+      .parse((raw.code ?? "").trim());
+    const context = await getRequestSecurityContext();
+    const result = await guestOrderAccessService().verifyCodeByOrderNumber({
+      orderNumber,
+      email,
+      code,
+      ipHash: context.ipHash,
+    });
+    await establishGuestOrderSession(result.sessionToken, result.expiresAt);
+    revalidatePath("/rastrear");
+  } catch (error) {
+    if (isNextRedirect(error)) throw error;
+    if (error instanceof z.ZodError) {
+      return actionError(
+        "Revisa el número de pedido, el correo y el código de seis dígitos.",
+        values,
+      );
+    }
+    if (error instanceof GuestOrderAccessError && error.code === "RATE_LIMIT") {
+      return actionError(
+        "Alcanzaste el límite de intentos. Solicita un código nuevo más tarde.",
+        values,
+      );
+    }
+    if (error instanceof GuestOrderAccessError) {
+      return actionError(neutralTrackingVerifyFailedMessage, values);
+    }
+    return actionError("No pudimos validar el código en este momento. Inténtalo de nuevo.", values);
+  }
+  redirect("/rastrear");
+}
+
+export async function signOutOrderTrackingAction(): Promise<void> {
+  const store = await import("next/headers").then(({ cookies }) => cookies());
+  const { guestOrderCookie } = await import("@/lib/security/session-policy");
+  const sessionToken = store.get(guestOrderCookie)?.value;
+  try {
+    if (sessionToken) await guestOrderAccessService().revokeSession(sessionToken);
+  } catch (error) {
+    if (!(error instanceof GuestOrderAccessError && error.code === "INVALID")) {
+      throw error;
+    }
+  } finally {
+    await clearGuestOrderSession();
+  }
+  revalidatePath("/rastrear");
+  redirect("/rastrear");
 }
 
 const returnItemsSchema = z

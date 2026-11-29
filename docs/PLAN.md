@@ -25,7 +25,7 @@
 - `[x]` ✅ **`P1` (`ADR-059`, PR `#57`):** Auth Admin P0 (`<Suspense>`, `POST`, paridad Turnstile `LOCAL`), `guard:boundaries` anti-contaminación (código/docs/tests), anchos productivos + Checkout enfocado, anuncios + Mega-menú + `Cmd+K` + `/rastrear` y Cookies Ley 1581 con auditoría PG autoritativa.
 - `[x]` ✅ **`P2` (`ADR-060`, PR `#59`):** Footer 4 columnas, Newsletter (`Contact`+`Consent`+RFC 8058+`/admin/newsletter` SQL), pagos/`codEnabled` sincronizados (Footer/PDP/Checkout/Recibo), WhatsApp contextual+flotante (catálogo/PDP), `Review.featured` en Home/`ProductCard` y banners promo CMS post-cookies.
 - `[x]` ✅ **`P3` (`ADR-061`, PR `#60`):** PLP 2 col./`Sheet` diferido/facetas, PDP lightbox teclado+zoom/`360°`/`3D`, Favoritos (`WishlistItem` sync SPA), «Avísame» Ley 1581 (borrado cuenta+CRM), reseñas histograma+JSON-LD y `/comparar` sticky.
-- `[ ]` **`P4` (`feat/p4-checkout-account-b2b`):** Carrito 2+1, Checkout enfocado (stepper, DANE, COD, retracto Ley 1480), Mi Cuenta (pestañas/Favoritos/reorden), `/rastrear` OTP, Ayuda/Legal `.cms-markdown` y B2B.
+- `[x]` ✅ **`P4` (`ADR-062`, PR `#61`):** Carrito 2+1+venta cruzada, Checkout enfocado (stepper/DANE/COD/retracto Ley 1480/recibo), Mi Cuenta 7 pestañas+`<OrderTimeline />`+reorden atómica, `/rastrear` OTP anti-enumeración, `.cms-markdown` y B2B.
 - `[ ]` **`P5` (`feat/p5-admin-design-system`):** `components/admin/ui/` + `AdminMfaReauth` en 100 % de las 30+ rutas `/admin` y vistas de detalle (`/catalogo/[id]`, `/pedidos/[id]`, `/crm/[contactId]`, `/b2b/[id]`).
 - `[ ]` **`P6` (`feat/p6-live-wiring-admin-help`):** `StoreSettings` + `storefrontConfig` Zod + `updateTag`, tokens legales/CMS, edición in-place opt-in (`aal2`), `/admin/ayuda` + `?` + Novedades PG + contador RBAC.
 - `[ ]` **`P7` (`chore/p7-production-certification`):** 8 suites completas, `Lighthouse ≥ 95` móvil/escritorio, `k6`, OWASP, `audit:dependencies` y rodaje visual `:4010` liberando `M2`–`M4`.
@@ -35,6 +35,6 @@
 
 ## 3. Handoff
 
-- **Siguiente:** **Implementador `P4`** partiendo de `develop` limpio en nueva rama `feat/p4-checkout-account-b2b` (Carrito 2+1 + venta cruzada, Checkout enfocado stepper 3 pasos/DANE/COD/retracto Ley 1480/recibo, Mi Cuenta con pestañas/Favoritos/reorden, `/rastrear` OTP, Ayuda/Legal `.cms-markdown` y B2B, marcar `[R]` sin abrir PR).
+- **Siguiente:** **Implementador `P5`** en rama nueva `feat/p5-admin-design-system` desde `develop` limpio (`components/admin/ui/`, `AdminMfaReauth`, 100 % de las 30+ rutas `/admin` y vistas de detalle dedicadas).
 - **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/PRODUCTION_CONTRACT.md`, `docs/ARCHITECTURE.md` y `docs/DECISIONS.md`.
-- **Certificado `[x]` (`P3`, PR `#60`):** `716` AST, `50` mig., `133` tablas, `2.309` RLS, `1.443` pruebas, `101` E2E, OWASP, Lighthouse `95–100` (8 auditorías) y build `144/144`.
+- **Certificado `[x]` (`P4`, PR `#61`):** `723` AST, `50` mig., `133` tablas, `2.309` RLS, `1.454` pruebas, `104` E2E, OWASP, Lighthouse `95–100` (8 auditorías) y build `144/144`.

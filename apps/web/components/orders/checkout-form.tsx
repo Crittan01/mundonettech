@@ -1,6 +1,7 @@
 "use client";
 
 import { formatCopCents } from "@mundonettech/core";
+import { Check, MapPin, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import { startTransition, useActionState, useEffect, useMemo, useRef, useState } from "react";
 
@@ -14,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { confirmCheckoutAction, quoteLocalDeliveryAction } from "@/lib/actions/checkout";
 import { initialActionState } from "@/lib/action-state";
 import type { StorefrontCheckoutPreview } from "@/lib/checkout";
+import { useHydrated } from "@/lib/use-hydrated";
 
 const flexPromiseDateFormatter = new Intl.DateTimeFormat("es-CO", {
   timeZone: "America/Bogota",
@@ -49,6 +51,15 @@ const stepOneFieldKeys = new Set([
   "postalCode",
 ]);
 
+const stepTwoFieldKeys = new Set([
+  "fulfillmentMethod",
+  "clickCollectLocationId",
+  "localDeliveryZoneId",
+  "deliveryLatitude",
+  "deliveryLongitude",
+  "deliveryNotes",
+]);
+
 const initialFlexQuoteState = { status: "idle", message: "", quotes: [] } as const;
 
 export function CheckoutForm({
@@ -58,6 +69,7 @@ export function CheckoutForm({
   preview: StorefrontCheckoutPreview;
   submissionId: string;
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(confirmCheckoutAction, initialActionState);
   const [step, setStep] = useState(1);
   const [localError, setLocalError] = useState("");
@@ -167,6 +179,7 @@ export function CheckoutForm({
   const stepHeadingRefs = useRef<Record<number, HTMLHeadingElement | null>>({});
   const errorContainerRef = useRef<HTMLDivElement>(null);
   const checkoutForm = useRef<HTMLFormElement>(null);
+  const submittingRef = useRef(false);
   const lastStepRef = useRef(step);
   const lastErrorStateRef = useRef(state);
 
@@ -174,18 +187,26 @@ export function CheckoutForm({
   if (prevState !== state) {
     setPrevState(state);
     if (state.status === "error") {
-      const hasStepOneFieldError = Object.keys(state.fieldErrors ?? {}).some((key) =>
-        stepOneFieldKeys.has(key),
-      );
+      const errorKeys = Object.keys(state.fieldErrors ?? {});
+      const hasStepOneFieldError = errorKeys.some((key) => stepOneFieldKeys.has(key));
+      const hasStepTwoFieldError = errorKeys.some((key) => stepTwoFieldKeys.has(key));
       const mentionsStepOne =
         /correo|teléfono|documento|dirección|departamento|municipio|cuenta registrada|inicia sesión/i.test(
           state.message,
         );
       if (hasStepOneFieldError || mentionsStepOne) {
         setStep(1);
+      } else if (hasStepTwoFieldError) {
+        setStep(2);
       }
     }
   }
+
+  useEffect(() => {
+    if (!pending) {
+      submittingRef.current = false;
+    }
+  }, [pending]);
 
   useEffect(() => {
     const isNewError = state !== lastErrorStateRef.current && state.status === "error";
@@ -227,6 +248,15 @@ export function CheckoutForm({
         ? (selectedFlexQuote?.totalCents ?? preview.merchandiseTotalCents)
         : preview.merchandiseTotalCents;
   const availableCredit = BigInt(preview.paymentMethods.storeCreditAvailableCents ?? "0");
+  const wholesaleDiscountCents = BigInt(preview.cart.wholesaleDiscountCents);
+  const bundleDiscountCents = BigInt(preview.cart.bundleDiscountCents);
+  const couponDiscountCents = BigInt(preview.cart.couponDiscountCents);
+  const totalDiscountCents = wholesaleDiscountCents + bundleDiscountCents + couponDiscountCents;
+  const selectedDepartmentName =
+    preview.departments.find((entry) => entry.code === departmentCode)?.name ?? "";
+  const selectedMunicipalityName =
+    preview.municipalities.find((entry) => entry.code === municipalityCode)?.name ?? "";
+
   const creditAmount = availableCredit < BigInt(totalCents) ? availableCredit : BigInt(totalCents);
   const reviewFingerprint =
     method === "HOME_DELIVERY"
@@ -415,7 +445,16 @@ export function CheckoutForm({
   }
 
   function completeCheckout() {
-    if (pending || !submissionId || !reviewFingerprint || !hasAnyPaymentMethod) return;
+    if (
+      !hydrated ||
+      pending ||
+      submittingRef.current ||
+      !submissionId ||
+      !reviewFingerprint ||
+      !hasAnyPaymentMethod
+    ) {
+      return;
+    }
     setLocalError("");
     if (method !== "CLICK_COLLECT") {
       const missingFields = findMissingStepOneDeliveryFields();
@@ -428,6 +467,7 @@ export function CheckoutForm({
     if (!validateVisibleSection(3)) return;
     const currentForm = checkoutForm.current;
     if (!currentForm) return;
+    submittingRef.current = true;
     startTransition(() => action(new FormData(currentForm)));
   }
 
@@ -438,7 +478,7 @@ export function CheckoutForm({
         action={action}
         onSubmit={(event) => {
           event.preventDefault();
-          if (pending) return;
+          if (!hydrated || pending || submittingRef.current) return;
           if (step < 3) continueForward();
           else completeCheckout();
         }}
@@ -459,25 +499,49 @@ export function CheckoutForm({
             <input type="hidden" name="deliveryLongitude" value="" />
           </>
         ) : null}
-        <ol aria-label="Progreso de la compra" className="grid gap-2 sm:grid-cols-3">
-          {steps.map((item) => (
-            <li key={item.number}>
-              <button
-                type="button"
-                onClick={() => item.number < step && setStep(item.number)}
-                disabled={item.number >= step || pending}
-                aria-current={step === item.number ? "step" : undefined}
-                className={`w-full rounded-lg border bg-card p-3 text-left text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background aria-[current=step]:border-primary aria-[current=step]:text-primary aria-[current=step]:opacity-100 ${
-                  item.number < step
-                    ? "cursor-pointer border-input hover:bg-accent hover:text-accent-foreground"
-                    : "border-border"
-                } ${item.number > step ? "opacity-70" : ""}`.trim()}
-              >
-                <span className="block text-xs font-medium">Paso {item.number}</span>
-                <span className="mt-1 block font-semibold">{item.label}</span>
-              </button>
-            </li>
-          ))}
+        <ol aria-label="Progreso de la compra" className="grid gap-3 sm:grid-cols-3">
+          {steps.map((item) => {
+            const isCompleted = item.number < step;
+            const isCurrent = item.number === step;
+            return (
+              <li key={item.number} aria-current={isCurrent ? "step" : undefined}>
+                <button
+                  type="button"
+                  onClick={() => isCompleted && setStep(item.number)}
+                  disabled={item.number >= step || pending}
+                  className={`flex w-full items-center gap-3 rounded-xl border bg-card p-3.5 text-left text-sm outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+                    isCurrent
+                      ? "border-primary bg-accent/40 text-foreground shadow-xs"
+                      : isCompleted
+                        ? "cursor-pointer border-success/40 bg-card text-foreground hover:bg-accent"
+                        : "border-border opacity-65"
+                  }`.trim()}
+                >
+                  <span
+                    className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${
+                      isCurrent
+                        ? "bg-primary text-primary-foreground"
+                        : isCompleted
+                          ? "bg-success text-success-foreground"
+                          : "bg-secondary text-muted-foreground"
+                    }`}
+                  >
+                    {isCompleted ? (
+                      <Check className="size-4" aria-hidden="true" />
+                    ) : (
+                      <span>{item.number}</span>
+                    )}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs font-medium text-muted-foreground">
+                      Paso {item.number}
+                    </span>
+                    <span className="block truncate font-semibold">{item.label}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ol>
 
         <section
@@ -912,6 +976,31 @@ export function CheckoutForm({
               stock queda reservado por {preview.reservationMinutes} minutos al confirmar.
             </p>
           </div>
+          {selectedMunicipalityName || addressLine1 ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/40 px-4 py-3 text-xs sm:text-sm">
+              <div className="flex items-start gap-2">
+                <MapPin className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                <div>
+                  <p className="font-medium text-foreground">
+                    Destino DANE:{" "}
+                    {[selectedMunicipalityName, selectedDepartmentName]
+                      .filter(Boolean)
+                      .join(", ") || "Por definir"}
+                  </p>
+                  {addressLine1 ? <p className="text-muted-foreground">{addressLine1}</p> : null}
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setStep(1)}
+                disabled={pending}
+              >
+                Cambiar dirección
+              </Button>
+            </div>
+          ) : null}
           <fieldset>
             <legend className="sr-only">Modalidad de entrega</legend>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -927,7 +1016,7 @@ export function CheckoutForm({
                 />
                 <span>
                   <span className="block font-semibold">Envío a domicilio</span>
-                  <span className="mt-1 block text-sm text-muted-foreground">
+                  <span className="mt-1 block text-sm text-muted-foreground tabular-nums">
                     {formatCopCents(preview.homeDelivery.shippingCents)} · tarifa estándar
                     configurada
                   </span>
@@ -1104,7 +1193,7 @@ export function CheckoutForm({
                         className="mt-1 size-4 shrink-0 accent-primary"
                       />
                       <span>
-                        <span className="block font-semibold">
+                        <span className="block font-semibold tabular-nums">
                           {quote.zoneCode} · {formatCopCents(quote.shippingCents)}
                         </span>
                         <span className="mt-1 block text-sm text-muted-foreground">
@@ -1305,7 +1394,7 @@ export function CheckoutForm({
                 />
                 <span>
                   <span className="block font-semibold">Crédito de tienda</span>
-                  <span className="mt-1 block text-sm text-muted-foreground">
+                  <span className="mt-1 block text-sm text-muted-foreground tabular-nums">
                     Se aplicarán {formatCopCents(creditAmount)} de tu saldo disponible.
                     {creditAmount < BigInt(totalCents)
                       ? ` Después podrás pagar el saldo restante de ${formatCopCents(BigInt(totalCents) - creditAmount)} con otro método.`
@@ -1352,6 +1441,33 @@ export function CheckoutForm({
               </dd>
             </div>
           </dl>
+          <div
+            data-testid="checkout-retracto-notice"
+            className="rounded-xl border border-primary/25 bg-accent/30 p-4 text-xs leading-5 text-foreground sm:text-sm"
+          >
+            <div className="flex items-start gap-2.5">
+              <ShieldAlert className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="font-semibold">Derecho de retracto (art. 47, Ley 1480 de 2011)</p>
+                <p className="text-muted-foreground">
+                  Para compras a distancia cuentas con{" "}
+                  <strong className="font-semibold text-foreground">5 días hábiles</strong> desde la
+                  entrega del bien para ejercer el retracto en productos elegibles, con reembolso en
+                  máximo 15 días calendario.{" "}
+                  <Link
+                    href="/legal/retracto-y-devoluciones"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-primary underline underline-offset-4"
+                  >
+                    Consulta condiciones y excepciones
+                    <span className="sr-only"> (se abre en una nueva pestaña)</span>
+                  </Link>
+                  .
+                </p>
+              </div>
+            </div>
+          </div>
           <div className="space-y-3 border-t border-border pt-5">
             <label className="flex items-start gap-3 text-sm">
               <input
@@ -1449,14 +1565,16 @@ export function CheckoutForm({
             Anterior
           </Button>
           {step < 3 ? (
-            <Button key="continue" type="submit" disabled={pending}>
+            <Button key="continue" type="submit" disabled={!hydrated || pending}>
               Continuar al paso {step + 1}
             </Button>
           ) : (
             <Button
               key="submit"
               type="submit"
-              disabled={pending || !submissionId || !reviewFingerprint || !hasAnyPaymentMethod}
+              disabled={
+                !hydrated || pending || !submissionId || !reviewFingerprint || !hasAnyPaymentMethod
+              }
               aria-busy={pending}
               aria-describedby="checkout-confirmation-note"
             >
@@ -1486,38 +1604,51 @@ export function CheckoutForm({
               <li key={item.id} className="border-b border-border pb-3 last:border-0">
                 <p className="font-medium">{item.productName}</p>
                 <p className="mt-1 font-mono text-xs text-muted-foreground">{item.sku}</p>
-                <p className="mt-1 text-sm text-muted-foreground">
+                <p className="mt-1 text-sm text-muted-foreground tabular-nums">
                   {item.quantity} × {formatCopCents(item.unitPriceCents)}
                 </p>
-                <p className="mt-1 text-sm font-semibold">
+                <p className="mt-1 text-sm font-semibold tabular-nums">
                   {formatCopCents(BigInt(item.lineTotalCents) + BigInt(tax?.taxCents ?? "0"))}
                 </p>
               </li>
             );
           })}
         </ul>
-        <dl className="space-y-3 border-t border-border pt-4 text-sm">
+        <dl className="space-y-3 border-t border-border pt-4 text-sm tabular-nums">
           <div className="flex justify-between gap-4">
-            <dt>Subtotal</dt>
+            <dt className="text-muted-foreground">Subtotal</dt>
             <dd>{formatCopCents(preview.cart.subtotalCents)}</dd>
           </div>
-          <div className="flex justify-between gap-4 text-success">
-            <dt>Descuentos</dt>
-            <dd>
-              −
-              {formatCopCents(
-                BigInt(preview.cart.wholesaleDiscountCents) +
-                  BigInt(preview.cart.bundleDiscountCents) +
-                  BigInt(preview.cart.couponDiscountCents),
-              )}
-            </dd>
-          </div>
+          {wholesaleDiscountCents > 0n ? (
+            <div className="flex justify-between gap-4 text-success">
+              <dt>Descuento mayorista</dt>
+              <dd>−{formatCopCents(wholesaleDiscountCents)}</dd>
+            </div>
+          ) : null}
+          {bundleDiscountCents > 0n ? (
+            <div className="flex justify-between gap-4 text-success">
+              <dt>Descuento de paquetes</dt>
+              <dd>−{formatCopCents(bundleDiscountCents)}</dd>
+            </div>
+          ) : null}
+          {couponDiscountCents > 0n ? (
+            <div className="flex justify-between gap-4 text-success">
+              <dt>Cupón</dt>
+              <dd>−{formatCopCents(couponDiscountCents)}</dd>
+            </div>
+          ) : null}
+          {totalDiscountCents > 0n ? (
+            <div className="flex justify-between gap-4 font-medium text-success">
+              <dt>Total descuentos</dt>
+              <dd>−{formatCopCents(totalDiscountCents)}</dd>
+            </div>
+          ) : null}
           <div className="flex justify-between gap-4">
-            <dt>IVA</dt>
+            <dt className="text-muted-foreground">IVA</dt>
             <dd>{formatCopCents(taxCents)}</dd>
           </div>
           <div className="flex justify-between gap-4">
-            <dt>Entrega</dt>
+            <dt className="text-muted-foreground">Entrega</dt>
             <dd>{formatCopCents(shippingCents)}</dd>
           </div>
           <div className="flex justify-between gap-4 border-t border-border pt-3 text-lg font-bold">

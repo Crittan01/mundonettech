@@ -21,7 +21,7 @@ import {
 import { initialActionState } from "@/lib/action-state";
 
 export interface OrderActionChannel {
-  readonly channel: "account" | "guest";
+  readonly channel: "account" | "guest" | "guest-track";
   readonly orderId: string;
   readonly token?: string;
 }
@@ -40,7 +40,9 @@ function ChannelFields({ channel }: { readonly channel: OrderActionChannel }) {
     <>
       <input type="hidden" name="channel" value={channel.channel} />
       <input type="hidden" name="orderId" value={channel.orderId} />
-      {channel.token ? <input type="hidden" name="token" value={channel.token} /> : null}
+      {channel.channel === "guest" && channel.token ? (
+        <input type="hidden" name="token" value={channel.token} />
+      ) : null}
     </>
   );
 }

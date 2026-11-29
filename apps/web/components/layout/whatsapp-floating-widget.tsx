@@ -125,7 +125,7 @@ export default function WhatsAppFloatingWidget({
       data-repositioned={cookieBannerOpen ? "1" : "0"}
       style={{ bottom: `${bottomOffsetPx}px` }}
       aria-label="Escribir por WhatsApp a un asesor (se abre en una nueva pestaña)"
-      className="fixed right-4 z-30 inline-flex min-h-12 items-center gap-2 rounded-full border border-brand-cyan/40 bg-brand-surface px-4 text-sm font-semibold text-brand-surface-foreground shadow-lg outline-hidden transition-[bottom,transform,border-color] duration-200 hover:-translate-y-0.5 hover:border-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:hover:translate-y-0 sm:right-6"
+      className="fixed right-4 z-30 inline-flex min-h-12 items-center gap-2 rounded-full border border-brand-cyan/40 bg-brand-surface px-4 text-sm font-semibold text-brand-surface-foreground shadow-lg outline-hidden transition-[bottom,transform,border-color] duration-200 hover:-translate-y-0.5 hover:border-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:hover:translate-y-0 sm:right-6 print:hidden"
     >
       <span className="inline-flex size-7 items-center justify-center rounded-full bg-brand-cyan text-brand-cyan-foreground">
         <MessageCircle className="size-4" strokeWidth={2.2} aria-hidden="true" />

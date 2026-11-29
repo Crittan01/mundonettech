@@ -48,7 +48,7 @@ export async function StoreFooter() {
   const footerCategories = navigation.categories.slice(0, 6);
 
   return (
-    <footer className="relative overflow-hidden border-t border-brand-surface-border bg-brand-surface text-brand-surface-foreground">
+    <footer className="relative overflow-hidden border-t border-brand-surface-border bg-brand-surface text-brand-surface-foreground print:hidden">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-cyan/60 to-transparent"

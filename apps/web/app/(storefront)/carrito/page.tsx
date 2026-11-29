@@ -1,17 +1,26 @@
 import { formatCopCents } from "@mundonettech/core";
 import type { CartPricingIssue } from "@mundonettech/core";
-import type { CartLineSnapshot } from "@mundonettech/db";
+import type { CartLineSnapshot, CatalogProductSummary } from "@mundonettech/db";
+import { ArrowRight, Package, ShieldCheck, Sparkles, Tag, Truck } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
 
 import {
   CartBadgeServerSync,
+  CartCrossSellAddButton,
   CartQuantityForm,
   ClearCartForm,
   CouponForm,
   RemoveCartItemForm,
 } from "@/components/cart/cart-forms";
+import { resolvePrimaryCatalogImage } from "@/components/catalog/media-url";
+import { PaymentMethodBadges } from "@/components/layout/payment-method-badges";
 import { readCart } from "@/lib/cart";
+import { getCatalogProductsBySlugs, searchCatalog } from "@/lib/catalog";
+import { computeCatalogSavings } from "@/lib/catalog-ui-helpers";
+import { getPublicMediaOrigin } from "@/lib/env";
+import { getStorefrontPublicSettings } from "@/lib/storefront";
 
 export const metadata = { title: "Tu carrito", robots: { index: false, follow: false } };
 
@@ -41,30 +50,126 @@ function linePrice(line: CartLineSnapshot): string {
   return formatCopCents(line.lineTotalCents);
 }
 
+const safeSlugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+function bundleAvailableSets(items: readonly CartLineSnapshot[], bundleId: string): number {
+  const bundleLines = items.filter((item) => item.bundle?.id === bundleId);
+  if (bundleLines.length === 0) return 0;
+  let maxSets = Number.POSITIVE_INFINITY;
+  for (const line of bundleLines) {
+    const bundleQty = Math.max(1, line.bundle?.quantity ?? 1);
+    const unitsPerBundle = Math.max(1, Math.floor(line.quantity / bundleQty));
+    const otherLinesQty = items
+      .filter(
+        (candidate) => candidate.variantId === line.variantId && candidate.bundle?.id !== bundleId,
+      )
+      .reduce((sum, candidate) => sum + candidate.quantity, 0);
+    const effectiveAvailable = Math.max(0, line.available - otherLinesQty);
+    const setsForLine = Math.floor(effectiveAvailable / unitsPerBundle);
+    if (setsForLine < maxSets) maxSets = setsForLine;
+  }
+  return Number.isFinite(maxSets) ? maxSets : 0;
+}
+
+function standaloneAvailableUnits(
+  items: readonly CartLineSnapshot[],
+  line: CartLineSnapshot,
+): number {
+  const otherLinesQty = items
+    .filter((candidate) => candidate.variantId === line.variantId && candidate.id !== line.id)
+    .reduce((sum, candidate) => sum + candidate.quantity, 0);
+  return Math.max(0, line.available - otherLinesQty);
+}
+
+async function resolveCrossSellProducts(
+  cartProductIds: ReadonlySet<string>,
+  primaryCategorySlug?: string,
+): Promise<readonly CatalogProductSummary[]> {
+  const [categoryResult, globalResult] = await Promise.all([
+    primaryCategorySlug
+      ? searchCatalog({
+          inStock: true,
+          categorySlug: primaryCategorySlug,
+          pageSize: 12,
+          sort: "newest",
+        })
+      : Promise.resolve(null),
+    searchCatalog({ inStock: true, pageSize: 16, sort: "newest" }),
+  ]);
+
+  const candidates: CatalogProductSummary[] = [];
+  const seen = new Set<string>();
+  for (const source of [categoryResult?.items ?? [], globalResult.items]) {
+    for (const product of source) {
+      if (
+        seen.has(product.id) ||
+        cartProductIds.has(product.id) ||
+        product.available <= 0 ||
+        !product.defaultVariantId
+      ) {
+        continue;
+      }
+      seen.add(product.id);
+      candidates.push(product);
+      if (candidates.length >= 4) return candidates;
+    }
+  }
+  return candidates;
+}
+
 export default async function CartPage({ searchParams }: PageProps<"/carrito">) {
   await connection();
-  const [cart, query] = await Promise.all([readCart(), searchParams]);
+  const [cart, query, publicSettings] = await Promise.all([
+    readCart(),
+    searchParams,
+    getStorefrontPublicSettings(),
+  ]);
+  const mediaOrigin = getPublicMediaOrigin();
   const cartItemCount = cart ? cart.items.reduce((sum, item) => sum + item.quantity, 0) : 0;
+
+  const uniqueSlugs = cart
+    ? [
+        ...new Set(
+          cart.items.map((item) => item.productSlug).filter((slug) => safeSlugPattern.test(slug)),
+        ),
+      ].slice(0, 24)
+    : [];
+  const cartProducts = uniqueSlugs.length > 0 ? await getCatalogProductsBySlugs(uniqueSlugs) : [];
+  const productBySlug = new Map(cartProducts.map((product) => [product.slug, product]));
+  const cartProductIds = new Set((cart?.items ?? []).map((item) => item.productId));
+  const primaryCategorySlug = cartProducts[0]?.category.slug;
+  const crossSellProducts = await resolveCrossSellProducts(cartProductIds, primaryCategorySlug);
+
+  const wholesaleDiscount = BigInt(cart?.wholesaleDiscountCents ?? "0");
+  const bundleDiscount = BigInt(cart?.bundleDiscountCents ?? "0");
+  const couponDiscount = BigInt(cart?.couponDiscountCents ?? "0");
+  const totalSavings = wholesaleDiscount + bundleDiscount + couponDiscount;
+
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-8">
+    <div className="mx-auto w-full max-w-6xl space-y-10">
       <CartBadgeServerSync itemCount={cartItemCount} />
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-6">
+        <div className="space-y-2">
+          <p className="text-xs font-semibold tracking-wider text-primary uppercase">
+            Compra validada en servidor
+          </p>
           <h1 className="text-3xl font-bold tracking-tight">Tu carrito</h1>
-          <p className="mt-2 text-muted-foreground">
+          <p className="text-sm text-muted-foreground sm:text-base">
             Precios, descuentos y disponibilidad calculados con datos vigentes del servidor.
           </p>
         </div>
         {cart && cart.items.length > 0 ? <ClearCartForm /> : null}
-      </div>
+      </header>
+
       {query["venta-asistida"] === "aceptada" ? (
         <p
           role="status"
-          className="rounded-xl border border-border bg-card p-4 text-sm font-medium"
+          className="rounded-xl border border-primary/30 bg-card p-4 text-sm font-medium text-foreground"
         >
           La venta asistida quedó en tu carrito. El enlace anterior ya no puede reutilizarse.
         </p>
       ) : null}
+
       {!cart || cart.items.length === 0 ? (
         <section className="rounded-3xl border border-border bg-secondary/70 p-10 text-center">
           <h2 className="text-xl font-bold tracking-tight">Tu carrito está vacío</h2>
@@ -97,80 +202,136 @@ export default async function CartPage({ searchParams }: PageProps<"/carrito">) 
               </ul>
             </section>
           ) : null}
-          <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
+
+          <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(340px,1fr)]">
             <section aria-labelledby="cart-items-title" className="space-y-4">
-              <h2 id="cart-items-title" className="sr-only">
-                Productos del carrito
-              </h2>
+              <div className="flex items-center justify-between">
+                <h2 id="cart-items-title" className="text-lg font-semibold">
+                  Productos en tu carrito ({cartItemCount}{" "}
+                  {cartItemCount === 1 ? "unidad" : "unidades"})
+                </h2>
+                <Link
+                  href="/productos"
+                  className="text-sm font-medium text-primary hover:underline"
+                >
+                  Seguir comprando
+                </Link>
+              </div>
               {cart.items.map((line, index) => {
                 const firstBundleLine =
                   line.bundle !== null &&
                   cart.items.findIndex((item) => item.bundle?.id === line.bundle?.id) === index;
+                const summary = productBySlug.get(line.productSlug);
+                const image = summary
+                  ? resolvePrimaryCatalogImage(summary.media, line.productName, mediaOrigin)
+                  : null;
+                const bundleSetsAvailable = line.bundle
+                  ? bundleAvailableSets(cart.items, line.bundle.id)
+                  : undefined;
+
                 return (
-                  <article key={line.id} className="rounded-xl border border-border bg-card p-5">
+                  <article
+                    key={line.id}
+                    className="rounded-2xl border border-border bg-card p-5 shadow-xs"
+                  >
                     {line.bundle && firstBundleLine ? (
-                      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
-                        <div>
-                          <h3 className="font-semibold">{line.bundle.name}</h3>
-                          <p className="text-sm text-muted-foreground">
-                            Paquete con {line.bundle.quantity}{" "}
-                            {line.bundle.quantity === 1 ? "unidad" : "unidades"} del conjunto
+                      <div className="mb-4 flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
+                        <div className="space-y-1">
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-2.5 py-0.5 text-xs font-medium text-accent-foreground">
+                            <Package className="size-3.5" aria-hidden="true" />
+                            <span>Paquete promocional</span>
+                          </span>
+                          <h3 className="text-base font-semibold">{line.bundle.name}</h3>
+                          <p className="text-sm text-muted-foreground tabular-nums">
+                            {line.bundle.quantity}{" "}
+                            {line.bundle.quantity === 1 ? "paquete" : "paquetes"} en el carrito
                           </p>
                         </div>
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-wrap items-start gap-3">
                           <CartQuantityForm
                             itemId={line.id}
                             bundleId={line.bundle.id}
                             quantity={line.bundle.quantity}
+                            available={bundleSetsAvailable}
                             itemName={line.bundle.name}
                           />
                           <RemoveCartItemForm itemId={line.id} bundle itemName={line.bundle.name} />
                         </div>
                       </div>
                     ) : null}
-                    <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
-                      <div>
-                        {line.bundle ? (
-                          <p className="text-xs font-medium text-muted-foreground">
-                            Componente de {line.bundle.name}
+
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="flex min-w-0 flex-1 items-start gap-4">
+                        <Link
+                          href={`/producto/${line.productSlug}?variant=${line.variantId}`}
+                          aria-label={`Ver ${line.productName}`}
+                          className="relative flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-secondary/40"
+                        >
+                          {image ? (
+                            <Image
+                              src={image.src}
+                              alt={image.alt}
+                              fill
+                              sizes="80px"
+                              className="object-cover"
+                            />
+                          ) : (
+                            <Package className="size-7 text-muted-foreground" aria-hidden="true" />
+                          )}
+                        </Link>
+                        <div className="min-w-0 space-y-1">
+                          {line.bundle ? (
+                            <p className="text-xs font-medium text-muted-foreground">
+                              Componente de {line.bundle.name}
+                            </p>
+                          ) : null}
+                          <h3 className="font-semibold">
+                            <Link
+                              href={`/producto/${line.productSlug}?variant=${line.variantId}`}
+                              className="hover:text-primary hover:underline"
+                            >
+                              {line.productName}
+                            </Link>
+                          </h3>
+                          <p className="font-mono text-xs text-muted-foreground">{line.sku}</p>
+                          <p className="text-sm text-muted-foreground tabular-nums">
+                            {line.quantity} × {formatCopCents(line.unitPriceCents)} ·{" "}
+                            <span
+                              className={
+                                line.available > 0
+                                  ? "text-foreground"
+                                  : "font-medium text-destructive"
+                              }
+                            >
+                              {line.available} disponibles
+                            </span>
                           </p>
-                        ) : null}
-                        <h3 className="font-semibold">
-                          <Link
-                            href={`/producto/${line.productSlug}?variant=${line.variantId}`}
-                            className="hover:text-primary hover:underline"
-                          >
-                            {line.productName}
-                          </Link>
-                        </h3>
-                        <p className="mt-1 font-mono text-xs text-muted-foreground">{line.sku}</p>
-                        <p className="mt-2 text-sm text-muted-foreground tabular-nums">
-                          {line.quantity} × {formatCopCents(line.unitPriceCents)} · {line.available}{" "}
-                          disponibles
-                        </p>
-                        {BigInt(line.wholesaleDiscountCents) > 0n ? (
-                          <p className="text-sm text-success tabular-nums">
-                            Descuento mayorista: −{formatCopCents(line.wholesaleDiscountCents)}
-                          </p>
-                        ) : null}
-                        {BigInt(line.bundleDiscountCents) > 0n ? (
-                          <p className="text-sm text-success tabular-nums">
-                            Descuento de paquete: −{formatCopCents(line.bundleDiscountCents)}
-                          </p>
-                        ) : null}
-                        {BigInt(line.couponDiscountCents) > 0n ? (
-                          <p className="text-sm text-success tabular-nums">
-                            Cupón distribuido: −{formatCopCents(line.couponDiscountCents)}
-                          </p>
-                        ) : null}
+                          {BigInt(line.wholesaleDiscountCents) > 0n ? (
+                            <p className="text-xs font-medium text-success tabular-nums">
+                              Descuento mayorista: −{formatCopCents(line.wholesaleDiscountCents)}
+                            </p>
+                          ) : null}
+                          {BigInt(line.bundleDiscountCents) > 0n ? (
+                            <p className="text-xs font-medium text-success tabular-nums">
+                              Descuento de paquete: −{formatCopCents(line.bundleDiscountCents)}
+                            </p>
+                          ) : null}
+                          {BigInt(line.couponDiscountCents) > 0n ? (
+                            <p className="text-xs font-medium text-success tabular-nums">
+                              Cupón distribuido: −{formatCopCents(line.couponDiscountCents)}
+                            </p>
+                          ) : null}
+                        </div>
                       </div>
-                      <div className="sm:text-right">
+
+                      <div className="flex flex-col gap-3 sm:items-end sm:text-right">
                         <p className="text-lg font-bold tabular-nums">{linePrice(line)}</p>
                         {!line.bundle ? (
-                          <div className="mt-4 space-y-2 sm:justify-items-end">
+                          <div className="space-y-2 sm:justify-items-end">
                             <CartQuantityForm
                               itemId={line.id}
                               quantity={line.quantity}
+                              available={standaloneAvailableUnits(cart.items, line)}
                               itemName={line.productName}
                             />
                             <RemoveCartItemForm itemId={line.id} itemName={line.productName} />
@@ -182,29 +343,38 @@ export default async function CartPage({ searchParams }: PageProps<"/carrito">) 
                 );
               })}
             </section>
-            <aside className="space-y-5 rounded-xl border border-border bg-card p-5 lg:sticky lg:top-24">
-              <h2 className="text-xl font-bold">Resumen</h2>
+
+            <aside className="space-y-5 rounded-2xl border border-border bg-card p-6 shadow-xs lg:sticky lg:top-24">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-xl font-bold">Resumen</h2>
+                {totalSavings > 0n ? (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-success/40 bg-background px-2.5 py-1 text-xs font-semibold text-success tabular-nums">
+                    <Tag className="size-3.5" aria-hidden="true" />
+                    <span>Ahorras {formatCopCents(totalSavings)}</span>
+                  </span>
+                ) : null}
+              </div>
               <dl className="space-y-3 text-sm tabular-nums">
                 <div className="flex justify-between gap-4">
-                  <dt>Subtotal</dt>
-                  <dd>{formatCopCents(cart.subtotalCents)}</dd>
+                  <dt className="text-muted-foreground">Subtotal</dt>
+                  <dd className="font-medium">{formatCopCents(cart.subtotalCents)}</dd>
                 </div>
-                {BigInt(cart.wholesaleDiscountCents) > 0n ? (
+                {wholesaleDiscount > 0n ? (
                   <div className="flex justify-between gap-4 text-success">
                     <dt>Mayorista</dt>
-                    <dd>−{formatCopCents(cart.wholesaleDiscountCents)}</dd>
+                    <dd>−{formatCopCents(wholesaleDiscount)}</dd>
                   </div>
                 ) : null}
-                {BigInt(cart.bundleDiscountCents) > 0n ? (
+                {bundleDiscount > 0n ? (
                   <div className="flex justify-between gap-4 text-success">
                     <dt>Paquetes</dt>
-                    <dd>−{formatCopCents(cart.bundleDiscountCents)}</dd>
+                    <dd>−{formatCopCents(bundleDiscount)}</dd>
                   </div>
                 ) : null}
-                {BigInt(cart.couponDiscountCents) > 0n ? (
+                {couponDiscount > 0n ? (
                   <div className="flex justify-between gap-4 text-success">
                     <dt>Cupón</dt>
-                    <dd>−{formatCopCents(cart.couponDiscountCents)}</dd>
+                    <dd>−{formatCopCents(couponDiscount)}</dd>
                   </div>
                 ) : null}
                 <div className="flex justify-between gap-4 border-t border-border pt-3 text-lg font-bold">
@@ -212,31 +382,156 @@ export default async function CartPage({ searchParams }: PageProps<"/carrito">) 
                   <dd>{formatCopCents(cart.totalCents)}</dd>
                 </div>
               </dl>
+
               <CouponForm appliedCode={cart.coupon?.code ?? null} />
-              <p className="text-xs leading-5 text-muted-foreground">
-                Valores en centavos COP calculados con enteros exactos. El stock descuenta unidades
-                comprometidas, de seguridad y en cuarentena.
-              </p>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <Link
-                  href="/productos"
-                  className="inline-flex font-medium text-primary hover:underline"
+
+              {cart.canContinue ? (
+                <a
+                  href="/checkout"
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-hidden"
                 >
-                  Seguir comprando
-                </Link>
-                {cart.canContinue ? (
-                  <a
-                    href="/checkout"
-                    className="inline-flex h-11 items-center justify-center rounded-md bg-primary px-6 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-hidden"
-                  >
-                    Finalizar compra
-                  </a>
-                ) : null}
+                  <span>Finalizar compra</span>
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </a>
+              ) : null}
+
+              <div className="space-y-2.5 rounded-xl border border-border bg-secondary/40 p-3.5 text-xs leading-5 text-muted-foreground">
+                <p className="flex items-start gap-2">
+                  <Truck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span>
+                    El flete por departamento/municipio DANE o entrega Flex se calcula en el paso de
+                    envío.
+                  </span>
+                </p>
+                <p className="flex items-start gap-2">
+                  <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span>
+                    Compra protegida por Ley 1480 de 2011 (derecho de retracto en 5 días hábiles
+                    tras la entrega).
+                  </span>
+                </p>
+              </div>
+
+              <div className="border-t border-border pt-4">
+                <PaymentMethodBadges
+                  methods={publicSettings.paymentMethods}
+                  codEnabled={publicSettings.codEnabled}
+                  daneCoverageText={publicSettings.footer.daneCoverageText}
+                  variant="on-light"
+                  testId="cart-payment-methods"
+                />
               </div>
             </aside>
           </div>
         </>
       )}
+
+      {crossSellProducts.length > 0 ? (
+        <section
+          aria-labelledby="cart-cross-sell-heading"
+          data-testid="cart-cross-sell"
+          className="space-y-5 border-t border-border pt-8"
+        >
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="space-y-1">
+              <p className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-primary uppercase">
+                <Sparkles className="size-3.5" aria-hidden="true" />
+                <span>Recomendados disponibles</span>
+              </p>
+              <h2 id="cart-cross-sell-heading" className="text-xl font-bold tracking-tight">
+                {cart && cart.items.length > 0
+                  ? "Completa tu compra"
+                  : "Productos recomendados para empezar"}
+              </h2>
+            </div>
+            <Link href="/productos" className="text-sm font-medium text-primary hover:underline">
+              Ver catálogo completo
+            </Link>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {crossSellProducts.map((product) => {
+              const image = resolvePrimaryCatalogImage(product.media, product.name, mediaOrigin);
+              const savings = computeCatalogSavings(
+                product.priceCents,
+                product.compareAtPriceCents,
+              );
+              return (
+                <article
+                  key={product.id}
+                  data-testid={`cart-cross-sell-card-${product.slug}`}
+                  className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-4 shadow-xs transition-colors hover:border-primary/40"
+                >
+                  <div className="space-y-3">
+                    <Link
+                      href={`/producto/${product.slug}`}
+                      aria-label={`Ver ${product.name}`}
+                      className="block overflow-hidden rounded-xl border border-border bg-secondary/40"
+                    >
+                      <div className="relative aspect-square w-full overflow-hidden">
+                        {image ? (
+                          <Image
+                            src={image.src}
+                            alt={image.alt}
+                            fill
+                            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                            className="object-cover"
+                          />
+                        ) : (
+                          <div className="flex size-full items-center justify-center text-muted-foreground">
+                            <Package className="size-8" aria-hidden="true" />
+                          </div>
+                        )}
+                      </div>
+                    </Link>
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        {product.brand.name}
+                      </p>
+                      <h3 className="line-clamp-2 text-sm leading-snug font-semibold">
+                        <Link
+                          href={`/producto/${product.slug}`}
+                          className="hover:text-primary hover:underline"
+                        >
+                          {product.name}
+                        </Link>
+                      </h3>
+                      <div className="flex flex-wrap items-baseline gap-2 pt-1 tabular-nums">
+                        <span className="text-base font-bold">
+                          {formatCopCents(product.priceCents)}
+                        </span>
+                        {savings && product.compareAtPriceCents ? (
+                          <span className="text-xs text-muted-foreground line-through">
+                            {formatCopCents(product.compareAtPriceCents)}
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="text-xs text-success tabular-nums">
+                        {product.available} en stock
+                      </p>
+                    </div>
+                  </div>
+                  {product.variantCount === 1 ? (
+                    <CartCrossSellAddButton
+                      variantId={product.defaultVariantId}
+                      productName={product.name}
+                      disabled={product.available <= 0}
+                    />
+                  ) : (
+                    <Link
+                      href={`/producto/${product.slug}`}
+                      className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-input bg-background px-3 text-sm font-medium text-foreground outline-hidden transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                    >
+                      <span>Elegir variante</span>
+                      <ArrowRight className="size-3.5" aria-hidden="true" />
+                    </Link>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

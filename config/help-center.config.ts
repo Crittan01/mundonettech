@@ -430,3 +430,18 @@ export function searchHelpArticles(input: {
     return terms.every((term) => haystack.includes(term));
   });
 }
+
+export type HelpFaq = (typeof helpFaqs)[number];
+
+export function searchHelpFaqs(
+  query?: string,
+  items: readonly HelpFaq[] = helpFaqs,
+): readonly HelpFaq[] {
+  const normalized = normalizeHelpText(query ?? "");
+  const terms = normalized.split(" ").filter(Boolean);
+  if (terms.length === 0) return items;
+  return items.filter((faq) => {
+    const haystack = normalizeHelpText(`${faq.question} ${faq.answer}`);
+    return terms.every((term) => haystack.includes(term));
+  });
+}

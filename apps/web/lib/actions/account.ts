@@ -1,11 +1,20 @@
 "use server";
 
-import { AccountError, CatalogEngagementError } from "@mundonettech/db";
+import {
+  AccountError,
+  CartService,
+  CartStateError,
+  CartStockError,
+  CartValidationError,
+  CatalogEngagementError,
+} from "@mundonettech/db";
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { accountService } from "@/lib/account";
+import { cartForMutation, setCartQuantityHintCookie } from "@/lib/cart";
+import { getDatabase } from "@/lib/db";
 import { catalogEngagementService } from "@/lib/engagement";
 import {
   actionError,
@@ -314,6 +323,125 @@ export async function removeWishlistItemAction(
     if (error instanceof CatalogEngagementError) {
       return actionError("No pudimos actualizar tus favoritos. Inténtalo de nuevo.", values);
     }
+    return failure(error, values);
+  }
+}
+
+export async function reorderOrderAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const values = formSnapshot(formData, ["orderId"]);
+  try {
+    const { profile } = await requireCustomerPage();
+    const raw = closedFormObject(formData, ["orderId"]);
+    if (!raw) throw new z.ZodError([]);
+    const orderId = z
+      .string()
+      .uuid()
+      .parse(raw.orderId ?? "");
+    const reorder = await accountService().getOrderReorderItems(profile.id, orderId);
+    if (reorder.items.length === 0) {
+      return actionError("Este pedido no tiene productos disponibles para volver a pedir.", values);
+    }
+    const hasSellableCandidate = reorder.items.some((item) => item.active && item.available > 0);
+    if (!hasSellableCandidate) {
+      const hasOnlyArchived = reorder.items.every((item) => !item.active);
+      return actionError(
+        hasOnlyArchived
+          ? "Los productos de este pedido ya no están disponibles en el catálogo."
+          : "Los productos de este pedido no tienen inventario disponible en este momento.",
+        values,
+      );
+    }
+
+    const cartRef = await cartForMutation();
+    const carts = new CartService(getDatabase());
+    let batchResult;
+    try {
+      batchResult = await carts.addVariantsBatch(
+        cartRef,
+        reorder.items.map((item) => ({
+          variantId: item.variantId,
+          requestedQuantity: item.requestedQuantity,
+          label: item.titleSnapshot,
+        })),
+      );
+    } catch (error) {
+      if (error instanceof CartStateError && error.message.includes("B2B")) {
+        return actionError(
+          "Tienes una propuesta empresarial (B2B) activa en tu carrito. Finalízala o cancélala antes de volver a pedir este pedido.",
+          values,
+        );
+      }
+      if (
+        error instanceof CartStockError ||
+        error instanceof CartValidationError ||
+        error instanceof CartStateError
+      ) {
+        return actionError(
+          "No pudimos agregar los productos al carrito por su estado actual. Revisa tu carrito e inténtalo de nuevo.",
+          values,
+        );
+      }
+      throw error;
+    }
+
+    const {
+      snapshot,
+      addedUnits,
+      addedLines,
+      adjusted,
+      archived,
+      outOfStock,
+      maxed,
+      lineLimitExceeded,
+    } = batchResult;
+    if (addedUnits === 0) {
+      const reason =
+        maxed.length > 0 &&
+        archived.length === 0 &&
+        outOfStock.length === 0 &&
+        lineLimitExceeded.length === 0
+          ? "Ya tienes en tu carrito el máximo disponible de los productos de este pedido."
+          : lineLimitExceeded.length > 0 && archived.length === 0 && outOfStock.length === 0
+            ? "Tu carrito alcanzó el máximo de líneas permitidas. Vacía o reduce referencias antes de volver a pedir."
+            : archived.length > 0 && outOfStock.length === 0 && maxed.length === 0
+              ? "Los productos de este pedido ya no están disponibles en el catálogo."
+              : "Los productos de este pedido ya no tienen inventario disponible en este momento.";
+      return actionError(reason, values);
+    }
+
+    const latestCount = snapshot.items.reduce((sum, line) => sum + line.quantity, 0);
+    await setCartQuantityHintCookie(latestCount);
+    revalidatePath("/carrito");
+
+    const notes: string[] = [];
+    if (adjusted.length > 0) {
+      notes.push(`ajustamos por inventario: ${adjusted.join(", ")}`);
+    }
+    if (outOfStock.length > 0) {
+      notes.push(`omitimos sin stock: ${outOfStock.join(", ")}`);
+    }
+    if (archived.length > 0) {
+      notes.push(`ya no disponibles en catálogo: ${archived.join(", ")}`);
+    }
+    if (maxed.length > 0) {
+      notes.push(`ya al tope en tu carrito: ${maxed.join(", ")}`);
+    }
+    if (lineLimitExceeded.length > 0) {
+      notes.push(`omitimos por límite de líneas: ${lineLimitExceeded.join(", ")}`);
+    }
+    if (reorder.hadBundles) {
+      notes.push("los productos de paquetes anteriores se agregaron como referencias individuales");
+    }
+    const baseMessage = `Agregamos ${addedUnits} ${addedUnits === 1 ? "unidad" : "unidades"} (${addedLines} ${addedLines === 1 ? "referencia" : "referencias"}) del pedido ${reorder.orderNumber} a tu carrito.`;
+    const message = notes.length > 0 ? `${baseMessage} Nota: ${notes.join("; ")}.` : baseMessage;
+    return actionSuccess(message, {
+      addedUnits: String(addedUnits),
+      cartItemCount: String(latestCount),
+    });
+  } catch (error) {
     return failure(error, values);
   }
 }

@@ -1,5 +1,6 @@
 import type { CmsBlockView, CmsContentFor, CmsMediaView, CmsPageView } from "@mundonettech/cms";
 import { buildFaqJsonLd } from "@mundonettech/core";
+import { ChevronDown } from "lucide-react";
 import { cacheLife, cacheTag } from "next/cache";
 import Image from "next/image";
 import Link from "next/link";
@@ -35,8 +36,10 @@ function CmsLink({ href, label, className }: { href: string; label: string; clas
 
 const primaryLinkClass =
   "inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-6 font-medium text-primary-foreground outline-hidden hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
-const secondaryLinkClass =
-  "inline-flex min-h-11 items-center justify-center rounded-md border border-input px-6 font-medium outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+const ctaPrimaryLinkClass =
+  "inline-flex min-h-11 items-center justify-center rounded-md bg-brand-cyan px-6 font-semibold text-brand-cyan-foreground outline-hidden transition-colors hover:bg-brand-cyan/90 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface";
+const ctaSecondaryLinkClass =
+  "inline-flex min-h-11 items-center justify-center rounded-md border border-brand-surface-border bg-brand-surface-elevated px-6 font-medium text-brand-surface-foreground outline-hidden transition-colors hover:border-brand-cyan hover:text-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface";
 
 function CmsMediaImage({
   media,
@@ -150,7 +153,7 @@ function RichTextBlock({
           {block.content.heading}
         </Heading>
       ) : null}
-      <div className="mt-4 max-w-3xl space-y-5 leading-7">
+      <div className="cms-markdown mt-4 max-w-3xl">
         {block.content.body.split(/\n{2,}/).map((paragraph, index) => (
           <p key={`${block.id}-paragraph-${index}`} className="whitespace-pre-line">
             {paragraph}
@@ -196,21 +199,24 @@ function CtaBlock({
   return (
     <section
       aria-labelledby={`${block.id}-heading`}
-      className="rounded-3xl border border-border bg-card p-8 text-card-foreground sm:p-10"
+      className="relative overflow-hidden rounded-3xl border border-brand-surface-border bg-brand-surface p-8 text-brand-surface-foreground shadow-lg sm:p-10"
     >
-      <Heading id={`${block.id}-heading`} className="text-2xl font-bold sm:text-3xl">
-        {block.content.title}
-      </Heading>
-      {block.content.body ? (
-        <p className="mt-4 max-w-3xl leading-7 whitespace-pre-line text-muted-foreground">
-          {block.content.body}
-        </p>
-      ) : null}
-      <div className="mt-6 flex flex-wrap gap-4">
-        <CmsLink {...block.content.primaryCta} className={primaryLinkClass} />
-        {block.content.secondaryCta ? (
-          <CmsLink {...block.content.secondaryCta} className={secondaryLinkClass} />
+      <div aria-hidden="true" className="mnt-hero-glow pointer-events-none absolute inset-0" />
+      <div className="relative">
+        <Heading id={`${block.id}-heading`} className="text-2xl font-bold sm:text-3xl">
+          {block.content.title}
+        </Heading>
+        {block.content.body ? (
+          <p className="mt-4 max-w-3xl leading-7 whitespace-pre-line text-brand-surface-muted">
+            {block.content.body}
+          </p>
         ) : null}
+        <div className="mt-6 flex flex-wrap gap-4">
+          <CmsLink {...block.content.primaryCta} className={ctaPrimaryLinkClass} />
+          {block.content.secondaryCta ? (
+            <CmsLink {...block.content.secondaryCta} className={ctaSecondaryLinkClass} />
+          ) : null}
+        </div>
       </div>
     </section>
   );
@@ -285,21 +291,22 @@ function FaqBlock({
           {block.content.heading}
         </Heading>
       ) : null}
-      <div className="mt-5 divide-y divide-border rounded-xl border border-border">
+      <div className="mt-5 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
         {block.content.items.map((item, index) => (
-          <details key={`${block.id}-question-${index}`} className="group p-5">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 py-2 font-semibold outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+          <details
+            key={`${block.id}-question-${index}`}
+            className="group p-5 transition-colors open:bg-secondary/25"
+          >
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 rounded-sm py-1.5 font-semibold text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
               <span>{item.question}</span>
-              <span
+              <ChevronDown
                 aria-hidden="true"
-                className="text-muted-foreground transition-transform group-open:rotate-45 motion-reduce:transition-none"
-              >
-                +
-              </span>
+                className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none"
+              />
             </summary>
-            <p className="pt-3 leading-7 whitespace-pre-line text-muted-foreground">
-              {item.answer}
-            </p>
+            <div className="cms-markdown pt-3 text-sm">
+              <p className="whitespace-pre-line">{item.answer}</p>
+            </div>
           </details>
         ))}
       </div>
