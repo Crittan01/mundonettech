@@ -26,7 +26,7 @@
 - `[x]` ✅ **`P2` (`ADR-060`, PR `#59`):** Footer 4 columnas, Newsletter (`Contact`+`Consent`+RFC 8058+`/admin/newsletter` SQL), pagos/`codEnabled` sincronizados (Footer/PDP/Checkout/Recibo), WhatsApp contextual+flotante (catálogo/PDP), `Review.featured` en Home/`ProductCard` y banners promo CMS post-cookies.
 - `[x]` ✅ **`P3` (`ADR-061`, PR `#60`):** PLP 2 col./`Sheet` diferido/facetas, PDP lightbox teclado+zoom/`360°`/`3D`, Favoritos (`WishlistItem` sync SPA), «Avísame» Ley 1581 (borrado cuenta+CRM), reseñas histograma+JSON-LD y `/comparar` sticky.
 - `[x]` ✅ **`P4` (`ADR-062`, PR `#61`):** Carrito 2+1+venta cruzada, Checkout enfocado (stepper/DANE/COD/retracto Ley 1480/recibo), Mi Cuenta 7 pestañas+`<OrderTimeline />`+reorden atómica, `/rastrear` OTP anti-enumeración, `.cms-markdown` y B2B.
-- `[R]` **`P5` (`feat/p5-admin-design-system`):** `components/admin/ui/` + `AdminMfaReauth` en 100 % de las 41 rutas `/admin` y vistas de detalle (`/catalogo/[id]`, `/pedidos/[id]`, `/crm/[contactId]`, `/b2b/[id]`).
+- `[x]` ✅ **`P5` (`ADR-063`, PR `#62`):** `components/admin/ui/`, `AdminMfaReauth`/`AdminConfirmDialog` portaled, `CompactStockEditor` (`costWhenDepleted`/locks PG17/0-PII) y 100 % de las 41 rutas `/admin` + vistas de detalle.
 - `[ ]` **`P6` (`feat/p6-live-wiring-admin-help`):** `StoreSettings` + `storefrontConfig` Zod + `updateTag`, tokens legales/CMS, edición in-place opt-in (`aal2`), `/admin/ayuda` + `?` + Novedades PG + contador RBAC.
 - `[ ]` **`P7` (`chore/p7-production-certification`):** 8 suites completas, `Lighthouse ≥ 95` móvil/escritorio, `k6`, OWASP, `audit:dependencies` y rodaje visual `:4010` liberando `M2`–`M4`.
 - `[ ]` **Siguiente — Compuerta Calle (`M2`–`M4`, tras `P7`):** `M2` Legal + `STG` → `M3` Go-Live `mundonettech.co` → `M4` Meta/ML `MCO` → `Fase 7`.
@@ -35,6 +35,6 @@
 
 ## 3. Handoff
 
-- **Siguiente:** **Auditor `P5`** en rama `feat/p5-admin-design-system` (`[R]` pendiente de auditoría/certificación `[x]` antes de abrir PR a `develop`).
+- **Siguiente:** **Implementador `P6`** partiendo de `develop` limpio → rama `feat/p6-live-wiring-admin-help` (ver `docs/PRODUCTION_CONTRACT.md` §3.2, §3.3, §4.2 y §5).
 - **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/PRODUCTION_CONTRACT.md`, `docs/ARCHITECTURE.md` y `docs/DECISIONS.md`.
-- **Certificado `[x]` (`P4`, PR `#61`):** `723` AST, `50` mig., `133` tablas, `2.309` RLS, `1.454` pruebas, `104` E2E, OWASP, Lighthouse `95–100` (8 auditorías) y build `144/144`.
+- **Certificado `[x]` (`P5`, PR `#62`):** `740` AST, `50` mig., `133` tablas, `2.309` RLS, `1.466` pruebas, `107` E2E, OWASP, Lighthouse `96–100` (8 auditorías) y build `147/147`.
