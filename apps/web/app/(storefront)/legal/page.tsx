@@ -174,19 +174,21 @@ export default async function LegalIndexPage() {
               <span>Titular y marca comercial</span>
             </dt>
             <dd className="mt-1.5 font-semibold text-foreground">
-              {operator.legalName !== operator.tradeName
-                ? `${operator.legalName} (${operator.tradeName})`
-                : operator.tradeName}
+              <span className="block">
+                {operator.legalName !== operator.tradeName
+                  ? `${operator.legalName} (${operator.tradeName})`
+                  : operator.tradeName}
+              </span>
+              <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                {operator.entityType === "LEGAL_ENTITY"
+                  ? "Persona jurídica"
+                  : "Persona natural comerciante"}{" "}
+                ·{" "}
+                {operator.taxRegime === "RESPONSABLE_IVA"
+                  ? "Responsable de IVA"
+                  : "No responsable de IVA"}
+              </span>
             </dd>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {operator.entityType === "LEGAL_ENTITY"
-                ? "Persona jurídica"
-                : "Persona natural comerciante"}{" "}
-              ·{" "}
-              {operator.taxRegime === "RESPONSABLE_IVA"
-                ? "Responsable de IVA"
-                : "No responsable de IVA"}
-            </p>
           </div>
           <div className="rounded-xl border border-border bg-secondary/50 p-4">
             <dt className="flex items-center gap-1.5 text-muted-foreground">
@@ -194,15 +196,17 @@ export default async function LegalIndexPage() {
               <span>Domicilio y notificación</span>
             </dt>
             <dd className="mt-1.5 font-semibold text-foreground">
-              {operator.notificationAddress
-                ? `${operator.notificationAddress}, ${operator.city ?? "Bogotá D.C."}, Colombia`
-                : `${operator.city ?? "Bogotá D.C."}, Colombia`}
+              <span className="block">
+                {operator.notificationAddress
+                  ? `${operator.notificationAddress}, ${operator.city ?? "Bogotá D.C."}, Colombia`
+                  : `${operator.city ?? "Bogotá D.C."}, Colombia`}
+              </span>
+              {operator.taxId ? (
+                <span className="mt-1 block text-xs font-normal text-muted-foreground tabular-nums">
+                  NIT: {operator.taxId}
+                </span>
+              ) : null}
             </dd>
-            {operator.taxId ? (
-              <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-                NIT: {operator.taxId}
-              </p>
-            ) : null}
           </div>
           <div className="rounded-xl border border-border bg-secondary/50 p-4">
             <dt className="flex items-center gap-1.5 text-muted-foreground">
