@@ -25,7 +25,10 @@ import {
   activeLocations,
   activeVariants,
   compareStrings,
+  costWhenDepleted,
+  findReplay,
   inInventoryTransaction,
+  InventoryConflictError,
   InventoryNotFoundError,
   levelFor,
   lockStockLevels,
@@ -1738,6 +1741,7 @@ export class CatalogService {
               AND location."type" <> 'QUARANTINE'
             WHERE variant."productId" = ANY(${productIds}::uuid[])
               AND variant."deletedAt" IS NULL
+              AND variant."status" = 'ACTIVE'
               AND (level."id" IS NULL OR location."id" IS NOT NULL)
             GROUP BY variant."productId"
           `,
@@ -1757,7 +1761,7 @@ export class CatalogService {
       if (defaultVariantByProductId.has(variant.productId)) continue;
       const localLevel =
         variant.stockLevels.find((level) => level.location.type === "LOCAL_MAIN") ??
-        variant.stockLevels[0];
+        variant.stockLevels.find((level) => level.location.type === "CLICK_COLLECT");
       if (localLevel) {
         defaultVariantByProductId.set(variant.productId, {
           variantId: variant.id,
@@ -1945,12 +1949,10 @@ export class CatalogService {
         stockLevels: variant.stockLevels
           .slice()
           .sort((left, right) => {
-            if (left.location.type === "LOCAL_MAIN" && right.location.type !== "LOCAL_MAIN") {
-              return -1;
-            }
-            if (right.location.type === "LOCAL_MAIN" && left.location.type !== "LOCAL_MAIN") {
-              return 1;
-            }
+            const rank = (type: string) =>
+              type === "LOCAL_MAIN" ? 0 : type === "CLICK_COLLECT" ? 1 : 2;
+            const rankDiff = rank(left.location.type) - rank(right.location.type);
+            if (rankDiff !== 0) return rankDiff;
             return compareStrings(left.location.name, right.location.name);
           })
           .map((level) => ({
@@ -2515,15 +2517,32 @@ export class CatalogService {
     return inInventoryTransaction(this.db, async (tx) => {
       await authorizeCatalogMutation(tx, audit);
       const operationKey = `admin-stock:${audit.requestId ?? randomUUID()}`;
-      await acquireOperationLocks(tx, [`inventory:${locationId}:${variantId}`]);
+      const hash = operationHash({
+        operation: "CATALOG_STOCK_ADJUSTED",
+        productId,
+        variantId,
+        locationId,
+        onHand: input.onHand,
+        safetyStock: input.safetyStock,
+        note,
+      });
+      await acquireOperationLocks(tx, [operationKey, `inventory:${locationId}:${variantId}`]);
+
+      let replayed: Awaited<ReturnType<typeof findReplay>>;
+      try {
+        replayed = await findReplay(tx, operationKey, hash);
+      } catch (error) {
+        if (error instanceof InventoryConflictError) {
+          throw new CatalogConflictError(error.message);
+        }
+        throw error;
+      }
 
       let variantsMap: Awaited<ReturnType<typeof activeVariants>>;
       let locationsMap: Awaited<ReturnType<typeof activeLocations>>;
       try {
-        [variantsMap, locationsMap] = await Promise.all([
-          activeVariants(tx, [variantId]),
-          activeLocations(tx, [locationId]),
-        ]);
+        variantsMap = await activeVariants(tx, [variantId]);
+        locationsMap = await activeLocations(tx, [locationId]);
       } catch (error) {
         if (error instanceof InventoryNotFoundError) {
           throw new CatalogNotFoundError(error.message);
@@ -2535,6 +2554,12 @@ export class CatalogService {
       const location = locationsMap.get(locationId);
       if (!variant || variant.productId !== productId || !location) {
         throw new CatalogNotFoundError("Variant or stock location was not found.");
+      }
+      if (variant.product.status === "ARCHIVED") {
+        throw new CatalogConflictError(
+          "Archived products cannot receive direct stock adjustments.",
+          "INVENTORY_LIFECYCLE_LOCKED",
+        );
       }
       if (variant.product.trackSerial) {
         throw new CatalogConflictError(
@@ -2552,6 +2577,24 @@ export class CatalogService {
       const movement = { locationId, variantId, quantity: 1 };
       const levels = await lockStockLevels(tx, [movement], true);
       const current = levelFor(levels, movement);
+
+      if (replayed) {
+        return {
+          productId,
+          slug: variant.product.slug,
+          variantId,
+          locationId,
+          onHand: current.onHand,
+          committed: current.committed,
+          safetyStock: current.safetyStock,
+          available: availableStock({
+            onHand: current.onHand,
+            committed: current.committed,
+            safetyStock: current.safetyStock,
+          }),
+        };
+      }
+
       if (input.onHand < current.committed) {
         throw new CatalogConflictError(
           "onHand cannot be lower than committed stock.",
@@ -2563,9 +2606,32 @@ export class CatalogService {
         where: { locationId, variantId },
         select: { id: true },
       });
+      if (
+        priorLedger &&
+        input.onHand === current.onHand &&
+        input.safetyStock === current.safetyStock
+      ) {
+        return {
+          productId,
+          slug: variant.product.slug,
+          variantId,
+          locationId,
+          onHand: current.onHand,
+          committed: current.committed,
+          safetyStock: current.safetyStock,
+          available: availableStock({
+            onHand: current.onHand,
+            committed: current.committed,
+            safetyStock: current.safetyStock,
+          }),
+        };
+      }
+
       const entryType = priorLedger ? "ADJUSTMENT" : "OPENING";
-      const nextWeightedAvgCostCents =
-        current.weightedAvgCostCents > 0n ? current.weightedAvgCostCents : variant.costCents;
+      const nextWeightedAvgCostCents = costWhenDepleted(
+        input.onHand,
+        current.weightedAvgCostCents > 0n ? current.weightedAvgCostCents : variant.costCents,
+      );
       const updated = await tx.stockLevel.update({
         where: { id: current.id },
         data: {
@@ -2573,15 +2639,6 @@ export class CatalogService {
           safetyStock: input.safetyStock,
           weightedAvgCostCents: nextWeightedAvgCostCents,
         },
-      });
-      const hash = operationHash({
-        operation: "CATALOG_STOCK_ADJUSTED",
-        productId,
-        variantId,
-        locationId,
-        onHand: input.onHand,
-        safetyStock: input.safetyStock,
-        note,
       });
       await writeLedgerEntries(tx, {
         operationKey,
@@ -2596,7 +2653,7 @@ export class CatalogService {
             level: updated,
             metadata: {
               reason: "ADMIN_COMPACT_ADJUSTMENT",
-              ...(note ? { note } : {}),
+              ...(note ? { notePresent: true } : {}),
             },
           },
         ],

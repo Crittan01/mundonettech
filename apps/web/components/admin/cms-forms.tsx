@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { requestAdminMfaReauth } from "@/lib/admin-mfa-reauth-event";
 import { useHydrated } from "@/lib/use-hydrated";
 import {
   addCmsBlockAction,
@@ -1366,9 +1367,16 @@ export function CmsMediaUploadForm() {
         <div role="alert" className="space-y-2 text-sm text-destructive">
           <p>{status.message}</p>
           {status.code === "mfa_stale" ? (
-            <a href="#admin-step-up-prompt" className="font-medium text-primary underline">
-              Confirmar autenticador arriba
-            </a>
+            <div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => requestAdminMfaReauth()}
+              >
+                Reautenticar aquí (sin perder cambios)
+              </Button>
+            </div>
           ) : null}
           {status.code === "unauthorized" ? (
             <a href="/admin/login?reason=security" className="font-medium text-primary underline">

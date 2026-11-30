@@ -1,7 +1,9 @@
 "use client";
 
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
-import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+
+import { selectStyles } from "../../ui/select-styles";
 
 const DESKTOP_MEDIA_QUERY = "(min-width: 768px)";
 
@@ -102,6 +104,7 @@ export function AdminDataTable({
   readonly minWidthClass?: string | undefined;
   readonly defaultSort?: AdminTableSortState | null | undefined;
 }) {
+  const sortSelectId = useId();
   const [sort, setSort] = useState<AdminTableSortState | null>(defaultSort);
   const isDesktop = useSyncExternalStore(
     subscribeViewport,
@@ -111,6 +114,7 @@ export function AdminDataTable({
 
   const sortedRows = useMemo(() => sortAdminTableRows(rows, sort), [rows, sort]);
   const mobileColumns = useMemo(() => columns.filter((column) => !column.hideOnMobile), [columns]);
+  const sortableColumns = useMemo(() => columns.filter((column) => column.sortable), [columns]);
 
   function toggleSort(columnKey: string) {
     setSort((current) => {
@@ -125,7 +129,7 @@ export function AdminDataTable({
   }
 
   return (
-    <div className="space-y-3">
+    <div className="min-w-0 space-y-3">
       {isDesktop ? (
         <div
           role="region"
@@ -224,6 +228,60 @@ export function AdminDataTable({
         </div>
       ) : (
         <div className="space-y-3">
+          {sortableColumns.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-3 text-xs shadow-xs">
+              <label htmlFor={sortSelectId} className="font-medium text-muted-foreground">
+                Ordenar por
+              </label>
+              <select
+                id={sortSelectId}
+                aria-label={`Ordenar ${ariaLabel}`}
+                value={sort?.key ?? ""}
+                onChange={(event) => {
+                  const key = event.target.value;
+                  setSort(key ? { key, direction: sort?.direction ?? "asc" } : null);
+                }}
+                className={selectStyles({ compact: true, fullWidth: false, className: "flex-1" })}
+              >
+                <option value="">Orden predeterminado</option>
+                {sortableColumns.map((column) => (
+                  <option key={column.key} value={column.key}>
+                    {column.header}
+                  </option>
+                ))}
+              </select>
+              {sort ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSort((current) =>
+                      current
+                        ? {
+                            key: current.key,
+                            direction: current.direction === "asc" ? "desc" : "asc",
+                          }
+                        : null,
+                    )
+                  }
+                  className="inline-flex min-h-10 items-center gap-1 rounded-md border border-input bg-background px-3 text-xs font-medium text-foreground outline-hidden hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {sort.direction === "asc" ? (
+                    <>
+                      <ArrowUp className="size-3.5 text-primary" aria-hidden="true" />
+                      <span>Ascendente</span>
+                      <span className="sr-only"> (cambiar a descendente)</span>
+                    </>
+                  ) : (
+                    <>
+                      <ArrowDown className="size-3.5 text-primary" aria-hidden="true" />
+                      <span>Descendente</span>
+                      <span className="sr-only"> (cambiar a ascendente)</span>
+                    </>
+                  )}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           {sortedRows.map((row) => (
             <article
               key={row.id}
@@ -232,9 +290,11 @@ export function AdminDataTable({
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0 space-y-1">
-                  <div className="font-semibold text-foreground">{row.mobileTitle}</div>
+                  <div className="font-semibold break-words text-foreground">{row.mobileTitle}</div>
                   {row.mobileSubtitle ? (
-                    <div className="text-xs text-muted-foreground">{row.mobileSubtitle}</div>
+                    <div className="text-xs break-words text-muted-foreground">
+                      {row.mobileSubtitle}
+                    </div>
                   ) : null}
                 </div>
                 {row.mobileBadge ? <div className="shrink-0">{row.mobileBadge}</div> : null}

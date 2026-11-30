@@ -209,7 +209,7 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
                 >
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-lg font-semibold text-foreground">
+                      <h3 className="text-lg font-semibold break-words text-foreground">
                         {review.title} · {review.rating}/5
                       </h3>
                       <AdminStatusBadge status={review.status} label={statusLabel} dot />
@@ -264,12 +264,16 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
                       · {dateFormatter.format(review.createdAt)}
                     </p>
                   </div>
-                  <p className="text-sm whitespace-pre-wrap text-foreground">{review.body}</p>
+                  <p className="text-sm break-words whitespace-pre-wrap text-foreground">
+                    {review.body}
+                  </p>
                   <p className="text-sm text-muted-foreground">
                     Nombre público: {review.authorDisplayName}
                   </p>
                   {review.moderationNote ? (
-                    <p className="text-sm text-foreground">Nota previa: {review.moderationNote}</p>
+                    <p className="text-sm break-words text-foreground">
+                      Nota previa: {review.moderationNote}
+                    </p>
                   ) : null}
                   {canWrite ? (
                     <ReviewModerationForm

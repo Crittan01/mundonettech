@@ -222,7 +222,7 @@ test("admin creates, activates and executes a consented lifecycle journey end to
   const missingJourneyResponse = await page.goto(`/admin/lifecycle?journey=${missingId}`);
   expect(missingJourneyResponse?.status()).toBe(200);
   await expect(
-    page.getByText("El journey solicitado no existe o ya no está disponible."),
+    page.getByText("El recorrido solicitado no existe o ya no está disponible."),
   ).toBeVisible();
   await expectAccessible(page);
 

@@ -18,6 +18,7 @@ import {
   type B2bIssueActionState,
 } from "@/lib/actions/admin-b2b";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { useHydrated } from "@/lib/use-hydrated";
 
 export function B2bProposalBuilder({
   opportunityId,
@@ -280,11 +281,22 @@ export function B2bCloseOpportunityForm({
   readonly opportunityId: string;
   readonly expectedVersion: number;
 }) {
+  const hydrated = useHydrated();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
-  const [state, action, pending] = useActionState(closeB2bOpportunityAction, initialActionState);
+  const [state, action, pending] = useActionState(async (prev: ActionState, formData: FormData) => {
+    const result = await closeB2bOpportunityAction(prev, formData);
+    setConfirmOpen(false);
+    return result;
+  }, initialActionState);
   return (
-    <form ref={formRef} className="flex flex-wrap items-end gap-3" aria-busy={pending}>
+    <form
+      ref={formRef}
+      method="post"
+      onSubmit={(event) => event.preventDefault()}
+      className="flex flex-wrap items-end gap-3"
+      aria-busy={pending}
+    >
       <input type="hidden" name="opportunityId" value={opportunityId} />
       <input type="hidden" name="expectedVersion" value={expectedVersion} />
       <div className="space-y-2">
@@ -303,7 +315,7 @@ export function B2bCloseOpportunityForm({
       <Button
         type="button"
         variant="outline"
-        disabled={pending}
+        disabled={!hydrated || pending}
         onClick={() => setConfirmOpen(true)}
       >
         {pending ? "Cerrando…" : "Cerrar y cancelar versiones abiertas"}
@@ -318,8 +330,7 @@ export function B2bCloseOpportunityForm({
         tone="destructive"
         busy={pending}
         onConfirm={() => {
-          if (pending || !formRef.current) return;
-          setConfirmOpen(false);
+          if (!hydrated || pending || !formRef.current) return;
           const formData = new FormData(formRef.current);
           startTransition(() => action(formData));
         }}

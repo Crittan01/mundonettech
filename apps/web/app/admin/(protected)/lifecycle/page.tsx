@@ -211,7 +211,7 @@ export default async function LifecyclePage({ searchParams }: PageProps<"/admin/
             </p>
           ) : detailNotFound ? (
             <p role="alert" className="text-sm text-destructive">
-              El journey solicitado no existe o ya no está disponible.
+              El recorrido solicitado no existe o ya no está disponible.
             </p>
           ) : null}
 
@@ -341,7 +341,9 @@ export default async function LifecyclePage({ searchParams }: PageProps<"/admin/
                       className="rounded-xl border border-border bg-card p-5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h4 className="font-medium">{enrollment.customerEmail}</h4>
+                        <h4 className="min-w-0 font-medium break-all">
+                          {enrollment.customerEmail}
+                        </h4>
                         <AdminStatusBadge
                           tone={enrollmentTone(enrollment.status)}
                           label={lifecycleEnrollmentStatusLabels[enrollment.status]}

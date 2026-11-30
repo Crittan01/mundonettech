@@ -655,18 +655,29 @@ export function CatalogAttributeRemoveForm({
   attributeValueId: string;
   label: string;
 }) {
+  const hydrated = useHydrated();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
-  const [state, action, pending] = useActionState(removeCatalogAttributeAction, initialActionState);
+  const [state, action, pending] = useActionState(async (prev: ActionState, formData: FormData) => {
+    const result = await removeCatalogAttributeAction(prev, formData);
+    setConfirmOpen(false);
+    return result;
+  }, initialActionState);
   return (
-    <form ref={formRef} aria-busy={pending} className="space-y-2">
+    <form
+      ref={formRef}
+      method="post"
+      onSubmit={(event) => event.preventDefault()}
+      aria-busy={pending}
+      className="space-y-2"
+    >
       <input type="hidden" name="productId" value={productId} />
       <input type="hidden" name="attributeValueId" value={attributeValueId} />
       <Button
         type="button"
         variant="ghost"
         size="sm"
-        disabled={pending}
+        disabled={!hydrated || pending}
         aria-label={`Eliminar atributo ${label}`}
         onClick={() => setConfirmOpen(true)}
       >
@@ -682,8 +693,7 @@ export function CatalogAttributeRemoveForm({
         tone="destructive"
         busy={pending}
         onConfirm={() => {
-          if (pending || !formRef.current) return;
-          setConfirmOpen(false);
+          if (!hydrated || pending || !formRef.current) return;
           const formData = new FormData(formRef.current);
           startTransition(() => action(formData));
         }}
@@ -786,21 +796,29 @@ export function CatalogCompatibilityRemoveForm({
   compatibilityId: string;
   label: string;
 }) {
+  const hydrated = useHydrated();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
-  const [state, action, pending] = useActionState(
-    removeCatalogCompatibilityAction,
-    initialActionState,
-  );
+  const [state, action, pending] = useActionState(async (prev: ActionState, formData: FormData) => {
+    const result = await removeCatalogCompatibilityAction(prev, formData);
+    setConfirmOpen(false);
+    return result;
+  }, initialActionState);
   return (
-    <form ref={formRef} aria-busy={pending} className="space-y-2">
+    <form
+      ref={formRef}
+      method="post"
+      onSubmit={(event) => event.preventDefault()}
+      aria-busy={pending}
+      className="space-y-2"
+    >
       <input type="hidden" name="productId" value={productId} />
       <input type="hidden" name="compatibilityId" value={compatibilityId} />
       <Button
         type="button"
         variant="ghost"
         size="sm"
-        disabled={pending}
+        disabled={!hydrated || pending}
         aria-label={`Eliminar compatibilidad con ${label}`}
         onClick={() => setConfirmOpen(true)}
       >
@@ -816,8 +834,7 @@ export function CatalogCompatibilityRemoveForm({
         tone="destructive"
         busy={pending}
         onConfirm={() => {
-          if (pending || !formRef.current) return;
-          setConfirmOpen(false);
+          if (!hydrated || pending || !formRef.current) return;
           const formData = new FormData(formRef.current);
           startTransition(() => action(formData));
         }}

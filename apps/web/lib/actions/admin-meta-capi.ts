@@ -65,7 +65,7 @@ export async function reconcileMetaCapiAction(
   } catch (error) {
     if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {
       return {
-        ...actionError("Confirma tu autenticador antes de conciliar el evento."),
+        ...actionError("Confirma tu autenticador antes de conciliar el evento.", values),
         mfaStale: true,
       };
     }

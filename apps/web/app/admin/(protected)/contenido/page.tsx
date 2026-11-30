@@ -27,12 +27,14 @@ const bogotaFormatter = new Intl.DateTimeFormat("es-CO", {
   timeZone: "America/Bogota",
 });
 
+const numberFormatter = new Intl.NumberFormat("es-CO");
+
 const contentColumns: readonly AdminDataTableColumn[] = [
-  { key: "title", header: "Página", hideOnMobile: true },
-  { key: "slug", header: "Ruta pública", mono: true },
-  { key: "visibility", header: "Visibilidad", hideOnMobile: true },
-  { key: "structure", header: "Bloques / Versiones" },
-  { key: "updatedAt", header: "Actualizada" },
+  { key: "title", header: "Página", sortable: true, hideOnMobile: true },
+  { key: "slug", header: "Ruta pública", sortable: true, mono: true, hideOnMobile: true },
+  { key: "visibility", header: "Visibilidad", sortable: true, hideOnMobile: true },
+  { key: "structure", header: "Bloques / Versiones", sortable: true },
+  { key: "updatedAt", header: "Actualizada", sortable: true },
 ];
 
 function cmsVisibilityState(
@@ -87,8 +89,15 @@ export default async function AdminContentPage({ searchParams }: PageProps<"/adm
           {item.title}
         </Link>
       ),
-      mobileSubtitle: <span className="font-mono">/pagina/{item.slug}</span>,
+      mobileSubtitle: <span className="font-mono break-all">/pagina/{item.slug}</span>,
       mobileBadge: chip,
+      sortValues: {
+        title: item.title,
+        slug: item.slug,
+        visibility: item.status,
+        structure: item.blocks.length * 1000 + versionCount,
+        updatedAt: item.updatedAt.getTime(),
+      },
       cells: {
         title: (
           <Link
@@ -98,7 +107,7 @@ export default async function AdminContentPage({ searchParams }: PageProps<"/adm
             {item.title}
           </Link>
         ),
-        slug: `/pagina/${item.slug}`,
+        slug: <span className="break-all">/pagina/{item.slug}</span>,
         visibility: chip,
         structure: `${item.blocks.length} bloques · ${versionCount} versiones`,
         updatedAt: bogotaFormatter.format(item.updatedAt),
@@ -132,19 +141,19 @@ export default async function AdminContentPage({ searchParams }: PageProps<"/adm
       <section aria-label="Resumen editorial" className="grid gap-4 sm:grid-cols-3">
         <AdminKpiCard
           label="Páginas filtradas"
-          value={result.total}
+          value={numberFormatter.format(result.total)}
           tone="primary"
           hint={`Página ${result.page} de ${result.totalPages}`}
         />
         <AdminKpiCard
           label="Publicadas en vista"
-          value={publishedInPage}
+          value={numberFormatter.format(publishedInPage)}
           tone={publishedInPage > 0 ? "success" : "neutral"}
           hint="Visibles en tienda"
         />
         <AdminKpiCard
           label="Programadas en vista"
-          value={scheduledInPage}
+          value={numberFormatter.format(scheduledInPage)}
           tone={scheduledInPage > 0 ? "info" : "neutral"}
           hint="Pendientes de publicación"
         />
@@ -155,7 +164,7 @@ export default async function AdminContentPage({ searchParams }: PageProps<"/adm
         formKey={`${q}|${status ?? ""}`}
         clearHref={q || status ? "/admin/contenido" : undefined}
         clearLabel="Limpiar"
-        summary={`${result.total} ${result.total === 1 ? "página" : "páginas"}`}
+        summary={`${numberFormatter.format(result.total)} ${result.total === 1 ? "página" : "páginas"}`}
       >
         <LabelledSearch value={q} />
         <Select

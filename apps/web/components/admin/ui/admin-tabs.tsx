@@ -99,7 +99,7 @@ export function AdminTabs({
             aria-labelledby={`${baseId}-tab-${tab.id}`}
             hidden={!active}
           >
-            {active ? tab.content : null}
+            {tab.content}
           </div>
         );
       })}

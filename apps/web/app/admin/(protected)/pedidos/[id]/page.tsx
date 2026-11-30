@@ -320,9 +320,9 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
               ? labelFor(fulfillmentMethodLabels, order.fulfillmentMethod)
               : "No disponible",
           }).map(([label, value]) => (
-            <div key={label} className="space-y-1">
+            <div key={label} className="min-w-0 space-y-1">
               <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
-              <dd className="font-medium text-foreground">{value}</dd>
+              <dd className="font-medium break-words text-foreground">{value}</dd>
             </div>
           ))}
         </dl>
@@ -409,7 +409,7 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
                         Promesa {dateFormatter.format(new Date(shipment.promisedAt))}
                       </p>
                     </div>
-                    <p className="font-mono text-sm text-muted-foreground">
+                    <p className="font-mono text-sm break-all text-muted-foreground">
                       {shipment.trackingCode ?? "Sin guía"}
                     </p>
                   </div>
@@ -436,7 +436,7 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
                             label={formatPackageStatus(record.status)}
                           />
                           {record.trackingCode ? (
-                            <span className="font-mono">{record.trackingCode}</span>
+                            <span className="font-mono break-all">{record.trackingCode}</span>
                           ) : null}
                         </li>
                       ))}
@@ -528,7 +528,7 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
                           />
                         </div>
                         <p className="text-sm text-muted-foreground">
-                          <span className="font-mono">{attempt.reference}</span> ·{" "}
+                          <span className="font-mono break-all">{attempt.reference}</span> ·{" "}
                           {dateFormatter.format(new Date(attempt.createdAt))}
                         </p>
                       </div>
@@ -553,7 +553,7 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
                             <span className="font-mono tabular-nums">
                               {formatCopCents(transaction.amountCents)}
                             </span>
-                            <span className="font-mono text-xs">
+                            <span className="font-mono text-xs break-all">
                               {transaction.externalId ?? "Sin ID externo"}
                             </span>
                           </li>
@@ -620,7 +620,9 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
                       {formatCopCents(refund.taxCents)} · Flete{" "}
                       {formatCopCents(refund.shippingCents)}
                     </p>
-                    {refund.note ? <p className="text-sm text-foreground">{refund.note}</p> : null}
+                    {refund.note ? (
+                      <p className="text-sm break-words text-foreground">{refund.note}</p>
+                    ) : null}
                     {canRefund && ["REQUESTED", "APPROVED", "FAILED"].includes(refund.status) ? (
                       <RefundExecutionForm
                         refundId={refund.id}

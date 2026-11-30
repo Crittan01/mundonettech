@@ -313,7 +313,7 @@ export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[
                     label={activity.redactedAt ? "Redactada" : crmActivityKindLabels[activity.kind]}
                   />
                 </div>
-                <p className="mt-2 text-sm whitespace-pre-wrap">{activity.body}</p>
+                <p className="mt-2 text-sm break-words whitespace-pre-wrap">{activity.body}</p>
                 <p className="mt-2 text-xs text-muted-foreground">
                   {activity.createdBy.displayName} · {dateFormatter.format(activity.occurredAt)}
                   {activity.redactedAt ? " · redactada" : ""}
@@ -356,7 +356,9 @@ export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[
                     {task.assignedTo?.displayName ?? "Sin asignar"} · versión {task.version}
                   </p>
                   {task.description ? (
-                    <p className="mt-2 text-sm whitespace-pre-wrap">{task.description}</p>
+                    <p className="mt-2 text-sm break-words whitespace-pre-wrap">
+                      {task.description}
+                    </p>
                   ) : null}
                   {canWrite && active && !["COMPLETED", "CANCELLED"].includes(task.status) ? (
                     <details className="mt-3 border-t border-border pt-3">
@@ -443,7 +445,7 @@ export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span>
-                  Comprador <span className="font-mono">{contact.customer.id}</span>
+                  Comprador <span className="font-mono break-all">{contact.customer.id}</span>
                 </span>
                 <AdminStatusBadge
                   status={contact.customer.status}
@@ -480,7 +482,7 @@ export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[
                           <span className="font-mono font-medium">{order.orderNumber}</span>
                         )}{" "}
                         ·{" "}
-                        <span className="font-mono font-semibold">
+                        <span className="font-mono font-semibold tabular-nums">
                           {formatCopCents(order.totalCents)}
                         </span>{" "}
                         ·{" "}

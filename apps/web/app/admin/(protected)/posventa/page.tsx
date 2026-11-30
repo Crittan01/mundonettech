@@ -176,7 +176,7 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
           defaultValue={q}
           maxLength={120}
           placeholder="Pedido, radicado PQR, serial, producto o motivo"
-          className="min-w-60 flex-1"
+          className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-60"
         />
         <Select
           name="tipo"
@@ -274,15 +274,17 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
                           dot
                         />
                       </div>
-                      <p className="text-sm text-muted-foreground">
-                        {request.order.emailSnapshot} · {dateFormatter.format(request.createdAt)} ·
-                        Versión {request.version}
+                      <p className="text-sm break-words text-muted-foreground">
+                        <span className="break-all">{request.order.emailSnapshot}</span> ·{" "}
+                        {dateFormatter.format(request.createdAt)} · Versión {request.version}
                         {request.retractRefundDueAt
                           ? ` · Límite de reembolso ${dateFormatter.format(request.retractRefundDueAt)}`
                           : ""}
                       </p>
                     </div>
-                    <p className="text-sm whitespace-pre-wrap text-foreground">{request.reason}</p>
+                    <p className="text-sm break-words whitespace-pre-wrap text-foreground">
+                      {request.reason}
+                    </p>
                     <ul className="grid gap-2 text-sm sm:grid-cols-2">
                       {request.items.map((item) => (
                         <li key={item.id} className="rounded-lg border border-border bg-card p-3">
@@ -300,7 +302,7 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
                             </span>
                           ) : null}
                           {item.units.length ? (
-                            <span className="block font-mono text-xs text-muted-foreground">
+                            <span className="block font-mono text-xs break-all text-muted-foreground">
                               {item.units.map((unit) => unit.serializedUnit.serial).join(", ")}
                             </span>
                           ) : null}
@@ -413,19 +415,20 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
                           dot
                         />
                       </div>
-                      <p className="text-sm text-muted-foreground">
+                      <p className="text-sm break-words text-muted-foreground">
                         {claim.orderItem.titleSnapshot} · Serial{" "}
-                        <span className="font-mono">{claim.serializedUnit.serial}</span>
+                        <span className="font-mono break-all">{claim.serializedUnit.serial}</span>
                         {claim.serializedUnit.imei ? (
                           <>
                             {" "}
-                            · IMEI <span className="font-mono">{claim.serializedUnit.imei}</span>
+                            · IMEI{" "}
+                            <span className="font-mono break-all">{claim.serializedUnit.imei}</span>
                           </>
                         ) : null}{" "}
                         · vigencia {dateFormatter.format(claim.warrantyDueAt)}
                       </p>
                     </div>
-                    <p className="text-sm whitespace-pre-wrap text-foreground">
+                    <p className="text-sm break-words whitespace-pre-wrap text-foreground">
                       {claim.issueDescription}
                     </p>
                     {claim.refund ? (
@@ -514,8 +517,9 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
                         </span>
                       ) : null}
                     </div>
-                    <p className="text-sm text-muted-foreground">
-                      {ticket.subject} · {ticket.contactEmailSnapshot} · SLA{" "}
+                    <p className="text-sm break-words text-muted-foreground">
+                      {ticket.subject} ·{" "}
+                      <span className="break-all">{ticket.contactEmailSnapshot}</span> · SLA{" "}
                       {dateFormatter.format(ticket.slaDueAt)} ·{" "}
                       {ticket.assignedTo
                         ? `Asignada a ${ticket.assignedTo.displayName}`
@@ -529,7 +533,7 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
                         className="rounded-lg border border-border bg-card p-3 text-sm"
                       >
                         <strong>{message.authorType === "ADMIN" ? "Soporte" : "Cliente"}:</strong>{" "}
-                        <span className="whitespace-pre-wrap">{message.body}</span>
+                        <span className="break-words whitespace-pre-wrap">{message.body}</span>
                       </li>
                     ))}
                   </ol>

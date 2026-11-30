@@ -4,6 +4,7 @@ export type AdminStatusTone =
   "neutral" | "primary" | "info" | "success" | "warning" | "destructive";
 
 const successStatuses = new Set([
+  "ACCEPTED",
   "ACTIVE",
   "APPROVED",
   "AVAILABLE",
@@ -13,6 +14,7 @@ const successStatuses = new Set([
   "CONVERTED",
   "DELIVERED",
   "ENABLED",
+  "FULFILLED",
   "FULLY_VERIFIED",
   "HEALTHY",
   "IN_STOCK",
@@ -26,6 +28,7 @@ const successStatuses = new Set([
   "SUBSCRIBED",
   "SUCCEEDED",
   "VERIFIED",
+  "WITHIN_LIMIT",
 ]);
 
 const warningStatuses = new Set([
@@ -42,6 +45,7 @@ const warningStatuses = new Set([
   "PARTIALLY_REFUNDED",
   "PAUSED",
   "PENDING",
+  "PENDING_COLLECTION",
   "PICKING",
   "PROCESSING",
   "QUARANTINED",
@@ -54,6 +58,7 @@ const warningStatuses = new Set([
   "SCHEDULED",
   "STALE",
   "UNCERTAIN",
+  "UNFULFILLED",
   "WARNING",
 ]);
 
@@ -83,14 +88,22 @@ const destructiveStatuses = new Set([
 ]);
 
 const infoStatuses = new Set([
+  "AWAITING_RETURN",
+  "CLAIMED",
   "DISPATCHED",
   "DISPATCHING",
+  "IN_PROGRESS",
   "IN_TRANSIT",
   "ISSUED",
   "OPEN",
   "ORDERED",
   "PACKED",
+  "SEALED",
   "SHIPPED",
+  "SOLD",
+  "TRANSMITTING",
+  "UNDER_REVIEW",
+  "WAITING_CUSTOMER",
 ]);
 
 export function resolveAdminStatusTone(status: string): AdminStatusTone {

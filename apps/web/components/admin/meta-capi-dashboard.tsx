@@ -1,10 +1,11 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useRef, useState } from "react";
-
+import { formatCopCents } from "@mundonettech/core";
 import type { MetaCapiEventStatus } from "@mundonettech/db";
 import type { MetaCapiEventView } from "@mundonettech/integrations";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
+import { AdminEmptyState, AdminStatusBadge } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,11 +47,14 @@ const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   timeStyle: "short",
 });
 
-function money(valueCents: string): string {
-  const value = BigInt(valueCents);
-  const whole = (value / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  return `$${whole},${(value % 100n).toString().padStart(2, "0")} COP`;
-}
+const statusToneByMetaStatus = {
+  PENDING: "warning",
+  DISPATCHING: "info",
+  SENT: "success",
+  SKIPPED: "neutral",
+  FAILED: "destructive",
+  UNCERTAIN: "warning",
+} as const;
 
 function ReconcileForm({ event }: { readonly event: MetaCapiEventView }) {
   const [state, action, pending] = useActionState(reconcileMetaCapiAction, initialActionState);
@@ -132,13 +136,10 @@ export function MetaCapiDashboard({
 }) {
   if (events.length === 0) {
     return (
-      <div className="rounded-xl border border-border bg-card p-8 text-center">
-        <h3 className="text-lg font-semibold">Todavía no hay eventos Meta CAPI</h3>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Los eventos de compra aparecerán después de un pago confirmado con consentimiento
-          publicitario vigente y una credencial Meta activa.
-        </p>
-      </div>
+      <AdminEmptyState
+        title="Todavía no hay eventos Meta CAPI"
+        description="Los eventos de compra aparecerán después de un pago confirmado con consentimiento publicitario vigente y una credencial Meta activa."
+      />
     );
   }
   return (
@@ -146,7 +147,7 @@ export function MetaCapiDashboard({
       {events.map((event) => (
         <li key={event.id} className="rounded-xl border border-border bg-card p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <h3 className="font-semibold">
                 {event.eventName} · {event.orderNumber}
               </h3>
@@ -154,28 +155,32 @@ export function MetaCapiDashboard({
                 ID de evento: {event.eventId}
               </p>
             </div>
-            <span className="rounded-md border border-border px-2 py-1 text-xs font-medium">
-              {statusLabels[event.status]}
-            </span>
+            <AdminStatusBadge
+              label={statusLabels[event.status]}
+              tone={statusToneByMetaStatus[event.status]}
+              dot
+            />
           </div>
           <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-            <div>
+            <div className="min-w-0">
               <dt className="text-muted-foreground">Fecha del evento</dt>
               <dd className="mt-1">{dateFormatter.format(new Date(event.eventTime))}</dd>
             </div>
-            <div>
+            <div className="min-w-0">
               <dt className="text-muted-foreground">Valor</dt>
-              <dd className="mt-1">{money(event.valueCents)}</dd>
+              <dd className="mt-1 font-mono tabular-nums">
+                {formatCopCents(BigInt(event.valueCents))}
+              </dd>
             </div>
-            <div>
+            <div className="min-w-0">
               <dt className="text-muted-foreground">Intentos / revisión</dt>
-              <dd className="mt-1">
+              <dd className="mt-1 font-mono tabular-nums">
                 {event.attempts} / {event.version}
               </dd>
             </div>
-            <div>
+            <div className="min-w-0">
               <dt className="text-muted-foreground">Resultado</dt>
-              <dd className="mt-1">
+              <dd className="mt-1 break-words">
                 {event.failureCode
                   ? (failureLabels[event.failureCode] ?? event.failureCode)
                   : event.sentAt

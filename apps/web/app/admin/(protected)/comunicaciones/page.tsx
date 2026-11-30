@@ -29,6 +29,8 @@ import { requireAdminPage } from "@/lib/security/admin-auth";
 
 export const metadata = { title: "Comunicaciones transaccionales" };
 
+const numberFormatter = new Intl.NumberFormat("es-CO");
+
 const statusLabels: Record<EmailEventStatus, string> = {
   QUEUED: "En cola",
   SENDING: "Enviando",
@@ -239,33 +241,35 @@ export default async function CommunicationsPage({
         title="Comunicaciones transaccionales"
         description="Resend idempotente, eventos Svix monotónicos, supresión permanente por tema y baja de un clic. Cada correo conserva su contenido sellado para reintentos seguros."
         links={
-          <>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/newsletter">Newsletter</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/lifecycle">Recorridos de ciclo de vida</Link>
-            </Button>
-          </>
+          hasAdminPermission(session.profile.role, "crm:read") ? (
+            <>
+              <Button asChild variant="outline" size="sm">
+                <Link href="/admin/newsletter">Newsletter</Link>
+              </Button>
+              <Button asChild variant="outline" size="sm">
+                <Link href="/admin/lifecycle">Recorridos de ciclo de vida</Link>
+              </Button>
+            </>
+          ) : undefined
         }
       />
 
       <section aria-label="Resumen de comunicaciones" className="grid gap-4 sm:grid-cols-3">
         <AdminKpiCard
           label="Eventos registrados"
-          value={total}
+          value={numberFormatter.format(total)}
           tone="primary"
           hint={hasFilters ? "Según los filtros activos" : "Total histórico consultable"}
         />
         <AdminKpiCard
           label="Versiones personalizadas"
-          value={templates.length}
+          value={numberFormatter.format(templates.length)}
           tone="info"
           hint="Plantillas con versión propia"
         />
         <AdminKpiCard
           label="Eventos en página"
-          value={events.length}
+          value={numberFormatter.format(events.length)}
           tone="neutral"
           hint={`Página ${page} de ${totalPages}`}
         />
@@ -321,7 +325,7 @@ export default async function CommunicationsPage({
             clearHref={hasFilters ? "/admin/comunicaciones" : undefined}
             clearLabel="Limpiar"
           >
-            <div className="min-w-56 flex-1">
+            <div className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-56">
               <label htmlFor="comm-q" className="sr-only">
                 Buscar eventos de correo
               </label>
@@ -382,7 +386,8 @@ export default async function CommunicationsPage({
               className="flex flex-wrap items-center justify-between gap-3"
             >
               <span className="text-sm text-muted-foreground">
-                Página {page} de {totalPages} · {total} {total === 1 ? "correo" : "correos"}
+                Página {page} de {totalPages} · {numberFormatter.format(total)}{" "}
+                {total === 1 ? "correo" : "correos"}
               </span>
               <div className="flex gap-2">
                 {page > 1 ? (

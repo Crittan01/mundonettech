@@ -142,17 +142,31 @@ export default async function HealthPage() {
   }));
 
   const bucketColumns: AdminDataTableColumn[] = [
-    { key: "bucket", header: "Bucket", sortable: true },
-    { key: "accessible", header: "Acceso", sortable: true },
+    { key: "bucket", header: "Bucket", sortable: true, hideOnMobile: true },
+    { key: "accessible", header: "Acceso", sortable: true, hideOnMobile: true },
     { key: "objectCount", header: "Objetos", align: "right", mono: true, sortable: true },
-    { key: "readVerified", header: "Lectura", sortable: true },
+    { key: "readVerified", header: "Lectura", sortable: true, hideOnMobile: true },
   ];
 
   const snapshotColumns: AdminDataTableColumn[] = [
-    { key: "capturedAt", header: "Captura", sortable: true },
-    { key: "status", header: "Estado", sortable: true },
-    { key: "pendingOutbox", header: "Pendientes", align: "right", mono: true, sortable: true },
-    { key: "failedOutbox", header: "Fallidos", align: "right", mono: true, sortable: true },
+    { key: "capturedAt", header: "Captura", sortable: true, hideOnMobile: true },
+    { key: "status", header: "Estado", sortable: true, hideOnMobile: true },
+    {
+      key: "pendingOutbox",
+      header: "Pendientes",
+      align: "right",
+      mono: true,
+      sortable: true,
+      hideOnMobile: true,
+    },
+    {
+      key: "failedOutbox",
+      header: "Fallidos",
+      align: "right",
+      mono: true,
+      sortable: true,
+      hideOnMobile: true,
+    },
     { key: "backupFresh", header: "Respaldo", sortable: true },
     { key: "drillCurrent", header: "DR", sortable: true },
   ];

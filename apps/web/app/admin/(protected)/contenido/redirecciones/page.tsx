@@ -136,7 +136,7 @@ export default async function RedirectsPage({
                 <div className="flex flex-wrap items-center gap-2">
                   <AdminStatusBadge tone="info" label={`HTTP ${redirect.statusCode}`} />
                   <AdminStatusBadge
-                    status={redirect.active ? "ACTIVE" : "ARCHIVED"}
+                    status={redirect.active ? "ACTIVE" : "INACTIVE"}
                     label={redirect.active ? "Activa" : "Inactiva"}
                     dot
                   />

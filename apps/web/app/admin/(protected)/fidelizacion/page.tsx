@@ -215,7 +215,11 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
       cells: {
         detectedAt: dateFormatter.format(abandoned.detectedAt),
         customerEmail: abandoned.customerEmail,
-        cart: `${abandoned.itemCount} unidades · ${formatCopCents(abandoned.totalCents)}`,
+        cart: (
+          <span className="tabular-nums">
+            {abandoned.itemCount} unidades · {formatCopCents(abandoned.totalCents)}
+          </span>
+        ),
         status: badge,
         outcome: abandoned.lastReminderOutcome
           ? abandonedCartReminderOutcomeLabels[abandoned.lastReminderOutcome]

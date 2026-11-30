@@ -37,9 +37,9 @@ export function HealthUptimeStrip({
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-base font-semibold tracking-tight text-foreground">
+          <h2 className="text-base font-semibold tracking-tight text-foreground">
             Continuidad de capturas recientes
-          </h3>
+          </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
             Inspecciona cada corte agregado de base de datos, cola de eventos, respaldo y DR.
           </p>

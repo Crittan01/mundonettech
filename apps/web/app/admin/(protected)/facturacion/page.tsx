@@ -296,7 +296,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
           defaultValue={q}
           maxLength={100}
           placeholder="Pedido, consecutivo, CUFE o CUDE"
-          className="min-w-60 flex-1"
+          className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-60"
         />
         <Select
           name="cola"

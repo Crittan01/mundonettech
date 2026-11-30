@@ -1,21 +1,18 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { startTransition, useActionState, useId, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 
 import { RecoveryCodes } from "@/components/admin/admin-auth-forms";
-import { AdminConfirmDialog } from "@/components/admin/ui";
-import { useStepUpDeadline } from "@/components/admin/ui/admin-mfa-reauth";
+import { AdminConfirmDialog, AdminMfaReauth } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { initialActionState, type ActionState } from "@/lib/action-state";
+import { initialActionState } from "@/lib/action-state";
 import {
   regenerateAdminRecoveryCodesAction,
   signOutAllAdminSessionsAction,
-  stepUpAdminAction,
 } from "@/lib/actions/admin-auth";
+import { requestAdminMfaReauth } from "@/lib/admin-mfa-reauth-event";
 import { initialMfaState } from "@/lib/security/mfa-state";
 import { useHydrated } from "@/lib/use-hydrated";
 
@@ -33,36 +30,29 @@ export function SecurityManager({
   checkedAtMs?: number;
 }) {
   const router = useRouter();
-  const codeId = useId();
   const hydrated = useHydrated();
+  const resolvedRemainingMs = initialRemainingMs ?? (recent ? STEP_UP_WINDOW_MS : 0);
+  const [expired, setExpired] = useState(() => resolvedRemainingMs <= 0);
   const [dismissedCodes, setDismissedCodes] = useState<readonly string[] | null>(null);
   const [confirmRegenerateOpen, setConfirmRegenerateOpen] = useState(false);
   const [confirmRevokeAllOpen, setConfirmRevokeAllOpen] = useState(false);
 
-  const { expired, confirmedMessage, markConfirmed, markStale } = useStepUpDeadline({
-    initialRemainingMs: initialRemainingMs ?? (recent ? STEP_UP_WINDOW_MS : 0),
-    checkedAtMs,
-  });
-  const [stepUp, stepUpAction, stepping] = useActionState(
-    async (prev: ActionState, formData: FormData) => {
-      const result = await stepUpAdminAction(prev, formData);
-      if (result.status === "success") {
-        markConfirmed(result.message ?? "Identidad confirmada por diez minutos.");
-      }
-      return result;
-    },
-    initialActionState,
-  );
   const [regenerated, regenerateAction, regenerating] = useActionState(async () => {
     const result = await regenerateAdminRecoveryCodesAction();
-    if (result.mfaStale) markStale();
     setConfirmRegenerateOpen(false);
+    if (result.mfaStale) {
+      setExpired(true);
+      requestAdminMfaReauth();
+    }
     return result;
   }, initialMfaState);
   const [revokedAll, revokeAllAction, revokingAll] = useActionState(async () => {
     const result = await signOutAllAdminSessionsAction();
-    if (result.mfaStale) markStale();
     setConfirmRevokeAllOpen(false);
+    if (result.mfaStale) {
+      setExpired(true);
+      requestAdminMfaReauth();
+    }
     return result;
   }, initialActionState);
 
@@ -81,51 +71,12 @@ export function SecurityManager({
   }
   return (
     <div className="space-y-6">
-      {!confirmed ? (
-        <form
-          id="admin-step-up-prompt"
-          method="post"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!hydrated || stepping) return;
-            const formData = new FormData(event.currentTarget);
-            startTransition(() => stepUpAction(formData));
-          }}
-          aria-busy={stepping}
-          className="space-y-4 rounded-2xl border border-warning/45 bg-card p-5 shadow-xs"
-        >
-          <h2 className="font-semibold">Confirma tu identidad</h2>
-          <p className="text-sm text-muted-foreground">
-            Han pasado más de diez minutos desde tu último segundo factor.
-          </p>
-          <input type="hidden" name="factorId" value={factorId} />
-          <div className="space-y-2">
-            <Label htmlFor={codeId}>Código actual del autenticador</Label>
-            <Input
-              id={codeId}
-              name="code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9]{6}"
-              maxLength={6}
-              required
-              disabled={stepping}
-              className="max-w-xs font-mono tracking-widest tabular-nums"
-            />
-          </div>
-          {stepUp.status === "error" ? <FormMessage state={stepUp} /> : null}
-          <Button type="submit" disabled={!hydrated || stepping}>
-            {stepping ? "Confirmando…" : "Confirmar identidad"}
-          </Button>
-        </form>
-      ) : confirmedMessage ? (
-        <p
-          className="rounded-2xl border border-success/40 bg-card p-4 text-sm text-foreground shadow-xs"
-          role="status"
-        >
-          {confirmedMessage}
-        </p>
-      ) : null}
+      <AdminMfaReauth
+        factorId={factorId}
+        initialRemainingMs={resolvedRemainingMs}
+        checkedAtMs={checkedAtMs}
+        onExpiredChange={setExpired}
+      />
       <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-xs">
         <h2 className="text-lg font-semibold">Códigos de recuperación</h2>
         <p className="text-sm text-muted-foreground">

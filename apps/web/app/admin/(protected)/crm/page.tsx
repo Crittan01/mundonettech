@@ -540,29 +540,29 @@ export default async function CrmPage({ searchParams }: PageProps<"/admin/crm">)
                     <AdminStatusBadge status="PENDING" label="Pendiente de revisión" dot />
                   </div>
                   <div className="grid gap-3 text-sm sm:grid-cols-2">
-                    <p>
+                    <p className="min-w-0">
                       <Link
-                        className="font-medium text-primary underline underline-offset-4"
+                        className="font-medium break-words text-primary underline underline-offset-4"
                         href={`/admin/crm/${candidate.sourceContact.id}`}
                       >
                         Origen: {candidate.sourceContact.givenName}{" "}
                         {candidate.sourceContact.familyName}
                       </Link>
                       <br />
-                      <span className="font-mono text-xs text-muted-foreground">
+                      <span className="font-mono text-xs break-all text-muted-foreground">
                         {candidate.sourceContact.email} · {candidate.sourceContact.phoneE164}
                       </span>
                     </p>
-                    <p>
+                    <p className="min-w-0">
                       <Link
-                        className="font-medium text-primary underline underline-offset-4"
+                        className="font-medium break-words text-primary underline underline-offset-4"
                         href={`/admin/crm/${candidate.targetContact.id}`}
                       >
                         Destino: {candidate.targetContact.givenName}{" "}
                         {candidate.targetContact.familyName}
                       </Link>
                       <br />
-                      <span className="font-mono text-xs text-muted-foreground">
+                      <span className="font-mono text-xs break-all text-muted-foreground">
                         {candidate.targetContact.email} · {candidate.targetContact.phoneE164}
                       </span>
                     </p>
@@ -587,7 +587,7 @@ export default async function CrmPage({ searchParams }: PageProps<"/admin/crm">)
                     key={candidate.id}
                     className="space-y-3 rounded-xl border border-border bg-card p-5"
                   >
-                    <p className="text-sm">
+                    <p className="text-sm break-words">
                       <Link
                         className="font-medium text-primary underline underline-offset-4"
                         href={`/admin/crm/${candidate.targetContact.id}`}

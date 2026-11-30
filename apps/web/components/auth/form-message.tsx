@@ -1,6 +1,6 @@
 "use client";
 
-import { requestAdminMfaReauth } from "@/components/admin/ui/admin-mfa-reauth";
+import { requestAdminMfaReauth } from "@/lib/admin-mfa-reauth-event";
 import { Button } from "@/components/ui/button";
 import type { ActionState } from "@/lib/action-state";
 

@@ -8,7 +8,7 @@ import { FormMessage } from "@/components/auth/form-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { initialActionState } from "@/lib/action-state";
+import { initialActionState, type ActionState } from "@/lib/action-state";
 import { adjustCatalogVariantStockAction } from "@/lib/actions/admin-catalog";
 import { useHydrated } from "@/lib/use-hydrated";
 
@@ -39,18 +39,32 @@ export function CompactStockEditor({
   const onHandId = useId();
   const safetyId = useId();
   const noteId = useId();
+  const [syncedServer, setSyncedServer] = useState({ onHand, safetyStock });
   const [draftOnHand, setDraftOnHand] = useState(String(onHand));
   const [draftSafety, setDraftSafety] = useState(String(safetyStock));
-  const [state, action, pending] = useActionState(
-    adjustCatalogVariantStockAction,
-    initialActionState,
-  );
+  const [draftNote, setDraftNote] = useState("");
+  if (syncedServer.onHand !== onHand || syncedServer.safetyStock !== safetyStock) {
+    setSyncedServer({ onHand, safetyStock });
+    setDraftOnHand(String(onHand));
+    setDraftSafety(String(safetyStock));
+  }
+  const [state, action, pending] = useActionState(async (prev: ActionState, formData: FormData) => {
+    const result = await adjustCatalogVariantStockAction(prev, formData);
+    if (result.status === "success") {
+      setDraftNote("");
+    }
+    return result;
+  }, initialActionState);
 
-  const parsedOnHand = Number.parseInt(draftOnHand, 10);
-  const parsedSafety = Number.parseInt(draftSafety, 10);
+  const validIntPattern = /^\d+$/;
   const previewAvailable =
-    Number.isFinite(parsedOnHand) && Number.isFinite(parsedSafety)
-      ? Math.max(0, parsedOnHand - committed - parsedSafety)
+    validIntPattern.test(draftOnHand.trim()) && validIntPattern.test(draftSafety.trim())
+      ? Math.max(
+          0,
+          Number.parseInt(draftOnHand.trim(), 10) -
+            committed -
+            Number.parseInt(draftSafety.trim(), 10),
+        )
       : Math.max(0, onHand - committed - safetyStock);
 
   if (trackSerial) {
@@ -135,6 +149,7 @@ export function CompactStockEditor({
             id={onHandId}
             name="onHand"
             type="number"
+            inputMode="numeric"
             min={committed}
             max={1_000_000}
             step={1}
@@ -151,6 +166,7 @@ export function CompactStockEditor({
             id={safetyId}
             name="safetyStock"
             type="number"
+            inputMode="numeric"
             min={0}
             max={1_000_000}
             step={1}
@@ -168,7 +184,8 @@ export function CompactStockEditor({
             name="note"
             maxLength={240}
             disabled={pending}
-            defaultValue={state.values?.note ?? ""}
+            value={draftNote}
+            onChange={(event) => setDraftNote(event.target.value)}
             placeholder="Conteo físico o reposición"
           />
         </div>

@@ -4,6 +4,7 @@ import { formatCopCents, formatSignedCopCents } from "@mundonettech/core";
 import type { ChannelOrderDashboard, ChannelStockLocationChoice } from "@mundonettech/integrations";
 
 import { ChannelOrderActions } from "@/components/admin/channel-order-actions";
+import { AdminCard, AdminEmptyState, AdminStatusBadge } from "@/components/admin/ui";
 
 const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   timeZone: "America/Bogota",
@@ -114,185 +115,195 @@ export function ChannelOrderDashboardView({
     dashboard.packs.map((pack) => [pack.id, pack.externalPackId] as const),
   );
   return (
-    <section aria-labelledby="channel-orders" className="space-y-5">
-      <div>
-        <h2 id="channel-orders" className="text-xl font-semibold">
-          Paquetes, pedidos, envíos y conciliación
-        </h2>
-        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-          Las notificaciones se procesan desde la cola de salida. Solo se conservan identificadores
-          operativos, cantidades e importes: nunca comprador, correo, teléfono ni dirección.
-        </p>
-      </div>
-      {dashboard.orders.length === 0 ? (
-        <div className="rounded-xl border border-border bg-card p-8 text-center">
-          <h3 className="text-lg font-semibold">No hay pedidos de canal sincronizados</h3>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Cuando llegue una notificación firmada, el programador consultará el recurso oficial y
-            registrará aquí su paquete, pagos, envío e inventario.
-          </p>
-        </div>
-      ) : (
-        <>
-          <p role="status" className="text-sm text-muted-foreground">
-            Mostrando los registros recientes: {dashboard.orders.length} pedidos ·{" "}
-            {dashboard.packs.length} paquetes · {dashboard.shipments.length} envíos ·{" "}
-            {dashboard.ledgerEntries.length} movimientos contables
-          </p>
-          <ul className="space-y-5">
-            {dashboard.orders.map((order) => (
-              <li key={order.id} className="space-y-4 rounded-xl border border-border bg-card p-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-lg font-semibold">
-                      Pedido <span className="font-mono">{order.externalOrderId}</span>
-                    </h3>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {order.externalPackId ? `Paquete ${order.externalPackId} · ` : ""}
-                      {order.externalItemId} ·{" "}
-                      {order.sellerSku ?? order.localSku ?? "SKU sin mapear"}
-                    </p>
-                  </div>
-                  <span className="rounded-md border border-border px-2 py-1 text-xs font-medium">
-                    {orderStatusLabels[order.status]}
-                  </span>
-                </div>
-                <dl className="grid gap-3 text-xs text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
-                  <div>
-                    <dt>Cantidad / bruto</dt>
-                    <dd className="mt-1">
-                      {order.quantity} · {formatCopCents(order.grossAmountCents)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Capturado / reembolsado</dt>
-                    <dd className="mt-1">
-                      {formatCopCents(order.capturedAmountCents)} /{" "}
-                      {formatCopCents(order.refundedAmountCents)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Comisión esperada / real</dt>
-                    <dd className="mt-1">
-                      {formatCopCents(order.expectedFeeCents)} /{" "}
-                      {formatCopCents(order.marketplaceFeeCents)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Neto contable de la orden</dt>
-                    <dd className="mt-1">{formatSignedCopCents(order.netProceedsCents)}</dd>
-                  </div>
-                  <div>
-                    <dt>Inventario</dt>
-                    <dd className="mt-1">
-                      {stockStatusLabels[order.stockStatus]}
-                      {order.stockLocationCode ? ` · ${order.stockLocationCode}` : ""}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Conciliación</dt>
-                    <dd className="mt-1">
-                      {reconciliationLabels[order.reconciliationStatus]}
-                      {order.reconciliationReason
-                        ? ` · ${reconciliationReasonLabels[order.reconciliationReason] ?? order.reconciliationReason}`
-                        : ""}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Envío</dt>
-                    <dd className="mt-1">
-                      {order.shipment
-                        ? `${shipmentLogisticLabels[order.shipment.logisticType]} · ${shipmentStatusLabels[order.shipment.status]}`
-                        : "Aún no sincronizado"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Actualización del proveedor</dt>
-                    <dd className="mt-1">{dateFormatter.format(order.externalUpdatedAt)}</dd>
-                  </div>
-                </dl>
-                {order.stockError ? (
-                  <p
-                    role="alert"
-                    className="rounded-lg border border-destructive p-3 text-sm text-destructive"
-                  >
-                    {stockErrorLabels[order.stockError] ??
-                      "La orden requiere revisión de inventario antes de continuar."}
-                  </p>
-                ) : null}
-                {order.shipment?.trackingNumber ? (
-                  <p className="text-xs text-muted-foreground">
-                    Seguimiento: <span className="font-mono">{order.shipment.trackingNumber}</span>{" "}
-                    · Costo {formatCopCents(order.shipment.costCents)}
-                  </p>
-                ) : null}
-                {canWrite ? (
-                  <ChannelOrderActions
-                    key={order.id}
-                    order={order}
-                    canReconcile={canReconcile}
-                    locations={locations[order.id] ?? []}
-                    adjustmentIdempotencyKey={randomUUID()}
-                  />
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {dashboard.packs.length > 0 ? (
-        <details className="rounded-xl border border-border bg-card p-5">
-          <summary className="cursor-pointer font-semibold">Paquetes sincronizados</summary>
-          <ul className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {dashboard.packs.map((pack) => (
-              <li key={pack.id} className="rounded-lg border border-border p-3 text-xs">
-                <span className="font-mono">{pack.externalPackId}</span> ·{" "}
-                {packStatusLabels[pack.status]}
-                <span className="mt-1 block text-muted-foreground">
-                  {dateFormatter.format(pack.externalUpdatedAt)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
-      {canReadFinance ? (
-        <details className="rounded-xl border border-border bg-card p-5">
-          <summary className="cursor-pointer font-semibold">
-            Ledger financiero reciente ({dashboard.ledgerEntries.length})
-          </summary>
-          {dashboard.ledgerEntries.length === 0 ? (
-            <p className="mt-3 text-sm text-muted-foreground">
-              No hay movimientos financieros persistidos.
+    <AdminCard
+      title="Paquetes, pedidos, envíos y conciliación"
+      description="Las notificaciones se procesan desde la cola de salida. Solo se conservan identificadores operativos, cantidades e importes: nunca comprador, correo, teléfono ni dirección."
+    >
+      <div id="channel-orders" className="space-y-5">
+        {dashboard.orders.length === 0 ? (
+          <AdminEmptyState
+            title="No hay pedidos de canal sincronizados"
+            description="Cuando llegue una notificación firmada, el programador consultará el recurso oficial y registrará aquí su paquete, pagos, envío e inventario."
+          />
+        ) : (
+          <>
+            <p role="status" className="text-sm text-muted-foreground">
+              Mostrando los registros recientes: {dashboard.orders.length} pedidos ·{" "}
+              {dashboard.packs.length} paquetes · {dashboard.shipments.length} envíos ·{" "}
+              {dashboard.ledgerEntries.length} movimientos contables
             </p>
-          ) : (
-            <ul className="mt-4 space-y-2">
-              {dashboard.ledgerEntries.map((entry) => (
-                <li key={entry.id} className="rounded-lg border border-border p-3 text-xs">
-                  <span className="font-medium">{ledgerTypeLabels[entry.entryType]}</span> ·{" "}
-                  {entry.direction === "CREDIT" ? "Crédito" : "Débito"} ·{" "}
-                  {formatCopCents(entry.amountCents)}
-                  <span className="mt-1 block text-muted-foreground">
-                    {entry.orderId
-                      ? `Pedido ${orderReferences.get(entry.orderId) ?? entry.orderId}`
-                      : `Paquete ${packReferences.get(entry.packId ?? "") ?? entry.packId}`}
-                    {entry.externalPaymentId ? ` · Pago ${entry.externalPaymentId}` : ""} ·{" "}
-                    {dateFormatter.format(entry.occurredAt)}
-                  </span>
-                  {entry.evidenceReference ? (
-                    <span className="mt-1 block text-muted-foreground">
-                      Evidencia {entry.evidenceReference}
-                      {entry.reasonCode
-                        ? ` · ${reconciliationReasonLabels[entry.reasonCode] ?? entry.reasonCode}`
-                        : ""}
-                    </span>
+            <ul className="space-y-5">
+              {dashboard.orders.map((order) => (
+                <li
+                  key={order.id}
+                  className="space-y-4 rounded-xl border border-border bg-secondary/25 p-5"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="text-lg font-semibold">
+                        Pedido <span className="font-mono break-all">{order.externalOrderId}</span>
+                      </h3>
+                      <p className="mt-1 text-sm break-all text-muted-foreground">
+                        {order.externalPackId ? `Paquete ${order.externalPackId} · ` : ""}
+                        {order.externalItemId} ·{" "}
+                        {order.sellerSku ?? order.localSku ?? "SKU sin mapear"}
+                      </p>
+                    </div>
+                    <AdminStatusBadge
+                      label={orderStatusLabels[order.status]}
+                      status={order.status}
+                      dot
+                    />
+                  </div>
+                  <dl className="grid gap-3 text-xs text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="min-w-0">
+                      <dt>Cantidad / bruto</dt>
+                      <dd className="mt-1 font-mono text-foreground tabular-nums">
+                        {order.quantity} · {formatCopCents(order.grossAmountCents)}
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt>Capturado / reembolsado</dt>
+                      <dd className="mt-1 font-mono text-foreground tabular-nums">
+                        {formatCopCents(order.capturedAmountCents)} /{" "}
+                        {formatCopCents(order.refundedAmountCents)}
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt>Comisión esperada / real</dt>
+                      <dd className="mt-1 font-mono text-foreground tabular-nums">
+                        {formatCopCents(order.expectedFeeCents)} /{" "}
+                        {formatCopCents(order.marketplaceFeeCents)}
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt>Neto contable de la orden</dt>
+                      <dd className="mt-1 font-mono text-foreground tabular-nums">
+                        {formatSignedCopCents(order.netProceedsCents)}
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt>Inventario</dt>
+                      <dd className="mt-1 break-words text-foreground">
+                        {stockStatusLabels[order.stockStatus]}
+                        {order.stockLocationCode ? ` · ${order.stockLocationCode}` : ""}
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt>Conciliación</dt>
+                      <dd className="mt-1 break-words text-foreground">
+                        {reconciliationLabels[order.reconciliationStatus]}
+                        {order.reconciliationReason
+                          ? ` · ${reconciliationReasonLabels[order.reconciliationReason] ?? order.reconciliationReason}`
+                          : ""}
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt>Envío</dt>
+                      <dd className="mt-1 break-words text-foreground">
+                        {order.shipment
+                          ? `${shipmentLogisticLabels[order.shipment.logisticType]} · ${shipmentStatusLabels[order.shipment.status]}`
+                          : "Aún no sincronizado"}
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt>Actualización del proveedor</dt>
+                      <dd className="mt-1 text-foreground">
+                        {dateFormatter.format(order.externalUpdatedAt)}
+                      </dd>
+                    </div>
+                  </dl>
+                  {order.stockError ? (
+                    <p
+                      role="alert"
+                      className="rounded-lg border border-destructive p-3 text-sm text-destructive"
+                    >
+                      {stockErrorLabels[order.stockError] ??
+                        "La orden requiere revisión de inventario antes de continuar."}
+                    </p>
+                  ) : null}
+                  {order.shipment?.trackingNumber ? (
+                    <p className="text-xs text-muted-foreground">
+                      Seguimiento:{" "}
+                      <span className="font-mono break-all text-foreground">
+                        {order.shipment.trackingNumber}
+                      </span>{" "}
+                      · Costo{" "}
+                      <span className="font-mono text-foreground tabular-nums">
+                        {formatCopCents(order.shipment.costCents)}
+                      </span>
+                    </p>
+                  ) : null}
+                  {canWrite ? (
+                    <ChannelOrderActions
+                      key={order.id}
+                      order={order}
+                      canReconcile={canReconcile}
+                      locations={locations[order.id] ?? []}
+                      adjustmentIdempotencyKey={randomUUID()}
+                    />
                   ) : null}
                 </li>
               ))}
             </ul>
-          )}
-        </details>
-      ) : null}
-    </section>
+          </>
+        )}
+        {dashboard.packs.length > 0 ? (
+          <details className="rounded-xl border border-border bg-card p-5">
+            <summary className="cursor-pointer font-semibold">Paquetes sincronizados</summary>
+            <ul className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {dashboard.packs.map((pack) => (
+                <li key={pack.id} className="rounded-lg border border-border p-3 text-xs">
+                  <span className="font-mono break-all">{pack.externalPackId}</span> ·{" "}
+                  {packStatusLabels[pack.status]}
+                  <span className="mt-1 block text-muted-foreground">
+                    {dateFormatter.format(pack.externalUpdatedAt)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        {canReadFinance ? (
+          <details className="rounded-xl border border-border bg-card p-5">
+            <summary className="cursor-pointer font-semibold">
+              Ledger financiero reciente ({dashboard.ledgerEntries.length})
+            </summary>
+            {dashboard.ledgerEntries.length === 0 ? (
+              <p className="mt-3 text-sm text-muted-foreground">
+                No hay movimientos financieros persistidos.
+              </p>
+            ) : (
+              <ul className="mt-4 space-y-2">
+                {dashboard.ledgerEntries.map((entry) => (
+                  <li key={entry.id} className="rounded-lg border border-border p-3 text-xs">
+                    <span className="font-medium">{ledgerTypeLabels[entry.entryType]}</span> ·{" "}
+                    {entry.direction === "CREDIT" ? "Crédito" : "Débito"} ·{" "}
+                    <span className="font-mono tabular-nums">
+                      {formatCopCents(entry.amountCents)}
+                    </span>
+                    <span className="mt-1 block break-all text-muted-foreground">
+                      {entry.orderId
+                        ? `Pedido ${orderReferences.get(entry.orderId) ?? entry.orderId}`
+                        : `Paquete ${packReferences.get(entry.packId ?? "") ?? entry.packId}`}
+                      {entry.externalPaymentId ? ` · Pago ${entry.externalPaymentId}` : ""} ·{" "}
+                      {dateFormatter.format(entry.occurredAt)}
+                    </span>
+                    {entry.evidenceReference ? (
+                      <span className="mt-1 block break-all text-muted-foreground">
+                        Evidencia {entry.evidenceReference}
+                        {entry.reasonCode
+                          ? ` · ${reconciliationReasonLabels[entry.reasonCode] ?? entry.reasonCode}`
+                          : ""}
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </details>
+        ) : null}
+      </div>
+    </AdminCard>
   );
 }

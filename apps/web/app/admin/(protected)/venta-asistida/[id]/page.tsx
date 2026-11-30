@@ -96,7 +96,7 @@ export default async function AssistedSaleDetailPage({
         eyebrow="Venta asistida"
         title={
           <>
-            Venta <span className="font-mono text-xl">{cart.id}</span>
+            Venta <span className="font-mono text-xl break-all">{cart.id}</span>
           </>
         }
         backHref="/admin/venta-asistida"
@@ -191,13 +191,13 @@ export default async function AssistedSaleDetailPage({
                     </div>
                   ) : null}
                   <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
-                    <div>
+                    <div className="min-w-0">
                       {firstBundle && line.bundle ? (
                         <h4 className="font-medium text-foreground">{line.productName}</h4>
                       ) : (
                         <h3 className="font-medium text-foreground">{line.productName}</h3>
                       )}
-                      <p className="mt-1 font-mono text-xs text-muted-foreground">
+                      <p className="mt-1 font-mono text-xs break-all text-muted-foreground">
                         {line.sku} · {line.available} disponibles
                       </p>
                       <p className="mt-2 text-sm text-foreground">

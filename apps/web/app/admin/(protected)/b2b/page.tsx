@@ -182,9 +182,11 @@ export default async function B2bPage({ searchParams }: PageProps<"/admin/b2b">)
             <Button asChild variant="outline" size="sm">
               <Link href="/admin/crm">CRM 360°</Link>
             </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/precios">Precios y promociones</Link>
-            </Button>
+            {hasAdminPermission(session.profile.role, "pricing:read") ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href="/admin/precios">Precios y promociones</Link>
+              </Button>
+            ) : null}
           </>
         }
       />
@@ -299,7 +301,7 @@ export default async function B2bPage({ searchParams }: PageProps<"/admin/b2b">)
                     NIT: {opportunity.organization.taxId ?? "No informado"} · Versión comercial{" "}
                     {opportunity.currentVersion}
                   </p>
-                  <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">
+                  <p className="mt-2 line-clamp-2 text-sm break-words text-muted-foreground">
                     {opportunity.requirements}
                   </p>
                   <p className="mt-3 text-xs text-muted-foreground">

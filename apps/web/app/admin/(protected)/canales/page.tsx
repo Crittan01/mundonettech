@@ -325,7 +325,8 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
         description="Cada conexión queda ligada a MCO, este ambiente y su llavero. OAuth, publicaciones, precios y cambios de estado exigen MFA reciente."
       >
         <p className="text-xs text-muted-foreground">
-          URI de retorno OAuth configurada: <span className="font-mono">{redirectUri}</span>
+          URI de retorno OAuth configurada:{" "}
+          <span className="font-mono break-all">{redirectUri}</span>
         </p>
       </AdminCard>
 
@@ -385,9 +386,9 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
                     <dt className="font-medium text-foreground">Ambiente</dt>
                     <dd className="mt-1">{account.environment}</dd>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <dt className="font-medium text-foreground">Permisos</dt>
-                    <dd className="mt-1">{account.scopes.join(", ")}</dd>
+                    <dd className="mt-1 break-words">{account.scopes.join(", ")}</dd>
                   </div>
                   <div>
                     <dt className="font-medium text-foreground">Token vigente hasta</dt>
@@ -451,7 +452,7 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
             clearLabel="Limpiar"
             summary={`Mostrando ${filteredListings.length} de las últimas ${listings.length} publicaciones (ventana de hasta 100 más recientes · últimos ${jobs.length} trabajos evaluados, hasta 100).`}
           >
-            <div className="min-w-56 flex-1">
+            <div className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-56">
               <label htmlFor="channel-listings-q" className="sr-only">
                 Buscar publicaciones por SKU, producto o identificador
               </label>

@@ -1,3 +1,4 @@
+import { hasAdminPermission } from "@mundonettech/core";
 import { FunnelService } from "@mundonettech/db";
 import { ArrowRight, BellRing } from "lucide-react";
 import Link from "next/link";
@@ -96,7 +97,7 @@ export default async function FunnelDashboardPage({ searchParams }: PageProps<"/
   const empty = cards.every((card) => card.value === "0");
 
   const dailyColumns: AdminDataTableColumn[] = [
-    { key: "date", header: "Día", sortable: true },
+    { key: "date", header: "Día", sortable: true, hideOnMobile: true },
     { key: "pageViews", header: "Páginas", align: "right", mono: true, sortable: true },
     { key: "productViews", header: "Producto", align: "right", mono: true, sortable: true },
     { key: "cartAdditions", header: "Carritos", align: "right", mono: true, sortable: true },
@@ -239,13 +240,15 @@ export default async function FunnelDashboardPage({ searchParams }: PageProps<"/
         title="Conversión acumulada"
         description="Progresión del embudo comercial y tasas de paso entre etapas clave."
         actions={
-          <Link
-            href="/admin/finanzas"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
-          >
-            <span>Ver ingresos en Finanzas</span>
-            <ArrowRight className="size-3.5" aria-hidden="true" />
-          </Link>
+          hasAdminPermission(session.profile.role, "finance:read") ? (
+            <Link
+              href="/admin/finanzas"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+            >
+              <span>Ver ingresos en Finanzas</span>
+              <ArrowRight className="size-3.5" aria-hidden="true" />
+            </Link>
+          ) : undefined
         }
       >
         <dl className="grid gap-3 sm:grid-cols-3">

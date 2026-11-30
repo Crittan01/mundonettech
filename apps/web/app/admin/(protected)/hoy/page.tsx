@@ -528,11 +528,13 @@ export default async function TodayPage({ searchParams }: PageProps<"/admin/hoy"
                     </div>
                     <Link
                       href={notification.href}
-                      className="mt-2 inline-block font-semibold text-foreground underline underline-offset-4 hover:text-primary"
+                      className="mt-2 inline-block font-semibold break-words text-foreground underline underline-offset-4 hover:text-primary"
                     >
                       {notification.title}
                     </Link>
-                    <p className="mt-1.5 text-sm text-muted-foreground">{notification.message}</p>
+                    <p className="mt-1.5 text-sm break-words text-muted-foreground">
+                      {notification.message}
+                    </p>
                   </div>
                   {notification.readAt === null ? (
                     <NotificationReadForm

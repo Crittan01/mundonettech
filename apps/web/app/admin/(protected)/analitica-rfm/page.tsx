@@ -128,13 +128,13 @@ export default async function RfmAnalyticsPage({
   }));
 
   const rfmColumns: AdminDataTableColumn[] = [
-    { key: "customer", header: "Cliente", sortable: true },
-    { key: "rfmClass", header: "Clase", sortable: true },
+    { key: "customer", header: "Cliente", sortable: true, hideOnMobile: true },
+    { key: "rfmClass", header: "Clase", sortable: true, hideOnMobile: true },
     { key: "scores", header: "R / F / M", align: "right", mono: true },
     { key: "recency", header: "Recencia", align: "right", mono: true, sortable: true },
     { key: "frequency", header: "Pedidos", align: "right", mono: true, sortable: true },
     { key: "ltv", header: "LTV neto", align: "right", mono: true, sortable: true },
-    { key: "lastCapturedAt", header: "Última captura", sortable: true },
+    { key: "lastCapturedAt", header: "Última captura", sortable: true, hideOnMobile: true },
   ];
 
   const rfmRows: AdminDataTableRow[] = report.items.map((row) => {
@@ -296,20 +296,17 @@ export default async function RfmAnalyticsPage({
         {rawCursor || report.nextCursor ? (
           <nav
             aria-label="Paginación de clientes RFM"
-            className="flex flex-wrap items-center gap-4"
+            className="flex flex-wrap items-center gap-3"
           >
             {rawCursor ? (
-              <Link className="text-sm font-medium text-primary underline" href={firstPageHref}>
-                Primera página
-              </Link>
+              <Button asChild variant="outline" size="sm">
+                <Link href={firstPageHref}>Primera página</Link>
+              </Button>
             ) : null}
             {report.nextCursor ? (
-              <Link
-                className="text-sm font-medium text-primary underline"
-                href={`/admin/analitica-rfm?${nextParams.toString()}`}
-              >
-                Página siguiente
-              </Link>
+              <Button asChild variant="outline" size="sm">
+                <Link href={`/admin/analitica-rfm?${nextParams.toString()}`}>Página siguiente</Link>
+              </Button>
             ) : null}
           </nav>
         ) : null}

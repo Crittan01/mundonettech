@@ -258,7 +258,7 @@ export default async function B2bOpportunityPage({ params }: PageProps<"/admin/b
       )}
 
       <AdminCard id="necesidad" headingId="b2b-need" title="Necesidad comercial">
-        <p className="text-sm whitespace-pre-wrap text-muted-foreground">
+        <p className="text-sm break-words whitespace-pre-wrap text-muted-foreground">
           {opportunity.requirements}
         </p>
         <p className="mt-3 text-xs text-muted-foreground">
@@ -382,7 +382,7 @@ export default async function B2bOpportunityPage({ params }: PageProps<"/admin/b
                   </dl>
 
                   {proposal.commercialNotes ? (
-                    <p className="rounded-xl border border-border bg-card p-3.5 text-sm whitespace-pre-wrap text-muted-foreground">
+                    <p className="rounded-xl border border-border bg-card p-3.5 text-sm break-words whitespace-pre-wrap text-muted-foreground">
                       {proposal.commercialNotes}
                     </p>
                   ) : null}

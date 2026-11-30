@@ -338,7 +338,7 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
           defaultValue={q}
           maxLength={100}
           placeholder="Número de pedido o guía"
-          className="min-w-56 flex-1"
+          className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-56"
         />
         <Select
           name="estado"

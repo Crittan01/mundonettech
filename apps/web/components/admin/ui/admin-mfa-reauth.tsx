@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { FormMessage } from "@/components/auth/form-message";
 import { Button } from "@/components/ui/button";
@@ -20,14 +21,10 @@ import { initialActionState, type ActionState } from "@/lib/action-state";
 import { stepUpAdminAction } from "@/lib/actions/admin-auth";
 import { useHydrated } from "@/lib/use-hydrated";
 
+import { ADMIN_MFA_REAUTH_EVENT } from "../../../lib/admin-mfa-reauth-event";
+import { lockDocumentScroll } from "./scroll-lock";
+
 const STEP_UP_WINDOW_MS = 600_000;
-
-export const ADMIN_MFA_REAUTH_EVENT = "admin:mfa-reauth-required";
-
-export function requestAdminMfaReauth(): void {
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent(ADMIN_MFA_REAUTH_EVENT));
-}
 
 interface ServerSyncSnapshot {
   readonly checkedAtMs: number | undefined;
@@ -37,7 +34,7 @@ interface ServerSyncSnapshot {
 const focusableSelector =
   'a[href], button:not([disabled]):not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])';
 
-export function useStepUpDeadline({
+function useStepUpDeadline({
   initialRemainingMs,
   checkedAtMs,
 }: {
@@ -206,10 +203,12 @@ export function AdminMfaReauth({
   factorId,
   initialRemainingMs = 0,
   checkedAtMs,
+  onExpiredChange,
 }: {
   readonly factorId: string;
   readonly initialRemainingMs?: number | undefined;
   readonly checkedAtMs?: number | undefined;
+  readonly onExpiredChange?: ((expired: boolean) => void) | undefined;
 }) {
   const inlineCodeId = useId();
   const modalCodeId = useId();
@@ -217,14 +216,20 @@ export function AdminMfaReauth({
   const modalDescriptionId = useId();
   const hydrated = useHydrated();
   const [modalOpen, setModalOpen] = useState(false);
+  const [dismissedError, setDismissedError] = useState<ActionState | null>(null);
   const modalRef = useRef<HTMLDivElement>(null);
   const modalInputRef = useRef<HTMLInputElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const modalOpenRef = useRef(false);
 
   const { expired, confirmedMessage, markConfirmed, markStale } = useStepUpDeadline({
     initialRemainingMs,
     checkedAtMs,
   });
+
+  useEffect(() => {
+    onExpiredChange?.(expired);
+  }, [expired, onExpiredChange]);
 
   const [stepUp, stepUpAction, stepping] = useActionState(
     async (prev: ActionState, formData: FormData) => {
@@ -237,12 +242,39 @@ export function AdminMfaReauth({
     },
     initialActionState,
   );
+  const steppingRef = useRef(stepping);
+  const stepUpRef = useRef(stepUp);
+
+  useEffect(() => {
+    steppingRef.current = stepping;
+  }, [stepping]);
+
+  useEffect(() => {
+    stepUpRef.current = stepUp;
+  }, [stepUp]);
+
+  useEffect(() => {
+    modalOpenRef.current = modalOpen;
+  }, [modalOpen]);
+
+  const closeModal = useCallback(() => {
+    if (steppingRef.current) return;
+    if (stepUpRef.current.status === "error") {
+      setDismissedError(stepUpRef.current);
+    }
+    setModalOpen(false);
+  }, []);
 
   useEffect(() => {
     function handleReauthEvent() {
       markStale();
-      previousFocusRef.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      if (stepUpRef.current.status === "error") {
+        setDismissedError(stepUpRef.current);
+      }
+      if (!modalOpenRef.current) {
+        previousFocusRef.current =
+          document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      }
       setModalOpen(true);
     }
     window.addEventListener(ADMIN_MFA_REAUTH_EVENT, handleReauthEvent);
@@ -251,36 +283,40 @@ export function AdminMfaReauth({
 
   useEffect(() => {
     if (!modalOpen) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const releaseScrollLock = lockDocumentScroll();
     const frame = window.requestAnimationFrame(() => {
       modalInputRef.current?.focus();
     });
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !stepping) {
+      if (event.key === "Escape" && !steppingRef.current) {
         event.preventDefault();
-        setModalOpen(false);
+        closeModal();
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.cancelAnimationFrame(frame);
       window.removeEventListener("keydown", onKeyDown);
-      document.body.style.overflow = previousOverflow;
+      releaseScrollLock();
       const target = previousFocusRef.current;
       previousFocusRef.current = null;
       if (target && target.isConnected) {
         window.requestAnimationFrame(() => target.focus());
       }
     };
-  }, [modalOpen, stepping]);
+  }, [closeModal, modalOpen]);
 
   function openModal() {
+    if (stepUp.status === "error") {
+      setDismissedError(stepUp);
+    }
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setModalOpen(true);
   }
+
+  const visibleStepUpError = stepUp.status === "error" && stepUp !== dismissedError ? stepUp : null;
 
   function handleModalKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     if (event.key !== "Tab") return;
@@ -366,7 +402,7 @@ export function AdminMfaReauth({
               {stepping ? "Confirmando…" : "Confirmar identidad"}
             </Button>
           </div>
-          {stepUp.status === "error" ? <FormMessage state={stepUp} /> : null}
+          {!modalOpen && visibleStepUpError ? <FormMessage state={visibleStepUpError} /> : null}
         </form>
       ) : confirmedMessage ? (
         <div
@@ -387,86 +423,89 @@ export function AdminMfaReauth({
         </div>
       ) : null}
 
-      {modalOpen ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-brand-surface/75 p-4 backdrop-blur-xs"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !stepping) {
-              setModalOpen(false);
-            }
-          }}
-        >
-          <div
-            ref={modalRef}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={modalTitleId}
-            aria-describedby={modalDescriptionId}
-            onKeyDown={handleModalKeyDown}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"
-          >
-            <div className="flex items-start gap-3">
-              <span
-                aria-hidden="true"
-                className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-primary/35 bg-accent text-primary"
-              >
-                <KeyRound className="size-4" strokeWidth={2} />
-              </span>
-              <div className="space-y-1">
-                <h2 id={modalTitleId} className="text-lg font-semibold text-foreground">
-                  Reautenticación TOTP requerida
-                </h2>
-                <p id={modalDescriptionId} className="text-sm text-muted-foreground">
-                  Ingresa tu código TOTP actual de 6 dígitos para renovar tu ventana de 10 minutos
-                  sin perder el formulario en curso.
-                </p>
-              </div>
-            </div>
-            <form
-              method="post"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!hydrated || stepping) return;
-                const formData = new FormData(event.currentTarget);
-                startTransition(() => stepUpAction(formData));
+      {modalOpen && hydrated && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-brand-surface/75 p-4 backdrop-blur-xs"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget && !stepping) {
+                  closeModal();
+                }
               }}
-              aria-busy={stepping}
-              className="space-y-4"
             >
-              <input type="hidden" name="factorId" value={factorId} />
-              <div className="space-y-2">
-                <Label htmlFor={modalCodeId}>Código TOTP de 6 dígitos</Label>
-                <Input
-                  ref={modalInputRef}
-                  id={modalCodeId}
-                  name="code"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  pattern="[0-9]{6}"
-                  maxLength={6}
-                  required
-                  disabled={stepping}
-                  className="font-mono tracking-widest tabular-nums"
-                />
-              </div>
-              {stepUp.status === "error" ? <FormMessage state={stepUp} /> : null}
-              <div className="flex flex-wrap justify-end gap-2 pt-1">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={stepping}
-                  onClick={() => setModalOpen(false)}
+              <div
+                ref={modalRef}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={modalTitleId}
+                aria-describedby={modalDescriptionId}
+                onKeyDown={handleModalKeyDown}
+                className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"
+              >
+                <div className="flex items-start gap-3">
+                  <span
+                    aria-hidden="true"
+                    className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-primary/35 bg-accent text-primary"
+                  >
+                    <KeyRound className="size-4" strokeWidth={2} />
+                  </span>
+                  <div className="min-w-0 space-y-1">
+                    <h2 id={modalTitleId} className="text-lg font-semibold text-foreground">
+                      Reautenticación TOTP requerida
+                    </h2>
+                    <p id={modalDescriptionId} className="text-sm text-muted-foreground">
+                      Ingresa tu código TOTP actual de 6 dígitos para renovar tu ventana de 10
+                      minutos sin perder el formulario en curso.
+                    </p>
+                  </div>
+                </div>
+                <form
+                  method="post"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (!hydrated || stepping) return;
+                    const formData = new FormData(event.currentTarget);
+                    startTransition(() => stepUpAction(formData));
+                  }}
+                  aria-busy={stepping}
+                  className="space-y-4"
                 >
-                  Cancelar
-                </Button>
-                <Button type="submit" disabled={!hydrated || stepping}>
-                  {stepping ? "Confirmando…" : "Confirmar y continuar"}
-                </Button>
+                  <input type="hidden" name="factorId" value={factorId} />
+                  <div className="space-y-2">
+                    <Label htmlFor={modalCodeId}>Código TOTP de 6 dígitos</Label>
+                    <Input
+                      ref={modalInputRef}
+                      id={modalCodeId}
+                      name="code"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      pattern="[0-9]{6}"
+                      maxLength={6}
+                      required
+                      disabled={stepping}
+                      className="font-mono tracking-widest tabular-nums"
+                    />
+                  </div>
+                  {visibleStepUpError ? <FormMessage state={visibleStepUpError} /> : null}
+                  <div className="flex flex-wrap justify-end gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={stepping}
+                      onClick={closeModal}
+                    >
+                      Cancelar
+                    </Button>
+                    <Button type="submit" disabled={!hydrated || stepping}>
+                      {stepping ? "Confirmando…" : "Confirmar y continuar"}
+                    </Button>
+                  </div>
+                </form>
               </div>
-            </form>
-          </div>
-        </div>
-      ) : null}
+            </div>,
+            document.body,
+          )
+        : null}
     </>
   );
 }

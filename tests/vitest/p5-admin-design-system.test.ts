@@ -19,13 +19,15 @@ vi.mock("@/lib/use-hydrated", () => ({ useHydrated: () => true }));
 import * as core from "../../packages/core/dist/index.js";
 import * as media from "../../packages/media/dist/index.js";
 import {
-  ADMIN_MFA_REAUTH_EVENT,
   resolveAdminStatusTone,
   resolveProductStorefrontVisibility,
   sortAdminTableRows,
   type AdminDataTableRow,
 } from "../../apps/web/components/admin/ui";
-import { requestAdminMfaReauth } from "../../apps/web/components/admin/ui/admin-mfa-reauth";
+import {
+  ADMIN_MFA_REAUTH_EVENT,
+  requestAdminMfaReauth,
+} from "../../apps/web/lib/admin-mfa-reauth-event";
 import {
   actionError,
   actionSuccess,
@@ -64,11 +66,19 @@ describe("P5 admin design system primitives & structural coverage", () => {
   it("maps operational statuses to deterministic semantic tones", () => {
     expect(resolveAdminStatusTone("ACTIVE")).toBe("success");
     expect(resolveAdminStatusTone("paid")).toBe("success");
+    expect(resolveAdminStatusTone("ACCEPTED")).toBe("success");
+    expect(resolveAdminStatusTone("WITHIN_LIMIT")).toBe("success");
+    expect(resolveAdminStatusTone("FULFILLED")).toBe("success");
     expect(resolveAdminStatusTone("PENDING")).toBe("warning");
+    expect(resolveAdminStatusTone("PENDING_COLLECTION")).toBe("warning");
+    expect(resolveAdminStatusTone("UNFULFILLED")).toBe("warning");
     expect(resolveAdminStatusTone("RECONCILE_REQUIRED")).toBe("warning");
     expect(resolveAdminStatusTone("FAILED")).toBe("destructive");
     expect(resolveAdminStatusTone("CANCELLED")).toBe("destructive");
     expect(resolveAdminStatusTone("SHIPPED")).toBe("info");
+    expect(resolveAdminStatusTone("TRANSMITTING")).toBe("info");
+    expect(resolveAdminStatusTone("AWAITING_RETURN")).toBe("info");
+    expect(resolveAdminStatusTone("SOLD")).toBe("info");
     expect(resolveAdminStatusTone("UNKNOWN_STATE")).toBe("neutral");
   });
 
@@ -190,6 +200,13 @@ describe("P5 admin design system primitives & structural coverage", () => {
         forbiddenColorPattern,
       );
     }
+
+    const formMessageSource = readFileSync(
+      path.join(root, "apps/web/components/auth/form-message.tsx"),
+      "utf8",
+    );
+    expect(formMessageSource).toContain("@/lib/admin-mfa-reauth-event");
+    expect(formMessageSource).not.toContain("@/components/admin/ui/admin-mfa-reauth");
   });
 });
 

@@ -450,7 +450,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
           defaultValue={q}
           maxLength={100}
           placeholder="Número de pedido o referencia"
-          className="min-w-60 flex-1"
+          className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-60"
         />
         <Select
           name="estado"

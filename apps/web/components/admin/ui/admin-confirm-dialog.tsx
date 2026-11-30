@@ -2,8 +2,11 @@
 
 import { AlertTriangle } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
+import { lockDocumentScroll } from "./scroll-lock";
 import { Button } from "@/components/ui/button";
+import { useHydrated } from "@/lib/use-hydrated";
 
 const focusableSelector =
   'a[href], button:not([disabled]):not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])';
@@ -33,24 +36,34 @@ export function AdminConfirmDialog({
 }) {
   const titleId = useId();
   const descriptionId = useId();
+  const hydrated = useHydrated();
   const dialogRef = useRef<HTMLDivElement>(null);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const busyRef = useRef(busy);
+  const onOpenChangeRef = useRef(onOpenChange);
+
+  useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
+
+  useEffect(() => {
+    onOpenChangeRef.current = onOpenChange;
+  }, [onOpenChange]);
 
   useEffect(() => {
     if (!open) return;
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const releaseScrollLock = lockDocumentScroll();
     const frame = window.requestAnimationFrame(() => {
       cancelButtonRef.current?.focus();
     });
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !busy) {
+      if (event.key === "Escape" && !busyRef.current) {
         event.preventDefault();
-        onOpenChange(false);
+        onOpenChangeRef.current(false);
       }
     }
 
@@ -58,16 +71,16 @@ export function AdminConfirmDialog({
     return () => {
       window.cancelAnimationFrame(frame);
       window.removeEventListener("keydown", onKeyDown);
-      document.body.style.overflow = previousOverflow;
+      releaseScrollLock();
       const target = previousFocusRef.current;
       previousFocusRef.current = null;
       if (target && target.isConnected) {
         window.requestAnimationFrame(() => target.focus());
       }
     };
-  }, [busy, onOpenChange, open]);
+  }, [open]);
 
-  if (!open) return null;
+  if (!open || !hydrated || typeof document === "undefined") return null;
 
   function handleDialogKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     if (event.key !== "Tab") return;
@@ -93,7 +106,7 @@ export function AdminConfirmDialog({
     }
   }
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-brand-surface/75 p-4 backdrop-blur-xs"
       onMouseDown={(event) => {
@@ -122,7 +135,7 @@ export function AdminConfirmDialog({
           >
             <AlertTriangle className="size-4" strokeWidth={2} />
           </span>
-          <div className="space-y-1.5">
+          <div className="min-w-0 space-y-1.5">
             <h2 id={titleId} className="text-lg font-semibold text-foreground">
               {title}
             </h2>
@@ -152,6 +165,7 @@ export function AdminConfirmDialog({
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

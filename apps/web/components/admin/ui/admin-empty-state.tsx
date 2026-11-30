@@ -31,7 +31,7 @@ export function AdminEmptyState({
         {title ? <p className="font-semibold text-foreground">{title}</p> : null}
       </div>
       {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
-      {children ? <p className="text-sm text-muted-foreground">{children}</p> : null}
+      {children ? <div className="text-sm text-muted-foreground">{children}</div> : null}
       {action ? <div className="pt-1">{action}</div> : null}
     </div>
   );

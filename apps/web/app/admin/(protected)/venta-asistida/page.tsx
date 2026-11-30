@@ -38,9 +38,9 @@ const dateFormatter = new Intl.DateTimeFormat("es-CO", {
 const numberFormatter = new Intl.NumberFormat("es-CO");
 
 const columns: readonly AdminDataTableColumn[] = [
-  { key: "sale", header: "Venta", sortable: true },
-  { key: "participants", header: "Cliente y asesor", sortable: true },
-  { key: "status", header: "Estado", sortable: true },
+  { key: "sale", header: "Venta", sortable: true, hideOnMobile: true },
+  { key: "participants", header: "Cliente y asesor", sortable: true, hideOnMobile: true },
+  { key: "status", header: "Estado", sortable: true, hideOnMobile: true },
   { key: "validity", header: "Enlace y vigencia", sortable: true },
   { key: "items", header: "Líneas", align: "right", sortable: true, mono: true },
   { key: "total", header: "Total", align: "right", sortable: true, mono: true },
@@ -128,7 +128,7 @@ export default async function AssistedSalesPage({
           <Link
             href={`/admin/venta-asistida/${cart.id}`}
             prefetch={false}
-            className="font-mono text-xs text-foreground underline-offset-4 hover:text-primary hover:underline"
+            className="font-mono text-xs break-all text-foreground underline-offset-4 hover:text-primary hover:underline"
           >
             Venta {cart.id}
           </Link>
@@ -140,7 +140,7 @@ export default async function AssistedSalesPage({
             <Link
               href={`/admin/venta-asistida/${cart.id}`}
               prefetch={false}
-              className="font-mono text-xs font-semibold text-foreground underline-offset-4 hover:text-primary hover:underline"
+              className="font-mono text-xs font-semibold break-all text-foreground underline-offset-4 hover:text-primary hover:underline"
             >
               {cart.id}
             </Link>
@@ -183,7 +183,7 @@ export default async function AssistedSalesPage({
           tone="primary"
         />
         <AdminKpiCard
-          label="Activas / convertidas en página"
+          label="Activas / aceptadas en página"
           value={`${activeCountOnPage} / ${claimedCountOnPage}`}
           hint="Activas vigentes vs. aceptadas"
           tone="success"

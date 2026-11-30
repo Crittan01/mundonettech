@@ -241,7 +241,9 @@ function mutationMessage(error: unknown, values: Record<string, string>): Action
     }
     if (error.code === "INVENTORY_LIFECYCLE_LOCKED") {
       return actionError(
-        "No puedes archivar un registro con stock activo, unidades serializadas u órdenes de compra abiertas.",
+        error.message.includes("Archived products")
+          ? "No puedes ajustar existencias directas en un producto archivado."
+          : "No puedes archivar un registro con stock activo, unidades serializadas u órdenes de compra abiertas.",
         values,
       );
     }
@@ -690,8 +692,8 @@ const stockAdjustmentSchema = z
     productId: z.string().uuid(),
     variantId: z.string().uuid(),
     locationId: z.string().uuid(),
-    onHand: z.string().regex(/^[0-9]{1,7}$/),
-    safetyStock: z.string().regex(/^[0-9]{1,7}$/),
+    onHand: z.string().regex(/^(?:0|[1-9][0-9]{0,6})$/),
+    safetyStock: z.string().regex(/^(?:0|[1-9][0-9]{0,6})$/),
     note: z.string().max(240).optional(),
   })
   .strict();

@@ -97,7 +97,7 @@ export default async function AdminNewsletterPage({
     );
     const crmLink = (
       <Link
-        href={`/admin/crm?contacto=${subscriber.contactId}`}
+        href={`/admin/crm/${subscriber.contactId}`}
         className="text-xs font-medium text-primary underline underline-offset-4"
       >
         Ver ficha en CRM 360
@@ -188,9 +188,11 @@ export default async function AdminNewsletterPage({
             <Button asChild variant="outline" size="sm">
               <Link href="/admin/segmentos">Segmentos</Link>
             </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/comunicaciones">Comunicaciones</Link>
-            </Button>
+            {hasAdminPermission(session.profile.role, "communications:read") ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href="/admin/comunicaciones">Comunicaciones</Link>
+              </Button>
+            ) : null}
           </>
         }
       />

@@ -5,7 +5,7 @@ import { startTransition, useActionState, useRef, useState } from "react";
 import { AdminConfirmDialog } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
 import { Button } from "@/components/ui/button";
-import { initialActionState } from "@/lib/action-state";
+import { initialActionState, type ActionState } from "@/lib/action-state";
 import { unsubscribeNewsletterSubscriberAction } from "@/lib/actions/admin-newsletter";
 import { useHydrated } from "@/lib/use-hydrated";
 
@@ -19,13 +19,20 @@ export function NewsletterUnsubscribeForm({
   const hydrated = useHydrated();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
-  const [state, action, pending] = useActionState(
-    unsubscribeNewsletterSubscriberAction,
-    initialActionState,
-  );
+  const [state, action, pending] = useActionState(async (prev: ActionState, formData: FormData) => {
+    const result = await unsubscribeNewsletterSubscriberAction(prev, formData);
+    setConfirmOpen(false);
+    return result;
+  }, initialActionState);
 
   return (
-    <form ref={formRef} action={action} aria-busy={pending} className="space-y-2">
+    <form
+      ref={formRef}
+      method="post"
+      onSubmit={(event) => event.preventDefault()}
+      aria-busy={pending}
+      className="space-y-2"
+    >
       <input type="hidden" name="contactId" value={contactId} />
       <Button
         type="button"
@@ -48,7 +55,6 @@ export function NewsletterUnsubscribeForm({
         busy={pending}
         onConfirm={() => {
           if (!hydrated || pending || !formRef.current) return;
-          setConfirmOpen(false);
           const formData = new FormData(formRef.current);
           startTransition(() => action(formData));
         }}

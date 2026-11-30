@@ -201,7 +201,10 @@ async function execute(
     revalidate(result.opportunityId);
     return actionSuccess(result.message);
   } catch (error) {
-    return failure(error, error instanceof AdminAuthorizationError ? undefined : values);
+    return failure(
+      error,
+      error instanceof AdminAuthorizationError && error.code !== "MFA_STALE" ? undefined : values,
+    );
   }
 }
 
@@ -365,7 +368,10 @@ export async function issueB2bProposalAction(
       proposalUrl: `${getPublicSiteUrl()}/propuesta/${issued.token}`,
     };
   } catch (error) {
-    return failure(error, error instanceof AdminAuthorizationError ? undefined : values);
+    return failure(
+      error,
+      error instanceof AdminAuthorizationError && error.code !== "MFA_STALE" ? undefined : values,
+    );
   }
 }
 
@@ -425,7 +431,9 @@ export async function runB2bCopilotAction(_previous: ActionState, formData: Form
   } catch (error) {
     return failure(
       error,
-      error instanceof AdminAuthorizationError ? undefined : { ...values, requestId: randomUUID() },
+      error instanceof AdminAuthorizationError && error.code !== "MFA_STALE"
+        ? undefined
+        : { ...values, requestId: randomUUID() },
     );
   }
 }

@@ -121,14 +121,10 @@ export default async function IntegrationsPage({
             <AdminPageHeader
               eyebrow="Bóveda cifrada"
               title="Integraciones y bóveda"
+              description="Confirma tu autenticador para leer los descriptores y eventos de integraciones."
               badge={<AdminStatusBadge label="MFA requerido" tone="warning" dot />}
             />
-            <AdminCard title="Verificación reciente requerida">
-              <p className="mb-4 text-sm text-muted-foreground" role="alert">
-                Confirma tu autenticador para leer los descriptores y eventos de integraciones.
-              </p>
-              <CmsStepUp session={session} />
-            </AdminCard>
+            <CmsStepUp session={session} />
           </div>
         );
       }
@@ -170,8 +166,9 @@ export default async function IntegrationsPage({
           >
             <p role="alert" className="text-sm text-muted-foreground">
               Configura las variables{" "}
-              <code className="font-mono">INTEGRATION_CREDENTIAL_KEYS_{environment}</code> y{" "}
-              <code className="font-mono">
+              <code className="font-mono break-all">INTEGRATION_CREDENTIAL_KEYS_{environment}</code>{" "}
+              y{" "}
+              <code className="font-mono break-all">
                 INTEGRATION_CREDENTIAL_ACTIVE_KEY_VERSION_{environment}
               </code>{" "}
               (en local basta ejecutar <code className="font-mono">make db-start</code>) para

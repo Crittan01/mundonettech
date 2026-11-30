@@ -88,7 +88,7 @@ export function StorefrontVisibilityChip({
         <StateIcon state={state} />
         <span>{label ?? meta.label}</span>
       </span>
-      {publicHref && state === "LIVE" ? (
+      {publicHref && (state === "LIVE" || state === "OUT_OF_STOCK") ? (
         <Link
           href={publicHref}
           target="_blank"

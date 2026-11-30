@@ -47,9 +47,9 @@ function pageHref(q: string, status: string, page: number): string {
 }
 
 const columns: readonly AdminDataTableColumn[] = [
-  { key: "product", header: "Producto", sortable: true },
+  { key: "product", header: "Producto", sortable: true, hideOnMobile: true },
   { key: "taxonomy", header: "Marca, categoría e impuesto", sortable: true },
-  { key: "visibility", header: "Tienda", sortable: true },
+  { key: "visibility", header: "Tienda", sortable: true, hideOnMobile: true },
   { key: "inventory", header: "Variantes y stock", align: "right", sortable: true, mono: true },
   { key: "updatedAt", header: "Actualizado", align: "right", sortable: true },
 ];
@@ -116,11 +116,11 @@ export default async function AdminCatalogPage({ searchParams }: PageProps<"/adm
           {product.name}
         </Link>
       ),
-      mobileSubtitle: <span className="font-mono">{product.slug}</span>,
+      mobileSubtitle: <span className="font-mono break-all">{product.slug}</span>,
       mobileBadge: visibilityChip,
       cells: {
         product: (
-          <div className="space-y-1">
+          <div className="min-w-0 space-y-1">
             <Link
               href={`/admin/catalogo/${product.id}`}
               prefetch={false}
@@ -128,7 +128,7 @@ export default async function AdminCatalogPage({ searchParams }: PageProps<"/adm
             >
               {product.name}
             </Link>
-            <p className="font-mono text-xs text-muted-foreground">{product.slug}</p>
+            <p className="font-mono text-xs break-all text-muted-foreground">{product.slug}</p>
           </div>
         ),
         taxonomy: (

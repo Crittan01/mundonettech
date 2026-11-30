@@ -47,25 +47,25 @@ function viewHref(view: View, page: number, q = "", estado = ""): string {
 }
 
 const wholesaleColumns: readonly AdminDataTableColumn[] = [
-  { key: "target", header: "Objetivo", sortable: true },
+  { key: "target", header: "Objetivo", sortable: true, hideOnMobile: true },
   { key: "scope", header: "Alcance y mínimo", sortable: true },
-  { key: "status", header: "Estado", sortable: true },
+  { key: "status", header: "Estado", sortable: true, hideOnMobile: true },
   { key: "price", header: "Precio unitario", align: "right", sortable: true, mono: true },
   { key: "action", header: "Acción", align: "right", hideOnMobile: true },
 ];
 
 const couponColumns: readonly AdminDataTableColumn[] = [
-  { key: "coupon", header: "Cupón", sortable: true },
+  { key: "coupon", header: "Cupón", sortable: true, hideOnMobile: true },
   { key: "discount", header: "Beneficio", align: "right", sortable: true, mono: true },
   { key: "rules", header: "Vigencia y límites" },
-  { key: "status", header: "Estado", sortable: true },
+  { key: "status", header: "Estado", sortable: true, hideOnMobile: true },
   { key: "action", header: "Acción", align: "right", hideOnMobile: true },
 ];
 
 const bundleColumns: readonly AdminDataTableColumn[] = [
-  { key: "bundle", header: "Paquete", sortable: true },
+  { key: "bundle", header: "Paquete", sortable: true, hideOnMobile: true },
   { key: "items", header: "Componentes" },
-  { key: "status", header: "Estado", sortable: true },
+  { key: "status", header: "Estado", sortable: true, hideOnMobile: true },
   { key: "price", header: "Precio efectivo", align: "right", sortable: true, mono: true },
   { key: "action", header: "Acción", align: "right", hideOnMobile: true },
 ];

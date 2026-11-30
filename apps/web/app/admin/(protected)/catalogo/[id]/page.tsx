@@ -124,7 +124,7 @@ export default async function AdminCatalogProductPage({
         description={`${product.brand.name} · ${product.category.name} · ${taxGroupLabel}`}
         meta={
           <>
-            Slug: <span className="font-mono">{product.slug}</span>
+            Slug: <span className="font-mono break-all">{product.slug}</span>
           </>
         }
       />
@@ -262,8 +262,8 @@ export default async function AdminCatalogProductPage({
                         }}
                       />
                     ) : (
-                      <p className="text-sm text-foreground">
-                        Slug: <span className="font-mono">{product.slug}</span> · Estado:{" "}
+                      <p className="text-sm break-words text-foreground">
+                        Slug: <span className="font-mono break-all">{product.slug}</span> · Estado:{" "}
                         {labelFor(productStatusLabels, product.status)}
                       </p>
                     )}
@@ -277,7 +277,13 @@ export default async function AdminCatalogProductPage({
                   >
                     <div className="space-y-6">
                       {product.variants.map((variant) => {
-                        const primaryLevel = variant.stockLevels[0];
+                        const primaryLevel =
+                          variant.stockLevels.find(
+                            (level) => level.locationType === "LOCAL_MAIN",
+                          ) ??
+                          variant.stockLevels.find(
+                            (level) => level.locationType === "CLICK_COLLECT",
+                          );
                         const locationId =
                           primaryLevel?.locationId ?? product.defaultStockLocation?.id ?? null;
                         const locationName =
@@ -483,8 +489,8 @@ export default async function AdminCatalogProductPage({
                   ariaLabel="Resumen de precios e inventario por variante"
                   caption="Variantes del producto con precio, estado y stock disponible"
                   columns={[
-                    { key: "sku", header: "SKU", sortable: true, mono: true },
-                    { key: "status", header: "Estado", sortable: true },
+                    { key: "sku", header: "SKU", sortable: true, mono: true, hideOnMobile: true },
+                    { key: "status", header: "Estado", sortable: true, hideOnMobile: true },
                     { key: "price", header: "Precio", align: "right", sortable: true, mono: true },
                     {
                       key: "available",
