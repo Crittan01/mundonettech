@@ -580,7 +580,7 @@ export function DeliveryZoneForm({ zone }: { zone?: DeliveryZoneView }) {
             name="code"
             value={code}
             onChange={(event) => setCode(event.target.value)}
-            pattern="[A-Za-z0-9_-]{2,40}"
+            pattern="[A-Za-z0-9_\-]{2,40}"
             maxLength={40}
             required
             disabled={pending}

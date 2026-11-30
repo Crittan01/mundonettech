@@ -708,7 +708,7 @@ export function CheckoutForm({
                 onChange={(event) => setBuyerDocumentType(event.target.value)}
                 required={
                   preview.taxRegime === "RESPONSABLE_IVA" ||
-                  (!preview.clickAndCollectEnabled && method !== "CLICK_COLLECT") ||
+                  (!canPickup && method !== "CLICK_COLLECT") ||
                   (step !== 1 && method !== "CLICK_COLLECT")
                 }
                 aria-invalid={state.fieldErrors?.buyerDocumentType ? true : undefined}
@@ -716,7 +716,7 @@ export function CheckoutForm({
                   state.fieldErrors?.buyerDocumentType && "checkout-document-type-error",
                 )}
               >
-                {preview.taxRegime !== "RESPONSABLE_IVA" && preview.clickAndCollectEnabled ? (
+                {preview.taxRegime !== "RESPONSABLE_IVA" && canPickup ? (
                   <option value="">Sin especificar (solo recogida en sede)</option>
                 ) : null}
                 <option value="13">Cédula de ciudadanía</option>
@@ -743,12 +743,12 @@ export function CheckoutForm({
                 autoComplete="off"
                 value={buyerDocumentNumber}
                 onChange={(event) => setBuyerDocumentNumber(event.target.value)}
-                pattern="[A-Za-z0-9.-]{3,30}"
+                pattern="[A-Za-z0-9.\-]{3,30}"
                 minLength={3}
                 maxLength={30}
                 required={
                   preview.taxRegime === "RESPONSABLE_IVA" ||
-                  (!preview.clickAndCollectEnabled && method !== "CLICK_COLLECT") ||
+                  (!canPickup && method !== "CLICK_COLLECT") ||
                   (step !== 1 && method !== "CLICK_COLLECT")
                 }
                 aria-invalid={state.fieldErrors?.buyerDocumentNumber ? true : undefined}

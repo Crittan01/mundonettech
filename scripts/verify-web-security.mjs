@@ -297,11 +297,13 @@ async function verifyOAuthReplay(response, label, forbiddenValues = []) {
   }
 }
 
-async function withAdminMediaSession(callback, environment = process.env) {
+async function withAdminMediaSession(callback, environment = process.env, options = {}) {
   const databaseUrl =
     environment.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
   const secret = environment.SESSION_TIMEOUT_SECRET;
   if (!secret) throw new Error("SESSION_TIMEOUT_SECRET is required for admin upload verification.");
+  const role = options.role ?? "STORE_MANAGER";
+  const aal = options.aal ?? "aal2";
   const db = createDatabaseClient({ databaseUrl, maxConnections: 2 });
   const profile = {
     authUserId: randomUUID(),
@@ -313,7 +315,7 @@ async function withAdminMediaSession(callback, environment = process.env) {
         authUserId: profile.authUserId,
         email: profile.email,
         displayName: "A2 Media Writer",
-        role: "STORE_MANAGER",
+        role,
         status: "ACTIVE",
       },
     });
@@ -321,7 +323,8 @@ async function withAdminMediaSession(callback, environment = process.env) {
       subject: profile.authUserId,
       email: profile.email,
       factorId: randomUUID(),
-      aal: "aal2",
+      aal,
+      hasVerifiedFactor: aal === "aal2",
       mfaAgeSeconds: 30,
     });
     const activity = createTimeoutToken({
@@ -365,6 +368,10 @@ export async function verifyWebSecurity(
 
   for (const routePath of [
     "/",
+    "/productos",
+    "/comparar",
+    "/legal",
+    "/legal/privacidad",
     "/ayuda",
     "/ayuda/comprar-y-pagar",
     "/empresas",
@@ -424,6 +431,23 @@ export async function verifyWebSecurity(
       }
     } else if (!routePath.startsWith("/api/")) {
       const html = await response.text();
+      if (
+        routePath === "/" ||
+        routePath === "/productos" ||
+        routePath === "/comparar" ||
+        routePath.startsWith("/legal") ||
+        routePath.startsWith("/ayuda")
+      ) {
+        const visibleHtml = html
+          .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
+          .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "");
+        requireCondition(
+          !/\{\{\s*[a-z0-9_.-]+\s*\}\}/i.test(visibleHtml) &&
+            !visibleHtml.includes("{{") &&
+            !visibleHtml.includes("}}"),
+          `${routePath}: public HTML must not expose unresolved template tokens.`,
+        );
+      }
       if (routePath === "/") {
         requireCondition(
           html.includes("Tecnología que conecta tu mundo."),
@@ -449,6 +473,7 @@ export async function verifyWebSecurity(
     "/admin/login",
     "/admin/invitacion",
     "/carrito",
+    "/rastrear",
   ];
   const syntheticActionId = "0".repeat(42);
   const actionSentinel = "a2-csrf-sentinel-7f3c";
@@ -510,6 +535,8 @@ export async function verifyWebSecurity(
     ["/admin/integraciones", "/admin/login"],
     ["/admin/b2b", "/admin/login"],
     ["/admin/b2b?next=https%3A%2F%2Fevil.example", "/admin/login"],
+    ["/admin/ayuda", "/admin/login"],
+    ["/admin/ayuda?next=https%3A%2F%2Fevil.example", "/admin/login"],
     ["/admin/usuarios?next=https%3A%2F%2Fevil.example", "/admin/login"],
     ["/admin/usuarios?next=%2F%2Fevil.example", "/admin/login"],
     ["/admin/usuarios.svg", "/admin/login"],
@@ -1155,6 +1182,25 @@ export async function verifyWebSecurity(
   );
   verifyNoStoreNoIndexNosniff(quickSearchControl, "GET /api/catalog/quick-search?q=sony%00");
 
+  await requestMethodNotAllowed(origin, "/api/consent/cookies", "GET", "POST");
+
+  const consentMissingOrigin = await request(origin, "/api/consent/cookies", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      policyVersion: "1.1.0",
+      anonymousId: "0123456789abcdef0123456789abcdef",
+      functional: false,
+      analytics: false,
+      marketing: false,
+    }),
+  });
+  requireCondition(
+    consentMissingOrigin.status === 403,
+    "POST /api/consent/cookies without Origin must return 403.",
+  );
+  verifyNoStoreNoIndexNosniff(consentMissingOrigin, "POST /api/consent/cookies missing origin");
+
   const consentCrossOrigin = await request(origin, "/api/consent/cookies", {
     method: "POST",
     headers: {
@@ -1184,6 +1230,7 @@ export async function verifyWebSecurity(
     consentWrongType.status === 415,
     "POST /api/consent/cookies must require application/json (415).",
   );
+  verifyNoStoreNoIndexNosniff(consentWrongType, "POST /api/consent/cookies wrong content-type");
 
   const consentOversized = await request(origin, "/api/consent/cookies", {
     method: "POST",
@@ -1194,6 +1241,7 @@ export async function verifyWebSecurity(
     consentOversized.status === 413,
     "POST /api/consent/cookies must reject payloads > 4 KiB with 413.",
   );
+  verifyNoStoreNoIndexNosniff(consentOversized, "POST /api/consent/cookies oversized");
 
   const consentVersionMismatch = await request(origin, "/api/consent/cookies", {
     method: "POST",
@@ -1484,6 +1532,24 @@ export async function verifyWebSecurity(
 
   const trackPage = await request(origin, "/rastrear");
   requireCondition(trackPage.status === 200, "GET /rastrear must return 200.");
+  const trackCacheControl = (trackPage.headers.get("cache-control") ?? "").toLowerCase();
+  requireCondition(
+    trackCacheControl.includes("private") && trackCacheControl.includes("no-store"),
+    `GET /rastrear must prevent shared caching (private, no-store), got ${JSON.stringify(trackPage.headers.get("cache-control"))}.`,
+  );
+  const trackPageWithGuestCookie = await request(
+    origin,
+    "/rastrear",
+    {
+      headers: { Cookie: "__Host-guest_order=probe; guest_order=probe" },
+    },
+    { expectedReferrerPolicy: "no-referrer" },
+  );
+  requireCondition(
+    trackPageWithGuestCookie.status === 200,
+    "GET /rastrear with guest cookie must return 200.",
+  );
+  verifyNoStoreNoIndexNosniff(trackPageWithGuestCookie, "GET /rastrear with guest cookie");
 
   const invitationPage = await request(
     origin,
@@ -1533,6 +1599,257 @@ export async function verifyWebSecurity(
     trailingSlashOrigin,
     "Server Action with non-canonical trailing-slash Origin",
     [syntheticActionId],
+  );
+
+  // Live Edit opt-in endpoints (/api/admin/live-edit/{session,enable,disable})
+  for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"]) {
+    await requestMethodNotAllowed(origin, "/api/admin/live-edit/session", method, "GET");
+  }
+  const liveEditSessionAnon = await request(origin, "/api/admin/live-edit/session");
+  requireCondition(
+    liveEditSessionAnon.status === 401,
+    "GET /api/admin/live-edit/session anonymous must return 401.",
+  );
+  verifyNoStoreNoIndexNosniff(liveEditSessionAnon, "GET /api/admin/live-edit/session anonymous");
+  requireCondition(
+    (liveEditSessionAnon.headers.get("vary") ?? "").toLowerCase().includes("cookie"),
+    "GET /api/admin/live-edit/session must include Vary: Cookie.",
+  );
+  const liveEditSessionPayload = await liveEditSessionAnon.json();
+  requireCondition(
+    liveEditSessionPayload?.active === false,
+    "GET /api/admin/live-edit/session anonymous must return { active: false }.",
+  );
+
+  const liveEditSessionForged = await request(origin, "/api/admin/live-edit/session", {
+    headers: {
+      Cookie: "__Host-mnt_live_edit=1; mnt_live_edit=1; mnt_live_edit_hint=1",
+    },
+  });
+  requireCondition(
+    liveEditSessionForged.status === 401,
+    "GET /api/admin/live-edit/session with forged live-edit cookies must return 401.",
+  );
+  verifyNoStoreNoIndexNosniff(liveEditSessionForged, "GET /api/admin/live-edit/session forged");
+  const forgedCookies = liveEditSessionForged.headers.getSetCookie().join("; ");
+  requireCondition(
+    forgedCookies.includes("mnt_live_edit=") &&
+      forgedCookies.includes("mnt_live_edit_hint=") &&
+      forgedCookies.includes("Max-Age=0"),
+    "GET /api/admin/live-edit/session forged must expire live-edit cookies.",
+  );
+
+  for (const endpoint of ["/api/admin/live-edit/enable", "/api/admin/live-edit/disable"]) {
+    for (const method of ["GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+      await requestMethodNotAllowed(origin, endpoint, method, "POST");
+    }
+    for (const [label, headers] of [
+      ["missing Origin", {}],
+      ["cross-origin Origin", { Origin: "https://evil.example" }],
+      ["Sec-Fetch-Site cross-site", { Origin: origin, "Sec-Fetch-Site": "cross-site" }],
+    ]) {
+      const rejected = await request(origin, endpoint, { method: "POST", headers });
+      requireCondition(
+        rejected.status === 403,
+        `POST ${endpoint} (${label}) must return 403, got ${rejected.status}.`,
+      );
+      verifyNoStoreNoIndexNosniff(rejected, `POST ${endpoint} ${label}`);
+      requireCondition(
+        (rejected.headers.get("vary") ?? "").toLowerCase().includes("cookie"),
+        `POST ${endpoint} (${label}) must include Vary: Cookie.`,
+      );
+      requireCondition(
+        !rejected.headers.has("set-cookie") && !rejected.headers.has("location"),
+        `POST ${endpoint} (${label}) must not emit Set-Cookie or Location.`,
+      );
+    }
+  }
+
+  const liveEditEnableUnauth = await request(origin, "/api/admin/live-edit/enable", {
+    method: "POST",
+    headers: { Origin: origin },
+  });
+  requireCondition(
+    liveEditEnableUnauth.status === 401,
+    "POST /api/admin/live-edit/enable without admin session must return 401.",
+  );
+  verifyNoStoreNoIndexNosniff(liveEditEnableUnauth, "POST /api/admin/live-edit/enable unauth");
+  requireCondition(
+    !liveEditEnableUnauth.headers.has("set-cookie"),
+    "POST /api/admin/live-edit/enable unauth must not emit Set-Cookie.",
+  );
+
+  const liveEditDisableOversized = await request(origin, "/api/admin/live-edit/disable", {
+    method: "POST",
+    headers: {
+      Origin: origin,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: `returnTo=${"a".repeat(5_000)}`,
+  });
+  requireCondition(
+    liveEditDisableOversized.status === 413,
+    `POST /api/admin/live-edit/disable oversized body must return 413, got ${liveEditDisableOversized.status}.`,
+  );
+  verifyNoStoreNoIndexNosniff(liveEditDisableOversized, "POST /api/admin/live-edit/disable 413");
+
+  for (const rawReturnTo of [
+    "https://evil.example/phish",
+    "//evil.example/phish",
+    "/admin",
+    "/%61dmin",
+    "/productos/%2e%2e/admin",
+  ]) {
+    const liveEditDisableRedirect = await request(origin, "/api/admin/live-edit/disable", {
+      method: "POST",
+      headers: {
+        Origin: origin,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: `returnTo=${encodeURIComponent(rawReturnTo)}`,
+    });
+    requireCondition(
+      liveEditDisableRedirect.status === 303,
+      `POST /api/admin/live-edit/disable (${rawReturnTo}) must return 303, got ${liveEditDisableRedirect.status}.`,
+    );
+    const disableLocation = liveEditDisableRedirect.headers.get("location") ?? "";
+    requireCondition(
+      disableLocation === "/" && !disableLocation.includes("evil.example"),
+      `POST /api/admin/live-edit/disable (${rawReturnTo}) must sanitize returnTo to '/', got ${disableLocation}.`,
+    );
+    verifyNoStoreNoIndexNosniff(
+      liveEditDisableRedirect,
+      `POST /api/admin/live-edit/disable ${rawReturnTo}`,
+    );
+    requireCondition(
+      (liveEditDisableRedirect.headers.get("vary") ?? "").toLowerCase().includes("cookie"),
+      "POST /api/admin/live-edit/disable must include Vary: Cookie.",
+    );
+    const expiredCookies = liveEditDisableRedirect.headers.getSetCookie().join("; ");
+    requireCondition(
+      expiredCookies.includes("mnt_live_edit=") &&
+        expiredCookies.includes("mnt_live_edit_hint=") &&
+        expiredCookies.includes("Max-Age=0"),
+      "POST /api/admin/live-edit/disable must expire both live-edit cookies.",
+    );
+  }
+
+  // Authenticated Live Edit posture: aal1 & non-content:write rejected; aal2 + content:write allowed
+  await withAdminMediaSession(
+    async (cookie) => {
+      const enableAal1 = await request(origin, "/api/admin/live-edit/enable", {
+        method: "POST",
+        headers: { Origin: origin, Cookie: cookie },
+      });
+      requireCondition(
+        enableAal1.status === 401 && !enableAal1.headers.has("set-cookie"),
+        `POST /api/admin/live-edit/enable with aal1 must return 401 without Set-Cookie, got ${enableAal1.status}.`,
+      );
+      const sessionAal1 = await request(origin, "/api/admin/live-edit/session", {
+        headers: { Cookie: `${cookie}; __Host-mnt_live_edit=1; mnt_live_edit_hint=1` },
+      });
+      requireCondition(
+        sessionAal1.status === 401,
+        `GET /api/admin/live-edit/session with aal1 must return 401, got ${sessionAal1.status}.`,
+      );
+    },
+    environment,
+    { role: "CMS_EDITOR", aal: "aal1" },
+  );
+
+  await withAdminMediaSession(
+    async (cookie) => {
+      const enableWrongRole = await request(origin, "/api/admin/live-edit/enable", {
+        method: "POST",
+        headers: { Origin: origin, Cookie: cookie },
+      });
+      requireCondition(
+        enableWrongRole.status === 401 && !enableWrongRole.headers.has("set-cookie"),
+        `POST /api/admin/live-edit/enable without content:write must return 401 without Set-Cookie, got ${enableWrongRole.status}.`,
+      );
+    },
+    environment,
+    { role: "FULFILLMENT", aal: "aal2" },
+  );
+
+  await withAdminMediaSession(
+    async (cookie) => {
+      const enableOversized = await request(origin, "/api/admin/live-edit/enable", {
+        method: "POST",
+        headers: {
+          Origin: origin,
+          Cookie: cookie,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: `returnTo=${"a".repeat(5_000)}`,
+      });
+      requireCondition(
+        enableOversized.status === 413 && !enableOversized.headers.has("set-cookie"),
+        `POST /api/admin/live-edit/enable oversized must return 413 without Set-Cookie, got ${enableOversized.status}.`,
+      );
+
+      const enableOk = await request(origin, "/api/admin/live-edit/enable", {
+        method: "POST",
+        headers: {
+          Origin: origin,
+          Cookie: cookie,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: `returnTo=${encodeURIComponent("/%61dmin")}`,
+      });
+      requireCondition(
+        enableOk.status === 303 && enableOk.headers.get("location") === "/",
+        `POST /api/admin/live-edit/enable aal2 must return 303 -> '/', got ${enableOk.status} (${enableOk.headers.get("location")}).`,
+      );
+      verifyNoStoreNoIndexNosniff(enableOk, "POST /api/admin/live-edit/enable aal2");
+      requireCondition(
+        (enableOk.headers.get("vary") ?? "").toLowerCase().includes("cookie"),
+        "POST /api/admin/live-edit/enable aal2 must include Vary: Cookie.",
+      );
+      const setCookies = enableOk.headers.getSetCookie();
+      const liveCookieHeader = setCookies.find((entry) =>
+        entry.startsWith("__Host-mnt_live_edit=1"),
+      );
+      const hintCookieHeader = setCookies.find((entry) => entry.startsWith("mnt_live_edit_hint=1"));
+      requireCondition(
+        Boolean(
+          liveCookieHeader &&
+          /httponly/i.test(liveCookieHeader) &&
+          /samesite=strict/i.test(liveCookieHeader) &&
+          /secure/i.test(liveCookieHeader) &&
+          /path=\//i.test(liveCookieHeader) &&
+          !/domain=/i.test(liveCookieHeader),
+        ),
+        `__Host-mnt_live_edit cookie flags invalid: ${liveCookieHeader ?? "missing"}`,
+      );
+      requireCondition(
+        Boolean(
+          hintCookieHeader &&
+          /samesite=strict/i.test(hintCookieHeader) &&
+          /secure/i.test(hintCookieHeader) &&
+          /path=\//i.test(hintCookieHeader),
+        ),
+        `mnt_live_edit_hint cookie flags invalid: ${hintCookieHeader ?? "missing"}`,
+      );
+
+      const sessionActive = await request(origin, "/api/admin/live-edit/session", {
+        headers: { Cookie: `${cookie}; __Host-mnt_live_edit=1; mnt_live_edit_hint=1` },
+      });
+      requireCondition(
+        sessionActive.status === 200,
+        `GET /api/admin/live-edit/session aal2 must return 200, got ${sessionActive.status}.`,
+      );
+      verifyNoStoreNoIndexNosniff(sessionActive, "GET /api/admin/live-edit/session aal2");
+      const activePayload = await sessionActive.json();
+      requireCondition(
+        activePayload?.active === true &&
+          activePayload?.canWriteSettings === false &&
+          Array.isArray(activePayload?.pages),
+        "GET /api/admin/live-edit/session CMS_EDITOR must return active=true, canWriteSettings=false, pages=[].",
+      );
+    },
+    environment,
+    { role: "CMS_EDITOR", aal: "aal2" },
   );
 
   console.log(

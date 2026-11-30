@@ -965,7 +965,7 @@ export function StoreSettingsForm({ settings }: { settings: StoreSettingsInput }
                     name="announcementId"
                     defaultValue={announcementIdDefault}
                     maxLength={64}
-                    pattern="[A-Za-z0-9][A-Za-z0-9_-]*"
+                    pattern="[A-Za-z0-9][A-Za-z0-9_\-]*"
                     disabled={pending}
                   />
                 </div>
@@ -1236,7 +1236,7 @@ export function StoreSettingsForm({ settings }: { settings: StoreSettingsInput }
                     name="promoId"
                     defaultValue={promoIdDefault}
                     maxLength={64}
-                    pattern="[A-Za-z0-9][A-Za-z0-9_-]*"
+                    pattern="[A-Za-z0-9][A-Za-z0-9_\-]*"
                     disabled={pending}
                   />
                 </div>

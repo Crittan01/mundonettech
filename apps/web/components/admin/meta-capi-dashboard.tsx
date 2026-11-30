@@ -107,7 +107,7 @@ function ReconcileForm({ event }: { readonly event: MetaCapiEventView }) {
             defaultValue={state.values?.reference ?? ""}
             minLength={3}
             maxLength={128}
-            pattern="[A-Za-z0-9][A-Za-z0-9._:/-]{2,127}"
+            pattern="[A-Za-z0-9][A-Za-z0-9._:\/\-]{2,127}"
             autoComplete="off"
             required
             disabled={pending}

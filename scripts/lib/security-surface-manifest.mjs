@@ -101,7 +101,7 @@ export const securitySurfaceManifest = {
   "apps/web/app/api/consent/cookies/route.ts": {
     GET: [],
     HEAD: [],
-    POST: ["hasValidOrigin"],
+    POST: ["hasValidOrigin", "consumeOperationRateLimit"],
     PUT: [],
     PATCH: [],
     DELETE: [],
