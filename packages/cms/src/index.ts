@@ -32,8 +32,10 @@ export {
   storefrontConfigSchema,
 } from "./storefront-config.js";
 export type {
+  LegalEntityType,
   ResolvedAnnouncementBar,
   ResolvedFooterConfig,
+  ResolvedLegalIdentityConfig,
   ResolvedPaymentMethodsConfig,
   ResolvedPoliciesConfig,
   ResolvedPromoBannerConfig,

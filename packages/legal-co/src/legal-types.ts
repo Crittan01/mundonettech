@@ -20,6 +20,9 @@ export interface LegalDocument {
   readonly sections: readonly LegalSection[];
 }
 
+export type LegalOperatorEntityType = "NATURAL_PERSON" | "LEGAL_ENTITY";
+export type LegalOperatorTaxRegime = "NO_RESPONSABLE_IVA" | "RESPONSABLE_IVA";
+
 export interface LegalOperator {
   readonly legalName: string;
   readonly tradeName: string;
@@ -27,6 +30,13 @@ export interface LegalOperator {
   readonly siteUrl: string;
   readonly contactEmail: string;
   readonly privacyEmail: string;
+  readonly b2bEmail?: string;
+  readonly ordersEmail?: string;
+  readonly entityType?: LegalOperatorEntityType;
+  readonly taxId?: string | null;
+  readonly notificationAddress?: string | null;
+  readonly city?: string;
+  readonly taxRegime?: LegalOperatorTaxRegime;
 }
 
 export interface LegalConfiguration {

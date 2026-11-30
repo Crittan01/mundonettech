@@ -8,6 +8,7 @@ import {
   type CmsTokens,
   type ResolvedAnnouncementBar,
   type ResolvedFooterConfig,
+  type ResolvedLegalIdentityConfig,
   type ResolvedPaymentMethodsConfig,
   type ResolvedPoliciesConfig,
   type ResolvedPromoBannerConfig,
@@ -23,6 +24,7 @@ import { getDatabase } from "@/lib/db";
 const storefrontLife = { stale: 30, revalidate: 60, expire: 3600 } as const;
 
 export interface StorefrontPublicSettings {
+  readonly taxRegime: "NO_RESPONSABLE_IVA" | "RESPONSABLE_IVA";
   readonly privacyPolicyVersion: string;
   readonly codEnabled: boolean;
   readonly deliveryPromiseDays: number;
@@ -33,6 +35,7 @@ export interface StorefrontPublicSettings {
   readonly paymentMethods: ResolvedPaymentMethodsConfig;
   readonly promoBanner: ResolvedPromoBannerConfig;
   readonly policies: ResolvedPoliciesConfig;
+  readonly legalIdentity: ResolvedLegalIdentityConfig;
 }
 
 export interface ResolvedHomePromoBanner {
@@ -81,6 +84,7 @@ export function storefrontFallback() {
     paymentMethods: storeConfig.storefront.paymentMethods,
     promoBanner: storeConfig.storefront.promoBanner,
     policies: storeConfig.storefront.policies,
+    legalIdentity: storeConfig.storefront.legalIdentity,
   };
 }
 
@@ -92,6 +96,7 @@ export async function getStorefrontPublicSettings(): Promise<StorefrontPublicSet
   const stored = await getDatabase().storeSettings.findUnique({
     where: { key: "default" },
     select: {
+      taxRegime: true,
       privacyPolicyVersion: true,
       codEnabled: true,
       deliveryPromiseDays: true,
@@ -100,6 +105,7 @@ export async function getStorefrontPublicSettings(): Promise<StorefrontPublicSet
     },
   });
 
+  const taxRegime = stored?.taxRegime ?? storeConfig.tax.regime;
   const privacyPolicyVersion =
     stored?.privacyPolicyVersion?.trim() || storeConfig.storefront.privacyPolicyVersion;
   const codEnabled = stored?.codEnabled ?? storeConfig.storefront.codEnabled;
@@ -116,6 +122,7 @@ export async function getStorefrontPublicSettings(): Promise<StorefrontPublicSet
   const resolved = resolveStorefrontConfig(stored?.storefrontConfig, storefrontFallback());
 
   return {
+    taxRegime,
     privacyPolicyVersion,
     codEnabled,
     deliveryPromiseDays,
@@ -126,6 +133,7 @@ export async function getStorefrontPublicSettings(): Promise<StorefrontPublicSet
     paymentMethods: resolved.paymentMethods,
     promoBanner: resolved.promoBanner,
     policies: resolved.policies,
+    legalIdentity: resolved.legalIdentity,
   };
 }
 
@@ -138,7 +146,9 @@ export function buildTokensFromStorefrontSettings(settings: StorefrontPublicSett
     locale: storeConfig.locale,
     timeZone: storeConfig.timeZone,
     supportEmail: settings.footer.supportEmail,
-    privacyEmail: legalConfig.operator.privacyEmail,
+    privacyEmail: settings.legalIdentity.privacyEmail || legalConfig.operator.privacyEmail,
+    b2bEmail: settings.legalIdentity.b2bEmail,
+    ordersEmail: settings.legalIdentity.ordersEmail,
     whatsappE164: settings.whatsappE164,
     businessHours: settings.footer.businessHours,
     warrantySummary: settings.policies.warrantySummary,
@@ -146,6 +156,12 @@ export function buildTokensFromStorefrontSettings(settings: StorefrontPublicSett
     deliveryPromiseDays: settings.deliveryPromiseDays,
     daneCoverageText: settings.footer.daneCoverageText,
     privacyPolicyVersion: settings.privacyPolicyVersion,
+    taxRegime: settings.taxRegime,
+    legalEntityType: settings.legalIdentity.entityType,
+    legalHolderName: settings.legalIdentity.holderName,
+    legalTaxId: settings.legalIdentity.taxId,
+    legalNotificationAddress: settings.legalIdentity.notificationAddress,
+    legalCity: settings.legalIdentity.city,
   });
 }
 

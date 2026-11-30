@@ -212,6 +212,14 @@ const cmsSnapshotFields = new Set([
   "promoCtaHref",
   "deliveryPromiseText",
   "warrantySummary",
+  "legalEntityType",
+  "legalHolderName",
+  "legalTaxId",
+  "legalNotificationAddress",
+  "legalCity",
+  "legalPrivacyEmail",
+  "legalB2bEmail",
+  "legalOrdersEmail",
   "privacyPolicyVersion",
   "announcementEnabled",
   "announcementId",
@@ -268,6 +276,14 @@ const storeSettingsAllowedFields = [
   "promoCtaHref",
   "deliveryPromiseText",
   "warrantySummary",
+  "legalEntityType",
+  "legalHolderName",
+  "legalTaxId",
+  "legalNotificationAddress",
+  "legalCity",
+  "legalPrivacyEmail",
+  "legalB2bEmail",
+  "legalOrdersEmail",
   "privacyPolicyVersion",
   "announcementEnabled",
   "announcementId",
@@ -614,6 +630,19 @@ export async function saveStoreSettingsAction(
       storeConfig.storefront.policies.deliveryPromiseText;
     const warrantySummary =
       (fields.warrantySummary ?? "").trim() || storeConfig.storefront.policies.warrantySummary;
+    const legalEntityType = z
+      .enum(["NATURAL_PERSON", "LEGAL_ENTITY"])
+      .parse(fields.legalEntityType || storeConfig.storefront.legalIdentity.entityType);
+    const legalHolderName = (fields.legalHolderName ?? "").trim() || null;
+    const legalTaxId = (fields.legalTaxId ?? "").trim() || null;
+    const legalNotificationAddress = (fields.legalNotificationAddress ?? "").trim() || null;
+    const legalCity = (fields.legalCity ?? "").trim() || storeConfig.storefront.legalIdentity.city;
+    const legalPrivacyEmail =
+      (fields.legalPrivacyEmail ?? "").trim() || storeConfig.storefront.legalIdentity.privacyEmail;
+    const legalB2bEmail =
+      (fields.legalB2bEmail ?? "").trim() || storeConfig.storefront.legalIdentity.b2bEmail;
+    const legalOrdersEmail =
+      (fields.legalOrdersEmail ?? "").trim() || storeConfig.storefront.legalIdentity.ordersEmail;
 
     const settings = await new StoreSettingsService(getDatabase()).save(
       {
@@ -712,6 +741,16 @@ export async function saveStoreSettingsAction(
           policies: {
             deliveryPromiseText,
             warrantySummary,
+          },
+          legalIdentity: {
+            entityType: legalEntityType,
+            holderName: legalHolderName,
+            taxId: legalTaxId,
+            notificationAddress: legalNotificationAddress,
+            city: legalCity,
+            privacyEmail: legalPrivacyEmail,
+            b2bEmail: legalB2bEmail,
+            ordersEmail: legalOrdersEmail,
           },
         },
       },

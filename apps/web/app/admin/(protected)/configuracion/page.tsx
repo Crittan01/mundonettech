@@ -95,6 +95,7 @@ export default async function StoreSettingsPage() {
           : {}),
       },
       policies: resolvedStorefront.policies,
+      legalIdentity: resolvedStorefront.legalIdentity,
     },
   };
   const canWrite = hasAdminPermission(session.profile.role, "settings:write");
@@ -217,6 +218,23 @@ export default async function StoreSettingsPage() {
                 ? "Visible en catálogo y PDP"
                 : "Oculto",
               "Correo de soporte": settings.storefrontConfig.footer.supportEmail,
+              "Correo de privacidad": settings.storefrontConfig.legalIdentity.privacyEmail,
+              "Correo B2B / empresas": settings.storefrontConfig.legalIdentity.b2bEmail,
+              "Correo de envíos automáticos": settings.storefrontConfig.legalIdentity.ordersEmail,
+              "Tipo de operador legal":
+                settings.storefrontConfig.legalIdentity.entityType === "LEGAL_ENTITY"
+                  ? "Persona jurídica"
+                  : "Persona natural comerciante",
+              "Titular legal (Art. 50 Ley 1480)":
+                settings.storefrontConfig.legalIdentity.holderName ??
+                "Pendiente (solo en BD, nunca en Git)",
+              "NIT / RUT":
+                settings.storefrontConfig.legalIdentity.taxId ??
+                "Pendiente (solo en BD, nunca en Git)",
+              "Domicilio y notificación": settings.storefrontConfig.legalIdentity
+                .notificationAddress
+                ? `${settings.storefrontConfig.legalIdentity.notificationAddress}, ${settings.storefrontConfig.legalIdentity.city}`
+                : `${settings.storefrontConfig.legalIdentity.city} (dirección pendiente en BD)`,
               "Horario de atención": settings.storefrontConfig.footer.businessHours,
               "Cobertura DANE": settings.storefrontConfig.footer.daneCoverageText,
               "Versión política de privacidad": settings.privacyPolicyVersion,

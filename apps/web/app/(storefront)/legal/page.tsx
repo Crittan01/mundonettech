@@ -171,16 +171,38 @@ export default async function LegalIndexPage() {
           <div className="rounded-xl border border-border bg-secondary/50 p-4">
             <dt className="flex items-center gap-1.5 text-muted-foreground">
               <Building2 className="size-4 text-primary" aria-hidden="true" />
-              <span>Operador</span>
+              <span>Titular y marca comercial</span>
             </dt>
-            <dd className="mt-1.5 font-semibold text-foreground">{operator.legalName}</dd>
+            <dd className="mt-1.5 font-semibold text-foreground">
+              {operator.legalName !== operator.tradeName
+                ? `${operator.legalName} (${operator.tradeName})`
+                : operator.tradeName}
+            </dd>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {operator.entityType === "LEGAL_ENTITY"
+                ? "Persona jurídica"
+                : "Persona natural comerciante"}{" "}
+              ·{" "}
+              {operator.taxRegime === "RESPONSABLE_IVA"
+                ? "Responsable de IVA"
+                : "No responsable de IVA"}
+            </p>
           </div>
           <div className="rounded-xl border border-border bg-secondary/50 p-4">
             <dt className="flex items-center gap-1.5 text-muted-foreground">
               <MapPin className="size-4 text-primary" aria-hidden="true" />
-              <span>País</span>
+              <span>Domicilio y notificación</span>
             </dt>
-            <dd className="mt-1.5 font-semibold text-foreground">Colombia</dd>
+            <dd className="mt-1.5 font-semibold text-foreground">
+              {operator.notificationAddress
+                ? `${operator.notificationAddress}, ${operator.city ?? "Bogotá D.C."}, Colombia`
+                : `${operator.city ?? "Bogotá D.C."}, Colombia`}
+            </dd>
+            {operator.taxId ? (
+              <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+                NIT: {operator.taxId}
+              </p>
+            ) : null}
           </div>
           <div className="rounded-xl border border-border bg-secondary/50 p-4">
             <dt className="flex items-center gap-1.5 text-muted-foreground">
@@ -199,7 +221,7 @@ export default async function LegalIndexPage() {
           <div className="rounded-xl border border-border bg-secondary/50 p-4">
             <dt className="flex items-center gap-1.5 text-muted-foreground">
               <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
-              <span>Privacidad</span>
+              <span>Privacidad y datos personales</span>
             </dt>
             <dd className="mt-1.5 font-medium break-all">
               <a
@@ -210,6 +232,22 @@ export default async function LegalIndexPage() {
               </a>
             </dd>
           </div>
+          {operator.b2bEmail ? (
+            <div className="rounded-xl border border-border bg-secondary/50 p-4">
+              <dt className="flex items-center gap-1.5 text-muted-foreground">
+                <Building2 className="size-4 text-primary" aria-hidden="true" />
+                <span>Empresas y mayoristas (B2B)</span>
+              </dt>
+              <dd className="mt-1.5 font-medium break-all">
+                <a
+                  className="text-primary underline-offset-4 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                  href={`mailto:${operator.b2bEmail}`}
+                >
+                  {operator.b2bEmail}
+                </a>
+              </dd>
+            </div>
+          ) : null}
           <div className="rounded-xl border border-border bg-secondary/50 p-4">
             <dt className="flex items-center gap-1.5 text-muted-foreground">
               <Clock className="size-4 text-primary" aria-hidden="true" />

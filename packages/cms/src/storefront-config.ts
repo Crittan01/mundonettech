@@ -261,16 +261,62 @@ const policiesConfigSchema = z
       .string()
       .trim()
       .min(1)
-      .max(240)
+      .max(360)
       .refine(isSafePlainText, "Delivery promise text cannot include HTML or control characters.")
       .optional(),
     warrantySummary: z
       .string()
       .trim()
       .min(1)
-      .max(240)
+      .max(360)
       .refine(isSafePlainText, "Warranty summary cannot include HTML or control characters.")
       .optional(),
+  })
+  .strict();
+
+const optionalPlainText = (max: number, label: string) =>
+  z
+    .union([
+      z
+        .string()
+        .trim()
+        .max(max)
+        .refine((value) => value === "" || isSafePlainText(value), {
+          message: `${label} cannot include HTML or control characters.`,
+        }),
+      z.null(),
+    ])
+    .optional();
+
+const taxIdPattern = /^[0-9][0-9.\- ]{4,28}[0-9]$/;
+
+const legalIdentitySchema = z
+  .object({
+    entityType: z.enum(["NATURAL_PERSON", "LEGAL_ENTITY"]).optional(),
+    holderName: optionalPlainText(200, "Legal holder name"),
+    taxId: z
+      .union([
+        z
+          .string()
+          .trim()
+          .max(40)
+          .refine((value) => value === "" || taxIdPattern.test(value), {
+            message: "Tax ID (NIT / CC-DV) must contain only digits, dots, spaces, or hyphen.",
+          }),
+        z.null(),
+      ])
+      .optional(),
+    notificationAddress: optionalPlainText(240, "Judicial notification address"),
+    city: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .refine(isSafePlainText, "City cannot include HTML or control characters.")
+      .optional(),
+    privacyEmail: z.string().trim().email().max(320).optional(),
+    b2bEmail: z.string().trim().email().max(320).optional(),
+    ordersEmail: z.string().trim().email().max(320).optional(),
   })
   .strict();
 
@@ -282,6 +328,7 @@ export const storefrontConfigSchema = z
     paymentMethods: paymentMethodsSchema.optional(),
     promoBanner: promoBannerSchema.optional(),
     policies: policiesConfigSchema.optional(),
+    legalIdentity: legalIdentitySchema.optional(),
   })
   .strict();
 
@@ -344,6 +391,19 @@ export interface ResolvedPoliciesConfig {
   readonly warrantySummary: string;
 }
 
+export type LegalEntityType = "NATURAL_PERSON" | "LEGAL_ENTITY";
+
+export interface ResolvedLegalIdentityConfig {
+  readonly entityType: LegalEntityType;
+  readonly holderName: string | null;
+  readonly taxId: string | null;
+  readonly notificationAddress: string | null;
+  readonly city: string;
+  readonly privacyEmail: string;
+  readonly b2bEmail: string;
+  readonly ordersEmail: string;
+}
+
 export interface StorefrontConfigFallback {
   readonly announcementBar: {
     readonly enabled: boolean;
@@ -371,6 +431,7 @@ export interface StorefrontConfigFallback {
     readonly ctaHref?: string | null;
   };
   readonly policies?: Partial<ResolvedPoliciesConfig>;
+  readonly legalIdentity?: Partial<ResolvedLegalIdentityConfig>;
 }
 
 export interface ResolvedStorefrontConfig {
@@ -380,11 +441,17 @@ export interface ResolvedStorefrontConfig {
   readonly paymentMethods: ResolvedPaymentMethodsConfig;
   readonly promoBanner: ResolvedPromoBannerConfig;
   readonly policies: ResolvedPoliciesConfig;
+  readonly legalIdentity: ResolvedLegalIdentityConfig;
 }
 
 function cleanOptionalUrl(value: string | null | undefined): string | null {
   const trimmed = value?.trim() ?? "";
   return trimmed && isSafeHttpsUrl(trimmed) ? trimmed : null;
+}
+
+function cleanOptionalPlainText(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? "";
+  return trimmed && isSafePlainText(trimmed) ? trimmed : null;
 }
 
 export function parseStorefrontConfig(raw: unknown): StorefrontConfigData {
@@ -514,6 +581,42 @@ export function resolveStorefrontConfig(
         data.policies?.warrantySummary?.trim() ||
         fallback.policies?.warrantySummary?.trim() ||
         "Garantía legal y del fabricante en Colombia (Ley 1480 de 2011).",
+    },
+    legalIdentity: {
+      entityType:
+        data.legalIdentity?.entityType ?? fallback.legalIdentity?.entityType ?? "NATURAL_PERSON",
+      holderName:
+        data.legalIdentity && "holderName" in data.legalIdentity
+          ? cleanOptionalPlainText(data.legalIdentity.holderName)
+          : cleanOptionalPlainText(fallback.legalIdentity?.holderName),
+      taxId:
+        data.legalIdentity && "taxId" in data.legalIdentity
+          ? cleanOptionalPlainText(data.legalIdentity.taxId)
+          : cleanOptionalPlainText(fallback.legalIdentity?.taxId),
+      notificationAddress:
+        data.legalIdentity && "notificationAddress" in data.legalIdentity
+          ? cleanOptionalPlainText(data.legalIdentity.notificationAddress)
+          : cleanOptionalPlainText(fallback.legalIdentity?.notificationAddress),
+      city:
+        data.legalIdentity?.city?.trim() || fallback.legalIdentity?.city?.trim() || "Bogotá D.C.",
+      privacyEmail:
+        data.legalIdentity?.privacyEmail?.trim() ||
+        fallback.legalIdentity?.privacyEmail?.trim() ||
+        footerData?.supportEmail?.trim() ||
+        footerFallback?.supportEmail?.trim() ||
+        "",
+      b2bEmail:
+        data.legalIdentity?.b2bEmail?.trim() ||
+        fallback.legalIdentity?.b2bEmail?.trim() ||
+        footerData?.supportEmail?.trim() ||
+        footerFallback?.supportEmail?.trim() ||
+        "",
+      ordersEmail:
+        data.legalIdentity?.ordersEmail?.trim() ||
+        fallback.legalIdentity?.ordersEmail?.trim() ||
+        footerData?.supportEmail?.trim() ||
+        footerFallback?.supportEmail?.trim() ||
+        "",
     },
   };
 }
