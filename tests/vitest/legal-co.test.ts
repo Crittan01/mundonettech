@@ -31,21 +31,38 @@ describe("F2.3 — eight-versioned Colombian legal documents", () => {
     for (const document of result.documents) {
       expect(document.sections.length).toBeGreaterThanOrEqual(6);
       expect(document.version).toMatch(/^\d+\.\d+\.\d+$/);
-      expect(document.effectiveDate).toBe("2026-11-23");
+      expect(document.effectiveDate).toBe("2026-11-30");
       for (const section of document.sections) {
         expect(section.paragraphs.length).toBeGreaterThan(0);
       }
     }
+    const terms = result.documents.find((document) => document.slug === "terminos-y-condiciones")!;
+    expect(JSON.stringify(terms)).toContain("Código de Comercio");
+    expect(JSON.stringify(terms)).toContain("{{regimen_tributario}}");
+    expect(JSON.stringify(terms)).toContain("{{titular_legal}}");
+    const cookies = result.documents.find((document) => document.slug === "cookies")!;
+    expect(JSON.stringify(cookies)).toContain("FunnelMetrics");
+    expect(JSON.stringify(cookies)).toContain("Configurar cookies");
     const retract = result.documents.find(
       (document) => document.slug === "retracto-y-devoluciones",
     )!;
     expect(JSON.stringify(retract)).toContain("quince días calendario");
     expect(JSON.stringify(retract)).toContain("cinco días hábiles");
+    expect(JSON.stringify(retract)).toContain("Decreto 587 de 2016");
+    const warranty = result.documents.find((document) => document.slug === "garantias")!;
+    expect(JSON.stringify(warranty)).toContain("Decreto 735 de 2013");
+    expect(JSON.stringify(warranty)).toContain("12 meses");
+    const shipping = result.documents.find((document) => document.slug === "envios-y-entregas")!;
+    expect(JSON.stringify(shipping)).toContain("Aveonline");
+    expect(JSON.stringify(shipping)).toContain("Contraentrega");
     const privacy = result.documents.find(
       (document) => document.slug === "tratamiento-datos-personales",
     )!;
     expect(JSON.stringify(privacy)).toContain("diez días hábiles");
     expect(JSON.stringify(privacy)).toContain("quince días hábiles");
+    expect(JSON.stringify(privacy)).toContain("Ley 2300 de 2023");
+    expect(JSON.stringify(privacy)).toContain("7:00 a. m. a 7:00 p. m.");
+    expect(JSON.stringify(privacy)).toContain("inteligencia artificial");
   });
 
   it("rejects missing documents, unknown fields, unsafe content and invalid identities", () => {

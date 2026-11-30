@@ -78,6 +78,40 @@ describe("P6 canonical tokens, StoreSettings policies, legal resolution and admi
         },
       }),
     ).toThrow();
+
+    const legalResolved = resolveStorefrontConfig(
+      {
+        legalIdentity: {
+          entityType: "NATURAL_PERSON",
+          holderName: "Titular de Prueba",
+          taxId: "1.012.345.678-9",
+          notificationAddress: "Calle 100 # 15-20",
+          city: "Bogotá D.C.",
+          privacyEmail: "privacidad@mundonettech.co",
+          b2bEmail: "empresas@mundonettech.co",
+          ordersEmail: "pedidos@mundonettech.co",
+        },
+      },
+      {
+        announcementBar: storeConfig.storefront.announcementBar,
+        legalIdentity: storeConfig.storefront.legalIdentity,
+      },
+    );
+    expect(legalResolved.legalIdentity.holderName).toBe("Titular de Prueba");
+    expect(legalResolved.legalIdentity.taxId).toBe("1.012.345.678-9");
+    expect(legalResolved.legalIdentity.b2bEmail).toBe("empresas@mundonettech.co");
+    expect(legalResolved.legalIdentity.ordersEmail).toBe("pedidos@mundonettech.co");
+
+    expect(() =>
+      storefrontConfigSchema.parse({
+        legalIdentity: { taxId: "NIT-INVALIDO<script>" },
+      }),
+    ).toThrow();
+    expect(() =>
+      storefrontConfigSchema.parse({
+        legalIdentity: { holderName: "<b>Mal</b>" },
+      }),
+    ).toThrow();
   });
 
   it("resolves every canonical token across CMS blocks and all 8 Colombian legal documents without unresolved markers", () => {
@@ -97,6 +131,14 @@ describe("P6 canonical tokens, StoreSettings policies, legal resolution and admi
       deliveryPromiseDays: 15,
       daneCoverageText: "Cobertura nacional en 1.122 municipios.",
       privacyPolicyVersion: "2.4.0",
+      taxRegime: "NO_RESPONSABLE_IVA",
+      legalEntityType: "NATURAL_PERSON",
+      legalHolderName: "Ana María Ejemplo",
+      legalTaxId: "1.012.345.678-9",
+      legalNotificationAddress: "Carrera 7 # 71-21",
+      legalCity: "Bogotá D.C.",
+      b2bEmail: "empresas@mundonettech.co",
+      ordersEmail: "pedidos@mundonettech.co",
     });
 
     for (const tokenName of canonicalStoreTokenNames) {
@@ -105,11 +147,20 @@ describe("P6 canonical tokens, StoreSettings policies, legal resolution and admi
 
     const baseLegal = buildLegalConfiguration(legalConfig);
     const resolvedLegal = resolveLegalConfiguration(baseLegal, tokens, {
+      legalName: "Ana María Ejemplo",
       contactEmail: "soporte-vivo@mundonettech.co",
       privacyPolicyVersion: "2.4.0",
+      entityType: "NATURAL_PERSON",
+      taxId: "1.012.345.678-9",
+      notificationAddress: "Carrera 7 # 71-21",
+      city: "Bogotá D.C.",
+      taxRegime: "NO_RESPONSABLE_IVA",
     });
 
     expect(resolvedLegal.operator.contactEmail).toBe("soporte-vivo@mundonettech.co");
+    expect(resolvedLegal.operator.legalName).toBe("Ana María Ejemplo");
+    expect(resolvedLegal.operator.taxId).toBe("1.012.345.678-9");
+    expect(resolvedLegal.operator.notificationAddress).toBe("Carrera 7 # 71-21");
     expect(resolvedLegal.documents).toHaveLength(8);
     for (const doc of resolvedLegal.documents) {
       expect(hasUnresolvedTokens(doc.title)).toBe(false);

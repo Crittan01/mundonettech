@@ -161,11 +161,34 @@ function document(value: unknown, path: string): LegalDocument {
   };
 }
 
+const taxIdPattern = /^[0-9][0-9.\- ]{4,28}[0-9]$/;
+
+function optionalEmail(value: unknown, path: string): string | undefined {
+  if (value === undefined) return undefined;
+  const normalized = text(value, path, 320);
+  if (!emailPattern.test(normalized)) fail(path, "is invalid.");
+  return normalized;
+}
+
 function operator(value: unknown): LegalOperator {
   const input = record(value, "operator");
   exactKeys(
     input,
-    ["legalName", "tradeName", "countryCode", "siteUrl", "contactEmail", "privacyEmail"],
+    [
+      "legalName",
+      "tradeName",
+      "countryCode",
+      "siteUrl",
+      "contactEmail",
+      "privacyEmail",
+      "b2bEmail",
+      "ordersEmail",
+      "entityType",
+      "taxId",
+      "notificationAddress",
+      "city",
+      "taxRegime",
+    ],
     "operator",
   );
   if (input.countryCode !== "CO") fail("operator.countryCode", "must be CO.");
@@ -173,6 +196,37 @@ function operator(value: unknown): LegalOperator {
   const privacyEmail = text(input.privacyEmail, "operator.privacyEmail", 320);
   if (!emailPattern.test(contactEmail)) fail("operator.contactEmail", "is invalid.");
   if (!emailPattern.test(privacyEmail)) fail("operator.privacyEmail", "is invalid.");
+  const b2bEmail = optionalEmail(input.b2bEmail, "operator.b2bEmail");
+  const ordersEmail = optionalEmail(input.ordersEmail, "operator.ordersEmail");
+  if (
+    input.entityType !== undefined &&
+    input.entityType !== "NATURAL_PERSON" &&
+    input.entityType !== "LEGAL_ENTITY"
+  ) {
+    fail("operator.entityType", "must be NATURAL_PERSON or LEGAL_ENTITY.");
+  }
+  if (
+    input.taxRegime !== undefined &&
+    input.taxRegime !== "NO_RESPONSABLE_IVA" &&
+    input.taxRegime !== "RESPONSABLE_IVA"
+  ) {
+    fail("operator.taxRegime", "must be NO_RESPONSABLE_IVA or RESPONSABLE_IVA.");
+  }
+  let taxId: string | null | undefined;
+  if (input.taxId === null) {
+    taxId = null;
+  } else if (input.taxId !== undefined) {
+    const normalizedTaxId = text(input.taxId, "operator.taxId", 40);
+    if (!taxIdPattern.test(normalizedTaxId)) fail("operator.taxId", "is invalid.");
+    taxId = normalizedTaxId;
+  }
+  let notificationAddress: string | null | undefined;
+  if (input.notificationAddress === null) {
+    notificationAddress = null;
+  } else if (input.notificationAddress !== undefined) {
+    notificationAddress = text(input.notificationAddress, "operator.notificationAddress", 240);
+  }
+  const city = input.city !== undefined ? text(input.city, "operator.city", 80) : undefined;
   const siteUrl = httpsUrl(input.siteUrl, "operator.siteUrl");
   if (new URL(siteUrl).pathname !== "/") fail("operator.siteUrl", "must be the site origin.");
   return {
@@ -182,6 +236,13 @@ function operator(value: unknown): LegalOperator {
     siteUrl: siteUrl.replace(/\/$/, ""),
     contactEmail,
     privacyEmail,
+    ...(b2bEmail !== undefined ? { b2bEmail } : {}),
+    ...(ordersEmail !== undefined ? { ordersEmail } : {}),
+    ...(input.entityType !== undefined ? { entityType: input.entityType } : {}),
+    ...(taxId !== undefined ? { taxId } : {}),
+    ...(notificationAddress !== undefined ? { notificationAddress } : {}),
+    ...(city !== undefined ? { city } : {}),
+    ...(input.taxRegime !== undefined ? { taxRegime: input.taxRegime } : {}),
   };
 }
 
@@ -215,8 +276,16 @@ const privacyVersionedSlugs = new Set<string>([
 export type LegalTokens = Readonly<Record<string, string>>;
 
 export interface LegalResolutionOverrides {
+  readonly legalName?: string;
   readonly contactEmail?: string;
   readonly privacyEmail?: string;
+  readonly b2bEmail?: string;
+  readonly ordersEmail?: string;
+  readonly entityType?: "NATURAL_PERSON" | "LEGAL_ENTITY";
+  readonly taxId?: string | null;
+  readonly notificationAddress?: string | null;
+  readonly city?: string;
+  readonly taxRegime?: "NO_RESPONSABLE_IVA" | "RESPONSABLE_IVA";
   readonly privacyPolicyVersion?: string;
 }
 
@@ -256,8 +325,18 @@ export function resolveLegalConfiguration(
   const normalizedVersion = overrides.privacyPolicyVersion?.trim();
   const nextOperator: LegalOperator = {
     ...config.operator,
+    ...(overrides.legalName?.trim() ? { legalName: overrides.legalName.trim() } : {}),
     ...(overrides.contactEmail?.trim() ? { contactEmail: overrides.contactEmail.trim() } : {}),
     ...(overrides.privacyEmail?.trim() ? { privacyEmail: overrides.privacyEmail.trim() } : {}),
+    ...(overrides.b2bEmail?.trim() ? { b2bEmail: overrides.b2bEmail.trim() } : {}),
+    ...(overrides.ordersEmail?.trim() ? { ordersEmail: overrides.ordersEmail.trim() } : {}),
+    ...(overrides.entityType !== undefined ? { entityType: overrides.entityType } : {}),
+    ...(overrides.taxId !== undefined ? { taxId: overrides.taxId } : {}),
+    ...(overrides.notificationAddress !== undefined
+      ? { notificationAddress: overrides.notificationAddress }
+      : {}),
+    ...(overrides.city?.trim() ? { city: overrides.city.trim() } : {}),
+    ...(overrides.taxRegime !== undefined ? { taxRegime: overrides.taxRegime } : {}),
   };
   const nextDocuments = config.documents.map((doc) => ({
     ...doc,

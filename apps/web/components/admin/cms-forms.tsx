@@ -720,6 +720,26 @@ export function StoreSettingsForm({ settings }: { settings: StoreSettingsInput }
           "";
         const warrantySummaryDefault =
           values?.warrantySummary ?? settings.storefrontConfig?.policies?.warrantySummary ?? "";
+        const legalEntityTypeDefault =
+          values?.legalEntityType ??
+          settings.storefrontConfig?.legalIdentity?.entityType ??
+          "NATURAL_PERSON";
+        const legalHolderNameDefault =
+          values?.legalHolderName ?? settings.storefrontConfig?.legalIdentity?.holderName ?? "";
+        const legalTaxIdDefault =
+          values?.legalTaxId ?? settings.storefrontConfig?.legalIdentity?.taxId ?? "";
+        const legalNotificationAddressDefault =
+          values?.legalNotificationAddress ??
+          settings.storefrontConfig?.legalIdentity?.notificationAddress ??
+          "";
+        const legalCityDefault =
+          values?.legalCity ?? settings.storefrontConfig?.legalIdentity?.city ?? "Bogotá D.C.";
+        const legalPrivacyEmailDefault =
+          values?.legalPrivacyEmail ?? settings.storefrontConfig?.legalIdentity?.privacyEmail ?? "";
+        const legalB2bEmailDefault =
+          values?.legalB2bEmail ?? settings.storefrontConfig?.legalIdentity?.b2bEmail ?? "";
+        const legalOrdersEmailDefault =
+          values?.legalOrdersEmail ?? settings.storefrontConfig?.legalIdentity?.ordersEmail ?? "";
         const announcementEnabledDefault = values
           ? ["on", "true"].includes(values.announcementEnabled ?? "")
           : (settings.storefrontConfig?.announcementBar?.enabled ?? true);
@@ -919,8 +939,8 @@ export function StoreSettingsForm({ settings }: { settings: StoreSettingsInput }
                 id="settings-delivery-promise-text"
                 name="deliveryPromiseText"
                 defaultValue={deliveryPromiseTextDefault}
-                maxLength={240}
-                placeholder="Despachos verificados DANE en toda Colombia."
+                maxLength={360}
+                placeholder="Despachos desde Bogotá D.C. con entrega propia y Aveonline nacional."
                 disabled={pending}
               />
               <p className="text-xs text-muted-foreground">
@@ -934,14 +954,138 @@ export function StoreSettingsForm({ settings }: { settings: StoreSettingsInput }
                 id="settings-warranty-summary"
                 name="warrantySummary"
                 defaultValue={warrantySummaryDefault}
-                maxLength={240}
-                placeholder="Garantía legal y del fabricante en Colombia (Ley 1480 de 2011)."
+                maxLength={360}
+                placeholder="Garantía legal mínima de 12 meses en Colombia para productos nuevos (Ley 1480 de 2011)."
                 disabled={pending}
               />
               <p className="text-xs text-muted-foreground">
                 Alimenta el token <code className="font-mono">{"{{garantia}}"}</code> en CMS y
                 documentos legales.
               </p>
+            </div>
+            <div className="space-y-4 rounded-xl border border-border bg-secondary/35 p-4 sm:col-span-2">
+              <div className="space-y-1">
+                <p className="text-sm font-semibold">
+                  Identidad legal del operador (Art. 50 Ley 1480 — solo en PostgreSQL, nunca en Git)
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Alimenta en vivo <code className="font-mono">/legal</code> y los tokens{" "}
+                  <code className="font-mono">{"{{titular_legal}}"}</code>,{" "}
+                  <code className="font-mono">{"{{tipo_persona}}"}</code>,{" "}
+                  <code className="font-mono">{"{{nit}}"}</code>,{" "}
+                  <code className="font-mono">{"{{direccion_notificacion}}"}</code>,{" "}
+                  <code className="font-mono">{"{{ciudad_domicilio}}"}</code>,{" "}
+                  <code className="font-mono">{"{{regimen_tributario}}"}</code>,{" "}
+                  <code className="font-mono">{"{{correo_privacidad}}"}</code>,{" "}
+                  <code className="font-mono">{"{{correo_empresas}}"}</code> y{" "}
+                  <code className="font-mono">{"{{correo_pedidos}}"}</code> sin guardar datos
+                  personales en el código fuente.
+                </p>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="settings-legal-entity-type">Tipo de operador</Label>
+                  <Select
+                    id="settings-legal-entity-type"
+                    name="legalEntityType"
+                    defaultValue={legalEntityTypeDefault}
+                    disabled={pending}
+                  >
+                    <option value="NATURAL_PERSON">Persona natural comerciante</option>
+                    <option value="LEGAL_ENTITY">Persona jurídica (S.A.S. / sociedad)</option>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-legal-holder-name">
+                    Titular legal o razón social (opcional en pruebas)
+                  </Label>
+                  <Input
+                    id="settings-legal-holder-name"
+                    name="legalHolderName"
+                    defaultValue={legalHolderNameDefault}
+                    maxLength={200}
+                    placeholder="Nombre completo en RUT o razón social"
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-legal-tax-id">
+                    NIT / RUT con dígito de verificación
+                  </Label>
+                  <Input
+                    id="settings-legal-tax-id"
+                    name="legalTaxId"
+                    defaultValue={legalTaxIdDefault}
+                    maxLength={40}
+                    placeholder="Ej. 1.012.345.678-9"
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-legal-city">Ciudad de domicilio y despacho</Label>
+                  <Input
+                    id="settings-legal-city"
+                    name="legalCity"
+                    defaultValue={legalCityDefault}
+                    maxLength={80}
+                    placeholder="Bogotá D.C."
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="settings-legal-address">
+                    Dirección física de notificación judicial (Art. 50 Ley 1480)
+                  </Label>
+                  <Input
+                    id="settings-legal-address"
+                    name="legalNotificationAddress"
+                    defaultValue={legalNotificationAddressDefault}
+                    maxLength={240}
+                    placeholder="Dirección física en Colombia para notificaciones"
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-legal-privacy-email">
+                    Correo de privacidad (Ley 1581)
+                  </Label>
+                  <Input
+                    id="settings-legal-privacy-email"
+                    name="legalPrivacyEmail"
+                    type="email"
+                    defaultValue={legalPrivacyEmailDefault}
+                    maxLength={320}
+                    placeholder="privacidad@mundonettech.co"
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-legal-b2b-email">Correo B2B / empresas</Label>
+                  <Input
+                    id="settings-legal-b2b-email"
+                    name="legalB2bEmail"
+                    type="email"
+                    defaultValue={legalB2bEmailDefault}
+                    maxLength={320}
+                    placeholder="empresas@mundonettech.co"
+                    disabled={pending}
+                  />
+                </div>
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="settings-legal-orders-email">
+                    Correo de envíos automáticos / pedidos (Resend)
+                  </Label>
+                  <Input
+                    id="settings-legal-orders-email"
+                    name="legalOrdersEmail"
+                    type="email"
+                    defaultValue={legalOrdersEmailDefault}
+                    maxLength={320}
+                    placeholder="pedidos@mundonettech.co"
+                    disabled={pending}
+                  />
+                </div>
+              </div>
             </div>
             <div className="space-y-4 rounded-xl border border-border bg-secondary/35 p-4 sm:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">

@@ -80,9 +80,19 @@ export const storeConfig = {
     },
     policies: {
       deliveryPromiseText:
-        "Despachos verificados DANE en toda Colombia (plazo legal máximo de 30 días calendario).",
+        "Despacho desde Bogotá D.C.: entrega propia en Bogotá (mismo día o siguiente día hábil según corte y zona) y envíos nacionales vía Aveonline en 2 a 5 días hábiles en ciudades principales y hasta 8 días hábiles en destinos especiales.",
       warrantySummary:
-        "Garantía legal y del fabricante en Colombia con trazabilidad por serial o IMEI (Ley 1480 de 2011).",
+        "Garantía legal mínima de 12 meses en Colombia para productos nuevos por defectos de fabricación, o el plazo superior otorgado por el fabricante (Ley 1480 de 2011 y Decreto 735 de 2013).",
+    },
+    legalIdentity: {
+      entityType: "NATURAL_PERSON" as const,
+      holderName: null as string | null,
+      taxId: null as string | null,
+      notificationAddress: null as string | null,
+      city: "Bogotá D.C.",
+      privacyEmail: "privacidad@mundonettech.co",
+      b2bEmail: "empresas@mundonettech.co",
+      ordersEmail: "pedidos@mundonettech.co",
     },
   },
 } as const;
