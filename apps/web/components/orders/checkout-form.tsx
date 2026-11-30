@@ -743,7 +743,7 @@ export function CheckoutForm({
                 autoComplete="off"
                 value={buyerDocumentNumber}
                 onChange={(event) => setBuyerDocumentNumber(event.target.value)}
-                pattern="[A-Za-z0-9.-]{3,30}"
+                pattern="[A-Za-z0-9.\-]{3,30}"
                 minLength={3}
                 maxLength={30}
                 required={

@@ -16,7 +16,7 @@
 | --- | --- |
 | [`PRODUCTION_CONTRACT.md`](PRODUCTION_CONTRACT.md) | Contrato vinculante de la Compuerta Producto (`P1`–`P7`): decisiones cerradas, tabla de estados, criterios de aceptación y contratos de apertura/cierre |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Al diseñar o modificar paquetes `packages/*`, rutas `apps/web`, esquemas Prisma, medios 360°/3D, inventario, impuestos, pagos, logística o seguridad |
-| [`DECISIONS.md`](DECISIONS.md) | Al consultar o actualizar decisiones arquitectónicas (`ADR-001`…`ADR-058`) |
+| [`DECISIONS.md`](DECISIONS.md) | Al consultar o actualizar decisiones arquitectónicas (`ADR-001`…`ADR-065`) |
 | [`SECURITY.md`](SECURITY.md) | Modelo de amenazas OWASP/STRIDE, sesiones, RBAC 8 roles, MFA `aal2`, RLS y bóveda `AES-256-GCM` |
 | [`COMPLIANCE.md`](COMPLIANCE.md) | Ley 1480/2439, Ley 1581, documentos/SLA legales, régimen dual IVA/UVT/DIAN y SEO técnico |
 | [`OPERATIONS.md`](OPERATIONS.md) | Variables de entorno, Podman local, pruebas PG17/RLS/E2E, CI/CD y despliegue standalone |

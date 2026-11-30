@@ -28,13 +28,13 @@
 - `[x]` ✅ **`P4` (`ADR-062`, PR `#61`):** Carrito 2+1+venta cruzada, Checkout enfocado (stepper/DANE/COD/retracto Ley 1480/recibo), Mi Cuenta 7 pestañas+`<OrderTimeline />`+reorden atómica, `/rastrear` OTP anti-enumeración, `.cms-markdown` y B2B.
 - `[x]` ✅ **`P5` (`ADR-063`, PR `#62`):** `components/admin/ui/`, `AdminMfaReauth`/`AdminConfirmDialog` portaled, `CompactStockEditor` (`costWhenDepleted`/locks PG17/0-PII) y 100 % de las 41 rutas `/admin` + vistas de detalle.
 - `[x]` ✅ **`P6` (`ADR-064`, PR `#63`):** `StoreSettings.policies` + semver + `updateTag` canónico, tokens legales/CMS (`getConfiguredLegalDocument` vivo), Live Edit opt-in `aal2` RBAC (`LiveEditMount`/`LiveEditOverlay`), `/admin/ayuda` + `?` + Novedades PG (`52` mig.) + contadores RBAC.
-- `[ ]` **`P7` (`chore/p7-production-certification`):** 8 suites completas, `Lighthouse ≥ 95` móvil/escritorio, `k6`, OWASP, `audit:dependencies` y rodaje visual `:4010` liberando `M2`–`M4`.
+- `[R]` **`P7` (`chore/p7-production-certification`):** 8 suites completas, `Lighthouse ≥ 95` móvil/escritorio, `k6`, OWASP, `audit:dependencies` y rodaje visual `:4010` liberando `M2`–`M4`.
 - `[ ]` **Siguiente — Compuerta Calle (`M2`–`M4`, tras `P7`):** `M2` Legal + `STG` → `M3` Go-Live `mundonettech.co` → `M4` Meta/ML `MCO` → `Fase 7`.
 
 ---
 
 ## 3. Handoff
 
-- **Siguiente:** **Implementador `P7`** sobre rama `chore/p7-production-certification` desde `develop` limpio (`PRODUCTION_CONTRACT.md` §5 y §6.1).
+- **Siguiente:** **Auditor `P7`** sobre rama `chore/p7-production-certification` (`PRODUCTION_CONTRACT.md` §6.2).
 - **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/PRODUCTION_CONTRACT.md`, `docs/ARCHITECTURE.md` y `docs/DECISIONS.md`.
-- **Certificado `[x]` (`P6`, PR `#63`):** `757` AST, `52` mig., `135` tablas, `2.343` RLS, `110` E2E WCAG AA, OWASP, `793` checks `k6` (`0` deadlocks), `audit:dependencies` (`0` vuln.) y Lighthouse `96–100`.
+- **Implementado `[R]` (`P7`):** cobertura OWASP `/api/admin/live-edit/*` + `/admin/ayuda` + rutas públicas, suite `e2e/p7-production-certification.spec.ts`, `ADR-065`, 8+ compuertas en verde y rodaje visual `:4010` (`375 px`/`1440 px`).

@@ -23,7 +23,7 @@ Estados válidos: `[ ]` Pendiente · `[R]` Implementado en rama (pendiente de au
 | **`P4`** | `feat/p4-checkout-account-b2b` | Carrito 2+1 + venta cruzada, Checkout enfocado (stepper 3 pasos, DANE, COD condicional, retracto Ley 1480, recibo), Mi Cuenta con pestañas/Favoritos/reorden, ruta pública `/rastrear` (OTP), Ayuda/Legal `.cms-markdown` y B2B. | `[x]` | PR `#61` (certificado) |
 | **`P5`** | `feat/p5-admin-design-system` | Biblioteca modular `components/admin/ui/` (`AdminDataTable` responsiva a tarjetas, `AdminConfirmDialog`, `AdminMfaReauth`, `StorefrontVisibilityChip`, `CompactStockEditor`) aplicada al 100 % de las 30+ rutas `/admin` y vistas de detalle dedicadas. | `[x]` | PR `#62` (certificado) |
 | **`P6`** | `feat/p6-live-wiring-admin-help` | Cableado total en vivo (`StoreSettings` + `storefrontConfig` Zod + Golden Fallback + `updateTag`), resolver de tokens legales/CMS, modo edición in-place opt-in (`aal2`), `/admin/ayuda` + drawer `?` + Novedades por rol en PG + contador RBAC. | `[x]` | PR `#63` (certificado) |
-| **`P7`** | `chore/p7-production-certification` | Certificación productiva integral (8 suites completas, `Lighthouse ≥ 95` móvil/escritorio, `k6`, OWASP, `audit:dependencies`, E2E integral Admin ↔ Storefront) y rodaje visual guiado en `:4010` como puerta a `M2`. | `[ ]` | Pendiente |
+| **`P7`** | `chore/p7-production-certification` | Certificación productiva integral (8 suites completas, `Lighthouse ≥ 95` móvil/escritorio, `k6`, OWASP, `audit:dependencies`, E2E integral Admin ↔ Storefront) y rodaje visual guiado en `:4010` como puerta a `M2`. | `[R]` | Implementado en rama (en auditoría) |
 
 ---
 

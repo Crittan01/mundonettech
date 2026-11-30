@@ -365,6 +365,10 @@ export async function verifyWebSecurity(
 
   for (const routePath of [
     "/",
+    "/productos",
+    "/comparar",
+    "/legal",
+    "/legal/privacidad",
     "/ayuda",
     "/ayuda/comprar-y-pagar",
     "/empresas",
@@ -424,6 +428,23 @@ export async function verifyWebSecurity(
       }
     } else if (!routePath.startsWith("/api/")) {
       const html = await response.text();
+      if (
+        routePath === "/" ||
+        routePath === "/productos" ||
+        routePath === "/comparar" ||
+        routePath.startsWith("/legal") ||
+        routePath.startsWith("/ayuda")
+      ) {
+        const visibleHtml = html
+          .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
+          .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "");
+        requireCondition(
+          !/\{\{\s*[a-z0-9_.-]+\s*\}\}/i.test(visibleHtml) &&
+            !visibleHtml.includes("{{") &&
+            !visibleHtml.includes("}}"),
+          `${routePath}: public HTML must not expose unresolved template tokens.`,
+        );
+      }
       if (routePath === "/") {
         requireCondition(
           html.includes("Tecnología que conecta tu mundo."),
@@ -510,6 +531,8 @@ export async function verifyWebSecurity(
     ["/admin/integraciones", "/admin/login"],
     ["/admin/b2b", "/admin/login"],
     ["/admin/b2b?next=https%3A%2F%2Fevil.example", "/admin/login"],
+    ["/admin/ayuda", "/admin/login"],
+    ["/admin/ayuda?next=https%3A%2F%2Fevil.example", "/admin/login"],
     ["/admin/usuarios?next=https%3A%2F%2Fevil.example", "/admin/login"],
     ["/admin/usuarios?next=%2F%2Fevil.example", "/admin/login"],
     ["/admin/usuarios.svg", "/admin/login"],
@@ -1534,6 +1557,77 @@ export async function verifyWebSecurity(
     "Server Action with non-canonical trailing-slash Origin",
     [syntheticActionId],
   );
+
+  // Live Edit opt-in endpoints (/api/admin/live-edit/{session,enable,disable})
+  for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"]) {
+    await requestMethodNotAllowed(origin, "/api/admin/live-edit/session", method, "GET");
+  }
+  const liveEditSessionHead = await request(origin, "/api/admin/live-edit/session", {
+    method: "HEAD",
+  });
+  requireCondition(
+    (await liveEditSessionHead.text()) === "",
+    "HEAD /api/admin/live-edit/session must return an empty body.",
+  );
+  const liveEditSessionAnon = await request(origin, "/api/admin/live-edit/session");
+  requireCondition(
+    liveEditSessionAnon.status === 401,
+    "GET /api/admin/live-edit/session anonymous must return 401.",
+  );
+  verifyNoStoreNoIndexNosniff(liveEditSessionAnon, "GET /api/admin/live-edit/session anonymous");
+  requireCondition(
+    (liveEditSessionAnon.headers.get("vary") ?? "").toLowerCase().includes("cookie"),
+    "GET /api/admin/live-edit/session must include Vary: Cookie.",
+  );
+  const liveEditSessionPayload = await liveEditSessionAnon.json();
+  requireCondition(
+    liveEditSessionPayload?.active === false,
+    "GET /api/admin/live-edit/session anonymous must return { active: false }.",
+  );
+
+  for (const endpoint of ["/api/admin/live-edit/enable", "/api/admin/live-edit/disable"]) {
+    for (const method of ["GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+      await requestMethodNotAllowed(origin, endpoint, method, "POST");
+    }
+    const crossOrigin = await request(origin, endpoint, {
+      method: "POST",
+      headers: { Origin: "https://evil.example" },
+    });
+    requireCondition(
+      crossOrigin.status === 403,
+      `POST ${endpoint} must reject cross-origin requests with 403.`,
+    );
+    verifyNoStoreNoIndexNosniff(crossOrigin, `POST ${endpoint} cross-origin`);
+  }
+
+  const liveEditEnableUnauth = await request(origin, "/api/admin/live-edit/enable", {
+    method: "POST",
+    headers: { Origin: origin },
+  });
+  requireCondition(
+    liveEditEnableUnauth.status === 401,
+    "POST /api/admin/live-edit/enable without admin session must return 401.",
+  );
+  verifyNoStoreNoIndexNosniff(liveEditEnableUnauth, "POST /api/admin/live-edit/enable unauth");
+
+  const liveEditDisableRedirect = await request(origin, "/api/admin/live-edit/disable", {
+    method: "POST",
+    headers: {
+      Origin: origin,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: "returnTo=https%3A%2F%2Fevil.example%2Fphish",
+  });
+  requireCondition(
+    liveEditDisableRedirect.status === 303,
+    `POST /api/admin/live-edit/disable must return 303, got ${liveEditDisableRedirect.status}.`,
+  );
+  const disableLocation = liveEditDisableRedirect.headers.get("location") ?? "";
+  requireCondition(
+    disableLocation === "/" && !disableLocation.includes("evil.example"),
+    `POST /api/admin/live-edit/disable must sanitize returnTo to '/', got ${disableLocation}.`,
+  );
+  verifyNoStoreNoIndexNosniff(liveEditDisableRedirect, "POST /api/admin/live-edit/disable");
 
   console.log(
     "OWASP HTTP verification passed: CSP, isolation, HTTPS, authn, CSRF, CORS and input limits.",

@@ -80,7 +80,7 @@ function EvidenceFields({
           id={`evidence-${suffix}`}
           name="evidenceReference"
           placeholder="SETTLEMENT-2026-001"
-          pattern="[A-Za-z0-9][A-Za-z0-9._:/-]{2,127}"
+          pattern="[A-Za-z0-9][A-Za-z0-9._:\/\-]{2,127}"
           maxLength={128}
           defaultValue={evidenceDefault}
           disabled={disabled}
