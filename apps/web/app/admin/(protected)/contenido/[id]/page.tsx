@@ -114,9 +114,17 @@ export default async function CmsPageDetail({
               <Link href="/admin/contenido/medios">Mediateca</Link>
             </Button>
             {canWrite ? (
-              <Button asChild size="sm">
-                <Link href={`/pagina/${page.slug}?liveEdit=1`}>Abrir edición en vivo</Link>
-              </Button>
+              <>
+                <form method="post" action="/api/admin/live-edit/enable">
+                  <input type="hidden" name="returnTo" value={`/pagina/${page.slug}`} />
+                  <Button type="submit" variant="outline" size="sm">
+                    Editar en tienda
+                  </Button>
+                </form>
+                <Button asChild size="sm">
+                  <Link href={`/pagina/${page.slug}?liveEdit=1`}>Abrir edición en vivo</Link>
+                </Button>
+              </>
             ) : null}
           </>
         }
@@ -130,6 +138,25 @@ export default async function CmsPageDetail({
           </p>
         </AdminCard>
       ) : null}
+
+      <AdminCard padding="compact" data-testid="cms-privacy-version-notice">
+        <p className="text-sm text-foreground">
+          <strong className="font-semibold">
+            {/(privacidad|cookies|datos|legal)/i.test(`${page.slug} ${page.title}`)
+              ? "Atención · página de privacidad/legal:"
+              : "Recordatorio Ley 1581:"}
+          </strong>{" "}
+          si actualizas textos vinculados al aviso de privacidad o uso de cookies, incrementa{" "}
+          <code className="font-mono text-xs">privacyPolicyVersion</code> en{" "}
+          <Link
+            href="/admin/configuracion#privacyPolicyVersion"
+            className="font-semibold text-primary underline underline-offset-4"
+          >
+            Configuración de tienda
+          </Link>
+          .
+        </p>
+      </AdminCard>
 
       {canWrite ? <CmsStepUp session={session} /> : null}
 

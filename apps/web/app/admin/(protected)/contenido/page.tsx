@@ -3,6 +3,7 @@ import { hasAdminPermission } from "@mundonettech/core";
 import Link from "next/link";
 
 import {
+  AdminCard,
   AdminDataTable,
   AdminEmptyState,
   AdminFilterBar,
@@ -130,13 +131,36 @@ export default async function AdminContentPage({ searchParams }: PageProps<"/adm
               <Link href="/admin/contenido/redirecciones">Redirecciones</Link>
             </Button>
             {canWrite ? (
-              <Button asChild>
-                <Link href="/admin/contenido/nuevo">Crear página</Link>
-              </Button>
+              <>
+                <form method="post" action="/api/admin/live-edit/enable">
+                  <input type="hidden" name="returnTo" value="/" />
+                  <Button type="submit" variant="outline" data-testid="enable-live-edit-button">
+                    Activar modo edición en tienda
+                  </Button>
+                </form>
+                <Button asChild>
+                  <Link href="/admin/contenido/nuevo">Crear página</Link>
+                </Button>
+              </>
             ) : null}
           </>
         }
       />
+
+      <AdminCard padding="compact" data-testid="cms-privacy-version-notice">
+        <p className="text-sm text-foreground">
+          <strong className="font-semibold">Cumplimiento Ley 1581:</strong> si modificas avisos de
+          privacidad, cookies o tratamiento de datos, recuerda incrementar{" "}
+          <code className="font-mono text-xs">privacyPolicyVersion</code> en{" "}
+          <Link
+            href="/admin/configuracion#privacyPolicyVersion"
+            className="font-semibold text-primary underline underline-offset-4"
+          >
+            Configuración de tienda
+          </Link>{" "}
+          para solicitar re-consentimiento en la tienda.
+        </p>
+      </AdminCard>
 
       <section aria-label="Resumen editorial" className="grid gap-4 sm:grid-cols-3">
         <AdminKpiCard

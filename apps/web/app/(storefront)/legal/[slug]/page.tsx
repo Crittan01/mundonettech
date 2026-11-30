@@ -1,6 +1,6 @@
 import { storeConfig } from "@mundonettech/config/store";
 import { buildBreadcrumbJsonLd } from "@mundonettech/core";
-import type { LegalDocument } from "@mundonettech/legal-co";
+import { requiredLegalSlugs, type LegalDocument } from "@mundonettech/legal-co";
 import { ArrowLeft, CalendarCheck2, ExternalLink, ListOrdered, Scale } from "lucide-react";
 import type { Metadata } from "next";
 import { cacheLife, cacheTag } from "next/cache";
@@ -10,12 +10,10 @@ import { notFound } from "next/navigation";
 import { CookiePreferencesTrigger } from "@/components/layout/cookie-preferences-trigger";
 import { JsonLd } from "@/components/seo/json-ld";
 import { defaultSocialImage } from "@/lib/brand-seo";
-import { getLegalDocument, getLegalDocuments } from "@/lib/legal";
+import { getLegalDocument } from "@/lib/legal";
 
 export function generateStaticParams() {
-  return getLegalDocuments().then((documents) =>
-    documents.map((document) => ({ slug: document.slug })),
-  );
+  return requiredLegalSlugs.map((slug) => ({ slug }));
 }
 
 export async function generateMetadata({ params }: PageProps<"/legal/[slug]">): Promise<Metadata> {
@@ -49,7 +47,7 @@ export async function generateMetadata({ params }: PageProps<"/legal/[slug]">): 
 async function CachedLegalArticle({ document }: { document: LegalDocument }) {
   "use cache";
   cacheLife("max");
-  cacheTag("legal", "legal:documents", `legal:doc:${document.slug}`);
+  cacheTag("legal", "legal:documents", "storefront:settings", `legal:doc:${document.slug}`);
   const canonical = new URL(`/legal/${document.slug}`, storeConfig.url).toString();
   const breadcrumbs = buildBreadcrumbJsonLd([
     { name: "Inicio", url: storeConfig.url },

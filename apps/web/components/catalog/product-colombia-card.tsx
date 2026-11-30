@@ -17,6 +17,7 @@ export function ProductColombiaCard({
   paymentMethods,
   codEnabled,
   daneCoverageText,
+  deliveryPromiseText,
   whatsappProductHref,
 }: {
   readonly authenticityLabel: string;
@@ -26,6 +27,7 @@ export function ProductColombiaCard({
   readonly paymentMethods: ResolvedPaymentMethodsConfig;
   readonly codEnabled: boolean;
   readonly daneCoverageText: string;
+  readonly deliveryPromiseText?: string;
   readonly whatsappProductHref: string | null;
 }) {
   return (
@@ -47,6 +49,7 @@ export function ProductColombiaCard({
           <span>
             <strong className="font-semibold text-foreground">Cobertura nacional:</strong>{" "}
             {daneCoverageText}
+            {deliveryPromiseText ? ` · ${deliveryPromiseText}` : ""}
           </span>
         </li>
         <li className="flex items-start gap-2.5">
@@ -68,7 +71,7 @@ export function ProductColombiaCard({
             <strong className="font-semibold text-foreground">Protección al consumidor:</strong>{" "}
             {retractLabels[retractPolicy]}.{" "}
             <Link
-              href="/legal/retracto"
+              href="/legal/retracto-y-devoluciones"
               className="font-medium text-primary underline underline-offset-4"
             >
               Derecho de retracto

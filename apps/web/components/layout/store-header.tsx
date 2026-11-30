@@ -19,6 +19,7 @@ export async function StoreHeader() {
   cacheTag("storefront:header");
   cacheTag("storefront:settings");
   cacheTag("catalog");
+  cacheTag("storefront:catalog");
 
   const [settings, navigation] = await Promise.all([
     getStorefrontPublicSettings(),

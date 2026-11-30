@@ -47,6 +47,7 @@ function assertClosedForm(formData: FormData, allowedFields: readonly string[]):
 }
 
 function revalidateOperations(orderId?: string): void {
+  revalidatePath("/admin", "layout");
   revalidatePath("/admin/hoy");
   revalidatePath("/admin/dashboard");
   revalidatePath("/admin/pedidos");

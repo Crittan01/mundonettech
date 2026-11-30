@@ -299,7 +299,8 @@ export function adminNavigation(role: AdminRoleValue): readonly {
     | "/admin/usuarios"
     | "/admin/seguridad"
     | "/admin/auditoria"
-    | "/admin/salud";
+    | "/admin/salud"
+    | "/admin/ayuda";
   label: string;
 }[] {
   return [
@@ -380,5 +381,6 @@ export function adminNavigation(role: AdminRoleValue): readonly {
           { href: "/admin/salud" as const, label: "Salud y recuperación" },
         ]
       : []),
+    { href: "/admin/ayuda", label: "Ayuda y novedades" },
   ];
 }

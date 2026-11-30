@@ -29,7 +29,16 @@ function absolute(path: string): string {
 async function readSitemapEntries(): Promise<SitemapXmlEntry[]> {
   "use cache";
   cacheLife(seoLife);
-  cacheTag("seo", "sitemap", "catalog", "cms", "legal", "help-center");
+  cacheTag(
+    "seo",
+    "sitemap",
+    "catalog",
+    "storefront:catalog",
+    "cms",
+    "storefront:cms",
+    "legal",
+    "help-center",
+  );
   const db = getDatabase();
   const [catalog, pages, legalDocuments] = await Promise.all([
     new CatalogService(db).getSeoEntries(),

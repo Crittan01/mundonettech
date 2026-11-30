@@ -21,6 +21,7 @@ import {
   type CmsContentFor,
   type CmsTokens,
 } from "./blocks.js";
+import { interpolateOptionalCmsText } from "./tokens.js";
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1254,9 +1255,9 @@ export class CmsService {
     return {
       id: page.id,
       slug: page.slug,
-      title: page.title,
-      seoTitle: page.seoTitle,
-      seoDescription: page.seoDescription,
+      title: interpolateOptionalCmsText(page.title, this.tokens) ?? page.title,
+      seoTitle: interpolateOptionalCmsText(page.seoTitle, this.tokens),
+      seoDescription: interpolateOptionalCmsText(page.seoDescription, this.tokens),
       status: page.status,
       publishedAt: page.publishedAt?.toISOString() ?? null,
       blocks,
@@ -1305,9 +1306,9 @@ export class CmsService {
     return {
       id: page.id,
       slug: page.slug,
-      title: page.title,
-      seoTitle: page.seoTitle,
-      seoDescription: page.seoDescription,
+      title: interpolateOptionalCmsText(page.title, this.tokens) ?? page.title,
+      seoTitle: interpolateOptionalCmsText(page.seoTitle, this.tokens),
+      seoDescription: interpolateOptionalCmsText(page.seoDescription, this.tokens),
       status: page.status,
       publishedAt: page.publishedAt?.toISOString() ?? null,
       blocks,

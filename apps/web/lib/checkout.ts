@@ -14,6 +14,7 @@ import {
   getIntegrationCredentialVault,
   storeCreditService,
 } from "@/lib/integrations";
+import { storefrontFallback } from "@/lib/storefront";
 
 export interface StorefrontCheckoutPreview extends CheckoutPreview {
   readonly savedAddresses: readonly {
@@ -104,13 +105,10 @@ export async function readCheckoutPreview(): Promise<StorefrontCheckoutPreview |
     }),
   ]);
   const codEnabled = storeSettings?.codEnabled ?? storeConfig.storefront.codEnabled;
-  const resolvedStorefront = resolveStorefrontConfig(storeSettings?.storefrontConfig, {
-    announcementBar: storeConfig.storefront.announcementBar,
-    whatsapp: storeConfig.storefront.whatsapp,
-    footer: storeConfig.storefront.footer,
-    paymentMethods: storeConfig.storefront.paymentMethods,
-    promoBanner: storeConfig.storefront.promoBanner,
-  });
+  const resolvedStorefront = resolveStorefrontConfig(
+    storeSettings?.storefrontConfig,
+    storefrontFallback(),
+  );
   return {
     ...preview,
     savedAddresses,

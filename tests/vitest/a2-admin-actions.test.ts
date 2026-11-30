@@ -210,6 +210,12 @@ vi.mock("@mundonettech/cms", () => ({
     save = vi.fn();
   },
 }));
+vi.mock("@mundonettech/legal-co", async () => {
+  return import("../../packages/legal-co/dist/index.js");
+});
+vi.mock("@/lib/storefront-tokens", () => ({
+  getCanonicalStorefrontTokens: vi.fn(async () => ({})),
+}));
 
 const [catalog, pricing, cms, redirects, assisted, b2b] = await Promise.all([
   import("../../apps/web/lib/actions/admin-catalog") as Promise<Record<string, ServerAction>>,

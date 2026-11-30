@@ -35,6 +35,7 @@ export type {
   ResolvedAnnouncementBar,
   ResolvedFooterConfig,
   ResolvedPaymentMethodsConfig,
+  ResolvedPoliciesConfig,
   ResolvedPromoBannerConfig,
   ResolvedSocialLinks,
   ResolvedStorefrontConfig,
@@ -42,5 +43,12 @@ export type {
   StorefrontConfigData,
   StorefrontConfigFallback,
 } from "./storefront-config.js";
+export {
+  assertNoUnresolvedTokens,
+  buildCanonicalStoreTokens,
+  canonicalStoreTokenNames,
+  hasUnresolvedTokens,
+} from "./tokens.js";
+export type { CanonicalStoreTokensInput } from "./tokens.js";
 export { CmsMediaService } from "./media-service.js";
 export type { CmsMediaUpload } from "./media-service.js";

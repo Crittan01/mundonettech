@@ -255,6 +255,25 @@ const promoBannerSchema = z
     }
   });
 
+const policiesConfigSchema = z
+  .object({
+    deliveryPromiseText: z
+      .string()
+      .trim()
+      .min(1)
+      .max(240)
+      .refine(isSafePlainText, "Delivery promise text cannot include HTML or control characters.")
+      .optional(),
+    warrantySummary: z
+      .string()
+      .trim()
+      .min(1)
+      .max(240)
+      .refine(isSafePlainText, "Warranty summary cannot include HTML or control characters.")
+      .optional(),
+  })
+  .strict();
+
 export const storefrontConfigSchema = z
   .object({
     announcementBar: announcementBarSchema.optional(),
@@ -262,6 +281,7 @@ export const storefrontConfigSchema = z
     footer: footerConfigSchema.optional(),
     paymentMethods: paymentMethodsSchema.optional(),
     promoBanner: promoBannerSchema.optional(),
+    policies: policiesConfigSchema.optional(),
   })
   .strict();
 
@@ -319,6 +339,11 @@ export interface ResolvedPromoBannerConfig {
   readonly ctaHref: string | null;
 }
 
+export interface ResolvedPoliciesConfig {
+  readonly deliveryPromiseText: string;
+  readonly warrantySummary: string;
+}
+
 export interface StorefrontConfigFallback {
   readonly announcementBar: {
     readonly enabled: boolean;
@@ -345,6 +370,7 @@ export interface StorefrontConfigFallback {
     readonly ctaLabel?: string | null;
     readonly ctaHref?: string | null;
   };
+  readonly policies?: Partial<ResolvedPoliciesConfig>;
 }
 
 export interface ResolvedStorefrontConfig {
@@ -353,6 +379,7 @@ export interface ResolvedStorefrontConfig {
   readonly footer: ResolvedFooterConfig;
   readonly paymentMethods: ResolvedPaymentMethodsConfig;
   readonly promoBanner: ResolvedPromoBannerConfig;
+  readonly policies: ResolvedPoliciesConfig;
 }
 
 function cleanOptionalUrl(value: string | null | undefined): string | null {
@@ -477,6 +504,16 @@ export function resolveStorefrontConfig(
       body: promoSource.body,
       ctaLabel: promoCtaLabel && promoCtaHref ? promoCtaLabel : null,
       ctaHref: promoCtaLabel && promoCtaHref ? promoCtaHref : null,
+    },
+    policies: {
+      deliveryPromiseText:
+        data.policies?.deliveryPromiseText?.trim() ||
+        fallback.policies?.deliveryPromiseText?.trim() ||
+        "Despachos verificados DANE en toda Colombia.",
+      warrantySummary:
+        data.policies?.warrantySummary?.trim() ||
+        fallback.policies?.warrantySummary?.trim() ||
+        "Garantía legal y del fabricante en Colombia (Ley 1480 de 2011).",
     },
   };
 }

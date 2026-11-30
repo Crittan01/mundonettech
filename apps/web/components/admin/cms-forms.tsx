@@ -334,8 +334,17 @@ function BlockFields({
           className={`${inputClass} font-mono`}
         />
         <p className="text-xs text-muted-foreground">
-          Se valida con esquema estricto según el tipo. Puedes usar tokens como {"{{store.name}}"} o{" "}
-          {"{{store.domain}}"}; se bloquea cualquier etiqueta HTML o enlace inseguro.
+          Se valida con esquema estricto según el tipo. Tokens vivos disponibles:{" "}
+          <code className="font-mono">{"{{razon_social}}"}</code>,{" "}
+          <code className="font-mono">{"{{dominio}}"}</code>,{" "}
+          <code className="font-mono">{"{{correo}}"}</code>,{" "}
+          <code className="font-mono">{"{{whatsapp}}"}</code>,{" "}
+          <code className="font-mono">{"{{horario}}"}</code>,{" "}
+          <code className="font-mono">{"{{garantia}}"}</code>,{" "}
+          <code className="font-mono">{"{{promesa_entrega}}"}</code>,{" "}
+          <code className="font-mono">{"{{store.name}}"}</code> y{" "}
+          <code className="font-mono">{"{{store.domain}}"}</code>; se bloquea cualquier HTML o
+          enlace inseguro.
         </p>
         {selectedType === "HERO" || selectedType === "IMAGE" ? (
           <p className="text-xs text-muted-foreground">
@@ -705,6 +714,12 @@ export function StoreSettingsForm({ settings }: { settings: StoreSettingsInput }
           values?.promoCtaHref ?? settings.storefrontConfig?.promoBanner?.ctaHref ?? "";
         const privacyVersionDefault =
           values?.privacyPolicyVersion ?? settings.privacyPolicyVersion ?? "1.1.0";
+        const deliveryPromiseTextDefault =
+          values?.deliveryPromiseText ??
+          settings.storefrontConfig?.policies?.deliveryPromiseText ??
+          "";
+        const warrantySummaryDefault =
+          values?.warrantySummary ?? settings.storefrontConfig?.policies?.warrantySummary ?? "";
         const announcementEnabledDefault = values
           ? ["on", "true"].includes(values.announcementEnabled ?? "")
           : (settings.storefrontConfig?.announcementBar?.enabled ?? true);
@@ -874,7 +889,10 @@ export function StoreSettingsForm({ settings }: { settings: StoreSettingsInput }
               />
               Habilitar entrega local Flex
             </label>
-            <div className="space-y-2">
+            <div
+              id="privacyPolicyVersion"
+              className="space-y-2 rounded-xl border border-warning/40 bg-warning/10 p-3.5"
+            >
               <Label htmlFor="settings-privacy-version">Versión de política de privacidad</Label>
               <Input
                 id="settings-privacy-version"
@@ -885,9 +903,41 @@ export function StoreSettingsForm({ settings }: { settings: StoreSettingsInput }
                 disabled={pending}
                 required
               />
+              <p className="text-xs font-medium text-foreground">
+                Aviso Ley 1581: incrementa esta versión cada vez que modifiques textos de
+                privacidad, tratamiento de datos o cookies para exigir nuevo consentimiento.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="settings-delivery-promise-text">
+                Texto visible de promesa de entrega
+              </Label>
+              <Input
+                id="settings-delivery-promise-text"
+                name="deliveryPromiseText"
+                defaultValue={deliveryPromiseTextDefault}
+                maxLength={240}
+                placeholder="Despachos verificados DANE en toda Colombia."
+                disabled={pending}
+              />
               <p className="text-xs text-muted-foreground">
-                Al incrementar esta versión se solicita automáticamente nuevo consentimiento de
-                cookies Ley 1581.
+                Se muestra en ficha de producto y en el token{" "}
+                <code className="font-mono">{"{{promesa_entrega}}"}</code>.
+              </p>
+            </div>
+            <div className="space-y-2 sm:col-span-2">
+              <Label htmlFor="settings-warranty-summary">Resumen legal de garantía</Label>
+              <Input
+                id="settings-warranty-summary"
+                name="warrantySummary"
+                defaultValue={warrantySummaryDefault}
+                maxLength={240}
+                placeholder="Garantía legal y del fabricante en Colombia (Ley 1480 de 2011)."
+                disabled={pending}
+              />
+              <p className="text-xs text-muted-foreground">
+                Alimenta el token <code className="font-mono">{"{{garantia}}"}</code> en CMS y
+                documentos legales.
               </p>
             </div>
             <div className="space-y-4 rounded-xl border border-border bg-secondary/35 p-4 sm:col-span-2">

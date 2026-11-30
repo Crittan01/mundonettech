@@ -78,6 +78,7 @@ model AdminUser {
   createdChannelSyncJobs    ChannelSyncJob[] @relation("ChannelSyncJobCreator")
   createdChannelLedgerEntries ChannelLedgerEntry[] @relation("ChannelLedgerEntryCreator")
   reconciledMetaCapiEvents MetaCapiEvent[] @relation("MetaCapiReconciler")
+  releaseNoteReads         AdminReleaseNoteRead[]
 
   @@index([role, status])
   @@index([createdAt])
@@ -214,4 +215,34 @@ model NotificationRead {
   @@unique([notificationId, adminUserId])
   @@index([adminUserId, readAt])
   @@map("NotificationRead")
+}
+
+model AdminReleaseNote {
+  id          String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug        String                 @unique @db.VarChar(80)
+  version     String                 @db.VarChar(32)
+  title       String                 @db.VarChar(160)
+  summary     String                 @db.VarChar(600)
+  area        String                 @db.VarChar(60)
+  href        String                 @db.VarChar(255)
+  targetRoles AdminRole[]
+  publishedAt DateTime               @default(now()) @db.Timestamptz(6)
+  createdAt   DateTime               @default(now()) @db.Timestamptz(6)
+  reads       AdminReleaseNoteRead[]
+
+  @@index([publishedAt(sort: Desc), id(sort: Desc)])
+  @@map("AdminReleaseNote")
+}
+
+model AdminReleaseNoteRead {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  releaseNoteId String           @db.Uuid
+  adminUserId   String           @db.Uuid
+  readAt        DateTime         @default(now()) @db.Timestamptz(6)
+  releaseNote   AdminReleaseNote @relation(fields: [releaseNoteId], references: [id], onDelete: Restrict)
+  adminUser     AdminUser        @relation(fields: [adminUserId], references: [id], onDelete: Restrict)
+
+  @@unique([releaseNoteId, adminUserId])
+  @@index([adminUserId, readAt])
+  @@map("AdminReleaseNoteRead")
 }

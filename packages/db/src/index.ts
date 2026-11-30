@@ -367,6 +367,12 @@ export { FinanceService, bogotaDayStart, currentYearRange } from "./finance-serv
 export type { FiscalWatchDefaults } from "./finance-service.js";
 export { OperationsService, canReadNotificationCategory } from "./operations-service.js";
 export {
+  AdminHelpForbiddenError,
+  AdminHelpNotFoundError,
+  AdminHelpService,
+} from "./admin-help-service.js";
+export type { AdminReleaseNotesList, AdminReleaseNoteView } from "./admin-help-service.js";
+export {
   AdminOperationRateLimitError,
   OperationRateLimitError,
   consumeAdminOperationRateLimit,

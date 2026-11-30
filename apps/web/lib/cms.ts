@@ -7,6 +7,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { getDatabaseClock } from "@/lib/database-clock";
 import { getDatabase } from "@/lib/db";
 import { getAdminSession } from "@/lib/security/admin-auth";
+import { getCanonicalStorefrontTokens } from "@/lib/storefront-tokens";
 
 const cmsLife = { stale: 30, revalidate: 60, expire: 3600 } as const;
 const safeSlugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -16,11 +17,8 @@ export interface CmsPublicPageLink {
   readonly title: string;
 }
 
-function cmsService(): CmsService {
-  return new CmsService(getDatabase(), {
-    "store.name": storeConfig.name,
-    "store.domain": storeConfig.domain,
-  });
+async function cmsService(): Promise<CmsService> {
+  return new CmsService(getDatabase(), await getCanonicalStorefrontTokens());
 }
 
 export function normalizeCmsSlug(raw: string): string | null {
@@ -31,8 +29,8 @@ export function normalizeCmsSlug(raw: string): string | null {
 async function readPublishedCmsPage(slug: string): Promise<CmsPageView | null> {
   "use cache";
   cacheLife(cmsLife);
-  cacheTag("cms", "cms:media", `cms:page:${slug}`);
-  return cmsService().getPublishedPage(slug);
+  cacheTag("cms", "storefront:cms", "storefront:settings", "cms:media", `cms:page:${slug}`);
+  return (await cmsService()).getPublishedPage(slug);
 }
 
 export async function getPublicCmsPage(slug: string): Promise<CmsPageView | null> {
@@ -43,7 +41,7 @@ export async function getPublicCmsPage(slug: string): Promise<CmsPageView | null
 export async function getPublicCmsPageLinks(): Promise<readonly CmsPublicPageLink[]> {
   "use cache";
   cacheLife(cmsLife);
-  cacheTag("cms");
+  cacheTag("cms", "storefront:cms");
   const db = getDatabase();
   const now = await getDatabaseClock(db);
   return db.cmsPage.findMany({
@@ -70,7 +68,7 @@ export async function getPreviewCmsPage(
 ): Promise<CmsPageView | null> {
   await getAdminSession({ permission });
   const normalized = normalizeCmsSlug(slug);
-  return normalized ? cmsService().getPreviewPage(normalized) : null;
+  return normalized ? (await cmsService()).getPreviewPage(normalized) : null;
 }
 
 export function buildCmsPageSeo(page: CmsPageView, image?: CmsSeoImage | null) {

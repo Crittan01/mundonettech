@@ -8,6 +8,7 @@ import * as core from "../../packages/core/dist/index.js";
 import * as cmsPackage from "../../packages/cms/dist/index.js";
 import * as dbPackage from "../../packages/db/dist/index.js";
 import * as integrations from "../../packages/integrations/dist/index.js";
+import * as legalCo from "../../packages/legal-co/dist/index.js";
 import * as media from "../../packages/media/dist/index.js";
 import {
   actionError,
@@ -291,7 +292,11 @@ beforeAll(async () => {
     "@mundonettech/config/store": {
       storeConfig: { name: "MundoNetTech", domain: "mundonettech.co" },
     },
+    "@mundonettech/legal-co": legalCo,
     "@mundonettech/media": media,
+    "@/lib/storefront-tokens": {
+      getCanonicalStorefrontTokens: vi.fn(async () => ({})),
+    },
     "next/cache": { revalidatePath: a4RevalidatePath, updateTag: a4UpdateTag },
     "next/navigation": { redirect: vi.fn() },
     "@/lib/admin-pricing-presenters": {

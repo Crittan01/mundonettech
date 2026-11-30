@@ -4,7 +4,7 @@ import { Cookie, SlidersHorizontal } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
@@ -65,7 +65,12 @@ export function CookieConsentManager({
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setIsClient(true), 0);
+    const activate = () => startTransition(() => setIsClient(true));
+    if (typeof window.requestIdleCallback === "function") {
+      const idleId = window.requestIdleCallback(activate, { timeout: 1500 });
+      return () => window.cancelIdleCallback(idleId);
+    }
+    const timer = window.setTimeout(activate, 500);
     return () => window.clearTimeout(timer);
   }, []);
 
@@ -122,6 +127,7 @@ export function CookieConsentManager({
       analytics: base?.analytics ?? false,
       marketing: base?.marketing ?? false,
     });
+    setIsClient(true);
     setModalOpen(true);
   }, [privacyPolicyVersion]);
 

@@ -105,6 +105,23 @@ function notificationView(record: {
 export class OperationsService {
   constructor(private readonly db: PrismaClient) {}
 
+  async countUnreadNotificationsForRole(
+    adminUserId: string,
+    role: AdminRoleValue,
+  ): Promise<number> {
+    assertUuid(adminUserId, "adminUserId");
+    if (!isAdminRole(role)) return 0;
+    return this.db.notification.count({
+      where: {
+        AND: [
+          { resolvedAt: null },
+          notificationWhereForRole(role),
+          { reads: { none: { adminUserId } } },
+        ],
+      },
+    });
+  }
+
   async openLatePaymentReview(input: {
     attemptId: string;
     orderId: string;

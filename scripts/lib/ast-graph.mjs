@@ -101,63 +101,7 @@ export const publicPackageExports = Object.freeze([
   },
 ]);
 
-export const cacheExceptions = Object.freeze([
-  {
-    tag: "legal",
-    callsite: "apps/web/lib/legal.ts:readLegalDocuments",
-    reason: "Legal documents are build-time configuration.",
-  },
-  {
-    tag: "legal:documents",
-    callsite: "apps/web/lib/legal.ts:readLegalDocuments",
-    reason: "Legal documents are build-time configuration.",
-  },
-  {
-    tag: "legal",
-    callsite: "apps/web/app/(storefront)/legal/page.tsx:LegalIndexPage",
-    reason: "Legal documents are build-time configuration.",
-  },
-  {
-    tag: "legal:documents",
-    callsite: "apps/web/app/(storefront)/legal/page.tsx:LegalIndexPage",
-    reason: "Legal documents are build-time configuration.",
-  },
-  {
-    tag: "legal",
-    callsite: "apps/web/app/(storefront)/legal/[slug]/page.tsx:CachedLegalArticle",
-    reason: "Legal documents are build-time configuration.",
-  },
-  {
-    tag: "legal:documents",
-    callsite: "apps/web/app/(storefront)/legal/[slug]/page.tsx:CachedLegalArticle",
-    reason: "Legal documents are build-time configuration.",
-  },
-  {
-    tag: "legal:doc:*",
-    callsite: "apps/web/app/(storefront)/legal/[slug]/page.tsx:CachedLegalArticle",
-    reason: "Legal documents are build-time configuration.",
-  },
-  {
-    tag: "legal",
-    callsite: "apps/web/components/layout/store-footer.tsx:StoreFooter",
-    reason: "The static shell only renders build-time legal configuration.",
-  },
-  {
-    tag: "help-center",
-    callsite: "apps/web/app/(storefront)/ayuda/[slug]/page.tsx:HelpArticlePage",
-    reason: "Help articles are build-time configuration.",
-  },
-  {
-    tag: "legal",
-    callsite: "apps/web/lib/seo-data.ts:readSitemapEntries",
-    reason: "The sitemap reads build-time legal configuration.",
-  },
-  {
-    tag: "help-center",
-    callsite: "apps/web/lib/seo-data.ts:readSitemapEntries",
-    reason: "The sitemap reads build-time help configuration.",
-  },
-]);
+export const cacheExceptions = Object.freeze([]);
 
 function slash(value) {
   return value.replaceAll("\\", "/");

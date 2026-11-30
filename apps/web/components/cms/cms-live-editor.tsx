@@ -93,6 +93,17 @@ export async function CmsLiveEditor({
             </Link>
           </nav>
         </div>
+        <p className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-2.5 text-xs text-foreground">
+          <strong>Recordatorio Ley 1581:</strong> si editas textos de privacidad o cookies, recuerda
+          incrementar <code className="font-mono">privacyPolicyVersion</code> en{" "}
+          <Link
+            href="/admin/configuracion#privacyPolicyVersion"
+            className="font-semibold text-primary underline underline-offset-4"
+          >
+            Configuración de tienda
+          </Link>
+          .
+        </p>
         <CmsStepUp session={session} />
         {page.status !== "PUBLISHED" ? (
           <div className="flex flex-wrap items-end gap-4">

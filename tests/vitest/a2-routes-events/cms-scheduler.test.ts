@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 
+import { interpolateCmsText } from "../../../packages/cms/dist/index.js";
 import { maskEmail, maskName, sanitizeAuditValue } from "../../../packages/core/dist/index.js";
 import { describe, expect, it, vi } from "vitest";
 
@@ -185,6 +186,10 @@ function createCmsHarness(actor?: Actor | null, includeScheduledPage = false) {
       cmsBlockTypes: [],
       parseCmsBlock: vi.fn(),
       renderCmsBlock: vi.fn(),
+    },
+    "./tokens.js": {
+      interpolateOptionalCmsText: (value: string | null, tokens: Record<string, string> = {}) =>
+        value ? interpolateCmsText(value, tokens) : value,
     },
   });
   return {

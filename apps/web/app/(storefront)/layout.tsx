@@ -2,6 +2,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { Suspense, type ReactNode } from "react";
 
 import { FunnelMetrics } from "@/components/analytics/funnel-metrics";
+import { LiveEditMount } from "@/components/cms/live-edit-mount";
 import { CookieConsentManager } from "@/components/layout/cookie-consent-manager";
 import { StoreFooter } from "@/components/layout/store-footer";
 import { StoreHeader } from "@/components/layout/store-header";
@@ -51,6 +52,7 @@ export default async function StorefrontLayout({ children }: Readonly<{ children
       <Suspense fallback={null}>
         <FunnelMetrics privacyPolicyVersion={settings.privacyPolicyVersion} />
       </Suspense>
+      <LiveEditMount />
     </div>
   );
 }

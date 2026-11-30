@@ -14,6 +14,7 @@ import {
   customerActivityCookie,
   customerIdleSeconds,
   guestOrderCookie,
+  liveEditCookie,
   sessionCookieOptions,
 } from "@/lib/security/session-policy";
 
@@ -173,9 +174,14 @@ export async function proxy(request: NextRequest) {
     applyHeaders(notFound, csp, isDevelopment);
     return notFound;
   }
+  const hasLiveEditCookie =
+    typeof request.cookies.has === "function"
+      ? request.cookies.has(liveEditCookie)
+      : request.cookies.getAll().some(({ name }) => name === liveEditCookie);
   const isLiveEditRequest =
-    request.nextUrl.pathname.startsWith("/pagina/") &&
-    request.nextUrl.searchParams.getAll("liveEdit").includes("1");
+    hasLiveEditCookie ||
+    (request.nextUrl.pathname.startsWith("/pagina/") &&
+      request.nextUrl.searchParams.getAll("liveEdit").includes("1"));
   if (
     isSafeNavigationMethod &&
     !request.headers.has("next-action") &&
@@ -281,7 +287,7 @@ export async function proxy(request: NextRequest) {
         });
       }
     }
-  } else if (user && pathname.startsWith("/pagina/") && !isPrefetch) {
+  } else if (user && (pathname.startsWith("/pagina/") || hasLiveEditCookie) && !isPrefetch) {
     const adminToken = request.cookies.get(adminActivityCookie)?.value;
     if (adminToken) {
       try {
@@ -358,7 +364,7 @@ export async function proxy(request: NextRequest) {
   }
   const isOrderTrackingPath = hasProtectedPathPrefix(pathname, "/rastrear");
   const hasGuestOrderTrackingSession = isOrderTrackingPath && request.cookies.has(guestOrderCookie);
-  if (isOrderTrackingPath) {
+  if (isOrderTrackingPath || hasLiveEditCookie) {
     response.headers.append("Vary", "Cookie");
   }
   if (isPrivateNoStorePath(pathname) || isLiveEditRequest || hasGuestOrderTrackingSession) {

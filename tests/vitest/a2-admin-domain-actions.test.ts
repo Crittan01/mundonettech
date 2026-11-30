@@ -6,6 +6,7 @@ import * as core from "../../packages/core/dist/index.js";
 import * as cmsPackage from "../../packages/cms/dist/index.js";
 import * as db from "../../packages/db/dist/index.js";
 import * as integrations from "../../packages/integrations/dist/index.js";
+import * as legalCo from "../../packages/legal-co/dist/index.js";
 import * as media from "../../packages/media/dist/index.js";
 import { loadActionModule } from "./a2-action-loader.js";
 
@@ -187,7 +188,11 @@ const mocks: Record<string, unknown> = {
     },
   },
   "@mundonettech/integrations": integrations,
+  "@mundonettech/legal-co": legalCo,
   "@mundonettech/media": media,
+  "@/lib/storefront-tokens": {
+    getCanonicalStorefrontTokens: vi.fn(async () => ({})),
+  },
   "next/cache": { revalidatePath, updateTag },
   "next/navigation": { redirect: vi.fn() },
   "@/lib/action-state": actionState,

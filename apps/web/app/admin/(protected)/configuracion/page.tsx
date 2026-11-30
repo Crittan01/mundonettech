@@ -13,6 +13,7 @@ import {
 } from "@/components/admin/ui";
 import { getDatabase } from "@/lib/db";
 import { requireAdminPage } from "@/lib/security/admin-auth";
+import { storefrontFallback } from "@/lib/storefront";
 
 export const metadata = { title: "Configuración de tienda" };
 
@@ -30,13 +31,10 @@ const bogotaFormatter = new Intl.DateTimeFormat("es-CO", {
 export default async function StoreSettingsPage() {
   const session = await requireAdminPage("settings:read");
   const stored = await new StoreSettingsService(getDatabase()).get();
-  const resolvedStorefront = resolveStorefrontConfig(stored?.storefrontConfig, {
-    announcementBar: storeConfig.storefront.announcementBar,
-    whatsapp: storeConfig.storefront.whatsapp,
-    footer: storeConfig.storefront.footer,
-    paymentMethods: storeConfig.storefront.paymentMethods,
-    promoBanner: storeConfig.storefront.promoBanner,
-  });
+  const resolvedStorefront = resolveStorefrontConfig(
+    stored?.storefrontConfig,
+    storefrontFallback(),
+  );
   const settings = {
     taxRegime: stored?.taxRegime ?? storeConfig.tax.regime,
     annualRevenueAlertUvt: stored?.annualRevenueAlertUvt ?? storeConfig.tax.annualRevenueAlertUvt,
@@ -96,6 +94,7 @@ export default async function StoreSettingsPage() {
           ? { ctaHref: resolvedStorefront.promoBanner.ctaHref }
           : {}),
       },
+      policies: resolvedStorefront.policies,
     },
   };
   const canWrite = hasAdminPermission(session.profile.role, "settings:write");
@@ -207,11 +206,19 @@ export default async function StoreSettingsPage() {
               "UVT vigente": `${settings.uvtYear} · ${formatCopCents(settings.uvtValueCents)} (${settings.uvtValueCents} centavos)`,
               "Envío estándar": `${formatCopCents(settings.standardShippingCents)} (${settings.standardShippingCents} centavos)`,
               "Promesa de entrega": `${settings.deliveryPromiseDays} días calendario`,
+              "Texto promesa de entrega": settings.storefrontConfig.policies.deliveryPromiseText,
+              "Resumen de garantía": settings.storefrontConfig.policies.warrantySummary,
               "Reserva de inventario": `${settings.reservationMinutes} minutos`,
               "Recogida en sede": settings.clickAndCollectEnabled ? "Sí" : "No",
               "Entrega local Flex": settings.localDeliveryEnabled ? "Sí" : "No",
               "Pago contraentrega (COD)": settings.codEnabled ? "Habilitado" : "Desactivado",
               "WhatsApp comercial": settings.whatsappE164 ?? "No configurado",
+              "Botón flotante WhatsApp": settings.storefrontConfig.whatsapp.floatingEnabled
+                ? "Visible en catálogo y PDP"
+                : "Oculto",
+              "Correo de soporte": settings.storefrontConfig.footer.supportEmail,
+              "Horario de atención": settings.storefrontConfig.footer.businessHours,
+              "Cobertura DANE": settings.storefrontConfig.footer.daneCoverageText,
               "Versión política de privacidad": settings.privacyPolicyVersion,
               "Barra de anuncios": settings.storefrontConfig.announcementBar.enabled
                 ? settings.storefrontConfig.announcementBar.message

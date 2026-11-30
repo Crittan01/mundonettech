@@ -1,8 +1,16 @@
 import "server-only";
 
 import { legalConfig } from "@mundonettech/config/legal";
-import { buildLegalConfiguration, type LegalDocument } from "@mundonettech/legal-co";
+import {
+  buildLegalConfiguration,
+  resolveLegalConfiguration,
+  type LegalDocument,
+  type LegalOperator,
+} from "@mundonettech/legal-co";
 import { cacheLife, cacheTag } from "next/cache";
+
+import { getStorefrontPublicSettings } from "@/lib/storefront";
+import { getCanonicalStorefrontTokens } from "@/lib/storefront-tokens";
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -15,12 +23,28 @@ export function getConfiguredLegalDocument(slug: string): LegalDocument {
 async function readLegalDocuments(): Promise<LegalDocument[]> {
   "use cache";
   cacheLife("max");
-  cacheTag("legal", "legal:documents");
-  return [...buildLegalConfiguration(legalConfig).documents];
+  cacheTag("legal", "legal:documents", "storefront:settings");
+  const [settings, tokens] = await Promise.all([
+    getStorefrontPublicSettings(),
+    getCanonicalStorefrontTokens(),
+  ]);
+  const resolved = resolveLegalConfiguration(buildLegalConfiguration(legalConfig), tokens, {
+    contactEmail: settings.footer.supportEmail,
+    privacyPolicyVersion: settings.privacyPolicyVersion,
+  });
+  return [...resolved.documents];
 }
 
-export function getLegalOperator() {
-  return buildLegalConfiguration(legalConfig).operator;
+export async function getLegalOperator(): Promise<LegalOperator> {
+  "use cache";
+  cacheLife("max");
+  cacheTag("legal", "storefront:settings");
+  const settings = await getStorefrontPublicSettings();
+  const base = buildLegalConfiguration(legalConfig).operator;
+  return {
+    ...base,
+    contactEmail: settings.footer.supportEmail || base.contactEmail,
+  };
 }
 
 export function getLegalDocuments(): Promise<LegalDocument[]> {

@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-import { cmsBlockTypes, parseCmsBlock, renderCmsBlock } from "../../../packages/cms/dist/index.js";
+import {
+  cmsBlockTypes,
+  interpolateCmsText,
+  parseCmsBlock,
+  renderCmsBlock,
+} from "../../../packages/cms/dist/index.js";
 import { maskEmail, maskName, sanitizeAuditValue } from "../../../packages/core/dist/index.js";
 import { describe, expect, it, vi } from "vitest";
 
@@ -276,6 +281,10 @@ function createHarness(
       })),
     },
     "./blocks.js": { cmsBlockTypes, parseCmsBlock, renderCmsBlock },
+    "./tokens.js": {
+      interpolateOptionalCmsText: (value: string | null, tokens: Record<string, string> = {}) =>
+        value ? interpolateCmsText(value, tokens) : value,
+    },
   });
   return {
     service: new loadedModule.CmsService(db),
