@@ -1,5 +1,6 @@
 import type { NextResponse } from "next/server";
 
+import { readBoundedTextBody } from "../http-body";
 import {
   liveEditCookie,
   liveEditHintCookie,
@@ -14,6 +15,8 @@ export const liveEditNoStoreHeaders = {
   "X-Robots-Tag": "noindex, nofollow, noarchive",
 } as const;
 
+const liveEditMaxBodyBytes = 4096;
+
 const blockedReturnPrefixes = [
   "/admin",
   "/api",
@@ -23,6 +26,14 @@ const blockedReturnPrefixes = [
   "/recuperar",
   "/verificar-correo",
 ] as const;
+
+function matchesBlockedPrefix(pathname: string): boolean {
+  const lower = pathname.toLowerCase();
+  return blockedReturnPrefixes.some(
+    (prefix) =>
+      lower === prefix || lower.startsWith(`${prefix}/`) || lower.startsWith(`${prefix}.`),
+  );
+}
 
 export function sanitizeStorefrontReturnTo(raw: FormDataEntryValue | null): string {
   if (typeof raw !== "string") return "/";
@@ -45,19 +56,60 @@ export function sanitizeStorefrontReturnTo(raw: FormDataEntryValue | null): stri
   if (parsed.origin !== "https://store.local") {
     return "/";
   }
-  const normalizedPathname = parsed.pathname.toLowerCase();
+  let decodedPathname: string;
+  try {
+    decodedPathname = decodeURIComponent(parsed.pathname);
+  } catch {
+    return "/";
+  }
+  if (decodedPathname.startsWith("//") || /[\u0000-\u001f\u007f\\]/.test(decodedPathname)) {
+    return "/";
+  }
+  let decodedNormalized: string;
+  try {
+    const reparsed = new URL(decodedPathname, "https://store.local");
+    if (reparsed.origin !== "https://store.local") return "/";
+    decodedNormalized = reparsed.pathname;
+  } catch {
+    return "/";
+  }
   if (
-    blockedReturnPrefixes.some(
-      (prefix) =>
-        normalizedPathname === prefix ||
-        normalizedPathname.startsWith(`${prefix}/`) ||
-        normalizedPathname.startsWith(`${prefix}.`),
-    )
+    matchesBlockedPrefix(parsed.pathname) ||
+    matchesBlockedPrefix(decodedPathname) ||
+    matchesBlockedPrefix(decodedNormalized)
   ) {
     return "/";
   }
   const safeLocation = `${parsed.pathname}${parsed.search}${parsed.hash}`;
   return safeLocation.length <= 300 ? safeLocation : "/";
+}
+
+export async function readBoundedLiveEditReturnTo(
+  request: Request,
+): Promise<
+  | { readonly ok: true; readonly returnTo: string }
+  | { readonly ok: false; readonly status: 400 | 413 }
+> {
+  const body = await readBoundedTextBody(request, liveEditMaxBodyBytes);
+  if (!body.ok) return body;
+  if (!body.text) return { ok: true, returnTo: "/" };
+  const rawContentType = request.headers.get("content-type") ?? "";
+  const mediaType = rawContentType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (mediaType === "application/x-www-form-urlencoded") {
+    const params = new URLSearchParams(body.text);
+    return { ok: true, returnTo: sanitizeStorefrontReturnTo(params.get("returnTo")) };
+  }
+  if (mediaType === "multipart/form-data") {
+    try {
+      const formData = await new Response(body.text, {
+        headers: { "content-type": rawContentType },
+      }).formData();
+      return { ok: true, returnTo: sanitizeStorefrontReturnTo(formData.get("returnTo")) };
+    } catch {
+      return { ok: true, returnTo: "/" };
+    }
+  }
+  return { ok: true, returnTo: "/" };
 }
 
 export function expireLiveEditCookies(response: NextResponse): void {

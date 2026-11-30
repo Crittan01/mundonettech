@@ -216,6 +216,8 @@ test("P7 Integral Admin ↔ Storefront: live settings, catalog stock, focused CO
     await expect(page.getByTestId("footer-newsletter")).toHaveCount(0);
     await expect(page.getByTestId("footer-categories")).toHaveCount(0);
     await expect(page.getByTestId("whatsapp-floating-button")).toHaveCount(0);
+    await expect(page.getByTestId("home-promo-banner")).toHaveCount(0);
+    await expectCertifiedSurface(page, "P7 Focused Checkout 1440px");
 
     await page.getByLabel("Correo electrónico").fill(buyerEmail);
     await page.getByLabel("Nombres", { exact: true }).fill("Camila");
@@ -246,6 +248,7 @@ test("P7 Integral Admin ↔ Storefront: live settings, catalog stock, focused CO
     await expect(page).toHaveURL(/\/recibo\/[A-Za-z0-9_-]+/);
     await expect(page.getByRole("button", { name: "Imprimir comprobante" })).toBeVisible();
     await expect(page.getByText(/Este documento no acredita ningún cobro/)).toBeVisible();
+    await expectCertifiedSurface(page, "P7 Printable Receipt 1440px");
 
     const receiptText = await page.getByRole("main").innerText();
     const orderMatch = /Pedido\s+(MNT-\d{4}-\d+)/.exec(receiptText);
@@ -303,13 +306,17 @@ test("P7 Integral Admin ↔ Storefront: live settings, catalog stock, focused CO
     await page.getByRole("button", { name: "Consultar pedido" }).click();
     await expect(page.getByText(`Pedido ${createdOrderNumber}`)).toBeVisible();
     await expect(page.getByTestId("order-timeline")).toBeVisible();
+    await expectCertifiedSurface(page, "P7 Track Order OTP Result 1440px");
 
-    // 7. Re-authenticate Admin (aal2) -> inspect /admin/pedidos/[id], ? drawer, and /admin/ayuda
+    // 7. Re-authenticate Admin (aal2) -> inspect /admin/pedidos/[id] (1440px & 375px), ? drawer, and /admin/ayuda
     await authenticateAdmin(page, adminProfile);
     await page.goto(`/admin/pedidos/${createdOrder!.id}`, { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("heading", { level: 1, name: createdOrderNumber })).toBeVisible();
     await expect(page.locator("#linea-tiempo")).toBeVisible();
-    await expectCertifiedSurface(page, `P7 Admin Order Detail ${createdOrderNumber}`);
+    await expectCertifiedSurface(page, `P7 Admin Order Detail ${createdOrderNumber} 1440px`);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expectCertifiedSurface(page, `P7 Admin Order Detail ${createdOrderNumber} 375px`);
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.getByTestId("admin-contextual-help-trigger").click();
     const helpDrawer = page.getByTestId("admin-contextual-help-drawer");
@@ -324,28 +331,30 @@ test("P7 Integral Admin ↔ Storefront: live settings, catalog stock, focused CO
     expect(pageErrors, "Zero uncaught page errors").toEqual([]);
     expect(hydrationErrors, "Zero hydration errors").toEqual([]);
   } finally {
-    if (previousSettings) {
-      const prevConfig = (previousSettings.storefrontConfig ?? {}) as {
-        announcementBar?: { message?: string };
-        policies?: { deliveryPromiseText?: string };
-      };
-      try {
-        await authenticateAdmin(page, adminProfile);
-        await page.goto("/admin/configuracion", { waitUntil: "domcontentloaded" });
-        await page
-          .locator("#settings-announcement-message")
-          .fill(prevConfig.announcementBar?.message ?? "");
-        await page
-          .locator("#settings-delivery-promise-text")
-          .fill(prevConfig.policies?.deliveryPromiseText ?? "");
-        const codCheckbox = page.locator('input[name="codEnabled"]');
-        if (previousSettings.codEnabled !== (await codCheckbox.isChecked())) {
-          if (previousSettings.codEnabled) await codCheckbox.check();
-          else await codCheckbox.uncheck();
-        }
-        await page.getByRole("button", { name: "Guardar configuración" }).click();
-        await expect(page.getByText(/Configuración guardada/i)).toBeVisible();
-      } catch {
+    const prevConfig = (previousSettings?.storefrontConfig ?? {}) as {
+      announcementBar?: { message?: string };
+      policies?: { deliveryPromiseText?: string };
+    };
+    const restoreCod = previousSettings?.codEnabled ?? true;
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await authenticateAdmin(page, adminProfile);
+      await page.goto("/admin/configuracion", { waitUntil: "domcontentloaded" });
+      await page
+        .locator("#settings-announcement-message")
+        .fill(prevConfig.announcementBar?.message ?? "");
+      await page
+        .locator("#settings-delivery-promise-text")
+        .fill(prevConfig.policies?.deliveryPromiseText ?? "");
+      const codCheckbox = page.locator('input[name="codEnabled"]');
+      if (restoreCod !== (await codCheckbox.isChecked())) {
+        if (restoreCod) await codCheckbox.check();
+        else await codCheckbox.uncheck();
+      }
+      await page.getByRole("button", { name: "Guardar configuración" }).click();
+      await expect(page.getByText(/Configuración guardada/i)).toBeVisible();
+    } catch {
+      if (previousSettings) {
         await db.storeSettings
           .update({
             where: { key: "default" },

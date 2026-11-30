@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getAdminSession } from "@/lib/security/admin-auth";
-import { liveEditNoStoreHeaders, sanitizeStorefrontReturnTo } from "@/lib/security/live-edit";
+import { liveEditNoStoreHeaders, readBoundedLiveEditReturnTo } from "@/lib/security/live-edit";
 import { hasCanonicalSameOrigin } from "@/lib/security/origin";
 import {
   adminIdleSeconds,
@@ -46,19 +46,14 @@ export async function POST(request: Request): Promise<Response> {
       { status: 401, headers: liveEditNoStoreHeaders },
     );
   }
-  let returnTo = "/";
-  try {
-    const contentType = request.headers.get("content-type") ?? "";
-    if (
-      contentType.includes("application/x-www-form-urlencoded") ||
-      contentType.includes("multipart/form-data")
-    ) {
-      const formData = await request.formData();
-      returnTo = sanitizeStorefrontReturnTo(formData.get("returnTo"));
-    }
-  } catch {
-    returnTo = "/";
+  const parsedBody = await readBoundedLiveEditReturnTo(request);
+  if (!parsedBody.ok) {
+    return NextResponse.json(
+      { error: parsedBody.status === 413 ? "Payload too large." : "Invalid request body." },
+      { status: parsedBody.status, headers: liveEditNoStoreHeaders },
+    );
   }
+  const returnTo = parsedBody.returnTo;
   const response = new NextResponse(null, {
     status: 303,
     headers: { ...liveEditNoStoreHeaders, Location: returnTo },

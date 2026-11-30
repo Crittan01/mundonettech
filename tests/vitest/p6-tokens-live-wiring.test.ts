@@ -28,7 +28,10 @@ import {
   resolveLegalConfiguration,
 } from "../../packages/legal-co/dist/index.js";
 import { resolveLiveEditTarget } from "../../apps/web/components/cms/live-edit-overlay";
-import { sanitizeStorefrontReturnTo } from "../../apps/web/lib/security/live-edit";
+import {
+  readBoundedLiveEditReturnTo,
+  sanitizeStorefrontReturnTo,
+} from "../../apps/web/lib/security/live-edit";
 
 describe("P6 canonical tokens, StoreSettings policies, legal resolution and admin help", () => {
   it("resolves storefrontConfig policies with Golden Fallback and rejects HTML or extra keys", () => {
@@ -227,16 +230,52 @@ describe("P6 canonical tokens, StoreSettings policies, legal resolution and admi
     ).rejects.toThrow(CmsValidationError);
   });
 
-  it("hardens sanitizeStorefrontReturnTo and resolveLiveEditTarget against path traversal, Unicode and RBAC leaks", () => {
+  it("hardens sanitizeStorefrontReturnTo, readBoundedLiveEditReturnTo and resolveLiveEditTarget against encoding bypass, 413 DoS, traversal and RBAC leaks", async () => {
     expect(sanitizeStorefrontReturnTo("/productos?page=2#top")).toBe("/productos?page=2#top");
     expect(sanitizeStorefrontReturnTo("https://evil.test/")).toBe("/");
     expect(sanitizeStorefrontReturnTo("//evil.test/")).toBe("/");
     expect(sanitizeStorefrontReturnTo("/productos/../admin")).toBe("/");
     expect(sanitizeStorefrontReturnTo("/admin.json")).toBe("/");
+    expect(sanitizeStorefrontReturnTo("/%61dmin")).toBe("/");
+    expect(sanitizeStorefrontReturnTo("/%61dmin/configuracion")).toBe("/");
+    expect(sanitizeStorefrontReturnTo("/productos/%2e%2e/admin")).toBe("/");
+    expect(sanitizeStorefrontReturnTo("/%2f/evil.test")).toBe("/");
+    expect(sanitizeStorefrontReturnTo("/%5cevil.test")).toBe("/");
+    expect(sanitizeStorefrontReturnTo("/%ZZ")).toBe("/");
     expect(sanitizeStorefrontReturnTo("/productos/guía—2026")).toBe(
       "/productos/gu%C3%ADa%E2%80%942026",
     );
     expect(sanitizeStorefrontReturnTo(`/${"a".repeat(310)}`)).toBe("/");
+
+    const okRequest = new Request("https://mundonettech.co/api/admin/live-edit/enable", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "returnTo=%2Fproductos%3Fpage%3D2",
+    });
+    expect(await readBoundedLiveEditReturnTo(okRequest)).toEqual({
+      ok: true,
+      returnTo: "/productos?page=2",
+    });
+
+    const encodedAdminRequest = new Request("https://mundonettech.co/api/admin/live-edit/disable", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "returnTo=%2F%2561dmin",
+    });
+    expect(await readBoundedLiveEditReturnTo(encodedAdminRequest)).toEqual({
+      ok: true,
+      returnTo: "/",
+    });
+
+    const oversizedRequest = new Request("https://mundonettech.co/api/admin/live-edit/disable", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: `returnTo=${"a".repeat(5_000)}`,
+    });
+    expect(await readBoundedLiveEditReturnTo(oversizedRequest)).toEqual({
+      ok: false,
+      status: 413,
+    });
 
     const pageId = "00000000-0000-4000-8000-000000000010";
     const blockId = "00000000-0000-4000-8000-000000000020";
