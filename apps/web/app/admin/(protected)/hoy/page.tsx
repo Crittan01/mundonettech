@@ -12,8 +12,15 @@ import {
 import Link from "next/link";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
-import { EmptyState as Empty } from "@/components/admin/empty-state";
 import { NotificationReadForm } from "@/components/admin/notification-read-form";
+import {
+  AdminCard,
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminKpiCard,
+  AdminPageHeader,
+  AdminStatusBadge,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import {
@@ -156,37 +163,31 @@ export default async function TodayPage({ searchParams }: PageProps<"/admin/hoy"
   ];
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold tracking-wider text-primary uppercase">
-            Centro de mando operativo
-          </p>
-          <h1 className="mt-1 text-3xl font-bold tracking-tight">Operación de hoy</h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-            Pendientes reales de pagos, alistamiento, entregas, reembolsos e integraciones. Los
-            datos comerciales y personales se muestran según tu permiso y con máscara en el
-            servidor.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2 text-xs">
-          <Link
-            href="/admin/dashboard"
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 font-semibold text-foreground shadow-xs transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-          >
-            <span>Ver embudo</span>
-            <ArrowRight className="size-3.5" aria-hidden="true" />
-          </Link>
-          {hasAdminPermission(session.profile.role, "finance:read") ? (
+      <AdminPageHeader
+        eyebrow="Centro de mando operativo"
+        title="Operación de hoy"
+        description="Pendientes reales de pagos, alistamiento, entregas, reembolsos e integraciones. Los datos comerciales y personales se muestran según tu permiso y con máscara en el servidor."
+        actions={
+          <>
             <Link
-              href="/admin/finanzas"
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 font-semibold text-foreground shadow-xs transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+              href="/admin/dashboard"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
             >
-              <span>Ver finanzas</span>
+              <span>Ver embudo</span>
               <ArrowRight className="size-3.5" aria-hidden="true" />
             </Link>
-          ) : null}
-        </div>
-      </div>
+            {hasAdminPermission(session.profile.role, "finance:read") ? (
+              <Link
+                href="/admin/finanzas"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+              >
+                <span>Ver finanzas</span>
+                <ArrowRight className="size-3.5" aria-hidden="true" />
+              </Link>
+            ) : null}
+          </>
+        }
+      />
 
       <CmsStepUp session={session} />
 
@@ -194,37 +195,22 @@ export default async function TodayPage({ searchParams }: PageProps<"/admin/hoy"
         {summaryCards.map((card) => {
           const Icon = card.icon;
           return (
-            <article
+            <AdminKpiCard
               key={card.label}
-              className="rounded-2xl border border-border bg-card p-5 shadow-xs"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                  {card.label}
-                </h2>
-                <span
-                  className={`inline-flex size-8 items-center justify-center rounded-lg ${
-                    card.urgent
-                      ? "bg-accent text-accent-foreground"
-                      : "bg-secondary text-muted-foreground"
-                  }`}
-                >
-                  <Icon className="size-4" strokeWidth={1.9} aria-hidden="true" />
-                </span>
-              </div>
-              <p className="mt-3 font-mono text-3xl font-bold tracking-tight text-foreground tabular-nums">
-                {numberFormatter.format(card.value)}
-              </p>
-            </article>
+              label={card.label}
+              value={numberFormatter.format(card.value)}
+              tone={card.urgent ? "warning" : "neutral"}
+              icon={<Icon className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+            />
           );
         })}
       </section>
 
       {!permissions.orders && !permissions.payments ? (
-        <Empty>
+        <AdminEmptyState>
           Tu rol actual no tiene colas de pedidos ni pagos asignadas; aquí verás únicamente las
           notificaciones operativas habilitadas para tu perfil.
-        </Empty>
+        </AdminEmptyState>
       ) : null}
 
       {permissions.audit && snapshot.failedOutbox > 0 ? (
@@ -250,33 +236,27 @@ export default async function TodayPage({ searchParams }: PageProps<"/admin/hoy"
 
       {permissions.orders ? (
         <div className="grid gap-6 xl:grid-cols-2">
-          <section
-            aria-labelledby="today-orders"
-            className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xs"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 id="today-orders" className="text-lg font-semibold tracking-tight">
-                  Pedidos pagados por alistar
-                </h2>
-                {snapshot.pendingOrders.length < totals.pendingOrders ? (
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Mostrando {numberFormatter.format(snapshot.pendingOrders.length)} de{" "}
-                    {numberFormatter.format(totals.pendingOrders)}
-                  </p>
-                ) : null}
-              </div>
-              {hasAdminPermission(session.profile.role, "orders:read") ? (
+          <AdminCard
+            headingId="today-orders"
+            title="Pedidos pagados por alistar"
+            description={
+              snapshot.pendingOrders.length < totals.pendingOrders
+                ? `Mostrando ${numberFormatter.format(snapshot.pendingOrders.length)} de ${numberFormatter.format(totals.pendingOrders)}`
+                : undefined
+            }
+            actions={
+              hasAdminPermission(session.profile.role, "orders:read") ? (
                 <Link
                   href="/admin/pedidos"
                   className="text-xs font-semibold text-primary underline underline-offset-4"
                 >
                   Ver todos los pedidos
                 </Link>
-              ) : null}
-            </div>
+              ) : undefined
+            }
+          >
             {snapshot.pendingOrders.length === 0 ? (
-              <Empty>No hay pedidos pagados pendientes de alistamiento.</Empty>
+              <AdminEmptyState>No hay pedidos pagados pendientes de alistamiento.</AdminEmptyState>
             ) : (
               <ul className="space-y-2.5">
                 {snapshot.pendingOrders.map((order) => (
@@ -285,17 +265,21 @@ export default async function TodayPage({ searchParams }: PageProps<"/admin/hoy"
                     className="min-w-0 rounded-xl border border-border/80 bg-secondary/45 p-4 transition-colors hover:bg-secondary/75"
                   >
                     <div className="flex flex-wrap justify-between gap-3">
-                      <div>
-                        <Link
-                          href={`/admin/pedidos/${order.id}`}
-                          className="font-mono text-sm font-semibold text-primary underline underline-offset-4"
-                        >
-                          {order.orderNumber}
-                        </Link>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {order.recipientName} ·{" "}
-                          {labelFor(fulfillmentStatusLabels, order.fulfillmentStatus)} ·{" "}
-                          {dateFormatter.format(new Date(order.createdAt))}
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            href={`/admin/pedidos/${order.id}`}
+                            className="font-mono text-sm font-semibold text-primary underline underline-offset-4"
+                          >
+                            {order.orderNumber}
+                          </Link>
+                          <AdminStatusBadge
+                            status={order.fulfillmentStatus}
+                            label={labelFor(fulfillmentStatusLabels, order.fulfillmentStatus)}
+                          />
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          {order.recipientName} · {dateFormatter.format(new Date(order.createdAt))}
                         </p>
                       </div>
                       <p className="font-mono text-sm font-semibold tabular-nums">
@@ -306,35 +290,29 @@ export default async function TodayPage({ searchParams }: PageProps<"/admin/hoy"
                 ))}
               </ul>
             )}
-          </section>
+          </AdminCard>
 
-          <section
-            aria-labelledby="today-shipments"
-            className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xs"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 id="today-shipments" className="text-lg font-semibold tracking-tight">
-                  Promesas de entrega vencidas
-                </h2>
-                {snapshot.lateShipments.length < totals.lateShipments ? (
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Mostrando {numberFormatter.format(snapshot.lateShipments.length)} de{" "}
-                    {numberFormatter.format(totals.lateShipments)}
-                  </p>
-                ) : null}
-              </div>
-              {hasAdminPermission(session.profile.role, "fulfillment:read") ? (
+          <AdminCard
+            headingId="today-shipments"
+            title="Promesas de entrega vencidas"
+            description={
+              snapshot.lateShipments.length < totals.lateShipments
+                ? `Mostrando ${numberFormatter.format(snapshot.lateShipments.length)} de ${numberFormatter.format(totals.lateShipments)}`
+                : undefined
+            }
+            actions={
+              hasAdminPermission(session.profile.role, "fulfillment:read") ? (
                 <Link
                   href="/admin/logistica"
                   className="text-xs font-semibold text-primary underline underline-offset-4"
                 >
                   Ver logística
                 </Link>
-              ) : null}
-            </div>
+              ) : undefined
+            }
+          >
             {snapshot.lateShipments.length === 0 ? (
-              <Empty>No hay envíos fuera de su promesa de entrega.</Empty>
+              <AdminEmptyState>No hay envíos fuera de su promesa de entrega.</AdminEmptyState>
             ) : (
               <ul className="space-y-2.5">
                 {snapshot.lateShipments.map((shipment) => (
@@ -342,53 +320,54 @@ export default async function TodayPage({ searchParams }: PageProps<"/admin/hoy"
                     key={shipment.id}
                     className="rounded-xl border border-border/80 bg-secondary/45 p-4"
                   >
-                    <Link
-                      href={`/admin/pedidos/${shipment.orderId}`}
-                      className="font-mono text-sm font-semibold text-primary underline underline-offset-4"
-                    >
-                      {shipment.orderNumber}
-                    </Link>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Link
+                        href={`/admin/pedidos/${shipment.orderId}`}
+                        className="font-mono text-sm font-semibold text-primary underline underline-offset-4"
+                      >
+                        {shipment.orderNumber}
+                      </Link>
+                      <AdminStatusBadge
+                        status={shipment.fulfillmentStatus ?? shipment.status}
+                        label={formatShipmentState(shipment.fulfillmentStatus, shipment.status)}
+                      />
+                    </div>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {formatShipmentState(shipment.fulfillmentStatus, shipment.status)} · Prometido
-                      para {dateFormatter.format(new Date(shipment.promisedAt))}
+                      Prometido para {dateFormatter.format(new Date(shipment.promisedAt))}
                     </p>
                   </li>
                 ))}
               </ul>
             )}
-          </section>
+          </AdminCard>
         </div>
       ) : null}
 
       {permissions.payments ? (
         <div className="grid gap-6 xl:grid-cols-2">
-          <section
-            aria-labelledby="today-payments"
-            className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xs"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 id="today-payments" className="text-lg font-semibold tracking-tight">
-                  Pagos manuales por revisar
-                </h2>
-                {snapshot.pendingPayments.length < totals.pendingPayments ? (
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Mostrando {numberFormatter.format(snapshot.pendingPayments.length)} de{" "}
-                    {numberFormatter.format(totals.pendingPayments)}
-                  </p>
-                ) : null}
-              </div>
-              {hasAdminPermission(session.profile.role, "payments:read") ? (
+          <AdminCard
+            headingId="today-payments"
+            title="Pagos manuales por revisar"
+            description={
+              snapshot.pendingPayments.length < totals.pendingPayments
+                ? `Mostrando ${numberFormatter.format(snapshot.pendingPayments.length)} de ${numberFormatter.format(totals.pendingPayments)}`
+                : undefined
+            }
+            actions={
+              hasAdminPermission(session.profile.role, "payments:read") ? (
                 <Link
                   href="/admin/pagos"
                   className="text-xs font-semibold text-primary underline underline-offset-4"
                 >
                   Ver todos los pagos
                 </Link>
-              ) : null}
-            </div>
+              ) : undefined
+            }
+          >
             {snapshot.pendingPayments.length === 0 ? (
-              <Empty>No hay transferencias ni remesas COD pendientes de validación.</Empty>
+              <AdminEmptyState>
+                No hay transferencias ni remesas COD pendientes de validación.
+              </AdminEmptyState>
             ) : (
               <ul className="space-y-2.5">
                 {snapshot.pendingPayments.map((payment) => (
@@ -396,21 +375,26 @@ export default async function TodayPage({ searchParams }: PageProps<"/admin/hoy"
                     key={payment.id}
                     className="flex flex-wrap justify-between gap-3 rounded-xl border border-border/80 bg-secondary/45 p-4"
                   >
-                    <div>
-                      <Link
-                        href={`/admin/pedidos/${payment.orderId}`}
-                        className="font-mono text-sm font-semibold text-primary underline underline-offset-4"
-                      >
-                        {payment.orderNumber}
-                      </Link>
-                      <p className="mt-1 text-xs text-muted-foreground">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href={`/admin/pedidos/${payment.orderId}`}
+                          className="font-mono text-sm font-semibold text-primary underline underline-offset-4"
+                        >
+                          {payment.orderNumber}
+                        </Link>
+                        <AdminStatusBadge
+                          status={payment.status}
+                          label={formatPaymentState(payment.status)}
+                        />
+                      </div>
+                      <p className="text-xs text-muted-foreground">
                         {payment.provider === "COD"
                           ? "Contraentrega (discrepancia)"
                           : (paymentProviderLabels[
                               payment.provider as keyof typeof paymentProviderLabels
                             ] ?? payment.provider)}{" "}
-                        · {formatPaymentState(payment.status)} ·{" "}
-                        {dateFormatter.format(new Date(payment.createdAt))}
+                        · {dateFormatter.format(new Date(payment.createdAt))}
                       </p>
                     </div>
                     <p className="font-mono text-sm font-semibold tabular-nums">
@@ -420,35 +404,31 @@ export default async function TodayPage({ searchParams }: PageProps<"/admin/hoy"
                 ))}
               </ul>
             )}
-          </section>
+          </AdminCard>
 
-          <section
-            aria-labelledby="today-refunds"
-            className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xs"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 id="today-refunds" className="text-lg font-semibold tracking-tight">
-                  Reembolsos por revisar
-                </h2>
-                {snapshot.pendingRefunds.length < totals.pendingRefunds ? (
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Mostrando {numberFormatter.format(snapshot.pendingRefunds.length)} de{" "}
-                    {numberFormatter.format(totals.pendingRefunds)}
-                  </p>
-                ) : null}
-              </div>
-              {hasAdminPermission(session.profile.role, "payments:read") ? (
+          <AdminCard
+            headingId="today-refunds"
+            title="Reembolsos por revisar"
+            description={
+              snapshot.pendingRefunds.length < totals.pendingRefunds
+                ? `Mostrando ${numberFormatter.format(snapshot.pendingRefunds.length)} de ${numberFormatter.format(totals.pendingRefunds)}`
+                : undefined
+            }
+            actions={
+              hasAdminPermission(session.profile.role, "payments:read") ? (
                 <Link
                   href="/admin/pagos#refunds"
                   className="text-xs font-semibold text-primary underline underline-offset-4"
                 >
                   Ver reembolsos
                 </Link>
-              ) : null}
-            </div>
+              ) : undefined
+            }
+          >
             {snapshot.pendingRefunds.length === 0 ? (
-              <Empty>No hay reembolsos pendientes de aprobación, ejecución o conciliación.</Empty>
+              <AdminEmptyState>
+                No hay reembolsos pendientes de aprobación, ejecución o conciliación.
+              </AdminEmptyState>
             ) : (
               <ul className="space-y-2.5">
                 {snapshot.pendingRefunds.map((refund) => (
@@ -456,15 +436,20 @@ export default async function TodayPage({ searchParams }: PageProps<"/admin/hoy"
                     key={refund.id}
                     className="flex flex-wrap justify-between gap-3 rounded-xl border border-border/80 bg-secondary/45 p-4"
                   >
-                    <div>
-                      <Link
-                        href={`/admin/pedidos/${refund.orderId}`}
-                        className="font-mono text-sm font-semibold text-primary underline underline-offset-4"
-                      >
-                        {refund.orderNumber}
-                      </Link>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {labelFor(refundStatusLabels, refund.status)} ·{" "}
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href={`/admin/pedidos/${refund.orderId}`}
+                          className="font-mono text-sm font-semibold text-primary underline underline-offset-4"
+                        >
+                          {refund.orderNumber}
+                        </Link>
+                        <AdminStatusBadge
+                          status={refund.status}
+                          label={labelFor(refundStatusLabels, refund.status)}
+                        />
+                      </div>
+                      <p className="text-xs text-muted-foreground">
                         {dateFormatter.format(new Date(refund.createdAt))}
                       </p>
                     </div>
@@ -475,7 +460,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/admin/hoy"
                 ))}
               </ul>
             )}
-          </section>
+          </AdminCard>
         </div>
       ) : null}
 
@@ -483,10 +468,12 @@ export default async function TodayPage({ searchParams }: PageProps<"/admin/hoy"
         <h2 id="today-notifications" className="text-xl font-semibold tracking-tight">
           Notificaciones operativas ({numberFormatter.format(totals.notifications)})
         </h2>
-        <form
-          key={`${unreadOnly ? "1" : "0"}|${severity ?? ""}`}
+        <AdminFilterBar
           action="/admin/hoy"
-          className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-4 shadow-xs"
+          formKey={`${unreadOnly ? "1" : "0"}|${severity ?? ""}`}
+          clearHref={hasNotificationFilters ? "/admin/hoy" : undefined}
+          clearLabel="Limpiar"
+          gridClassName="flex flex-wrap items-center gap-3"
         >
           <Select
             name="sinLeer"
@@ -513,65 +500,51 @@ export default async function TodayPage({ searchParams }: PageProps<"/admin/hoy"
           <Button type="submit" variant="outline">
             Filtrar
           </Button>
-          {hasNotificationFilters ? (
-            <Link
-              href="/admin/hoy"
-              className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary underline underline-offset-4"
-            >
-              Limpiar
-            </Link>
-          ) : null}
-        </form>
+        </AdminFilterBar>
         {snapshot.notifications.length === 0 ? (
-          <Empty>
+          <AdminEmptyState>
             {hasNotificationFilters
               ? "No hay notificaciones que coincidan con estos filtros."
               : "No hay notificaciones operativas activas."}
-          </Empty>
+          </AdminEmptyState>
         ) : (
           <ul className="space-y-3">
-            {snapshot.notifications.map((notification) => {
-              const badgeTone =
-                notification.severity === "CRITICAL"
-                  ? "bg-destructive text-destructive-foreground"
-                  : notification.severity === "WARNING"
-                    ? "bg-warning text-warning-foreground"
-                    : "bg-secondary text-secondary-foreground";
-              return (
-                <li
-                  key={notification.id}
-                  data-read={notification.readAt !== null ? "true" : undefined}
-                  className="rounded-2xl border border-border bg-card p-5 shadow-xs data-[read=true]:bg-secondary/50"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="max-w-3xl min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        <span
-                          className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badgeTone}`}
-                        >
-                          {severityLabels[notification.severity] ?? notification.severity}
-                        </span>
-                        <span>{dateFormatter.format(new Date(notification.createdAt))}</span>
-                        <span>· {notification.readAt ? "Leída" : "Sin leer"}</span>
-                      </div>
-                      <Link
-                        href={notification.href}
-                        className="mt-2 inline-block font-semibold text-foreground underline underline-offset-4 hover:text-primary"
-                      >
-                        {notification.title}
-                      </Link>
-                      <p className="mt-1.5 text-sm text-muted-foreground">{notification.message}</p>
-                    </div>
-                    {notification.readAt === null ? (
-                      <NotificationReadForm
-                        notificationId={notification.id}
-                        title={notification.title}
+            {snapshot.notifications.map((notification) => (
+              <li
+                key={notification.id}
+                data-read={notification.readAt !== null ? "true" : undefined}
+                className="rounded-2xl border border-border bg-card p-5 shadow-xs data-[read=true]:bg-secondary/50"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="max-w-3xl min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <AdminStatusBadge
+                        status={notification.severity}
+                        label={severityLabels[notification.severity] ?? notification.severity}
+                        dot
                       />
-                    ) : null}
+                      <span>{dateFormatter.format(new Date(notification.createdAt))}</span>
+                      <span>· {notification.readAt ? "Leída" : "Sin leer"}</span>
+                    </div>
+                    <Link
+                      href={notification.href}
+                      className="mt-2 inline-block font-semibold break-words text-foreground underline underline-offset-4 hover:text-primary"
+                    >
+                      {notification.title}
+                    </Link>
+                    <p className="mt-1.5 text-sm break-words text-muted-foreground">
+                      {notification.message}
+                    </p>
                   </div>
-                </li>
-              );
-            })}
+                  {notification.readAt === null ? (
+                    <NotificationReadForm
+                      notificationId={notification.id}
+                      title={notification.title}
+                    />
+                  ) : null}
+                </div>
+              </li>
+            ))}
           </ul>
         )}
         {notificationsPagination.total > 0 ? (

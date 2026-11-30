@@ -1,3 +1,4 @@
+import { hasAdminPermission } from "@mundonettech/core";
 import { FunnelService } from "@mundonettech/db";
 import { ArrowRight, BellRing } from "lucide-react";
 import Link from "next/link";
@@ -6,6 +7,15 @@ import { z } from "zod";
 import { AreaTrendChart } from "@/components/admin/charts/area-trend-chart";
 import { ConversionFunnelChart } from "@/components/admin/charts/conversion-funnel-chart";
 import { Sparkline } from "@/components/admin/charts/sparkline";
+import {
+  AdminCard,
+  AdminDataTable,
+  AdminEmptyState,
+  AdminLinkTabs,
+  AdminPageHeader,
+  type AdminDataTableColumn,
+  type AdminDataTableRow,
+} from "@/components/admin/ui";
 import { getDatabase } from "@/lib/db";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 
@@ -86,35 +96,66 @@ export default async function FunnelDashboardPage({ searchParams }: PageProps<"/
   ];
   const empty = cards.every((card) => card.value === "0");
 
+  const dailyColumns: AdminDataTableColumn[] = [
+    { key: "date", header: "Día", sortable: true, hideOnMobile: true },
+    { key: "pageViews", header: "Páginas", align: "right", mono: true, sortable: true },
+    { key: "productViews", header: "Producto", align: "right", mono: true, sortable: true },
+    { key: "cartAdditions", header: "Carritos", align: "right", mono: true, sortable: true },
+    {
+      key: "checkoutStarts",
+      header: "Finalizaciones de compra",
+      align: "right",
+      mono: true,
+      sortable: true,
+    },
+    { key: "ordersConfirmed", header: "Pedidos", align: "right", mono: true, sortable: true },
+    { key: "ordersPaid", header: "Pagos", align: "right", mono: true, sortable: true },
+  ];
+
+  const dailyRows: AdminDataTableRow[] = [...snapshot.days].reverse().map((day) => {
+    const formattedDate = dateFormatter.format(new Date(`${day.metricDate}T12:00:00-05:00`));
+    return {
+      id: day.metricDate,
+      cells: {
+        date: formattedDate,
+        pageViews: numberFormatter.format(BigInt(day.pageViews)),
+        productViews: numberFormatter.format(BigInt(day.productViews)),
+        cartAdditions: numberFormatter.format(BigInt(day.cartAdditions)),
+        checkoutStarts: numberFormatter.format(BigInt(day.checkoutStarts)),
+        ordersConfirmed: numberFormatter.format(BigInt(day.ordersConfirmed)),
+        ordersPaid: numberFormatter.format(BigInt(day.ordersPaid)),
+      },
+      sortValues: {
+        date: day.metricDate,
+        pageViews: Number(day.pageViews),
+        productViews: Number(day.productViews),
+        cartAdditions: Number(day.cartAdditions),
+        checkoutStarts: Number(day.checkoutStarts),
+        ordersConfirmed: Number(day.ordersConfirmed),
+        ordersPaid: Number(day.ordersPaid),
+      },
+      mobileTitle: formattedDate,
+      mobileSubtitle: `${numberFormatter.format(BigInt(day.ordersConfirmed))} pedidos · ${numberFormatter.format(BigInt(day.ordersPaid))} pagos`,
+    };
+  });
+
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold tracking-wider text-primary uppercase">
-            Analítica de conversión
-          </p>
-          <h1 className="mt-1 text-3xl font-bold tracking-tight">Dashboard del embudo</h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-            Contadores diarios agregados en America/Bogota, sin cookies, identificadores de sesión,
-            direcciones IP ni eventos de telemetría por visita individuales en PostgreSQL.
-          </p>
-        </div>
-        <nav
-          aria-label="Periodo del embudo"
-          className="inline-flex items-center gap-1 rounded-full border border-border bg-card p-1 shadow-xs"
-        >
-          {periods.map((period) => (
-            <Link
-              key={period}
-              href={`/admin/dashboard?days=${period}`}
-              aria-current={days === period ? "page" : undefined}
-              className="inline-flex min-h-9 items-center rounded-full px-3.5 text-xs font-semibold text-muted-foreground outline-hidden transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-brand-surface aria-[current=page]:text-brand-surface-foreground"
-            >
-              {period} días
-            </Link>
-          ))}
-        </nav>
-      </div>
+      <AdminPageHeader
+        eyebrow="Analítica de conversión"
+        title="Dashboard del embudo"
+        description="Contadores diarios agregados en America/Bogota, sin cookies, identificadores de sesión, direcciones IP ni eventos de telemetría por visita individuales en PostgreSQL."
+        actions={
+          <AdminLinkTabs
+            ariaLabel="Periodo del embudo"
+            items={periods.map((period) => ({
+              href: `/admin/dashboard?days=${period}`,
+              label: `${period} días`,
+              active: days === period,
+            }))}
+          />
+        }
+      />
 
       {invalidPeriod ? (
         <p role="alert" className="rounded-2xl border border-destructive bg-card p-4 text-sm">
@@ -138,21 +179,13 @@ export default async function FunnelDashboardPage({ searchParams }: PageProps<"/
       ) : null}
 
       {empty ? (
-        <p
-          className="rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground shadow-xs"
-          role="status"
-        >
-          Todavía no hay actividad agregada en este periodo.
-        </p>
+        <AdminEmptyState>Todavía no hay actividad agregada en este periodo.</AdminEmptyState>
       ) : null}
 
       {/* KPI Bento with Razor-Thin Precision Sparklines */}
       <section aria-label="Totales del embudo" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map((card) => (
-          <article
-            key={card.label}
-            className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-5 shadow-xs"
-          >
+          <AdminCard key={card.label} className="flex flex-col justify-between gap-4">
             <div className="flex items-start justify-between gap-3">
               <h2 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
                 {card.label}
@@ -166,7 +199,7 @@ export default async function FunnelDashboardPage({ searchParams }: PageProps<"/
             <p className="font-mono text-3xl font-bold tracking-tight text-foreground tabular-nums">
               {numberFormatter.format(BigInt(card.value))}
             </p>
-          </article>
+          </AdminCard>
         ))}
       </section>
 
@@ -202,29 +235,23 @@ export default async function FunnelDashboardPage({ searchParams }: PageProps<"/
       />
 
       {/* Conversion Funnel Bars + Cumulative Ratios */}
-      <section
-        aria-labelledby="conversion-title"
-        className="rounded-2xl border border-border bg-card p-6 shadow-xs"
+      <AdminCard
+        headingId="conversion-title"
+        title="Conversión acumulada"
+        description="Progresión del embudo comercial y tasas de paso entre etapas clave."
+        actions={
+          hasAdminPermission(session.profile.role, "finance:read") ? (
+            <Link
+              href="/admin/finanzas"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+            >
+              <span>Ver ingresos en Finanzas</span>
+              <ArrowRight className="size-3.5" aria-hidden="true" />
+            </Link>
+          ) : undefined
+        }
       >
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h2 id="conversion-title" className="text-lg font-semibold tracking-tight">
-              Conversión acumulada
-            </h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Progresión del embudo comercial y tasas de paso entre etapas clave.
-            </p>
-          </div>
-          <Link
-            href="/admin/finanzas"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
-          >
-            <span>Ver ingresos en Finanzas</span>
-            <ArrowRight className="size-3.5" aria-hidden="true" />
-          </Link>
-        </div>
-
-        <dl className="mt-5 grid gap-3 sm:grid-cols-3">
+        <dl className="grid gap-3 sm:grid-cols-3">
           {[
             ["Producto → carrito", snapshot.productToCartBps],
             ["Finalización de compra → pedido", snapshot.checkoutToOrderBps],
@@ -268,65 +295,19 @@ export default async function FunnelDashboardPage({ searchParams }: PageProps<"/
             ]}
           />
         </div>
-      </section>
+      </AdminCard>
 
       <section aria-labelledby="daily-title" className="space-y-4">
         <h2 id="daily-title" className="text-xl font-semibold tracking-tight">
           Serie diaria
         </h2>
-        <div
-          role="region"
-          aria-label="Tabla de serie diaria del embudo"
-          tabIndex={0}
-          className="overflow-x-auto rounded-2xl border border-border bg-card shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-        >
-          <table className="w-full min-w-[760px] text-left text-sm">
-            <caption className="sr-only">
-              Contadores agregados por día en el periodo seleccionado
-            </caption>
-            <thead className="bg-secondary/80 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-              <tr>
-                {[
-                  "Día",
-                  "Páginas",
-                  "Producto",
-                  "Carritos",
-                  "Finalizaciones de compra",
-                  "Pedidos",
-                  "Pagos",
-                ].map((heading) => (
-                  <th key={heading} scope="col" className="px-4 py-3">
-                    {heading}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {[...snapshot.days].reverse().map((day) => (
-                <tr
-                  key={day.metricDate}
-                  className="border-t border-border/80 transition-colors hover:bg-secondary/40"
-                >
-                  <th scope="row" className="px-4 py-3 font-medium">
-                    {dateFormatter.format(new Date(`${day.metricDate}T12:00:00-05:00`))}
-                  </th>
-                  {[
-                    day.pageViews,
-                    day.productViews,
-                    day.cartAdditions,
-                    day.checkoutStarts,
-                    day.ordersConfirmed,
-                    day.ordersPaid,
-                  ].map((value, index) => (
-                    <td key={index} className="px-4 py-3 font-mono tabular-nums">
-                      {numberFormatter.format(BigInt(value))}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <AdminDataTable
+          caption="Contadores agregados por día en el periodo seleccionado"
+          ariaLabel="Tabla de serie diaria del embudo"
+          minWidthClass="min-w-[760px]"
+          columns={dailyColumns}
+          rows={dailyRows}
+        />
       </section>
     </div>
   );

@@ -4,15 +4,15 @@
 
 ## Fotografía ejecutiva
 
-- **Estado:** **Fases 0–6 ✅ · Auditoría `A1`–`A10` ✅ · `M1`–`V3` ✅ · Compuerta Producto `P1`–`P4` ✅ (`P5`–`P7` activa en [`PRODUCTION_CONTRACT.md`](PRODUCTION_CONTRACT.md)) · sigue `M2`–`M4` · `Fase 7` congelada**.
+- **Estado:** **Fases 0–6 ✅ · Auditoría `A1`–`A10` ✅ · `M1`–`V3` ✅ · Compuerta Producto `P1`–`P5` ✅ (`P6`–`P7` activa en [`PRODUCTION_CONTRACT.md`](PRODUCTION_CONTRACT.md)) · sigue `M2`–`M4` · `Fase 7` congelada**.
 - **Operación:** `mundonettech.co` · `MNT-YYYY-NNNN` · Retail/mayorista tech CO · **`NO_RESPONSABLE_IVA`** (`3.500 UVT`, `ADR-009`).
-- **Inventario real:** `723` fuentes AST (`145` módulos `packages/*`), `31` págs. Cliente, `44` `/admin`, `30` APIs, `133` tablas PG 17 (`50` mig., `631` índices, `2.309` RLS) y `1.454` pruebas + `104` E2E (`ADR-001`..`062`).
+- **Inventario real:** `740` fuentes AST (`145` módulos `packages/*`), `31` págs. Cliente, `44` `/admin`, `30` APIs, `133` tablas PG 17 (`50` mig., `631` índices, `2.309` RLS) y `1.466` pruebas + `107` E2E (`ADR-001`..`063`).
 
 ## Topología de ambientes
 
 | Ambiente | URL / Puertos | Estado |
 | --- | --- | --- |
-| **LOCAL** | Next `:4010` (`:4110` E2E) · API `:54421` · PG 17 `:54422` (`:54428` tests) · Studio `:54423` · Mailpit `:54424` | Operativo (`M1`–`V3` + `P1`–`P4` ✅, «Titanium & Electric Sky») · sigue `P5` |
+| **LOCAL** | Next `:4010` (`:4110` E2E) · API `:54421` · PG 17 `:54422` (`:54428` tests) · Studio `:54423` · Mailpit `:54424` | Operativo (`M1`–`V3` + `P1`–`P5` ✅, «Titanium & Electric Sky») · sigue `P6` |
 | **STG** | `develop` → Preview + Supabase STG aislado (ruleset `protect-develop` activo) | Bloqueado hasta certificar `P7` → `M2` |
 | **PRD** | `production` → `mundonettech.co` + Supabase PRD + R2 (ruleset `protect-production` activo) | *Fail-closed* (`release:verify`) hasta `M3` |
 
@@ -26,5 +26,5 @@
 
 1. **`A1`–`A10` Auditoría Integral ✅:** cerrada con las 8 suites en verde, CI paralelo SHA-40 y rulesets activos en `develop`/`production`.
 2. **`M1` + Rediseño Base (`ADR-056`..`058`) ✅:** rodaje `:4010`, identidad «Titanium & Electric Sky», fuentes WOFF2, Home, Auth animado y 5 vistas `/admin` con gráficas SVG (`Lighthouse 99–100`).
-3. **`P1`–`P7` Compuerta Producto (activa):** **`P1`–`P4` ✅** (Auth P0/`guard:boundaries`/Cookies Ley 1581, Footer/Newsletter/pagos/WhatsApp/`Review.featured`/banners CMS, PLP 2 col./PDP flagship/Favoritos/«Avísame»/`/comparar`, Carrito 2+1+venta cruzada, Checkout enfocado Ley 1480/recibo, Mi Cuenta 7 pestañas+reorden atómica, `/rastrear` OTP, `.cms-markdown` y B2B); sigue **`P5`** (`components/admin/ui/` + `AdminMfaReauth` en 30+ rutas `/admin`).
+3. **`P1`–`P7` Compuerta Producto (activa):** **`P1`–`P5` ✅** (Auth P0/Chrome/Cookies, Footer/Newsletter/pagos/WhatsApp/`Review.featured`/banners, PLP/PDP/Favoritos/«Avísame»/`/comparar`, Carrito/Checkout Ley 1480/Cuenta/`/rastrear`/B2B, y `components/admin/ui/` + `AdminMfaReauth` + `CompactStockEditor` en 41 rutas `/admin`); sigue **`P6`** (cableado vivo `StoreSettings` + `updateTag`, tokens legales/CMS, edición in-place `aal2`, `/admin/ayuda` + `?` + Novedades PG).
 4. **`M2`–`M4` Calle (tras `P7`):** Legal + `STG` (`M2`), Go-Live `mundonettech.co` (`M3`) y Meta/ML `MCO` (`M4`), habilitando `Fase 7`.

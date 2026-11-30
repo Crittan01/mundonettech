@@ -159,6 +159,7 @@ export type {
   AdminCatalogPage,
   AdminCatalogProduct,
   AdminCatalogStatus,
+  AdminCatalogVariantStock,
   CatalogAttributeFacet,
   CatalogAttributeValue,
   CatalogBrand,
@@ -184,6 +185,8 @@ export type {
   CatalogVariant,
   CatalogVariantInput,
   CatalogVariantOptionItem,
+  CatalogVariantStockAdjustmentInput,
+  CatalogVariantStockAdjustmentResult,
 } from "./catalog-types.js";
 export {
   CartNotFoundError,

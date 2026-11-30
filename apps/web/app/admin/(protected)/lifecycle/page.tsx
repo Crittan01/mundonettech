@@ -12,10 +12,18 @@ import { z } from "zod";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
 import { JourneyEditorForm, JourneyStateButtons } from "@/components/admin/lifecycle-forms";
+import {
+  AdminCard,
+  AdminEmptyState,
+  AdminKpiCard,
+  AdminPageHeader,
+  AdminStatusBadge,
+  type AdminStatusTone,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { single } from "@/lib/admin-search-params";
-import { requireAdminPage } from "@/lib/security/admin-auth";
 import { lifecycleService, segmentationService } from "@/lib/lifecycle";
+import { requireAdminPage } from "@/lib/security/admin-auth";
 
 export const metadata = { title: "Recorridos de ciclo de vida" };
 
@@ -37,6 +45,19 @@ const emailStatusLabels: Record<string, string> = {
   CANCELLED: "Cancelado",
   FAILED: "Fallido",
 };
+
+function enrollmentTone(status: string): AdminStatusTone {
+  if (status === "COMPLETED") return "success";
+  if (status === "EXITED" || status === "CANCELLED") return "warning";
+  return "info";
+}
+
+function messageTone(status: string): AdminStatusTone {
+  if (status === "SENT" || status === "DELIVERED") return "success";
+  if (status === "FAILED" || status === "CANCELLED" || status === "SKIPPED") return "destructive";
+  if (status === "DISPATCHING" || status === "SCHEDULED") return "info";
+  return "neutral";
+}
 
 export default async function LifecyclePage({ searchParams }: PageProps<"/admin/lifecycle">) {
   const session = await requireAdminPage("crm:read");
@@ -104,222 +125,273 @@ export default async function LifecyclePage({ searchParams }: PageProps<"/admin/
   };
   const showClearFilters =
     Boolean(rawJourney) || Boolean(rawCursor) || queryInvalid || detailNotFound;
+
+  const activeJourneysCount = journeys.items.filter(
+    (journey) => journey.status === "ACTIVE",
+  ).length;
+
   return (
-    <div className="space-y-10">
-      <div>
-        <h1 className="text-3xl font-bold">Recorridos de ciclo de vida</h1>
-        <p className="mt-2 max-w-3xl text-muted-foreground">
-          Secuencias persistentes e idempotentes. Cada despacho vuelve a validar recorrido,
-          inscripción, membresía, consentimiento y supresión antes de crear o enviar el correo.
-        </p>
-        <div className="mt-4 flex flex-wrap gap-4 text-sm">
-          <Link className="text-primary underline" href="/admin/crm">
-            Abrir consola CRM 360°
-          </Link>
-          <Link className="text-primary underline" href="/admin/fidelizacion">
-            Ver fidelización y referidos
-          </Link>
-          <Link className="text-primary underline" href="/admin/segmentos">
-            Administrar segmentos y evidencia
-          </Link>
-          {canReadFinance ? (
-            <Link className="text-primary underline" href="/admin/analitica-rfm">
-              Ver analítica RFM/LTV
-            </Link>
-          ) : null}
-        </div>
-      </div>
+    <div className="space-y-8">
+      <AdminPageHeader
+        eyebrow="Automatización consentida"
+        title="Recorridos de ciclo de vida"
+        description="Secuencias persistentes e idempotentes. Cada despacho vuelve a validar recorrido, inscripción, membresía, consentimiento y supresión antes de crear o enviar el correo."
+        links={
+          <>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/crm">Abrir consola CRM 360°</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/fidelizacion">Ver fidelización y referidos</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/segmentos">Administrar segmentos y evidencia</Link>
+            </Button>
+            {canReadFinance ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href="/admin/analitica-rfm">Ver analítica RFM/LTV</Link>
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+
+      <section aria-label="Resumen de recorridos" className="grid gap-4 sm:grid-cols-3">
+        <AdminKpiCard
+          label="Recorridos en vista"
+          value={journeys.items.length}
+          tone="primary"
+          hint={journeys.nextCursor ? "Hay más páginas disponibles" : "Página completa"}
+        />
+        <AdminKpiCard
+          label="Recorridos activos"
+          value={activeJourneysCount}
+          tone={activeJourneysCount > 0 ? "success" : "neutral"}
+          hint="En ejecución automática"
+        />
+        <AdminKpiCard
+          label="Segmentos disponibles"
+          value={segments.items.length}
+          tone="info"
+          hint={detail ? `Abierto: ${detail.name}` : "Audiencias conectables"}
+        />
+      </section>
+
       {canWrite ? (
         <CmsStepUp session={session} />
       ) : (
-        <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
-          Vista de solo lectura para tu rol actual.
-        </p>
+        <AdminCard padding="compact">
+          <p className="text-sm text-muted-foreground">Vista de solo lectura para tu rol actual.</p>
+        </AdminCard>
       )}
+
       {canWrite ? (
-        <section aria-labelledby="journey-create" className="space-y-4">
-          <h2 id="journey-create" className="text-2xl font-semibold">
-            Nuevo recorrido
-          </h2>
-          <div className="rounded-xl border border-border bg-card p-5">
-            <JourneyEditorForm
-              segments={segments.items.map(({ id, name, status }) => ({ id, name, status }))}
-            />
-          </div>
-        </section>
+        <AdminCard headingId="journey-create" title="Nuevo recorrido">
+          <JourneyEditorForm
+            segments={segments.items.map(({ id, name, status }) => ({ id, name, status }))}
+          />
+        </AdminCard>
       ) : null}
-      <section aria-labelledby="journey-list" className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="journey-list" className="text-2xl font-semibold">
-            Recorridos persistidos
-          </h2>
-          {showClearFilters ? (
-            <Link
-              href="/admin/lifecycle"
-              className="inline-flex min-h-11 items-center text-sm text-primary underline"
-            >
-              Limpiar filtros
-            </Link>
-          ) : null}
-        </div>
-        {queryInvalid ? (
-          <p role="alert" className="text-sm text-destructive">
-            El recorrido o cursor no es válido.
-          </p>
-        ) : detailNotFound ? (
-          <p role="alert" className="text-sm text-destructive">
-            El journey solicitado no existe o ya no está disponible.
-          </p>
-        ) : null}
-        {journeys.items.length === 0 ? (
-          <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
-            No hay recorridos en esta página. Crea un segmento y una secuencia para comenzar.
-          </p>
-        ) : (
-          <div className="grid gap-4 lg:grid-cols-2">
-            {journeys.items.map((journey) => (
-              <article key={journey.id} className="rounded-xl border border-border bg-card p-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-lg font-semibold">{journey.name}</h3>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {lifecycleJourneyStatusLabels[journey.status]} · {journey._count.steps} pasos
-                      · {journey._count.enrollments} inscripciones
-                    </p>
-                  </div>
-                  <Button asChild variant="outline" size="sm">
-                    <Link href={openJourneyHref(journey.id)}>
-                      Abrir<span className="sr-only"> {journey.name}</span>
-                    </Link>
-                  </Button>
-                </div>
-                <p className="mt-3 text-sm">{journey.description ?? "Sin descripción."}</p>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Segmento: {journey.segment.name} (
-                  {customerSegmentStatusLabels[journey.segment.status]})
-                </p>
-              </article>
-            ))}
-          </div>
-        )}
-        {rawCursor || journeys.nextCursor ? (
-          <nav aria-label="Paginación de recorridos" className="flex flex-wrap items-center gap-4">
-            {rawCursor ? (
-              <Link className="text-sm text-primary underline" href={firstPageHref}>
-                Primera página
-              </Link>
-            ) : null}
-            {journeys.nextCursor ? (
-              <Link
-                className="text-sm text-primary underline"
-                href={`/admin/lifecycle?${nextParams.toString()}`}
-              >
-                Página siguiente
-              </Link>
-            ) : null}
-          </nav>
-        ) : null}
-      </section>
-      {detail ? (
-        <section aria-labelledby="journey-detail" className="space-y-5">
-          <div>
-            <h2 id="journey-detail" className="text-2xl font-semibold">
-              {detail.name}
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {lifecycleJourneyStatusLabels[detail.status]} · {detail.segment.name} · versión{" "}
-              {detail.version}
+
+      <AdminCard
+        headingId="journey-list"
+        title="Recorridos persistidos"
+        actions={
+          showClearFilters ? (
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/lifecycle">Limpiar filtros</Link>
+            </Button>
+          ) : undefined
+        }
+      >
+        <div className="space-y-4">
+          {queryInvalid ? (
+            <p role="alert" className="text-sm text-destructive">
+              El recorrido o cursor no es válido.
             </p>
-          </div>
-          {canWrite ? (
-            <JourneyStateButtons
-              key={`state:${detail.id}`}
-              journey={{ id: detail.id, version: detail.version, status: detail.status }}
-            />
+          ) : detailNotFound ? (
+            <p role="alert" className="text-sm text-destructive">
+              El recorrido solicitado no existe o ya no está disponible.
+            </p>
           ) : null}
-          {canWrite && detail.status === "DRAFT" ? (
-            <div className="rounded-xl border border-border bg-card p-5">
-              <JourneyEditorForm
-                key={`editor:${detail.id}`}
-                journey={{
-                  id: detail.id,
-                  name: detail.name,
-                  description: detail.description,
-                  segmentId: detail.segmentId,
-                  version: detail.version,
-                  steps: detail.steps,
-                }}
-                segments={segments.items.map(({ id, name, status }) => ({ id, name, status }))}
-              />
-            </div>
+
+          {journeys.items.length === 0 ? (
+            <AdminEmptyState
+              title="Sin recorridos en esta página"
+              description="No hay recorridos en esta página. Crea un segmento y una secuencia para comenzar."
+            />
           ) : (
-            <div className="space-y-2 rounded-xl border border-border bg-card p-5">
-              <h3 className="font-semibold">Pasos sellados</h3>
-              <ol className="space-y-2 text-sm">
-                {detail.steps.map((step) => (
-                  <li key={step.position}>
-                    Paso {step.position + 1}: {step.subject} · {step.offsetMinutes} minutos desde la
-                    inscripción
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
-          <div className="space-y-3">
-            <h3 className="text-xl font-semibold">Inscripciones y mensajes</h3>
-            {detail.enrollments.length === 0 ? (
-              <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
-                No hay inscripciones. El programador inscribirá miembros elegibles una sola vez por
-                recorrido.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {detail.enrollments.map((enrollment) => (
-                  <article
-                    key={enrollment.id}
-                    className="rounded-xl border border-border bg-card p-5"
-                  >
-                    <div className="flex flex-wrap justify-between gap-2">
-                      <h4 className="font-medium">{enrollment.customerEmail}</h4>
-                      <p className="text-sm">
-                        {lifecycleEnrollmentStatusLabels[enrollment.status]}
+            <div className="grid gap-4 lg:grid-cols-2">
+              {journeys.items.map((journey) => (
+                <article
+                  key={journey.id}
+                  className="rounded-xl border border-border bg-secondary/25 p-5"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-lg font-semibold">{journey.name}</h3>
+                        <AdminStatusBadge
+                          status={journey.status}
+                          label={lifecycleJourneyStatusLabels[journey.status]}
+                          dot
+                        />
+                      </div>
+                      <p className="text-sm text-muted-foreground">
+                        {journey._count.steps} pasos · {journey._count.enrollments} inscripciones
                       </p>
                     </div>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Ingresó {dateFormatter.format(enrollment.enteredAt)}
-                      {enrollment.exitReason
-                        ? ` · ${
-                            lifecycleEnrollmentExitReasonLabels[
-                              enrollment.exitReason as keyof typeof lifecycleEnrollmentExitReasonLabels
-                            ] ?? enrollment.exitReason
-                          }`
-                        : ""}
-                    </p>
-                    <ul className="mt-3 space-y-2 text-sm">
-                      {enrollment.messages.map((message) => (
-                        <li
-                          key={message.id}
-                          className="flex flex-wrap justify-between gap-2 border-t border-border pt-2"
-                        >
-                          <span>
-                            Paso {message.step.position + 1} ·{" "}
-                            {dateFormatter.format(message.scheduledAt)}
-                          </span>
-                          <span>
-                            {lifecycleMessageStatusLabels[message.status]}
-                            {message.emailEvent
-                              ? ` · ${emailStatusLabels[message.emailEvent.status] ?? message.emailEvent.status}`
-                              : ""}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </article>
-                ))}
+                    <Button asChild variant="outline" size="sm">
+                      <Link href={openJourneyHref(journey.id)}>
+                        Abrir<span className="sr-only"> {journey.name}</span>
+                      </Link>
+                    </Button>
+                  </div>
+                  <p className="mt-3 text-sm">{journey.description ?? "Sin descripción."}</p>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Segmento: {journey.segment.name} (
+                    {customerSegmentStatusLabels[journey.segment.status]})
+                  </p>
+                </article>
+              ))}
+            </div>
+          )}
+
+          {rawCursor || journeys.nextCursor ? (
+            <nav
+              aria-label="Paginación de recorridos"
+              className="flex flex-wrap items-center gap-3"
+            >
+              {rawCursor ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={firstPageHref}>Primera página</Link>
+                </Button>
+              ) : null}
+              {journeys.nextCursor ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={`/admin/lifecycle?${nextParams.toString()}`}>Página siguiente</Link>
+                </Button>
+              ) : null}
+            </nav>
+          ) : null}
+        </div>
+      </AdminCard>
+
+      {detail ? (
+        <AdminCard
+          headingId="journey-detail"
+          title={detail.name}
+          badge={
+            <AdminStatusBadge
+              status={detail.status}
+              label={lifecycleJourneyStatusLabels[detail.status]}
+              dot
+            />
+          }
+          description={`${detail.segment.name} · versión ${detail.version}`}
+        >
+          <div className="space-y-5">
+            {canWrite ? (
+              <JourneyStateButtons
+                key={`state:${detail.id}`}
+                journey={{ id: detail.id, version: detail.version, status: detail.status }}
+              />
+            ) : null}
+            {canWrite && detail.status === "DRAFT" ? (
+              <div className="rounded-xl border border-border bg-secondary/25 p-5">
+                <JourneyEditorForm
+                  key={`editor:${detail.id}`}
+                  journey={{
+                    id: detail.id,
+                    name: detail.name,
+                    description: detail.description,
+                    segmentId: detail.segmentId,
+                    version: detail.version,
+                    steps: detail.steps,
+                  }}
+                  segments={segments.items.map(({ id, name, status }) => ({ id, name, status }))}
+                />
+              </div>
+            ) : (
+              <div className="space-y-2 rounded-xl border border-border bg-secondary/25 p-5">
+                <h3 className="font-semibold">Pasos sellados</h3>
+                <ol className="space-y-2 text-sm">
+                  {detail.steps.map((step) => (
+                    <li key={step.position}>
+                      Paso {step.position + 1}: {step.subject} · {step.offsetMinutes} minutos desde
+                      la inscripción
+                    </li>
+                  ))}
+                </ol>
               </div>
             )}
+
+            <div className="space-y-3">
+              <h3 className="text-xl font-semibold">Inscripciones y mensajes</h3>
+              {detail.enrollments.length === 0 ? (
+                <AdminEmptyState
+                  title="Sin inscripciones todavía"
+                  description="No hay inscripciones. El programador inscribirá miembros elegibles una sola vez por recorrido."
+                />
+              ) : (
+                <div className="space-y-3">
+                  {detail.enrollments.map((enrollment) => (
+                    <article
+                      key={enrollment.id}
+                      className="rounded-xl border border-border bg-card p-5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="min-w-0 font-medium break-all">
+                          {enrollment.customerEmail}
+                        </h4>
+                        <AdminStatusBadge
+                          tone={enrollmentTone(enrollment.status)}
+                          label={lifecycleEnrollmentStatusLabels[enrollment.status]}
+                          dot
+                        />
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Ingresó {dateFormatter.format(enrollment.enteredAt)}
+                        {enrollment.exitReason
+                          ? ` · ${
+                              lifecycleEnrollmentExitReasonLabels[
+                                enrollment.exitReason as keyof typeof lifecycleEnrollmentExitReasonLabels
+                              ] ?? enrollment.exitReason
+                            }`
+                          : ""}
+                      </p>
+                      <ul className="mt-3 space-y-2 text-sm">
+                        {enrollment.messages.map((message) => (
+                          <li
+                            key={message.id}
+                            className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2"
+                          >
+                            <span>
+                              Paso {message.step.position + 1} ·{" "}
+                              {dateFormatter.format(message.scheduledAt)}
+                            </span>
+                            <span className="flex flex-wrap items-center gap-2">
+                              <AdminStatusBadge
+                                tone={messageTone(message.status)}
+                                label={lifecycleMessageStatusLabels[message.status]}
+                              />
+                              {message.emailEvent ? (
+                                <span className="text-xs text-muted-foreground">
+                                  {emailStatusLabels[message.emailEvent.status] ??
+                                    message.emailEvent.status}
+                                </span>
+                              ) : null}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
-        </section>
+        </AdminCard>
       ) : null}
     </div>
   );

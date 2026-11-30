@@ -189,10 +189,13 @@ async function authorize(formData: FormData | undefined, allowedFields: readonly
 
 function failure(error: unknown, values?: Record<string, string>): ActionState {
   if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {
-    return actionError(
-      "Confirma tu autenticador antes de sincronizar el catálogo del canal.",
-      values,
-    );
+    return {
+      ...actionError(
+        "Confirma tu autenticador antes de sincronizar el catálogo del canal.",
+        values,
+      ),
+      mfaStale: true,
+    };
   }
   if (error instanceof AdminAuthorizationError) {
     return actionError("Tu sesión no está autorizada para administrar publicaciones.", values);

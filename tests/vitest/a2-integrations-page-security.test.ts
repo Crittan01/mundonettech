@@ -92,6 +92,14 @@ function componentMocks() {
   const component = () => null;
   return {
     "@/components/admin/cms-step-up": { CmsStepUp: component },
+    "@/components/admin/ui": {
+      AdminCard: component,
+      AdminEmptyState: component,
+      AdminFilterBar: component,
+      AdminKpiCard: component,
+      AdminPageHeader: component,
+      AdminStatusBadge: component,
+    },
     "@/components/admin/meta-capi-dashboard": { MetaCapiDashboard: component },
     "@/components/admin/meta-catalog-refresh-button": { MetaCatalogRefreshButton: component },
     "@/components/admin/operational-credential-form": { OperationalCredentialForm: component },

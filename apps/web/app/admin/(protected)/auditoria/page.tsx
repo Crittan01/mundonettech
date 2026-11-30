@@ -6,6 +6,13 @@ import {
 } from "@mundonettech/core";
 import Link from "next/link";
 
+import {
+  AdminCard,
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminPageHeader,
+  AdminStatusBadge,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -157,32 +164,41 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
   );
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold">Auditoría</h1>
-        <p className="mt-2 text-muted-foreground">
-          Registros inmutables con correos enmascarados, hashes fuera de la vista y metadatos
-          redactados.
-        </p>
-        <div className="mt-4 flex flex-wrap gap-4 text-sm">
-          <Link className="text-primary underline" href="/admin/salud">
-            Ver estado de salud y respaldos
-          </Link>
-          {canReadUsers ? (
-            <Link className="text-primary underline" href="/admin/usuarios">
-              Administrar usuarios
+      <AdminPageHeader
+        eyebrow="Trazabilidad inmutable"
+        title="Auditoría"
+        description="Registros inmutables con correos enmascarados, hashes fuera de la vista y metadatos redactados."
+        links={
+          <>
+            <Link
+              className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+              href="/admin/salud"
+            >
+              Ver estado de salud y respaldos
             </Link>
-          ) : null}
-          {canReadOwnSecurity ? (
-            <Link className="text-primary underline" href="/admin/seguridad">
-              Configurar mi seguridad y MFA
-            </Link>
-          ) : null}
-        </div>
-      </div>
-      <form
-        key={`${actor}|${rawAction}|${rawTargetType}|${parsedFrom.raw}|${parsedTo.raw}|${selfDealing === undefined ? "" : String(selfDealing)}`}
+            {canReadUsers ? (
+              <Link
+                className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                href="/admin/usuarios"
+              >
+                Administrar usuarios
+              </Link>
+            ) : null}
+            {canReadOwnSecurity ? (
+              <Link
+                className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                href="/admin/seguridad"
+              >
+                Configurar mi seguridad y MFA
+              </Link>
+            ) : null}
+          </>
+        }
+      />
+      <AdminFilterBar
         action="/admin/auditoria"
-        className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-6"
+        formKey={`${actor}|${rawAction}|${rawTargetType}|${parsedFrom.raw}|${parsedTo.raw}|${selfDealing === undefined ? "" : String(selfDealing)}`}
+        gridClassName="grid gap-3 sm:grid-cols-2 lg:grid-cols-6"
       >
         <div className="space-y-2">
           <Label htmlFor="audit-actor">Actor</Label>
@@ -250,11 +266,11 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
             </Link>
           ) : null}
         </div>
-      </form>
+      </AdminFilterBar>
       {validationErrors.length > 0 ? (
         <div
           role="alert"
-          className="space-y-1 rounded-xl border border-destructive bg-card p-4 text-sm text-destructive"
+          className="space-y-1 rounded-2xl border border-destructive bg-card p-4 text-sm text-destructive"
         >
           {validationErrors.map((message) => (
             <p key={message}>{message}</p>
@@ -264,22 +280,33 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
       {!invalidQuery && logs.length ? (
         <div className="space-y-4">
           {logs.map((log, index) => (
-            <article key={log.id} className="rounded-xl border border-border bg-card p-5">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <h2 className="font-mono text-sm font-semibold break-all">{log.action}</h2>
-                  <p className="mt-1 text-sm break-all text-muted-foreground">
-                    {log.actor.displayName} · {maskEmail(log.actor.email)}
-                  </p>
-                </div>
+            <AdminCard
+              key={log.id}
+              headingLevel="h2"
+              title={
+                <span className="font-mono text-sm font-semibold break-all">{log.action}</span>
+              }
+              description={
+                <span className="break-all">
+                  {log.actor.displayName} · {maskEmail(log.actor.email)}
+                </span>
+              }
+              badge={
+                <AdminStatusBadge
+                  tone={log.selfDealing ? "warning" : "neutral"}
+                  label={log.selfDealing ? "Autogestión detectada" : "Operación estándar"}
+                />
+              }
+              actions={
                 <time
                   className="text-sm text-muted-foreground"
                   dateTime={log.createdAt.toISOString()}
                 >
                   {formatter.format(log.createdAt)}
                 </time>
-              </div>
-              <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+              }
+            >
+              <dl className="grid gap-3 text-sm sm:grid-cols-3">
                 <div>
                   <dt className="text-muted-foreground">Objetivo</dt>
                   <dd className="break-all">
@@ -313,15 +340,15 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
                   {JSON.stringify(sanitizeAuditValue(log.metadata), null, 2)}
                 </pre>
               </details>
-            </article>
+            </AdminCard>
           ))}
         </div>
       ) : null}
       {!invalidQuery && logs.length === 0 ? (
-        <section className="rounded-xl border border-border bg-card p-8 text-center">
-          <h2 className="font-semibold">No hay registros para estos filtros</h2>
-          <p className="mt-2 text-muted-foreground">Prueba un rango de fechas o actor diferente.</p>
-        </section>
+        <AdminEmptyState
+          title="No hay registros para estos filtros"
+          description="Prueba un rango de fechas o actor diferente."
+        />
       ) : null}
       {!invalidQuery ? (
         <nav

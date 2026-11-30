@@ -65,7 +65,10 @@ async function authorize() {
 
 function failure(error: unknown): ActionState {
   if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {
-    return actionError("Confirma tu autenticador antes de modificar la bóveda.");
+    return {
+      ...actionError("Confirma tu autenticador antes de modificar la bóveda."),
+      mfaStale: true,
+    };
   }
   if (error instanceof AdminAuthorizationError || error instanceof CredentialForbiddenError) {
     return actionError("Tu sesión no está autorizada para administrar integraciones.");

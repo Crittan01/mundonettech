@@ -1,0 +1,327 @@
+"use client";
+
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import { useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+
+import { selectStyles } from "../../ui/select-styles";
+
+const DESKTOP_MEDIA_QUERY = "(min-width: 768px)";
+
+function subscribeViewport(callback: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return () => {};
+  }
+  const mql = window.matchMedia(DESKTOP_MEDIA_QUERY);
+  mql.addEventListener("change", callback);
+  return () => mql.removeEventListener("change", callback);
+}
+
+function getIsDesktopSnapshot(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return true;
+  }
+  return window.matchMedia(DESKTOP_MEDIA_QUERY).matches;
+}
+
+function getIsDesktopServerSnapshot(): boolean {
+  return true;
+}
+
+export interface AdminDataTableColumn {
+  readonly key: string;
+  readonly header: string;
+  readonly align?: "left" | "right" | undefined;
+  readonly sortable?: boolean | undefined;
+  readonly mono?: boolean | undefined;
+  readonly hideOnMobile?: boolean | undefined;
+}
+
+export interface AdminDataTableRow {
+  readonly id: string;
+  readonly cells: Readonly<Record<string, ReactNode>>;
+  readonly sortValues?: Readonly<Record<string, string | number>> | undefined;
+  readonly mobileTitle: ReactNode;
+  readonly mobileSubtitle?: ReactNode | undefined;
+  readonly mobileBadge?: ReactNode | undefined;
+  readonly mobileFooter?: ReactNode | undefined;
+  readonly testId?: string | undefined;
+}
+
+export type AdminTableSortDirection = "asc" | "desc";
+
+export interface AdminTableSortState {
+  readonly key: string;
+  readonly direction: AdminTableSortDirection;
+}
+
+function compareSortValues(
+  left: string | number | undefined,
+  right: string | number | undefined,
+): number {
+  if (left === undefined && right === undefined) return 0;
+  if (left === undefined) return 1;
+  if (right === undefined) return -1;
+  if (typeof left === "number" && typeof right === "number") {
+    return left - right;
+  }
+  return String(left).localeCompare(String(right), "es-CO", {
+    numeric: true,
+    sensitivity: "base",
+  });
+}
+
+export function sortAdminTableRows(
+  rows: readonly AdminDataTableRow[],
+  sort: AdminTableSortState | null,
+): readonly AdminDataTableRow[] {
+  if (!sort) return rows;
+  const factor = sort.direction === "asc" ? 1 : -1;
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((left, right) => {
+      const diff = compareSortValues(
+        left.row.sortValues?.[sort.key],
+        right.row.sortValues?.[sort.key],
+      );
+      if (diff !== 0) return diff * factor;
+      return left.index - right.index;
+    })
+    .map((entry) => entry.row);
+}
+
+export function AdminDataTable({
+  caption,
+  ariaLabel,
+  columns,
+  rows,
+  minWidthClass = "min-w-[780px]",
+  defaultSort = null,
+}: {
+  readonly caption: string;
+  readonly ariaLabel: string;
+  readonly columns: readonly AdminDataTableColumn[];
+  readonly rows: readonly AdminDataTableRow[];
+  readonly minWidthClass?: string | undefined;
+  readonly defaultSort?: AdminTableSortState | null | undefined;
+}) {
+  const sortSelectId = useId();
+  const [sort, setSort] = useState<AdminTableSortState | null>(defaultSort);
+  const isDesktop = useSyncExternalStore(
+    subscribeViewport,
+    getIsDesktopSnapshot,
+    getIsDesktopServerSnapshot,
+  );
+
+  const sortedRows = useMemo(() => sortAdminTableRows(rows, sort), [rows, sort]);
+  const mobileColumns = useMemo(() => columns.filter((column) => !column.hideOnMobile), [columns]);
+  const sortableColumns = useMemo(() => columns.filter((column) => column.sortable), [columns]);
+
+  function toggleSort(columnKey: string) {
+    setSort((current) => {
+      if (!current || current.key !== columnKey) {
+        return { key: columnKey, direction: "asc" };
+      }
+      if (current.direction === "asc") {
+        return { key: columnKey, direction: "desc" };
+      }
+      return null;
+    });
+  }
+
+  return (
+    <div className="min-w-0 space-y-3">
+      {isDesktop ? (
+        <div
+          role="region"
+          aria-label={ariaLabel}
+          tabIndex={0}
+          className="overflow-x-auto rounded-2xl border border-border bg-card shadow-xs outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        >
+          <table className={`w-full ${minWidthClass} text-left text-sm`}>
+            <caption className="sr-only">{caption}</caption>
+            <thead className="border-b border-border bg-secondary/75 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+              <tr>
+                {columns.map((column) => {
+                  const isSorted = sort?.key === column.key;
+                  const ariaSort = column.sortable
+                    ? isSorted
+                      ? sort.direction === "asc"
+                        ? "ascending"
+                        : "descending"
+                      : "none"
+                    : undefined;
+                  return (
+                    <th
+                      key={column.key}
+                      scope="col"
+                      aria-sort={ariaSort}
+                      className={`px-4 py-3 ${column.align === "right" ? "text-right" : "text-left"}`}
+                    >
+                      {column.sortable ? (
+                        <button
+                          type="button"
+                          onClick={() => toggleSort(column.key)}
+                          className={`inline-flex items-center gap-1.5 rounded-sm font-semibold text-foreground outline-hidden transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring ${
+                            column.align === "right" ? "flex-row-reverse" : ""
+                          }`}
+                        >
+                          <span>{column.header}</span>
+                          {isSorted ? (
+                            sort.direction === "asc" ? (
+                              <ArrowUp
+                                className="size-3.5 shrink-0 text-primary"
+                                strokeWidth={2}
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <ArrowDown
+                                className="size-3.5 shrink-0 text-primary"
+                                strokeWidth={2}
+                                aria-hidden="true"
+                              />
+                            )
+                          ) : (
+                            <ArrowUpDown
+                              className="size-3.5 shrink-0 text-muted-foreground"
+                              strokeWidth={2}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                      ) : (
+                        column.header
+                      )}
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {sortedRows.map((row) => (
+                <tr
+                  key={row.id}
+                  data-testid={row.testId}
+                  className="align-top transition-colors hover:bg-secondary/35"
+                >
+                  {columns.map((column, index) => {
+                    const content = row.cells[column.key] ?? "—";
+                    const cellClass = `px-4 py-3.5 ${
+                      column.align === "right" ? "text-right" : "text-left"
+                    } ${column.mono ? "font-mono tabular-nums" : ""}`.trim();
+                    if (index === 0) {
+                      return (
+                        <th key={column.key} scope="row" className={`${cellClass} font-medium`}>
+                          {content}
+                        </th>
+                      );
+                    }
+                    return (
+                      <td key={column.key} className={cellClass}>
+                        {content}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {sortableColumns.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-3 text-xs shadow-xs">
+              <label htmlFor={sortSelectId} className="font-medium text-muted-foreground">
+                Ordenar por
+              </label>
+              <select
+                id={sortSelectId}
+                aria-label={`Ordenar ${ariaLabel}`}
+                value={sort?.key ?? ""}
+                onChange={(event) => {
+                  const key = event.target.value;
+                  setSort(key ? { key, direction: sort?.direction ?? "asc" } : null);
+                }}
+                className={selectStyles({ compact: true, fullWidth: false, className: "flex-1" })}
+              >
+                <option value="">Orden predeterminado</option>
+                {sortableColumns.map((column) => (
+                  <option key={column.key} value={column.key}>
+                    {column.header}
+                  </option>
+                ))}
+              </select>
+              {sort ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSort((current) =>
+                      current
+                        ? {
+                            key: current.key,
+                            direction: current.direction === "asc" ? "desc" : "asc",
+                          }
+                        : null,
+                    )
+                  }
+                  className="inline-flex min-h-10 items-center gap-1 rounded-md border border-input bg-background px-3 text-xs font-medium text-foreground outline-hidden hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {sort.direction === "asc" ? (
+                    <>
+                      <ArrowUp className="size-3.5 text-primary" aria-hidden="true" />
+                      <span>Ascendente</span>
+                      <span className="sr-only"> (cambiar a descendente)</span>
+                    </>
+                  ) : (
+                    <>
+                      <ArrowDown className="size-3.5 text-primary" aria-hidden="true" />
+                      <span>Descendente</span>
+                      <span className="sr-only"> (cambiar a ascendente)</span>
+                    </>
+                  )}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          {sortedRows.map((row) => (
+            <article
+              key={row.id}
+              data-testid={row.testId ? `${row.testId}-card` : undefined}
+              className="space-y-3 rounded-2xl border border-border bg-card p-4 text-sm shadow-xs"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 space-y-1">
+                  <div className="font-semibold break-words text-foreground">{row.mobileTitle}</div>
+                  {row.mobileSubtitle ? (
+                    <div className="text-xs break-words text-muted-foreground">
+                      {row.mobileSubtitle}
+                    </div>
+                  ) : null}
+                </div>
+                {row.mobileBadge ? <div className="shrink-0">{row.mobileBadge}</div> : null}
+              </div>
+              {mobileColumns.length > 0 ? (
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border/75 pt-3 text-xs">
+                  {mobileColumns.map((column) => (
+                    <div key={column.key} className="min-w-0 space-y-0.5">
+                      <dt className="font-medium text-muted-foreground">{column.header}</dt>
+                      <dd
+                        className={`break-words text-foreground ${
+                          column.mono ? "font-mono tabular-nums" : ""
+                        }`}
+                      >
+                        {row.cells[column.key] ?? "—"}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null}
+              {row.mobileFooter ? (
+                <div className="border-t border-border/75 pt-3">{row.mobileFooter}</div>
+              ) : null}
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

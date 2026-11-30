@@ -53,12 +53,13 @@ function failure(error: unknown, values?: Record<string, string>): ActionState {
     );
   }
   if (error instanceof AdminAuthorizationError) {
-    return actionError(
-      error.code === "MFA_STALE"
-        ? "Confirma tu autenticador antes de ejecutar esta operación B2B."
-        : "Tu sesión no está autorizada para esta operación B2B.",
-      values,
-    );
+    if (error.code === "MFA_STALE") {
+      return {
+        ...actionError("Confirma tu autenticador antes de ejecutar esta operación B2B.", values),
+        mfaStale: true,
+      };
+    }
+    return actionError("Tu sesión no está autorizada para esta operación B2B.", values);
   }
   if (error instanceof B2bError) {
     const messages = {
@@ -200,7 +201,10 @@ async function execute(
     revalidate(result.opportunityId);
     return actionSuccess(result.message);
   } catch (error) {
-    return failure(error, error instanceof AdminAuthorizationError ? undefined : values);
+    return failure(
+      error,
+      error instanceof AdminAuthorizationError && error.code !== "MFA_STALE" ? undefined : values,
+    );
   }
 }
 
@@ -364,7 +368,10 @@ export async function issueB2bProposalAction(
       proposalUrl: `${getPublicSiteUrl()}/propuesta/${issued.token}`,
     };
   } catch (error) {
-    return failure(error, error instanceof AdminAuthorizationError ? undefined : values);
+    return failure(
+      error,
+      error instanceof AdminAuthorizationError && error.code !== "MFA_STALE" ? undefined : values,
+    );
   }
 }
 
@@ -424,7 +431,9 @@ export async function runB2bCopilotAction(_previous: ActionState, formData: Form
   } catch (error) {
     return failure(
       error,
-      error instanceof AdminAuthorizationError ? undefined : { ...values, requestId: randomUUID() },
+      error instanceof AdminAuthorizationError && error.code !== "MFA_STALE"
+        ? undefined
+        : { ...values, requestId: randomUUID() },
     );
   }
 }

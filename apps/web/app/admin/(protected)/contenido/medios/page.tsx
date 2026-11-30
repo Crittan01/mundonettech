@@ -6,6 +6,13 @@ import { z } from "zod";
 
 import { CmsMediaEditForm, CmsMediaUploadForm } from "@/components/admin/cms-forms";
 import { CmsStepUp } from "@/components/admin/cms-step-up";
+import {
+  AdminCard,
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminPageHeader,
+  AdminStatusBadge,
+} from "@/components/admin/ui";
 import { resolveCatalogMediaUrl } from "@/components/catalog/media-url";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -115,66 +122,64 @@ export default async function CmsMediaPage({ searchParams }: PageProps<"/admin/c
 
   return (
     <div className="space-y-8">
-      <div>
-        <Link href="/admin/contenido" className="text-sm text-primary underline underline-offset-4">
-          Volver al contenido
-        </Link>
-        <h1 className="mt-3 text-3xl font-bold">Mediateca</h1>
-        <p className="mt-2 text-muted-foreground">
-          Imágenes procesadas de forma segura, almacenadas en R2 y auditadas.
-        </p>
-      </div>
+      <AdminPageHeader
+        backHref="/admin/contenido"
+        backLabel="Volver al contenido"
+        eyebrow="Activos digitales"
+        title="Mediateca"
+        description="Imágenes procesadas de forma segura, almacenadas en R2 y auditadas."
+      />
+
       {cursorWarning ? (
-        <p
-          role="alert"
-          className="rounded-xl border border-border bg-card p-4 text-sm text-destructive"
-        >
-          {cursorWarning}
-        </p>
+        <AdminCard padding="compact">
+          <p role="alert" className="text-sm text-destructive">
+            {cursorWarning}
+          </p>
+        </AdminCard>
       ) : null}
+
       {raw.archived === "1" ? (
-        <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm">
-          Activo archivado sin borrar su objeto ni el historial editorial.
-        </p>
+        <AdminCard padding="compact">
+          <p role="status" className="text-sm text-foreground">
+            Activo archivado sin borrar su objeto ni el historial editorial.
+          </p>
+        </AdminCard>
       ) : null}
+
       {canWrite ? (
         <>
           <CmsStepUp session={session} />
           <CmsMediaUploadForm />
         </>
       ) : (
-        <p className="rounded-xl border border-border bg-card p-5 text-muted-foreground">
-          Vista de solo lectura.
-        </p>
+        <AdminCard padding="compact">
+          <p className="text-sm text-muted-foreground">Vista de solo lectura.</p>
+        </AdminCard>
       )}
-      <form
-        key={q}
+
+      <AdminFilterBar
         action="/admin/contenido/medios"
-        className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4"
+        formKey={q}
+        clearHref={q ? "/admin/contenido/medios" : undefined}
+        clearLabel="Limpiar"
       >
-        <label htmlFor="cms-media-q" className="sr-only">
-          Buscar en la mediateca
-        </label>
-        <Input
-          id="cms-media-q"
-          name="q"
-          defaultValue={q}
-          maxLength={120}
-          placeholder="Nombre de archivo o texto alternativo"
-          className="min-w-60 flex-1"
-        />
+        <div className="min-w-60 flex-1">
+          <label htmlFor="cms-media-q" className="sr-only">
+            Buscar en la mediateca
+          </label>
+          <Input
+            id="cms-media-q"
+            name="q"
+            defaultValue={q}
+            maxLength={120}
+            placeholder="Nombre de archivo o texto alternativo"
+          />
+        </div>
         <Button type="submit" variant="outline">
           Filtrar
         </Button>
-        {q ? (
-          <Link
-            href="/admin/contenido/medios"
-            className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4"
-          >
-            Limpiar
-          </Link>
-        ) : null}
-      </form>
+      </AdminFilterBar>
+
       {result.items.length ? (
         <section aria-label="Activos CMS" className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {result.items.map((media) => {
@@ -183,7 +188,7 @@ export default async function CmsMediaPage({ searchParams }: PageProps<"/admin/c
             return (
               <article
                 key={media.id}
-                className="space-y-4 rounded-xl border border-border bg-card p-4"
+                className="space-y-4 rounded-2xl border border-border bg-card p-4 shadow-xs"
               >
                 <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-secondary">
                   {src ? (
@@ -201,14 +206,19 @@ export default async function CmsMediaPage({ searchParams }: PageProps<"/admin/c
                     </p>
                   )}
                 </div>
-                <div className="min-w-0">
-                  <h2 className="font-semibold break-all">{media.originalFilename}</h2>
-                  <p className="mt-1 font-mono text-xs break-all text-muted-foreground">
+                <div className="min-w-0 space-y-2">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <h2 className="font-semibold break-all">{media.originalFilename}</h2>
+                    <AdminStatusBadge
+                      tone="info"
+                      label={`${derivativeCount} ${derivativeCount === 1 ? "derivado" : "derivados"}`}
+                    />
+                  </div>
+                  <p className="font-mono text-xs break-all text-muted-foreground">
                     ID: {media.id}
                   </p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {media.mimeType} · {formatByteSize(media.byteSize)} · {derivativeCount}{" "}
-                    {derivativeCount === 1 ? "derivado" : "derivados"} · {media.createdBy.email}
+                  <p className="text-sm text-muted-foreground">
+                    {media.mimeType} · {formatByteSize(media.byteSize)} · {media.createdBy.email}
                   </p>
                 </div>
                 {canWrite ? (
@@ -223,34 +233,27 @@ export default async function CmsMediaPage({ searchParams }: PageProps<"/admin/c
           })}
         </section>
       ) : (
-        <section className="rounded-xl border border-border bg-card p-8 text-center">
-          <h2 className="text-xl font-semibold">
-            {q ? "No hay activos con estos criterios" : "La mediateca está vacía"}
-          </h2>
-          <p className="mt-2 text-muted-foreground">
-            {q
+        <AdminEmptyState
+          title={q ? "No hay activos con estos criterios" : "La mediateca está vacía"}
+          description={
+            q
               ? "Prueba con otro término o limpia el filtro de búsqueda."
-              : "Sube una imagen real para crear sus derivados AVIF/WebP."}
-          </p>
-        </section>
+              : "Sube una imagen real para crear sus derivados AVIF/WebP."
+          }
+        />
       )}
+
       {activeCursor || result.nextCursor ? (
-        <nav aria-label="Paginación de mediateca" className="flex flex-wrap items-center gap-4">
+        <nav aria-label="Paginación de mediateca" className="flex flex-wrap items-center gap-3">
           {activeCursor ? (
-            <Link
-              href={mediaHref(q)}
-              className="inline-flex min-h-10 items-center text-sm font-medium text-primary underline underline-offset-4"
-            >
-              Volver al inicio
-            </Link>
+            <Button asChild variant="outline" size="sm">
+              <Link href={mediaHref(q)}>Volver al inicio</Link>
+            </Button>
           ) : null}
           {result.nextCursor ? (
-            <Link
-              href={mediaHref(q, result.nextCursor)}
-              className="inline-flex min-h-10 items-center text-sm font-medium text-primary underline underline-offset-4"
-            >
-              Siguiente página
-            </Link>
+            <Button asChild variant="outline" size="sm">
+              <Link href={mediaHref(q, result.nextCursor)}>Siguiente página</Link>
+            </Button>
           ) : null}
         </nav>
       ) : null}

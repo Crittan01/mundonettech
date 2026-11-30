@@ -88,7 +88,10 @@ function input(formData: FormData) {
 
 function errorState(error: unknown, values: Record<string, string>): ActionState {
   if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {
-    return actionError("Confirma tu autenticador antes de guardar esta redirección.", values);
+    return {
+      ...actionError("Confirma tu autenticador antes de guardar esta redirección.", values),
+      mfaStale: true,
+    };
   }
   if (
     error instanceof AdminAuthorizationError ||

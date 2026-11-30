@@ -60,7 +60,10 @@ function audit(session: AdminSession, request: RequestSecurityContext) {
 
 function errorMessage(error: unknown, values: Record<string, string>): ActionState {
   if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {
-    return actionError("Confirma tu autenticador antes de guardar este cambio.", values);
+    return {
+      ...actionError("Confirma tu autenticador antes de guardar este cambio.", values),
+      mfaStale: true,
+    };
   }
   if (
     error instanceof AdminAuthorizationError ||

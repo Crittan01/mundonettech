@@ -130,10 +130,10 @@ function invalidate(): void {
 
 function message(error: unknown, values: Record<string, string>): ActionState {
   if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {
-    return actionError(
-      "Confirma tu autenticador antes de modificar precios o promociones.",
-      values,
-    );
+    return {
+      ...actionError("Confirma tu autenticador antes de modificar precios o promociones.", values),
+      mfaStale: true,
+    };
   }
   if (error instanceof AdminAuthorizationError || error instanceof AdminActorAuthorizationError) {
     return actionError("Tu sesión no está autorizada para esta mutación comercial.", values);

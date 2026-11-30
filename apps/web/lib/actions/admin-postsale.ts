@@ -83,12 +83,13 @@ function expectedVersion(formData: FormData): number {
 
 function failure(error: unknown, values: Record<string, string>): ActionState {
   if (error instanceof AdminAuthorizationError) {
-    return actionError(
-      error.code === "MFA_STALE"
-        ? "Confirma tu autenticador antes de moderar esta operación."
-        : "Tu sesión no está autorizada para moderar posventa.",
-      values,
-    );
+    if (error.code === "MFA_STALE") {
+      return {
+        ...actionError("Confirma tu autenticador antes de moderar esta operación.", values),
+        mfaStale: true,
+      };
+    }
+    return actionError("Tu sesión no está autorizada para moderar posventa.", values);
   }
   if (error instanceof RefundConflictError) {
     return actionError(

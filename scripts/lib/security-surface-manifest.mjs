@@ -321,6 +321,7 @@ export const securitySurfaceManifest = {
     createCatalogProductAction: [],
     updateCatalogProductAction: [],
     upsertCatalogVariantAction: [],
+    adjustCatalogVariantStockAction: [],
     upsertCatalogAttributeAction: [],
     removeCatalogAttributeAction: [],
     upsertCatalogCompatibilityAction: [],

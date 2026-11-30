@@ -10,6 +10,17 @@ import Link from "next/link";
 import { z } from "zod";
 
 import { SegmentBarChart } from "@/components/admin/charts/segment-bar-chart";
+import {
+  AdminDataTable,
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminKpiCard,
+  AdminPageHeader,
+  AdminStatusBadge,
+  type AdminDataTableColumn,
+  type AdminDataTableRow,
+  type AdminStatusTone,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,6 +42,17 @@ const minLtvCopSchema = z
   .regex(/^[0-9]+$/)
   .optional();
 const cursorSchema = z.string().max(500).optional();
+
+const rfmToneByClass: Readonly<Record<(typeof rfmClasses)[number], AdminStatusTone>> = {
+  PROSPECT: "neutral",
+  CHAMPIONS: "success",
+  LOYAL: "success",
+  POTENTIAL: "info",
+  NEW: "primary",
+  NEEDS_ATTENTION: "warning",
+  AT_RISK: "warning",
+  HIBERNATING: "destructive",
+};
 
 export default async function RfmAnalyticsPage({
   searchParams,
@@ -105,94 +127,124 @@ export default async function RfmAnalyticsPage({
     formattedLtv: formatSignedCopCents(row.ltvCents),
   }));
 
+  const rfmColumns: AdminDataTableColumn[] = [
+    { key: "customer", header: "Cliente", sortable: true, hideOnMobile: true },
+    { key: "rfmClass", header: "Clase", sortable: true, hideOnMobile: true },
+    { key: "scores", header: "R / F / M", align: "right", mono: true },
+    { key: "recency", header: "Recencia", align: "right", mono: true, sortable: true },
+    { key: "frequency", header: "Pedidos", align: "right", mono: true, sortable: true },
+    { key: "ltv", header: "LTV neto", align: "right", mono: true, sortable: true },
+    { key: "lastCapturedAt", header: "Última captura", sortable: true, hideOnMobile: true },
+  ];
+
+  const rfmRows: AdminDataTableRow[] = report.items.map((row) => {
+    const classLabel = rfmClassLabels[row.rfmClass];
+    const classTone = rfmToneByClass[row.rfmClass] ?? "neutral";
+    const lastCapturedLabel = row.lastCapturedAt ? dateFormatter.format(row.lastCapturedAt) : "—";
+    return {
+      id: row.customerId,
+      cells: {
+        customer: row.customerEmail,
+        rfmClass: <AdminStatusBadge tone={classTone} label={classLabel} />,
+        scores: `${row.scores.recency} / ${row.scores.frequency} / ${row.scores.monetary}`,
+        recency: row.recencyDays === null ? "Sin compra" : `${row.recencyDays} días`,
+        frequency: row.frequency,
+        ltv: <span className="font-semibold">{formatSignedCopCents(row.ltvCents)}</span>,
+        lastCapturedAt: lastCapturedLabel,
+      },
+      sortValues: {
+        customer: row.customerEmail,
+        rfmClass: classLabel,
+        recency: row.recencyDays ?? 999_999,
+        frequency: row.frequency,
+        ltv: Number(row.ltvCents),
+        lastCapturedAt: row.lastCapturedAt ? row.lastCapturedAt.getTime() : 0,
+      },
+      mobileTitle: row.customerEmail,
+      mobileSubtitle: `Última captura: ${lastCapturedLabel}`,
+      mobileBadge: <AdminStatusBadge tone={classTone} label={classLabel} />,
+    };
+  });
+
   return (
     <div className="space-y-8">
-      <div>
-        <p className="text-xs font-semibold tracking-wider text-primary uppercase">
-          Inteligencia de clientes
-        </p>
-        <h1 className="mt-1 text-3xl font-bold tracking-tight">Analítica RFM y LTV</h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-          Recencia desde la primera captura de cada pedido, frecuencia de pedidos con recaudo y LTV
-          neto de anulaciones y reembolsos completados. Los importes se calculan con precisión
-          entera en centavos COP.
-        </p>
-        <div className="mt-4 flex flex-wrap gap-2 text-xs">
-          <Link
-            className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-            href="/admin/finanzas"
-          >
-            Abrir informe financiero
-          </Link>
-          {canReadCrm ? (
-            <>
-              <Link
-                className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-                href="/admin/crm"
-              >
-                Abrir consola CRM 360°
-              </Link>
-              <Link
-                className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-                href="/admin/fidelizacion"
-              >
-                Ver fidelización y referidos
-              </Link>
-              <Link
-                className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-                href="/admin/segmentos"
-              >
-                Administrar segmentos
-              </Link>
-              <Link
-                className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-                href="/admin/lifecycle"
-              >
-                Administrar recorridos de ciclo de vida
-              </Link>
-            </>
-          ) : null}
-        </div>
-      </div>
+      <AdminPageHeader
+        eyebrow="Inteligencia de clientes"
+        title="Analítica RFM y LTV"
+        description="Recencia desde la primera captura de cada pedido, frecuencia de pedidos con recaudo y LTV neto de anulaciones y reembolsos completados. Los importes se calculan con precisión entera en centavos COP."
+        links={
+          <>
+            <Link
+              className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+              href="/admin/finanzas"
+            >
+              Abrir informe financiero
+            </Link>
+            {canReadCrm ? (
+              <>
+                <Link
+                  className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                  href="/admin/crm"
+                >
+                  Abrir consola CRM 360°
+                </Link>
+                <Link
+                  className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                  href="/admin/fidelizacion"
+                >
+                  Ver fidelización y referidos
+                </Link>
+                <Link
+                  className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                  href="/admin/segmentos"
+                >
+                  Administrar segmentos
+                </Link>
+                <Link
+                  className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                  href="/admin/lifecycle"
+                >
+                  Administrar recorridos de ciclo de vida
+                </Link>
+              </>
+            ) : null}
+          </>
+        }
+      />
 
       <section aria-labelledby="rfm-summary" className="space-y-5">
         <h2 id="rfm-summary" className="text-xl font-semibold tracking-tight">
           Distribución actual
         </h2>
         <SegmentBarChart rows={chartRows} />
-        <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {summary.map((row) => (
-            <div
+            <AdminKpiCard
               key={row.rfmClass}
-              className="rounded-2xl border border-border bg-card p-5 shadow-xs"
-            >
-              <dt className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                {rfmClassLabels[row.rfmClass]}
-              </dt>
-              <dd className="mt-2 font-mono text-2xl font-bold text-foreground tabular-nums">
-                {row.customers}
-              </dd>
-              <dd className="mt-1 font-mono text-sm font-medium text-primary tabular-nums">
-                LTV {formatSignedCopCents(row.ltvCents)}
-              </dd>
-              {BigInt(row.refundExcessCents) > 0n ? (
-                <dd className="mt-1 text-xs text-muted-foreground tabular-nums">
-                  Exceso de reembolsos {formatSignedCopCents(row.refundExcessCents)}
-                </dd>
-              ) : null}
-            </div>
+              label={rfmClassLabels[row.rfmClass]}
+              value={row.customers}
+              tone={rfmToneByClass[row.rfmClass] ?? "neutral"}
+              hint={
+                <>
+                  LTV {formatSignedCopCents(row.ltvCents)}
+                  {BigInt(row.refundExcessCents) > 0n
+                    ? ` · Exceso de reembolsos ${formatSignedCopCents(row.refundExcessCents)}`
+                    : ""}
+                </>
+              }
+            />
           ))}
-        </dl>
+        </div>
       </section>
 
       <section aria-labelledby="rfm-customers" className="space-y-4">
         <h2 id="rfm-customers" className="text-xl font-semibold tracking-tight">
           Clientes por LTV
         </h2>
-        <form
-          key={`${validRfmClass ?? ""}|${validMinLtvCop ?? ""}`}
-          className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card p-5 shadow-xs"
+        <AdminFilterBar
           action="/admin/analitica-rfm"
+          formKey={`${validRfmClass ?? ""}|${validMinLtvCop ?? ""}`}
+          clearHref={hasActiveFilters ? "/admin/analitica-rfm" : undefined}
         >
           <div className="space-y-2">
             <Label htmlFor="rfm-class-filter">Clase RFM</Label>
@@ -225,101 +277,36 @@ export default async function RfmAnalyticsPage({
           <Button type="submit" variant="outline">
             Filtrar
           </Button>
-          {hasActiveFilters ? (
-            <Link
-              href="/admin/analitica-rfm"
-              className="inline-flex h-11 items-center px-2 text-sm font-medium text-primary underline"
-            >
-              Limpiar filtros
-            </Link>
-          ) : null}
-        </form>
+        </AdminFilterBar>
         {invalidQuery ? (
           <p role="alert" className="text-sm text-destructive">
             Los filtros o el cursor no son válidos.
           </p>
         ) : report.items.length === 0 ? (
-          <p className="rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground shadow-xs">
-            No hay clientes que coincidan con estos filtros.
-          </p>
+          <AdminEmptyState>No hay clientes que coincidan con estos filtros.</AdminEmptyState>
         ) : (
-          <div
-            role="region"
-            aria-label="Tabla de analítica RFM y valor de vida por cliente"
-            tabIndex={0}
-            className="overflow-x-auto rounded-2xl border border-border bg-card shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-          >
-            <table className="w-full min-w-[72rem] text-left text-sm">
-              <caption className="sr-only">Métricas RFM y valor de vida neto por cliente</caption>
-              <thead className="border-b border-border bg-secondary/80 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                <tr>
-                  <th scope="col" className="px-4 py-3">
-                    Cliente
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    Clase
-                  </th>
-                  <th scope="col" className="px-4 py-3 text-right">
-                    R / F / M
-                  </th>
-                  <th scope="col" className="px-4 py-3 text-right">
-                    Recencia
-                  </th>
-                  <th scope="col" className="px-4 py-3 text-right">
-                    Pedidos
-                  </th>
-                  <th scope="col" className="px-4 py-3 text-right">
-                    LTV neto
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    Última captura
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.items.map((row) => (
-                  <tr
-                    key={row.customerId}
-                    className="border-b border-border/80 transition-colors last:border-0 hover:bg-secondary/40"
-                  >
-                    <td className="px-4 py-3 font-medium">{row.customerEmail}</td>
-                    <td className="px-4 py-3">{rfmClassLabels[row.rfmClass]}</td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums">
-                      {row.scores.recency} / {row.scores.frequency} / {row.scores.monetary}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums">
-                      {row.recencyDays === null ? "Sin compra" : `${row.recencyDays} días`}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums">{row.frequency}</td>
-                    <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums">
-                      {formatSignedCopCents(row.ltvCents)}
-                    </td>
-                    <td className="px-4 py-3">
-                      {row.lastCapturedAt ? dateFormatter.format(row.lastCapturedAt) : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <AdminDataTable
+            caption="Métricas RFM y valor de vida neto por cliente"
+            ariaLabel="Tabla de analítica RFM y valor de vida por cliente"
+            minWidthClass="min-w-[960px]"
+            columns={rfmColumns}
+            rows={rfmRows}
+          />
         )}
         {rawCursor || report.nextCursor ? (
           <nav
             aria-label="Paginación de clientes RFM"
-            className="flex flex-wrap items-center gap-4"
+            className="flex flex-wrap items-center gap-3"
           >
             {rawCursor ? (
-              <Link className="text-sm font-medium text-primary underline" href={firstPageHref}>
-                Primera página
-              </Link>
+              <Button asChild variant="outline" size="sm">
+                <Link href={firstPageHref}>Primera página</Link>
+              </Button>
             ) : null}
             {report.nextCursor ? (
-              <Link
-                className="text-sm font-medium text-primary underline"
-                href={`/admin/analitica-rfm?${nextParams.toString()}`}
-              >
-                Página siguiente
-              </Link>
+              <Button asChild variant="outline" size="sm">
+                <Link href={`/admin/analitica-rfm?${nextParams.toString()}`}>Página siguiente</Link>
+              </Button>
             ) : null}
           </nav>
         ) : null}

@@ -7,7 +7,18 @@ import { z } from "zod";
 import { AreaTrendChart } from "@/components/admin/charts/area-trend-chart";
 import { UvtThresholdMeter } from "@/components/admin/charts/uvt-threshold-meter";
 import { CmsStepUp } from "@/components/admin/cms-step-up";
-import { EmptyState as Empty } from "@/components/admin/empty-state";
+import {
+  AdminCard,
+  AdminDataTable,
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminKpiCard,
+  AdminPageHeader,
+  AdminStatusBadge,
+  type AdminDataTableColumn,
+  type AdminDataTableRow,
+  type AdminStatusTone,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -142,38 +153,143 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
   const threshold = BigInt(watch.thresholdCents);
   const gross = BigInt(watch.grossCapturedCents);
   const progressBps = threshold > 0n ? Number((gross * 10_000n) / threshold) : 10_000;
-  const cards = [
+  const cards: ReadonlyArray<{
+    label: string;
+    value: string;
+    icon: typeof Wallet;
+    tone: AdminStatusTone;
+  }> = [
     {
       label: "Ingresos capturados",
       value: formatCopCents(report.summary.capturedCents),
       icon: Wallet,
+      tone: "primary",
     },
     {
       label: "Anulaciones",
       value: formatCopCents(report.summary.voidedCents),
       icon: Ban,
+      tone: BigInt(report.summary.voidedCents) > 0n ? "warning" : "neutral",
     },
     {
       label: "Reembolsos completados",
       value: formatCopCents(report.summary.refundedCents),
       icon: RotateCcw,
+      tone: BigInt(report.summary.refundedCents) > 0n ? "warning" : "neutral",
     },
     {
       label: "Ingreso neto",
       value: formatCopCents(report.summary.netRevenueCents),
       icon: TrendingUp,
+      tone: "success",
     },
     {
       label: "Costo WAC neto",
       value: formatCopCents(report.summary.wacCostCents),
       icon: Layers,
+      tone: "neutral",
     },
     {
       label: "Margen estimado",
       value: formatSignedCopCents(report.summary.marginCents),
       icon: Scale,
+      tone: BigInt(report.summary.marginCents) < 0n ? "destructive" : "success",
     },
-  ] as const;
+  ];
+
+  const orderColumns: AdminDataTableColumn[] = [
+    { key: "order", header: "Pedido", sortable: true },
+    { key: "recognizedAt", header: "Reconocido", sortable: true },
+    { key: "gross", header: "Bruto", align: "right", mono: true, sortable: true },
+    { key: "refunded", header: "Reembolso", align: "right", mono: true, sortable: true },
+    { key: "net", header: "Neto", align: "right", mono: true, sortable: true },
+    { key: "wac", header: "WAC", align: "right", mono: true, sortable: true },
+    { key: "margin", header: "Margen", align: "right", mono: true, sortable: true },
+  ];
+
+  const orderRows: AdminDataTableRow[] = pagedRows.map((record) => {
+    const paymentLabel =
+      paymentStatusLabels[record.paymentStatus as keyof typeof paymentStatusLabels] ??
+      extraPaymentLabels[record.paymentStatus] ??
+      record.paymentStatus;
+    const recognizedLabel = dateFormatter.format(new Date(record.recognizedAt));
+    const orderLink = canReadOrders ? (
+      <Link
+        href={`/admin/pedidos/${record.orderId}`}
+        className="font-semibold text-primary underline underline-offset-4"
+      >
+        {record.orderNumber}
+      </Link>
+    ) : (
+      <span className="font-semibold">{record.orderNumber}</span>
+    );
+
+    return {
+      id: record.orderId,
+      cells: {
+        order: (
+          <div>
+            {orderLink}
+            <span className="block text-xs font-normal text-muted-foreground">{paymentLabel}</span>
+          </div>
+        ),
+        recognizedAt: recognizedLabel,
+        gross: formatCopCents(record.grossCapturedCents),
+        refunded: formatCopCents(record.refundedCents),
+        net: <span className="font-semibold">{formatCopCents(record.netRevenueCents)}</span>,
+        wac: formatCopCents(record.wacCostCents),
+        margin: formatSignedCopCents(record.marginCents),
+      },
+      sortValues: {
+        order: record.orderNumber,
+        recognizedAt: new Date(record.recognizedAt).getTime(),
+        gross: Number(record.grossCapturedCents),
+        refunded: Number(record.refundedCents),
+        net: Number(record.netRevenueCents),
+        wac: Number(record.wacCostCents),
+        margin: Number(record.marginCents),
+      },
+      mobileTitle: orderLink,
+      mobileSubtitle: recognizedLabel,
+      mobileBadge: <AdminStatusBadge status={record.paymentStatus} label={paymentLabel} />,
+    };
+  });
+
+  const historyColumns: AdminDataTableColumn[] = [
+    { key: "date", header: "Fecha", sortable: true },
+    { key: "fiscalYear", header: "Año", mono: true, sortable: true },
+    { key: "gross", header: "Bruto", align: "right", mono: true, sortable: true },
+    { key: "refunds", header: "Reembolsos", align: "right", mono: true, sortable: true },
+    { key: "net", header: "Neto", align: "right", mono: true, sortable: true },
+    { key: "status", header: "Estado", sortable: true },
+  ];
+
+  const historyRows: AdminDataTableRow[] = historyPage.items.map((record) => {
+    const formattedDate = dateFormatter.format(new Date(`${record.snapshotDate}T12:00:00-05:00`));
+    const statusLabel = fiscalStatusLabels[record.status] ?? record.status;
+    return {
+      id: record.id,
+      cells: {
+        date: formattedDate,
+        fiscalYear: record.fiscalYear,
+        gross: formatCopCents(record.grossCapturedCents),
+        refunds: formatCopCents(record.refundedCents),
+        net: <span className="font-semibold">{formatCopCents(record.netRevenueCents)}</span>,
+        status: <AdminStatusBadge status={record.status} label={statusLabel} dot />,
+      },
+      sortValues: {
+        date: record.snapshotDate,
+        fiscalYear: record.fiscalYear,
+        gross: Number(record.grossCapturedCents),
+        refunds: Number(record.refundedCents),
+        net: Number(record.netRevenueCents),
+        status: statusLabel,
+      },
+      mobileTitle: formattedDate,
+      mobileSubtitle: `Año fiscal ${record.fiscalYear}`,
+      mobileBadge: <AdminStatusBadge status={record.status} label={statusLabel} dot />,
+    };
+  });
 
   const chronologicalHistory = [...historyPage.items].reverse();
   const chartLabels = chronologicalHistory.map((item) =>
@@ -190,43 +306,40 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
   });
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold tracking-wider text-primary uppercase">
-            Tesorería y control tributario
-          </p>
-          <h1 className="mt-1 text-3xl font-bold tracking-tight">Finanzas</h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-            Reconocimiento por primera captura, anulaciones y el 100 % de cada reembolso completado.
-            WAC y margen usan aritmética entera, sin PII en el reporte.
-          </p>
-        </div>
-        {recentMfa ? (
-          <a
-            href={`/admin/finanzas/exportar?${exportParams.toString()}`}
-            download
-            className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold shadow-xs transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-          >
-            <Download className="size-4" aria-hidden="true" />
-            <span>Descargar CSV seguro</span>
-          </a>
-        ) : (
-          <p className="rounded-xl border border-border bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
-            Confirma tu autenticador abajo (
-            <a href="#admin-step-up-prompt" className="font-medium text-primary underline">
-              verificación reciente de dos pasos
+      <AdminPageHeader
+        eyebrow="Tesorería y control tributario"
+        title="Finanzas"
+        description="Reconocimiento por primera captura, anulaciones y el 100 % de cada reembolso completado. WAC y margen usan aritmética entera, sin PII en el reporte."
+        actions={
+          recentMfa ? (
+            <a
+              href={`/admin/finanzas/exportar?${exportParams.toString()}`}
+              download
+              className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold shadow-xs transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+            >
+              <Download className="size-4" aria-hidden="true" />
+              <span>Descargar CSV seguro</span>
             </a>
-            ) para habilitar la descarga del CSV seguro.
-          </p>
-        )}
-      </div>
+          ) : (
+            <p className="rounded-xl border border-border bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
+              Confirma tu autenticador abajo (
+              <a href="#admin-step-up-prompt" className="font-medium text-primary underline">
+                verificación reciente de dos pasos
+              </a>
+              ) para habilitar la descarga del CSV seguro.
+            </p>
+          )
+        }
+      />
 
       <CmsStepUp session={session} />
 
-      <form
-        key={`${range.fromDate}|${range.toDate}`}
+      <AdminFilterBar
         action="/admin/finanzas"
-        className="flex flex-wrap items-end gap-4 rounded-2xl border border-border bg-card p-5 shadow-xs"
+        formKey={`${range.fromDate}|${range.toDate}`}
+        clearHref="/admin/finanzas"
+        clearLabel="Año actual"
+        gridClassName="flex flex-wrap items-end gap-4"
       >
         <div className="space-y-2">
           <Label htmlFor="finance-from">Desde</Label>
@@ -237,13 +350,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
           <Input id="finance-to" name="to" type="date" defaultValue={range.toDate} required />
         </div>
         <Button type="submit">Actualizar reporte</Button>
-        <Link
-          href="/admin/finanzas"
-          className="inline-flex min-h-11 items-center rounded-md px-3 py-2 text-sm font-medium text-primary underline underline-offset-4"
-        >
-          Año actual
-        </Link>
-      </form>
+      </AdminFilterBar>
 
       {rangeError ? (
         <p role="alert" className="rounded-2xl border border-destructive bg-card p-4 text-sm">
@@ -258,75 +365,53 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
         {cards.map((card) => {
           const Icon = card.icon;
           return (
-            <article
+            <AdminKpiCard
               key={card.label}
-              className="rounded-2xl border border-border bg-card p-5 shadow-xs"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                  {card.label}
-                </h2>
-                <span className="inline-flex size-8 items-center justify-center rounded-lg bg-secondary text-primary">
-                  <Icon className="size-4" strokeWidth={1.9} aria-hidden="true" />
-                </span>
-              </div>
-              <p className="mt-3 font-mono text-2xl font-bold tracking-tight text-foreground tabular-nums">
-                {card.value}
-              </p>
-            </article>
+              label={card.label}
+              value={card.value}
+              tone={card.tone}
+              icon={<Icon className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+            />
           );
         })}
       </section>
 
-      <p className="rounded-2xl border border-border bg-card px-5 py-3.5 text-sm text-muted-foreground shadow-xs">
-        <strong className="font-mono text-foreground tabular-nums">
-          {numberFormatter.format(report.summary.orderCount)}
-        </strong>{" "}
-        órdenes reconocidas · Margen{" "}
-        <strong className="font-mono text-foreground tabular-nums">
-          {percentage(report.summary.marginBps)}
-        </strong>
-        . El costo capturado se prorratea con redondeo simétrico sobre el total de cada orden y
-        descuenta las unidades de reembolsos completados.
-        {report.summary.orderCount > report.rows.length
-          ? ` El detalle consulta las ${report.rows.length} órdenes más recientes; los totales incluyen todo el periodo.`
-          : ""}
-      </p>
+      <AdminCard padding="compact">
+        <p className="text-sm text-muted-foreground">
+          <strong className="font-mono text-foreground tabular-nums">
+            {numberFormatter.format(report.summary.orderCount)}
+          </strong>{" "}
+          órdenes reconocidas · Margen{" "}
+          <strong className="font-mono text-foreground tabular-nums">
+            {percentage(report.summary.marginBps)}
+          </strong>
+          . El costo capturado se prorratea con redondeo simétrico sobre el total de cada orden y
+          descuenta las unidades de reembolsos completados.
+          {report.summary.orderCount > report.rows.length
+            ? ` El detalle consulta las ${report.rows.length} órdenes más recientes; los totales incluyen todo el periodo.`
+            : ""}
+        </p>
+      </AdminCard>
 
       {/* Precision Fiscal Watch Monitor (Zero Cartoonish Gauges) */}
-      <section
-        aria-labelledby="fiscal-watch"
-        className="rounded-2xl border border-border bg-card p-6 shadow-xs"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h2 id="fiscal-watch" className="text-xl font-semibold tracking-tight">
-              Vigilancia anual {watch.thresholdUvt} UVT
-            </h2>
-            <p className="mt-1.5 text-sm text-muted-foreground">
-              UVT {watch.uvtYear}: {formatCopCents(watch.uvtValueCents)} · Umbral{" "}
-              {formatCopCents(watch.thresholdCents)} · Corte{" "}
-              {dateFormatter.format(new Date(`${watch.snapshotDate}T12:00:00-05:00`))}
-            </p>
-          </div>
-          <span
-            className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-xs font-semibold ${
+      <AdminCard
+        headingId="fiscal-watch"
+        title={`Vigilancia anual ${watch.thresholdUvt} UVT`}
+        description={`UVT ${watch.uvtYear}: ${formatCopCents(watch.uvtValueCents)} · Umbral ${formatCopCents(watch.thresholdCents)} · Corte ${dateFormatter.format(new Date(`${watch.snapshotDate}T12:00:00-05:00`))}`}
+        badge={
+          <AdminStatusBadge
+            status={watch.status}
+            label={
               watch.status === "THRESHOLD_REACHED"
-                ? "bg-destructive text-destructive-foreground"
+                ? "Umbral alcanzado"
                 : watch.status === "APPROACHING_LIMIT"
-                  ? "bg-warning text-warning-foreground"
-                  : "bg-success text-success-foreground"
-            }`}
-          >
-            <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-            {watch.status === "THRESHOLD_REACHED"
-              ? "Umbral alcanzado"
-              : watch.status === "APPROACHING_LIMIT"
-                ? "Vigilancia próxima al umbral"
-                : "Dentro del umbral"}
-          </span>
-        </div>
-
+                  ? "Vigilancia próxima al umbral"
+                  : "Dentro del umbral"
+            }
+            dot
+          />
+        }
+      >
         <UvtThresholdMeter
           progressBps={progressBps}
           status={watch.status}
@@ -364,7 +449,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
           separado para no ocultar devoluciones. Alcanzar el umbral crea una notificación crítica
           persistente y no cambia automáticamente el régimen tributario.
         </p>
-      </section>
+      </AdminCard>
 
       {/* Stripe-Grade Revenue & Refunds Area Trend Chart */}
       <AreaTrendChart
@@ -407,78 +492,16 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
           Órdenes del periodo
         </h2>
         {report.rows.length === 0 ? (
-          <Empty>No hay capturas reconocidas en este periodo.</Empty>
+          <AdminEmptyState>No hay capturas reconocidas en este periodo.</AdminEmptyState>
         ) : (
           <>
-            <div
-              role="region"
-              aria-label="Tabla de órdenes financieras del periodo"
-              tabIndex={0}
-              className="overflow-x-auto rounded-2xl border border-border bg-card shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            >
-              <table className="w-full min-w-[980px] text-left text-sm">
-                <caption className="sr-only">
-                  Detalle financiero por orden sin datos personales
-                </caption>
-                <thead className="bg-secondary/80 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                  <tr>
-                    {["Pedido", "Reconocido", "Bruto", "Reembolso", "Neto", "WAC", "Margen"].map(
-                      (heading) => (
-                        <th key={heading} scope="col" className="px-4 py-3">
-                          {heading}
-                        </th>
-                      ),
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  {pagedRows.map((record) => (
-                    <tr
-                      key={record.orderId}
-                      className="border-t border-border/80 transition-colors hover:bg-secondary/40"
-                    >
-                      <th scope="row" className="px-4 py-3">
-                        {canReadOrders ? (
-                          <Link
-                            href={`/admin/pedidos/${record.orderId}`}
-                            className="font-semibold text-primary underline underline-offset-4"
-                          >
-                            {record.orderNumber}
-                          </Link>
-                        ) : (
-                          <span className="font-semibold">{record.orderNumber}</span>
-                        )}
-                        <span className="block text-xs font-normal text-muted-foreground">
-                          {paymentStatusLabels[
-                            record.paymentStatus as keyof typeof paymentStatusLabels
-                          ] ??
-                            extraPaymentLabels[record.paymentStatus] ??
-                            record.paymentStatus}
-                        </span>
-                      </th>
-                      <td className="px-4 py-3">
-                        {dateFormatter.format(new Date(record.recognizedAt))}
-                      </td>
-                      <td className="px-4 py-3 font-mono tabular-nums">
-                        {formatCopCents(record.grossCapturedCents)}
-                      </td>
-                      <td className="px-4 py-3 font-mono tabular-nums">
-                        {formatCopCents(record.refundedCents)}
-                      </td>
-                      <td className="px-4 py-3 font-mono font-semibold tabular-nums">
-                        {formatCopCents(record.netRevenueCents)}
-                      </td>
-                      <td className="px-4 py-3 font-mono tabular-nums">
-                        {formatCopCents(record.wacCostCents)}
-                      </td>
-                      <td className="px-4 py-3 font-mono tabular-nums">
-                        {formatSignedCopCents(record.marginCents)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <AdminDataTable
+              caption="Detalle financiero por orden sin datos personales"
+              ariaLabel="Tabla de órdenes financieras del periodo"
+              minWidthClass="min-w-[920px]"
+              columns={orderColumns}
+              rows={orderRows}
+            />
             {totalRowPages > 1 ? (
               <nav
                 aria-label="Paginación de órdenes financieras"
@@ -530,53 +553,16 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
           Cortes diarios de vigilancia ({range.year})
         </h2>
         {historyPage.items.length === 0 ? (
-          <Empty>{`No hay cortes históricos registrados para ${range.year}.`}</Empty>
+          <AdminEmptyState>{`No hay cortes históricos registrados para ${range.year}.`}</AdminEmptyState>
         ) : (
           <>
-            <div
-              role="region"
-              aria-label="Tabla de cortes diarios de vigilancia fiscal"
-              tabIndex={0}
-              className="overflow-x-auto rounded-2xl border border-border bg-card shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            >
-              <table className="w-full min-w-[760px] text-left text-sm">
-                <caption className="sr-only">Historial diario de ingresos y umbral fiscal</caption>
-                <thead className="bg-secondary/80 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                  <tr>
-                    {["Fecha", "Año", "Bruto", "Reembolsos", "Neto", "Estado"].map((heading) => (
-                      <th key={heading} scope="col" className="px-4 py-3">
-                        {heading}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {historyPage.items.map((record) => (
-                    <tr
-                      key={record.id}
-                      className="border-t border-border/80 transition-colors hover:bg-secondary/40"
-                    >
-                      <th scope="row" className="px-4 py-3 font-medium">
-                        {dateFormatter.format(new Date(`${record.snapshotDate}T12:00:00-05:00`))}
-                      </th>
-                      <td className="px-4 py-3 font-mono tabular-nums">{record.fiscalYear}</td>
-                      <td className="px-4 py-3 font-mono tabular-nums">
-                        {formatCopCents(record.grossCapturedCents)}
-                      </td>
-                      <td className="px-4 py-3 font-mono tabular-nums">
-                        {formatCopCents(record.refundedCents)}
-                      </td>
-                      <td className="px-4 py-3 font-mono font-semibold tabular-nums">
-                        {formatCopCents(record.netRevenueCents)}
-                      </td>
-                      <td className="px-4 py-3">
-                        {fiscalStatusLabels[record.status] ?? record.status}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <AdminDataTable
+              caption="Historial diario de ingresos y umbral fiscal"
+              ariaLabel="Tabla de cortes diarios de vigilancia fiscal"
+              minWidthClass="min-w-[760px]"
+              columns={historyColumns}
+              rows={historyRows}
+            />
             <nav
               aria-label="Paginación de cortes diarios de vigilancia"
               className="flex flex-wrap items-center justify-between gap-3"

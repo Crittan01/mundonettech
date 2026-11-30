@@ -5,6 +5,12 @@ import Link from "next/link";
 
 import { StoreSettingsForm } from "@/components/admin/cms-forms";
 import { CmsStepUp } from "@/components/admin/cms-step-up";
+import {
+  AdminCard,
+  AdminPageHeader,
+  AdminStatusBadge,
+  StorefrontVisibilityChip,
+} from "@/components/admin/ui";
 import { getDatabase } from "@/lib/db";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 
@@ -95,40 +101,102 @@ export default async function StoreSettingsPage() {
   const canWrite = hasAdminPermission(session.profile.role, "settings:write");
   const canReadIntegrations = hasAdminPermission(session.profile.role, "integrations:read");
   const canReadAudit = hasAdminPermission(session.profile.role, "audit:read");
+  const storefrontFlags = [
+    settings.codEnabled ? "COD activo" : null,
+    settings.storefrontConfig.announcementBar.enabled ? "Barra activa" : null,
+    settings.storefrontConfig.promoBanner.enabled ? "Banner promo activo" : null,
+  ].filter((item): item is string => item !== null);
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold">Configuración</h1>
-        <p className="mt-2 max-w-3xl text-muted-foreground">
-          Revisa y actualiza los parámetros operativos, fiscales y logísticos separados del
-          contenido editorial. Aquí no se almacenan secretos.
-        </p>
-        {canReadIntegrations || canReadAudit ? (
-          <div className="mt-4 flex flex-wrap gap-4 text-sm">
-            {canReadIntegrations ? (
-              <Link className="text-primary underline" href="/admin/integraciones">
-                Ir a integraciones y bóveda
-              </Link>
-            ) : null}
-            {canReadAudit ? (
-              <Link className="text-primary underline" href="/admin/auditoria">
-                Consultar registros de auditoría
-              </Link>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
+      <AdminPageHeader
+        eyebrow="Parámetros operativos y escaparate"
+        title="Configuración"
+        description="Revisa y actualiza los parámetros operativos, fiscales y logísticos separados del contenido editorial. Aquí no se almacenan secretos."
+        badge={
+          <StorefrontVisibilityChip
+            state="LIVE"
+            label={
+              storefrontFlags.length > 0
+                ? `Tienda activa · ${storefrontFlags.length} módulos`
+                : "Tienda activa · Configuración base"
+            }
+            publicHref="/"
+            publicLabel="Ver tienda"
+          />
+        }
+        links={
+          canReadIntegrations || canReadAudit ? (
+            <>
+              {canReadIntegrations ? (
+                <Link
+                  className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                  href="/admin/integraciones"
+                >
+                  Ir a integraciones y bóveda
+                </Link>
+              ) : null}
+              {canReadAudit ? (
+                <Link
+                  className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                  href="/admin/auditoria"
+                >
+                  Consultar registros de auditoría
+                </Link>
+              ) : null}
+            </>
+          ) : undefined
+        }
+      />
+
+      <AdminCard
+        title="Estado rápido de tienda"
+        headingId="storefront-status-title"
+        padding="compact"
+      >
+        <div className="flex flex-wrap items-center gap-2.5">
+          <AdminStatusBadge
+            status={settings.codEnabled ? "ENABLED" : "DISABLED"}
+            label={
+              settings.codEnabled
+                ? "Contraentrega (COD): habilitado"
+                : "Contraentrega (COD): desactivado"
+            }
+            dot
+          />
+          <AdminStatusBadge
+            status={settings.storefrontConfig.announcementBar.enabled ? "ENABLED" : "DISABLED"}
+            label={
+              settings.storefrontConfig.announcementBar.enabled
+                ? "Barra de anuncios: activa"
+                : "Barra de anuncios: desactivada"
+            }
+            dot
+          />
+          <AdminStatusBadge
+            status={settings.storefrontConfig.promoBanner.enabled ? "ENABLED" : "DISABLED"}
+            label={
+              settings.storefrontConfig.promoBanner.enabled
+                ? "Banner promocional: activo"
+                : "Banner promocional: desactivado"
+            }
+            dot
+          />
+        </div>
+      </AdminCard>
+
       {canWrite ? (
         <>
           <CmsStepUp session={session} />
           <StoreSettingsForm settings={settings} />
         </>
       ) : (
-        <div className="space-y-4">
-          <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
-            Vista de solo lectura para tu rol actual.
-          </p>
-          <dl className="grid gap-4 rounded-xl border border-border bg-card p-5 sm:grid-cols-2">
+        <AdminCard
+          title="Parámetros vigentes"
+          headingId="readonly-settings-title"
+          description="Vista de solo lectura para tu rol actual."
+          badge={<AdminStatusBadge tone="neutral" label="Solo lectura" />}
+        >
+          <dl className="grid gap-4 sm:grid-cols-2">
             {Object.entries({
               "Régimen tributario": taxRegimeLabels[settings.taxRegime],
               "Alerta UVT": String(settings.annualRevenueAlertUvt),
@@ -154,24 +222,26 @@ export default async function StoreSettingsPage() {
                   "Activo"
                 : "Desactivado",
             }).map(([label, value]) => (
-              <div key={label}>
-                <dt className="text-sm text-muted-foreground">{label}</dt>
-                <dd className="mt-1 font-medium">{value}</dd>
+              <div key={label} className="rounded-xl border border-border/80 bg-secondary/45 p-3.5">
+                <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+                <dd className="mt-1 text-sm font-medium text-foreground">{value}</dd>
               </div>
             ))}
           </dl>
-        </div>
+        </AdminCard>
       )}
-      {stored?.updatedBy ? (
-        <p className="text-sm break-all text-muted-foreground">
-          Última actualización (hora de Colombia): {bogotaFormatter.format(stored.updatedAt)} ·{" "}
-          {stored.updatedBy.displayName} ({stored.updatedBy.email})
-        </p>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          Todavía se usan los valores canónicos de configuración.
-        </p>
-      )}
+      <AdminCard padding="compact">
+        {stored?.updatedBy ? (
+          <p className="text-sm break-all text-muted-foreground">
+            Última actualización (hora de Colombia): {bogotaFormatter.format(stored.updatedAt)} ·{" "}
+            {stored.updatedBy.displayName} ({stored.updatedBy.email})
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Todavía se usan los valores canónicos de configuración.
+          </p>
+        )}
+      </AdminCard>
     </div>
   );
 }

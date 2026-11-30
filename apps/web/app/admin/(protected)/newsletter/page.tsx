@@ -2,8 +2,18 @@ import { hasAdminPermission } from "@mundonettech/core";
 import Link from "next/link";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
-import { EmptyState as Empty } from "@/components/admin/empty-state";
 import { NewsletterUnsubscribeForm } from "@/components/admin/newsletter-admin-forms";
+import {
+  AdminCard,
+  AdminDataTable,
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminKpiCard,
+  AdminPageHeader,
+  AdminStatusBadge,
+  type AdminDataTableColumn,
+  type AdminDataTableRow,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -24,6 +34,14 @@ const allowedStatuses = ["ALL", "SUBSCRIBED", "UNSUBSCRIBED"] as const;
 type SubscriberFilterStatus = (typeof allowedStatuses)[number];
 
 const pageSize = 20;
+
+const subscriberColumns: readonly AdminDataTableColumn[] = [
+  { key: "email", header: "Suscriptor", hideOnMobile: true },
+  { key: "status", header: "Estado", hideOnMobile: true },
+  { key: "consent", header: "Origen / Ley 1581" },
+  { key: "dates", header: "Autorización / Baja" },
+  { key: "actions", header: "Acciones", align: "right", hideOnMobile: true },
+];
 
 function parsePositivePage(value: string | undefined): number {
   const trimmed = value?.trim() ?? "";
@@ -68,67 +86,161 @@ export default async function AdminNewsletterPage({
   });
   const hasFilters = Boolean(q || estado !== "ALL");
 
+  const rows: AdminDataTableRow[] = result.items.map((subscriber) => {
+    const isSubscribed = subscriber.status === "SUBSCRIBED";
+    const statusBadge = (
+      <AdminStatusBadge
+        status={subscriber.status}
+        label={isSubscribed ? "Suscrito activo" : "Dado de baja"}
+        dot
+      />
+    );
+    const crmLink = (
+      <Link
+        href={`/admin/crm/${subscriber.contactId}`}
+        className="text-xs font-medium text-primary underline underline-offset-4"
+      >
+        Ver ficha en CRM 360
+      </Link>
+    );
+    const unsubscribeAction =
+      canWrite && isSubscribed ? (
+        <NewsletterUnsubscribeForm
+          contactId={subscriber.contactId}
+          maskedEmail={subscriber.maskedEmail}
+        />
+      ) : null;
+
+    return {
+      id: subscriber.contactId,
+      testId: "admin-newsletter-row",
+      mobileTitle: <span className="font-mono break-all">{subscriber.maskedEmail}</span>,
+      mobileSubtitle: subscriber.maskedName || undefined,
+      mobileBadge: (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {statusBadge}
+          {subscriber.linkedCustomer ? (
+            <AdminStatusBadge tone="info" label="Cliente registrado" />
+          ) : null}
+        </div>
+      ),
+      mobileFooter: (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {crmLink}
+          {unsubscribeAction}
+        </div>
+      ),
+      cells: {
+        email: (
+          <div className="min-w-0 space-y-1">
+            <p className="font-mono text-sm font-semibold break-all text-foreground">
+              {subscriber.maskedEmail}
+            </p>
+            {subscriber.maskedName ? (
+              <p className="text-xs text-muted-foreground">{subscriber.maskedName}</p>
+            ) : null}
+            <div>{crmLink}</div>
+          </div>
+        ),
+        status: (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {statusBadge}
+            {subscriber.linkedCustomer ? (
+              <AdminStatusBadge tone="info" label="Cliente registrado" />
+            ) : null}
+          </div>
+        ),
+        consent: (
+          <div className="text-xs text-muted-foreground">
+            <p>
+              Origen: <span className="font-mono text-foreground">{subscriber.source}</span>
+            </p>
+            {subscriber.policyVersion ? <p>Ley 1581 v{subscriber.policyVersion}</p> : null}
+          </div>
+        ),
+        dates: (
+          <div className="text-xs text-muted-foreground">
+            {subscriber.consentedAt ? (
+              <p>Autorizado: {dateFormatter.format(new Date(subscriber.consentedAt))}</p>
+            ) : null}
+            {subscriber.unsubscribedAt ? (
+              <p>Baja: {dateFormatter.format(new Date(subscriber.unsubscribedAt))}</p>
+            ) : null}
+            {!subscriber.consentedAt && !subscriber.unsubscribedAt ? <p>—</p> : null}
+          </div>
+        ),
+        actions: unsubscribeAction ?? <span className="text-xs text-muted-foreground">—</span>,
+      },
+    };
+  });
+
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold">Newsletter y suscriptores</h1>
-        <p className="mt-2 max-w-3xl text-muted-foreground">
-          Suscripciones persistidas en Contactos CRM y Consentimientos Ley 1581 con baja RFC 8058 en
-          1 clic. Los correos se muestran enmascarados en servidor.
-        </p>
-      </div>
+      <AdminPageHeader
+        eyebrow="Audiencias y consentimiento"
+        title="Newsletter y suscriptores"
+        description="Suscripciones persistidas en Contactos CRM y Consentimientos Ley 1581 con baja RFC 8058 en 1 clic. Los correos se muestran enmascarados en servidor."
+        links={
+          <>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/crm">Abrir consola CRM 360°</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/segmentos">Segmentos</Link>
+            </Button>
+            {hasAdminPermission(session.profile.role, "communications:read") ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href="/admin/comunicaciones">Comunicaciones</Link>
+              </Button>
+            ) : null}
+          </>
+        }
+      />
 
       <section aria-label="Resumen de suscriptores" className="grid gap-4 sm:grid-cols-3">
-        <article className="rounded-xl border border-border bg-card p-5">
-          <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-            Total registrados
-          </p>
-          <p className="mt-2 font-mono text-2xl font-bold tabular-nums">
-            {numberFormatter.format(result.stats.total)}
-          </p>
-        </article>
-        <article className="rounded-xl border border-border bg-card p-5">
-          <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-            Suscritos activos
-          </p>
-          <p className="mt-2 font-mono text-2xl font-bold text-success tabular-nums">
-            {numberFormatter.format(result.stats.subscribed)}
-          </p>
-        </article>
-        <article className="rounded-xl border border-border bg-card p-5">
-          <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-            Dados de baja / suprimidos
-          </p>
-          <p className="mt-2 font-mono text-2xl font-bold text-muted-foreground tabular-nums">
-            {numberFormatter.format(result.stats.unsubscribed)}
-          </p>
-        </article>
+        <AdminKpiCard
+          label="Total registrados"
+          value={numberFormatter.format(result.stats.total)}
+          tone="primary"
+        />
+        <AdminKpiCard
+          label="Suscritos activos"
+          value={numberFormatter.format(result.stats.subscribed)}
+          tone="success"
+        />
+        <AdminKpiCard
+          label="Dados de baja / suprimidos"
+          value={numberFormatter.format(result.stats.unsubscribed)}
+          tone="neutral"
+        />
       </section>
 
       {canWrite ? (
         <CmsStepUp session={session} />
       ) : (
-        <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
-          Vista de solo lectura para tu rol actual.
-        </p>
+        <AdminCard padding="compact">
+          <p className="text-sm text-muted-foreground">Vista de solo lectura para tu rol actual.</p>
+        </AdminCard>
       )}
 
-      <form
-        key={`${q}|${estado}`}
+      <AdminFilterBar
         action="/admin/newsletter"
-        className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4"
+        formKey={`${q}|${estado}`}
+        clearHref={hasFilters ? "/admin/newsletter" : undefined}
+        clearLabel="Limpiar"
       >
-        <label htmlFor="newsletter-q" className="sr-only">
-          Buscar suscriptores
-        </label>
-        <Input
-          id="newsletter-q"
-          name="q"
-          defaultValue={q}
-          maxLength={120}
-          placeholder="Buscar por nombre, origen o correo"
-          className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-60"
-        />
+        <div className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-60">
+          <label htmlFor="newsletter-q" className="sr-only">
+            Buscar suscriptores
+          </label>
+          <Input
+            id="newsletter-q"
+            name="q"
+            defaultValue={q}
+            maxLength={120}
+            placeholder="Buscar por nombre, origen o correo"
+          />
+        </div>
         <Select
           name="estado"
           defaultValue={estado}
@@ -142,82 +254,24 @@ export default async function AdminNewsletterPage({
         <Button type="submit" variant="outline">
           Filtrar
         </Button>
-        {hasFilters ? (
-          <Link
-            href="/admin/newsletter"
-            className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary underline underline-offset-4"
-          >
-            Limpiar
-          </Link>
-        ) : null}
-      </form>
+      </AdminFilterBar>
 
       {result.items.length === 0 ? (
-        <Empty>
-          {hasFilters
-            ? "No hay suscriptores con estos criterios."
-            : "Aún no hay suscriptores registrados en el boletín."}
-        </Empty>
+        <AdminEmptyState
+          title={hasFilters ? "Sin coincidencias" : "Sin suscriptores todavía"}
+          description={
+            hasFilters
+              ? "No hay suscriptores con estos criterios."
+              : "Aún no hay suscriptores registrados en el boletín."
+          }
+        />
       ) : (
-        <section aria-label="Lista de suscriptores" className="space-y-4">
-          {result.items.map((subscriber) => (
-            <article
-              key={subscriber.contactId}
-              data-testid="admin-newsletter-row"
-              className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5 sm:flex-row sm:items-center"
-            >
-              <div className="min-w-0 space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="font-mono text-sm font-semibold text-foreground">
-                    {subscriber.maskedEmail}
-                  </p>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                      subscriber.status === "SUBSCRIBED"
-                        ? "border border-success/40 bg-card text-success"
-                        : "bg-secondary text-muted-foreground"
-                    }`}
-                  >
-                    {subscriber.status === "SUBSCRIBED" ? "Suscrito activo" : "Dado de baja"}
-                  </span>
-                  {subscriber.linkedCustomer ? (
-                    <span className="rounded-full border border-border bg-secondary px-2 py-0.5 text-[11px] font-medium text-foreground">
-                      Cliente registrado
-                    </span>
-                  ) : null}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {subscriber.maskedName ? `${subscriber.maskedName} · ` : ""}
-                  Origen: <span className="font-mono">{subscriber.source}</span>
-                  {subscriber.policyVersion ? ` · Ley 1581 v${subscriber.policyVersion}` : ""}
-                  {subscriber.consentedAt
-                    ? ` · Autorizado: ${dateFormatter.format(new Date(subscriber.consentedAt))}`
-                    : ""}
-                  {subscriber.unsubscribedAt
-                    ? ` · Baja: ${dateFormatter.format(new Date(subscriber.unsubscribedAt))}`
-                    : ""}
-                </p>
-                <p className="text-xs">
-                  <Link
-                    href={`/admin/crm?contacto=${subscriber.contactId}`}
-                    className="text-primary underline underline-offset-4"
-                  >
-                    Ver ficha en CRM 360
-                  </Link>
-                </p>
-              </div>
-
-              {canWrite && subscriber.status === "SUBSCRIBED" ? (
-                <div className="shrink-0">
-                  <NewsletterUnsubscribeForm
-                    contactId={subscriber.contactId}
-                    maskedEmail={subscriber.maskedEmail}
-                  />
-                </div>
-              ) : null}
-            </article>
-          ))}
-        </section>
+        <AdminDataTable
+          caption="Suscriptores del boletín con correo enmascarado"
+          ariaLabel="Lista de suscriptores"
+          columns={subscriberColumns}
+          rows={rows}
+        />
       )}
 
       {result.total > 0 ? (

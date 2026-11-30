@@ -60,7 +60,10 @@ export async function unsubscribeNewsletterSubscriberAction(
   } catch (error) {
     if (error instanceof AdminAuthorizationError) {
       if (error.code === "MFA_STALE") {
-        return actionError("Confirma tu código TOTP reciente antes de registrar una baja.");
+        return {
+          ...actionError("Confirma tu código TOTP reciente antes de registrar una baja."),
+          mfaStale: true,
+        };
       }
       return actionError("No tienes permisos suficientes para esta acción.");
     }

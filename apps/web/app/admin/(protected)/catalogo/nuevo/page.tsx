@@ -1,8 +1,8 @@
 import { CatalogService } from "@mundonettech/db";
-import Link from "next/link";
 
 import { CatalogProductForm } from "@/components/admin/catalog-forms";
 import { CmsStepUp } from "@/components/admin/cms-step-up";
+import { AdminCard, AdminPageHeader, AdminStatusBadge } from "@/components/admin/ui";
 import { getDatabase } from "@/lib/db";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 
@@ -13,18 +13,21 @@ export default async function NewCatalogProductPage() {
   const references = await new CatalogService(getDatabase()).getReferences();
   return (
     <div className="space-y-6">
-      <div>
-        <Link href="/admin/catalogo" className="text-sm text-primary underline underline-offset-4">
-          Volver al catálogo
-        </Link>
-        <h1 className="mt-3 text-3xl font-bold">Crear producto</h1>
-        <p className="mt-2 text-muted-foreground">
-          Registra el producto y su primera variante. Los cambios exigen MFA reciente y quedan en
-          auditoría.
-        </p>
-      </div>
+      <AdminPageHeader
+        eyebrow="Catálogo"
+        title="Crear producto"
+        backHref="/admin/catalogo"
+        backLabel="Volver al catálogo"
+        badge={<AdminStatusBadge label="MFA requerido" tone="primary" dot />}
+        description="Registra el producto y su primera variante. Los cambios exigen MFA reciente y quedan en auditoría."
+      />
       <CmsStepUp session={session} />
-      <CatalogProductForm references={references} />
+      <AdminCard
+        title="Ficha base y variante inicial"
+        description="Completa la taxonomía, configuración fiscal, datos SEO y el primer SKU operativo."
+      >
+        <CatalogProductForm references={references} />
+      </AdminCard>
     </div>
   );
 }

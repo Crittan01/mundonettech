@@ -1,6 +1,5 @@
 import { formatCopCents, hasAdminPermission } from "@mundonettech/core";
 import { PricingService } from "@mundonettech/db";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 
@@ -11,8 +10,9 @@ import {
   CouponForm,
   WholesaleTierForm,
 } from "@/components/admin/pricing-forms";
-import { bogotaInputValue, formatBogotaDate } from "@/lib/admin-pricing-presenters";
+import { AdminCard, AdminPageHeader, AdminStatusBadge } from "@/components/admin/ui";
 import { productStatusLabels, wholesaleScopeLabels } from "@/lib/admin-presenters";
+import { bogotaInputValue, formatBogotaDate } from "@/lib/admin-pricing-presenters";
 import { getDatabase } from "@/lib/db";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 
@@ -20,6 +20,7 @@ export const metadata = {
   title: "Editar registro comercial",
   robots: { index: false, follow: false },
 };
+
 const types = ["mayoristas", "cupones", "bundles"] as const;
 type PricingType = (typeof types)[number];
 
@@ -48,97 +49,108 @@ export default async function EditPricingPage({
     : coupon
       ? coupon.code
       : bundle!.name;
+  const statusKey = wholesale
+    ? wholesale.active
+      ? "ACTIVE"
+      : "INACTIVE"
+    : (coupon ?? bundle)!.status;
+  const statusLabel = wholesale
+    ? wholesale.active
+      ? "Activa"
+      : "Inactiva"
+    : ((productStatusLabels as Record<string, string | undefined>)[(coupon ?? bundle)!.status] ??
+      (coupon ?? bundle)!.status);
+
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <div>
-        <Link
-          href={`/admin/precios?vista=${type}`}
-          className="text-sm text-primary hover:underline"
-        >
-          Volver a precios
-        </Link>
-        <h1 className="mt-3 text-3xl font-bold break-all">{title}</h1>
-        <p className="mt-2 text-muted-foreground">
-          Registro{" "}
-          {type === "mayoristas"
-            ? "de escala mayorista"
-            : type === "cupones"
-              ? "de cupón"
-              : "de bundle"}{" "}
-          · ID <span className="font-mono text-xs">{id}</span>
-        </p>
-      </div>
+      <AdminPageHeader
+        eyebrow={
+          type === "mayoristas" ? "Escala mayorista" : type === "cupones" ? "Cupón" : "Paquete"
+        }
+        title={<span className="break-all">{title}</span>}
+        backHref={`/admin/precios?vista=${type}`}
+        backLabel="Volver a precios"
+        badge={<AdminStatusBadge status={statusKey} label={statusLabel} dot />}
+        meta={
+          <>
+            ID <span className="font-mono">{id}</span> · Actualizado{" "}
+            {formatBogotaDate(record.updatedAt)}
+          </>
+        }
+      />
       {query.creado === "1" ? (
-        <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm">
+        <p
+          role="status"
+          className="rounded-2xl border border-success/40 bg-card p-4 text-sm font-medium text-foreground shadow-xs"
+        >
           Registro creado con persistencia y auditoría completas.
         </p>
       ) : null}
       {!canWrite ? (
-        <section className="rounded-xl border border-border bg-card p-5">
-          <h2 className="font-semibold">Vista de solo lectura</h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Tu rol permite consultar esta configuración, pero no modificarla ni archivarla.
-          </p>
-          <dl className="mt-4 space-y-2 text-sm">
+        <AdminCard
+          title="Vista de solo lectura"
+          description="Tu rol permite consultar esta configuración, pero no modificarla ni archivarla."
+        >
+          <dl className="space-y-2 text-sm">
             <div>
-              <dt className="inline font-medium">Estado: </dt>
-              <dd className="inline">
-                {wholesale
-                  ? wholesale.active
-                    ? "Activa"
-                    : "Inactiva"
-                  : ((productStatusLabels as Record<string, string | undefined>)[
-                      (coupon ?? bundle)!.status
-                    ] ?? (coupon ?? bundle)!.status)}
-              </dd>
+              <dt className="inline font-medium text-foreground">Estado: </dt>
+              <dd className="inline text-muted-foreground">{statusLabel}</dd>
             </div>
             <div>
-              <dt className="inline font-medium">Actualizado (hora de Colombia): </dt>
-              <dd className="inline">{formatBogotaDate(record.updatedAt)}</dd>
+              <dt className="inline font-medium text-foreground">
+                Actualizado (hora de Colombia):{" "}
+              </dt>
+              <dd className="inline text-muted-foreground">{formatBogotaDate(record.updatedAt)}</dd>
             </div>
             {wholesale ? (
               <>
                 <div>
-                  <dt className="inline font-medium">Alcance: </dt>
-                  <dd className="inline">
+                  <dt className="inline font-medium text-foreground">Alcance: </dt>
+                  <dd className="inline text-muted-foreground">
                     {(wholesaleScopeLabels as Record<string, string | undefined>)[
                       wholesale.scope
                     ] ?? wholesale.scope}
                   </dd>
                 </div>
                 <div>
-                  <dt className="inline font-medium">Cantidad mínima: </dt>
-                  <dd className="inline">{wholesale.minimumQuantity}</dd>
+                  <dt className="inline font-medium text-foreground">Cantidad mínima: </dt>
+                  <dd className="inline text-muted-foreground">{wholesale.minimumQuantity}</dd>
                 </div>
                 <div>
-                  <dt className="inline font-medium">Precio unitario: </dt>
-                  <dd className="inline">{formatCopCents(wholesale.unitPriceCents)}</dd>
+                  <dt className="inline font-medium text-foreground">Precio unitario: </dt>
+                  <dd className="inline text-muted-foreground">
+                    {formatCopCents(wholesale.unitPriceCents)}
+                  </dd>
                 </div>
               </>
             ) : null}
             {coupon ? (
               <div>
-                <dt className="inline font-medium">Subtotal mínimo: </dt>
-                <dd className="inline">{formatCopCents(coupon.minimumSubtotalCents)}</dd>
+                <dt className="inline font-medium text-foreground">Subtotal mínimo: </dt>
+                <dd className="inline text-muted-foreground">
+                  {formatCopCents(coupon.minimumSubtotalCents)}
+                </dd>
               </div>
             ) : null}
             {bundle ? (
               <>
                 <div>
-                  <dt className="inline font-medium">Precio base: </dt>
-                  <dd className="inline">
+                  <dt className="inline font-medium text-foreground">Precio base: </dt>
+                  <dd className="inline text-muted-foreground">
                     {bundle.priceCents !== null
                       ? formatCopCents(bundle.priceCents)
                       : "Suma de componentes"}
                   </dd>
                 </div>
                 <div>
-                  <dt className="inline font-medium">Descuento: </dt>
-                  <dd className="inline">{formatCopCents(bundle.discountCents)}</dd>
+                  <dt className="inline font-medium text-foreground">Descuento: </dt>
+                  <dd className="inline text-muted-foreground">
+                    {formatCopCents(bundle.discountCents)}
+                  </dd>
                 </div>
                 <div>
-                  <dt className="inline font-medium">Componentes: </dt>
-                  <dd className="inline">
+                  <dt className="inline font-medium text-foreground">Componentes: </dt>
+                  <dd className="inline font-mono text-muted-foreground">
                     {bundle.items
                       .map((item) => `${item.variant.sku} × ${item.quantity}`)
                       .join(", ")}
@@ -147,65 +159,72 @@ export default async function EditPricingPage({
               </>
             ) : null}
           </dl>
-        </section>
+        </AdminCard>
       ) : null}
       {canWrite ? (
         <>
           <CmsStepUp session={session} />
-          {wholesale ? (
-            <WholesaleTierForm
-              defaults={{
-                id,
-                scope: wholesale.scope,
-                target:
-                  wholesale.variant?.sku ??
-                  wholesale.product?.slug ??
-                  wholesale.category?.slug ??
-                  "",
-                minimumQuantity: String(wholesale.minimumQuantity),
-                unitPriceCents: wholesale.unitPriceCents.toString(),
-                active: wholesale.active,
-              }}
-            />
-          ) : null}
-          {coupon ? (
-            <CouponForm
-              defaults={{
-                id,
-                code: coupon.code,
-                name: coupon.name,
-                discountType: coupon.discountType,
-                status: coupon.status === "ACTIVE" ? "ACTIVE" : "DRAFT",
-                percentageBps: coupon.percentageBps?.toString() ?? "",
-                amountCents: coupon.amountCents?.toString() ?? "",
-                maximumDiscountCents: coupon.maximumDiscountCents?.toString() ?? "",
-                minimumSubtotalCents: coupon.minimumSubtotalCents.toString(),
-                startsAt: bogotaInputValue(coupon.startsAt),
-                endsAt: bogotaInputValue(coupon.endsAt),
-                maximumUsages: coupon.maximumUsages?.toString() ?? "",
-                perCustomerUsages: coupon.perCustomerUsages?.toString() ?? "",
-                productSlugs: coupon.products.map((entry) => entry.product.slug).join("\n"),
-                categorySlugs: coupon.categories.map((entry) => entry.category.slug).join("\n"),
-              }}
-            />
-          ) : null}
-          {bundle ? (
-            <BundleForm
-              defaults={{
-                id,
-                slug: bundle.slug,
-                name: bundle.name,
-                description: bundle.description ?? "",
-                status: bundle.status === "ACTIVE" ? "ACTIVE" : "DRAFT",
-                priceCents: bundle.priceCents?.toString() ?? "",
-                discountCents: bundle.discountCents.toString(),
-                items: bundle.items
-                  .map((item) => `${item.variant.sku} | ${item.quantity}`)
-                  .join("\n"),
-              }}
-            />
-          ) : null}
-          <ArchivePricingForm id={id} kind={type} />
+          <AdminCard title="Configuración comercial">
+            {wholesale ? (
+              <WholesaleTierForm
+                defaults={{
+                  id,
+                  scope: wholesale.scope,
+                  target:
+                    wholesale.variant?.sku ??
+                    wholesale.product?.slug ??
+                    wholesale.category?.slug ??
+                    "",
+                  minimumQuantity: String(wholesale.minimumQuantity),
+                  unitPriceCents: wholesale.unitPriceCents.toString(),
+                  active: wholesale.active,
+                }}
+              />
+            ) : null}
+            {coupon ? (
+              <CouponForm
+                defaults={{
+                  id,
+                  code: coupon.code,
+                  name: coupon.name,
+                  discountType: coupon.discountType,
+                  status: coupon.status === "ACTIVE" ? "ACTIVE" : "DRAFT",
+                  percentageBps: coupon.percentageBps?.toString() ?? "",
+                  amountCents: coupon.amountCents?.toString() ?? "",
+                  maximumDiscountCents: coupon.maximumDiscountCents?.toString() ?? "",
+                  minimumSubtotalCents: coupon.minimumSubtotalCents.toString(),
+                  startsAt: bogotaInputValue(coupon.startsAt),
+                  endsAt: bogotaInputValue(coupon.endsAt),
+                  maximumUsages: coupon.maximumUsages?.toString() ?? "",
+                  perCustomerUsages: coupon.perCustomerUsages?.toString() ?? "",
+                  productSlugs: coupon.products.map((entry) => entry.product.slug).join("\n"),
+                  categorySlugs: coupon.categories.map((entry) => entry.category.slug).join("\n"),
+                }}
+              />
+            ) : null}
+            {bundle ? (
+              <BundleForm
+                defaults={{
+                  id,
+                  slug: bundle.slug,
+                  name: bundle.name,
+                  description: bundle.description ?? "",
+                  status: bundle.status === "ACTIVE" ? "ACTIVE" : "DRAFT",
+                  priceCents: bundle.priceCents?.toString() ?? "",
+                  discountCents: bundle.discountCents.toString(),
+                  items: bundle.items
+                    .map((item) => `${item.variant.sku} | ${item.quantity}`)
+                    .join("\n"),
+                }}
+              />
+            ) : null}
+          </AdminCard>
+          <AdminCard
+            title="Archivar registro"
+            description="Retira este registro de futuras evaluaciones sin alterar pedidos ni auditoría histórica."
+          >
+            <ArchivePricingForm id={id} kind={type} />
+          </AdminCard>
         </>
       ) : null}
     </div>

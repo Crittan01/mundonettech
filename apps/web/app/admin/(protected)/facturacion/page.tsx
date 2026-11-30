@@ -3,8 +3,15 @@ import type { FiscalDocumentStatus, Prisma } from "@mundonettech/db";
 import Link from "next/link";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
-import { EmptyState as Empty } from "@/components/admin/empty-state";
 import { FiscalOperationForm } from "@/components/admin/fiscal-operation-forms";
+import {
+  AdminCard,
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminKpiCard,
+  AdminPageHeader,
+  AdminStatusBadge,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -15,6 +22,8 @@ import { getDatabase } from "@/lib/db";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 
 export const metadata = { title: "Facturación electrónica DIAN" };
+
+const numberFormatter = new Intl.NumberFormat("es-CO");
 
 const allowedFiscalStates: readonly FiscalDocumentStatus[] = [
   "DRAFT",
@@ -240,19 +249,43 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
   const hasFilters = Boolean(q || estado || cola !== "ALL");
 
   return (
-    <div className="space-y-10">
-      <div>
-        <h1 className="text-3xl font-bold">Facturación electrónica DIAN</h1>
-        <p className="mt-2 max-w-3xl text-muted-foreground">
-          UBL 2.1, CUFE/CUDE SHA-384, consecutivos serializados y XML firmado por el proveedor
-          autorizado. Los resultados inciertos se concilian antes de retransmitir.
-        </p>
-      </div>
+    <div className="space-y-8">
+      <AdminPageHeader
+        eyebrow="Cumplimiento tributario"
+        title="Facturación electrónica DIAN"
+        description="UBL 2.1, CUFE/CUDE SHA-384, consecutivos serializados y XML firmado por el proveedor autorizado. Los resultados inciertos se concilian antes de retransmitir."
+      />
+
       <CmsStepUp session={session} />
-      <form
-        key={`${q}|${estado}|${cola}`}
+
+      <section aria-label="Resumen fiscal" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <AdminKpiCard
+          label="Órdenes por facturar"
+          value={numberFormatter.format(pendingOrdersTotal)}
+          tone={pendingOrdersTotal > 0 ? "warning" : "neutral"}
+        />
+        <AdminKpiCard
+          label="Facturas"
+          value={numberFormatter.format(invoicesTotal)}
+          tone={invoicesTotal > 0 ? "info" : "neutral"}
+        />
+        <AdminKpiCard
+          label="Reembolsos por nota crédito"
+          value={numberFormatter.format(pendingRefundsTotal)}
+          tone={pendingRefundsTotal > 0 ? "warning" : "neutral"}
+        />
+        <AdminKpiCard
+          label="Notas crédito"
+          value={numberFormatter.format(creditNotesTotal)}
+          tone={creditNotesTotal > 0 ? "primary" : "neutral"}
+        />
+      </section>
+
+      <AdminFilterBar
         action="/admin/facturacion"
-        className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4"
+        formKey={`${q}|${estado}|${cola}`}
+        clearHref={hasFilters ? "/admin/facturacion" : undefined}
+        clearLabel="Limpiar"
       >
         <label htmlFor="fiscal-q" className="sr-only">
           Buscar documentos fiscales
@@ -263,7 +296,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
           defaultValue={q}
           maxLength={100}
           placeholder="Pedido, consecutivo, CUFE o CUDE"
-          className="min-w-60 flex-1"
+          className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-60"
         />
         <Select
           name="cola"
@@ -293,46 +326,48 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
         <Button type="submit" variant="outline">
           Filtrar
         </Button>
-        {hasFilters ? (
-          <Link
-            href="/admin/facturacion"
-            className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary underline underline-offset-4"
-          >
-            Limpiar
-          </Link>
-        ) : null}
-      </form>
+      </AdminFilterBar>
+
       {showPendingOrders ? (
-        <section aria-labelledby="invoice-preparation" className="space-y-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="invoice-preparation" className="text-xl font-semibold">
-              Órdenes listas para facturar
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              {queueSummary(pendingOrders.length, pendingOrdersTotal, page)}
-            </p>
-          </div>
+        <AdminCard
+          id="ordenes-por-facturar"
+          headingId="invoice-preparation"
+          title="Órdenes listas para facturar"
+          badge={
+            <AdminStatusBadge label={numberFormatter.format(pendingOrdersTotal)} tone="neutral" />
+          }
+          description={queueSummary(pendingOrders.length, pendingOrdersTotal, page)}
+        >
           {pendingOrders.length === 0 ? (
-            <Empty>
-              {pendingOrdersTotal > 0
-                ? `No hay más órdenes por facturar en la página ${page}; revisa las páginas anteriores o filtra por esta cola.`
-                : "No hay órdenes responsables de IVA pendientes de factura."}
-            </Empty>
+            <AdminEmptyState
+              title="Sin órdenes pendientes"
+              description={
+                pendingOrdersTotal > 0
+                  ? `No hay más órdenes por facturar en la página ${page}; revisa las páginas anteriores o filtra por esta cola.`
+                  : "No hay órdenes responsables de IVA pendientes de factura."
+              }
+            />
           ) : (
             <ul className="space-y-3">
               {pendingOrders.map((order) => (
-                <li key={order.id} className="rounded-xl border border-border bg-card p-4">
+                <li key={order.id} className="rounded-xl border border-border bg-secondary/20 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h3 className="font-semibold">
+                      <h3 className="font-semibold text-foreground">
                         {canReadOrders ? (
-                          <Link href={`/admin/pedidos/${order.id}`} className="underline">
+                          <Link
+                            href={`/admin/pedidos/${order.id}`}
+                            className="text-primary underline-offset-4 hover:underline"
+                          >
                             {order.orderNumber}
                           </Link>
                         ) : (
                           order.orderNumber
                         )}{" "}
-                        · {formatCopCents(order.totalCents)}
+                        ·{" "}
+                        <span className="font-mono tabular-nums">
+                          {formatCopCents(order.totalCents)}
+                        </span>
                       </h3>
                       <p className="mt-1 text-sm text-muted-foreground">
                         {order.emailSnapshot ? maskEmail(order.emailSnapshot) : "Sin correo"} ·{" "}
@@ -353,43 +388,58 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
               ))}
             </ul>
           )}
-        </section>
+        </AdminCard>
       ) : null}
+
       {showInvoices ? (
-        <section aria-labelledby="invoice-list" className="space-y-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="invoice-list" className="text-xl font-semibold">
-              Facturas
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              {queueSummary(invoices.length, invoicesTotal, page)}
-            </p>
-          </div>
+        <AdminCard
+          id="facturas"
+          headingId="invoice-list"
+          title="Facturas"
+          badge={<AdminStatusBadge label={numberFormatter.format(invoicesTotal)} tone="neutral" />}
+          description={queueSummary(invoices.length, invoicesTotal, page)}
+        >
           {invoices.length === 0 ? (
-            <Empty>
-              {invoicesTotal > 0
-                ? `No hay más facturas en la página ${page}; revisa las páginas anteriores o filtra por esta cola.`
-                : hasFilters
-                  ? "No hay facturas electrónicas con estos criterios."
-                  : "Aún no hay facturas electrónicas."}
-            </Empty>
+            <AdminEmptyState
+              title="Sin facturas"
+              description={
+                invoicesTotal > 0
+                  ? `No hay más facturas en la página ${page}; revisa las páginas anteriores o filtra por esta cola.`
+                  : hasFilters
+                    ? "No hay facturas electrónicas con estos criterios."
+                    : "Aún no hay facturas electrónicas."
+              }
+            />
           ) : (
             <ul className="space-y-3">
               {invoices.map((invoice) => (
-                <li key={invoice.id} className="rounded-xl border border-border bg-card p-4">
+                <li
+                  key={invoice.id}
+                  className="rounded-xl border border-border bg-secondary/20 p-4"
+                >
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h3 className="font-semibold">
-                        {invoice.fullNumber} ·{" "}
-                        {canReadOrders ? (
-                          <Link href={`/admin/pedidos/${invoice.order.id}`} className="underline">
-                            {invoice.order.orderNumber}
-                          </Link>
-                        ) : (
-                          invoice.order.orderNumber
-                        )}
-                      </h3>
-                      <p className="mt-1 text-sm text-muted-foreground">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-semibold text-foreground">
+                          {invoice.fullNumber} ·{" "}
+                          {canReadOrders ? (
+                            <Link
+                              href={`/admin/pedidos/${invoice.order.id}`}
+                              className="text-primary underline-offset-4 hover:underline"
+                            >
+                              {invoice.order.orderNumber}
+                            </Link>
+                          ) : (
+                            invoice.order.orderNumber
+                          )}
+                        </h3>
+                        <AdminStatusBadge
+                          status={invoice.status}
+                          label={fiscalDocStatusLabels[invoice.status] ?? invoice.status}
+                          dot
+                        />
+                      </div>
+                      <p className="text-sm text-muted-foreground">
                         {invoice.order.emailSnapshot
                           ? maskEmail(invoice.order.emailSnapshot)
                           : "Sin correo"}{" "}
@@ -398,12 +448,15 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
                           ? maskIdentifier(invoice.order.buyerDocumentNumberSnapshot)
                           : "Documento incompleto"}
                       </p>
-                      <p className="mt-1 text-sm wrap-break-word">
-                        {fiscalDocStatusLabels[invoice.status] ?? invoice.status} ·{" "}
-                        {formatCopCents(invoice.totalCents)}
-                        {invoice.failureCode ? ` · ${invoice.failureCode}` : ""}
+                      <p className="text-sm wrap-break-word text-foreground">
+                        <span className="font-mono font-semibold tabular-nums">
+                          {formatCopCents(invoice.totalCents)}
+                        </span>
+                        {invoice.failureCode ? (
+                          <span className="text-destructive"> · {invoice.failureCode}</span>
+                        ) : null}
                       </p>
-                      <p className="mt-1 font-mono text-xs break-all text-muted-foreground">
+                      <p className="font-mono text-xs break-all text-muted-foreground">
                         {invoice.cufe}
                       </p>
                     </div>
@@ -418,17 +471,18 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
                       ) : null}
                       {invoice.status === "ACCEPTED" ? (
                         recentMfa ? (
-                          <a
-                            href={`/admin/facturacion/documentos/invoice/${invoice.id}`}
-                            download
-                            className="text-sm font-medium text-primary underline"
-                          >
-                            Descargar XML
-                          </a>
+                          <Button asChild variant="outline" size="sm">
+                            <a
+                              href={`/admin/facturacion/documentos/invoice/${invoice.id}`}
+                              download
+                            >
+                              Descargar XML
+                            </a>
+                          </Button>
                         ) : (
                           <a
                             href="#admin-step-up-prompt"
-                            className="rounded-md border border-border bg-secondary/50 px-2.5 py-1 text-xs text-muted-foreground underline underline-offset-4"
+                            className="rounded-md border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground underline underline-offset-4"
                           >
                             Confirma MFA arriba para descargar XML
                           </a>
@@ -440,41 +494,51 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
               ))}
             </ul>
           )}
-        </section>
+        </AdminCard>
       ) : null}
+
       {showPendingRefunds ? (
-        <section aria-labelledby="credit-note-preparation" className="space-y-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="credit-note-preparation" className="text-xl font-semibold">
-              Reembolsos listos para nota crédito
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              {queueSummary(pendingRefunds.length, pendingRefundsTotal, page)}
-            </p>
-          </div>
+        <AdminCard
+          id="reembolsos-nota-credito"
+          headingId="credit-note-preparation"
+          title="Reembolsos listos para nota crédito"
+          badge={
+            <AdminStatusBadge label={numberFormatter.format(pendingRefundsTotal)} tone="neutral" />
+          }
+          description={queueSummary(pendingRefunds.length, pendingRefundsTotal, page)}
+        >
           {pendingRefunds.length === 0 ? (
-            <Empty>
-              {pendingRefundsTotal > 0
-                ? `No hay más reembolsos pendientes en la página ${page}; revisa las páginas anteriores o filtra por esta cola.`
-                : "No hay reembolsos pendientes de nota crédito."}
-            </Empty>
+            <AdminEmptyState
+              title="Sin reembolsos pendientes"
+              description={
+                pendingRefundsTotal > 0
+                  ? `No hay más reembolsos pendientes en la página ${page}; revisa las páginas anteriores o filtra por esta cola.`
+                  : "No hay reembolsos pendientes de nota crédito."
+              }
+            />
           ) : (
             <ul className="space-y-3">
               {pendingRefunds.map((refund) => (
                 <li
                   key={refund.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/20 p-4"
                 >
                   <div>
-                    <h3 className="font-semibold">
+                    <h3 className="font-semibold text-foreground">
                       {canReadOrders ? (
-                        <Link href={`/admin/pedidos/${refund.order.id}`} className="underline">
+                        <Link
+                          href={`/admin/pedidos/${refund.order.id}`}
+                          className="text-primary underline-offset-4 hover:underline"
+                        >
                           {refund.order.orderNumber}
                         </Link>
                       ) : (
                         refund.order.orderNumber
                       )}{" "}
-                      · {formatCopCents(refund.totalCents)}
+                      ·{" "}
+                      <span className="font-mono tabular-nums">
+                        {formatCopCents(refund.totalCents)}
+                      </span>
                     </h3>
                     <p className="mt-1 text-sm text-muted-foreground">
                       {refundReasonLabels[refund.reason] ?? refund.reason}
@@ -491,51 +555,65 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
               ))}
             </ul>
           )}
-        </section>
+        </AdminCard>
       ) : null}
+
       {showCreditNotes ? (
-        <section aria-labelledby="credit-note-list" className="space-y-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="credit-note-list" className="text-xl font-semibold">
-              Notas crédito
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              {queueSummary(creditNotes.length, creditNotesTotal, page)}
-            </p>
-          </div>
+        <AdminCard
+          id="notas-credito"
+          headingId="credit-note-list"
+          title="Notas crédito"
+          badge={
+            <AdminStatusBadge label={numberFormatter.format(creditNotesTotal)} tone="neutral" />
+          }
+          description={queueSummary(creditNotes.length, creditNotesTotal, page)}
+        >
           {creditNotes.length === 0 ? (
-            <Empty>
-              {creditNotesTotal > 0
-                ? `No hay más notas crédito en la página ${page}; revisa las páginas anteriores o filtra por esta cola.`
-                : hasFilters
-                  ? "No hay notas crédito con estos criterios."
-                  : "Aún no hay notas crédito."}
-            </Empty>
+            <AdminEmptyState
+              title="Sin notas crédito"
+              description={
+                creditNotesTotal > 0
+                  ? `No hay más notas crédito en la página ${page}; revisa las páginas anteriores o filtra por esta cola.`
+                  : hasFilters
+                    ? "No hay notas crédito con estos criterios."
+                    : "Aún no hay notas crédito."
+              }
+            />
           ) : (
             <ul className="space-y-3">
               {creditNotes.map((note) => (
-                <li key={note.id} className="rounded-xl border border-border bg-card p-4">
+                <li key={note.id} className="rounded-xl border border-border bg-secondary/20 p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h3 className="font-semibold">
-                        {note.fullNumber} ·{" "}
-                        {canReadOrders ? (
-                          <Link
-                            href={`/admin/pedidos/${note.invoice.order.id}`}
-                            className="underline"
-                          >
-                            {note.invoice.order.orderNumber}
-                          </Link>
-                        ) : (
-                          note.invoice.order.orderNumber
-                        )}
-                      </h3>
-                      <p className="mt-1 text-sm wrap-break-word">
-                        {fiscalDocStatusLabels[note.status] ?? note.status} ·{" "}
-                        {formatCopCents(note.totalCents)}
-                        {note.failureCode ? ` · ${note.failureCode}` : ""}
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-semibold text-foreground">
+                          {note.fullNumber} ·{" "}
+                          {canReadOrders ? (
+                            <Link
+                              href={`/admin/pedidos/${note.invoice.order.id}`}
+                              className="text-primary underline-offset-4 hover:underline"
+                            >
+                              {note.invoice.order.orderNumber}
+                            </Link>
+                          ) : (
+                            note.invoice.order.orderNumber
+                          )}
+                        </h3>
+                        <AdminStatusBadge
+                          status={note.status}
+                          label={fiscalDocStatusLabels[note.status] ?? note.status}
+                          dot
+                        />
+                      </div>
+                      <p className="text-sm wrap-break-word text-foreground">
+                        <span className="font-mono font-semibold tabular-nums">
+                          {formatCopCents(note.totalCents)}
+                        </span>
+                        {note.failureCode ? (
+                          <span className="text-destructive"> · {note.failureCode}</span>
+                        ) : null}
                       </p>
-                      <p className="mt-1 font-mono text-xs break-all text-muted-foreground">
+                      <p className="font-mono text-xs break-all text-muted-foreground">
                         {note.cude}
                       </p>
                     </div>
@@ -549,17 +627,18 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
                       ) : null}
                       {note.status === "ACCEPTED" ? (
                         recentMfa ? (
-                          <a
-                            href={`/admin/facturacion/documentos/credit-note/${note.id}`}
-                            download
-                            className="text-sm font-medium text-primary underline"
-                          >
-                            Descargar XML
-                          </a>
+                          <Button asChild variant="outline" size="sm">
+                            <a
+                              href={`/admin/facturacion/documentos/credit-note/${note.id}`}
+                              download
+                            >
+                              Descargar XML
+                            </a>
+                          </Button>
                         ) : (
                           <a
                             href="#admin-step-up-prompt"
-                            className="rounded-md border border-border bg-secondary/50 px-2.5 py-1 text-xs text-muted-foreground underline underline-offset-4"
+                            className="rounded-md border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground underline underline-offset-4"
                           >
                             Confirma MFA arriba para descargar XML
                           </a>
@@ -571,8 +650,9 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
               ))}
             </ul>
           )}
-        </section>
+        </AdminCard>
       ) : null}
+
       {activeTotalPages > 1 ? (
         <nav aria-label="Paginación de facturación" className="flex items-center justify-between">
           <span className="text-sm text-muted-foreground">

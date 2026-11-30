@@ -97,7 +97,10 @@ export async function saveEmailTemplateAction(
     );
   } catch (error) {
     if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE")
-      return actionError("Confirma tu autenticador antes de modificar plantillas.", values);
+      return {
+        ...actionError("Confirma tu autenticador antes de modificar plantillas.", values),
+        mfaStale: true,
+      };
     if (error instanceof AdminAuthorizationError || error instanceof AdminActorAuthorizationError)
       return actionError("Tu sesión no está autorizada para administrar comunicaciones.", values);
     if (

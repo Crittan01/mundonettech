@@ -7,7 +7,6 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
-import { EmptyState as Empty } from "@/components/admin/empty-state";
 import {
   DeliverShipmentForm,
   DispatchShipmentForm,
@@ -19,6 +18,20 @@ import {
   RefundExecutionForm,
   VoidPaymentForm,
 } from "@/components/admin/payment-operations-forms";
+import {
+  AdminCard,
+  AdminDataTable,
+  AdminEmptyState,
+  AdminKpiCard,
+  AdminLinkTabs,
+  AdminPageHeader,
+  AdminStatusBadge,
+  resolveAdminStatusTone,
+  type AdminDataTableColumn,
+  type AdminDataTableRow,
+  type AdminLinkTabItem,
+} from "@/components/admin/ui";
+import { Button } from "@/components/ui/button";
 import {
   formatOrderEventReason,
   fulfillmentMethodLabels,
@@ -86,79 +99,217 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
   const refundable = ["PARTIALLY_PAID", "PAID", "PARTIALLY_REFUNDED"].includes(order.paymentStatus);
   const hasRemainingItems = order.items.some((item) => item.refundedQuantity < item.quantity);
   const encodedOrderNumber = encodeURIComponent(order.orderNumber);
+
+  const orderStatusLabel = labelFor(orderStatusLabels, order.orderStatus);
+  const paymentStatusLabel = labelFor(paymentStatusLabels, order.paymentStatus);
+  const fulfillmentStatusLabel = labelFor(fulfillmentStatusLabels, order.fulfillmentStatus);
+
+  const itemColumns: AdminDataTableColumn[] = [
+    { key: "product", header: "Producto", sortable: true },
+    { key: "quantity", header: "Cantidad", align: "right", sortable: true, mono: true },
+    { key: "unitPrice", header: "Precio", align: "right", sortable: true, mono: true },
+    { key: "discount", header: "Descuento", align: "right", sortable: true, mono: true },
+    { key: "tax", header: "IVA", align: "right", sortable: true, mono: true },
+    ...(canReadFinance
+      ? [
+          {
+            key: "wac",
+            header: "WAC unitario",
+            align: "right" as const,
+            sortable: true,
+            mono: true,
+          },
+        ]
+      : []),
+    { key: "lineTotal", header: "Total", align: "right", sortable: true, mono: true },
+  ];
+
+  const itemRows: AdminDataTableRow[] = order.items.map((item) => ({
+    id: item.id,
+    cells: {
+      product: (
+        <div>
+          <p className="font-semibold text-foreground">{item.title}</p>
+          <span className="block font-mono text-xs text-muted-foreground">{item.sku}</span>
+          <span className="mt-1 block text-xs text-muted-foreground">
+            {item.trackSerial ? "Requiere Serial/IMEI" : "Sin serial"} · Reembolsadas{" "}
+            {item.refundedQuantity}
+          </span>
+          {item.taxes.map((tax) => (
+            <span key={`${tax.code}-${tax.rule}`} className="block text-xs text-muted-foreground">
+              {tax.code} · {taxRuleLabels[tax.rule] ?? tax.rule} · {tax.rateBps / 100} %
+            </span>
+          ))}
+        </div>
+      ),
+      quantity: item.quantity,
+      unitPrice: formatCopCents(item.unitPriceCents),
+      discount: formatCopCents(item.discountCents),
+      tax: formatCopCents(item.taxCents),
+      ...(canReadFinance
+        ? {
+            wac:
+              canReadFinance && item.unitCostWacCents !== undefined
+                ? formatCopCents(item.unitCostWacCents)
+                : "—",
+          }
+        : {}),
+      lineTotal: <span className="font-semibold">{formatCopCents(item.lineTotalCents)}</span>,
+    },
+    sortValues: {
+      product: item.title,
+      quantity: item.quantity,
+      unitPrice: Number(item.unitPriceCents),
+      discount: Number(item.discountCents),
+      tax: Number(item.taxCents),
+      ...(canReadFinance && item.unitCostWacCents !== undefined
+        ? { wac: Number(item.unitCostWacCents) }
+        : {}),
+      lineTotal: Number(item.lineTotalCents),
+    },
+    mobileTitle: item.title,
+    mobileSubtitle: `${item.sku} · ${item.trackSerial ? "Requiere Serial/IMEI" : "Sin serial"} · Reembolsadas ${item.refundedQuantity}`,
+  }));
+
+  const serialColumns: readonly AdminDataTableColumn[] = [
+    { key: "serial", header: "Serial", sortable: true, mono: true },
+    { key: "imei", header: "IMEI", mono: true },
+    { key: "status", header: "Estado", sortable: true },
+    { key: "shipment", header: "Envío", mono: true },
+  ];
+
+  const serialRows: AdminDataTableRow[] = order.serialUnits.map((unit) => {
+    const unitStatusLabel = labelFor(serializedUnitStatusLabels, unit.status);
+    return {
+      id: unit.id,
+      cells: {
+        serial: unit.serial,
+        imei: unit.imei ?? "No aplica",
+        status: <AdminStatusBadge status={unit.status} label={unitStatusLabel} dot />,
+        shipment: <span className="text-xs">{unit.shipmentId ?? "Pendiente de asignación"}</span>,
+      },
+      sortValues: {
+        serial: unit.serial,
+        status: unitStatusLabel,
+      },
+      mobileTitle: <span className="font-mono">{unit.serial}</span>,
+      mobileSubtitle: unit.imei ? `IMEI ${unit.imei}` : "Sin IMEI",
+      mobileBadge: <AdminStatusBadge status={unit.status} label={unitStatusLabel} dot />,
+    };
+  });
+
+  const sectionTabs: AdminLinkTabItem[] = [
+    {
+      href: "#lineas",
+      label: canReadFinance ? "Líneas y WAC" : "Líneas",
+      badge: <AdminStatusBadge label={order.items.length} tone="neutral" />,
+    },
+    {
+      href: "#envios",
+      label: "Envíos",
+      badge: <AdminStatusBadge label={order.shipments.length} tone="neutral" />,
+    },
+    {
+      href: "#seriales",
+      label: "Seriales",
+      badge: <AdminStatusBadge label={order.serialUnits.length} tone="neutral" />,
+    },
+    ...(canReadPayments && order.payments !== undefined
+      ? [
+          {
+            href: "#pagos",
+            label: "Pagos",
+            badge: <AdminStatusBadge label={order.payments.length} tone="neutral" />,
+          },
+        ]
+      : []),
+    ...(canReadPayments && order.refunds !== undefined
+      ? [
+          {
+            href: "#reembolsos",
+            label: "Reembolsos",
+            badge: <AdminStatusBadge label={order.refunds.length} tone="neutral" />,
+          },
+        ]
+      : []),
+    {
+      href: "#linea-tiempo",
+      label: "Línea de tiempo",
+      badge: <AdminStatusBadge label={order.timeline.length} tone="neutral" />,
+    },
+  ];
+
+  const hasRelatedLinks =
+    canReadFulfillment || canReadPayments || canReadInvoices || canReadPostSale;
+
   return (
-    <div className="space-y-10">
-      <div>
-        <Link href="/admin/pedidos" className="text-sm font-medium underline">
-          ← Volver a pedidos
-        </Link>
-        <h1 className="mt-3 text-3xl font-bold">{order.orderNumber}</h1>
-        <p className="mt-2 text-muted-foreground">
-          Vista 360° creada el {dateFormatter.format(new Date(order.createdAt))}. Los datos
-          personales, bancarios y de contacto permanecen enmascarados.
-        </p>
-        {canReadFulfillment || canReadPayments || canReadInvoices || canReadPostSale ? (
-          <nav
-            aria-label="Módulos relacionados del pedido"
-            className="mt-4 flex flex-wrap gap-2 text-sm"
-          >
-            {canReadFulfillment ? (
-              <Link
-                href={`/admin/logistica?q=${encodedOrderNumber}`}
-                className="rounded-md border border-border bg-card px-3 py-1.5 font-medium hover:bg-accent"
-              >
-                Operación logística
-              </Link>
-            ) : null}
-            {canReadPayments ? (
-              <Link
-                href={`/admin/pagos?q=${encodedOrderNumber}`}
-                className="rounded-md border border-border bg-card px-3 py-1.5 font-medium hover:bg-accent"
-              >
-                Operación de pagos
-              </Link>
-            ) : null}
-            {canReadInvoices ? (
-              <Link
-                href={`/admin/facturacion?q=${encodedOrderNumber}`}
-                className="rounded-md border border-border bg-card px-3 py-1.5 font-medium hover:bg-accent"
-              >
-                Facturación DIAN
-              </Link>
-            ) : null}
-            {canReadPostSale ? (
-              <Link
-                href={`/admin/posventa?q=${encodedOrderNumber}`}
-                className="rounded-md border border-border bg-card px-3 py-1.5 font-medium hover:bg-accent"
-              >
-                Posventa, RMA y PQR
-              </Link>
-            ) : null}
-          </nav>
-        ) : null}
-      </div>
+    <div className="space-y-8">
+      <AdminPageHeader
+        eyebrow="Vista 360° del pedido"
+        backHref="/admin/pedidos"
+        backLabel="Volver a pedidos"
+        title={order.orderNumber}
+        badge={
+          <>
+            <AdminStatusBadge status={order.orderStatus} label={orderStatusLabel} dot />
+            <AdminStatusBadge status={order.paymentStatus} label={paymentStatusLabel} dot />
+            <AdminStatusBadge status={order.fulfillmentStatus} label={fulfillmentStatusLabel} dot />
+          </>
+        }
+        description={`Vista 360° creada el ${dateFormatter.format(new Date(order.createdAt))}. Los datos personales, bancarios y de contacto permanecen enmascarados.`}
+        links={
+          hasRelatedLinks ? (
+            <>
+              {canReadFulfillment ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={`/admin/logistica?q=${encodedOrderNumber}`}>Operación logística</Link>
+                </Button>
+              ) : null}
+              {canReadPayments ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={`/admin/pagos?q=${encodedOrderNumber}`}>Operación de pagos</Link>
+                </Button>
+              ) : null}
+              {canReadInvoices ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={`/admin/facturacion?q=${encodedOrderNumber}`}>Facturación DIAN</Link>
+                </Button>
+              ) : null}
+              {canReadPostSale ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={`/admin/posventa?q=${encodedOrderNumber}`}>Posventa, RMA y PQR</Link>
+                </Button>
+              ) : null}
+            </>
+          ) : undefined
+        }
+      />
+
       {canDispatch || canRefund ? <CmsStepUp session={session} /> : null}
+
+      <AdminLinkTabs ariaLabel="Secciones de la vista 360° del pedido" items={sectionTabs} />
+
       <section aria-label="Estado y totales" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {[
-          ["Estado comercial", labelFor(orderStatusLabels, order.orderStatus)],
-          ["Estado de pago", labelFor(paymentStatusLabels, order.paymentStatus)],
-          ["Estado logístico", labelFor(fulfillmentStatusLabels, order.fulfillmentStatus)],
-          ["Total", formatCopCents(order.totalCents)],
-        ].map(([label, value]) => (
-          <article key={label} className="rounded-xl border border-border bg-card p-5">
-            <h2 className="text-sm text-muted-foreground">{label}</h2>
-            <p className="mt-2 text-xl font-semibold">{value}</p>
-          </article>
-        ))}
+        <AdminKpiCard
+          label="Estado comercial"
+          value={orderStatusLabel}
+          tone={resolveAdminStatusTone(order.orderStatus)}
+        />
+        <AdminKpiCard
+          label="Estado de pago"
+          value={paymentStatusLabel}
+          tone={resolveAdminStatusTone(order.paymentStatus)}
+        />
+        <AdminKpiCard
+          label="Estado logístico"
+          value={fulfillmentStatusLabel}
+          tone={resolveAdminStatusTone(order.fulfillmentStatus)}
+        />
+        <AdminKpiCard label="Total" value={formatCopCents(order.totalCents)} tone="primary" />
       </section>
-      <section
-        aria-labelledby="order-customer"
-        className="rounded-xl border border-border bg-card p-5"
-      >
-        <h2 id="order-customer" className="text-xl font-semibold">
-          Cliente y destino
-        </h2>
-        <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+
+      <AdminCard id="cliente" headingId="order-customer" title="Cliente y destino">
+        <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
           {Object.entries({
             "Persona que recibe": order.contact.recipientName,
             Correo: order.contact.email,
@@ -169,102 +320,54 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
               ? labelFor(fulfillmentMethodLabels, order.fulfillmentMethod)
               : "No disponible",
           }).map(([label, value]) => (
-            <div key={label}>
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className="mt-1 font-medium">{value}</dd>
+            <div key={label} className="min-w-0 space-y-1">
+              <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+              <dd className="font-medium break-words text-foreground">{value}</dd>
             </div>
           ))}
         </dl>
-      </section>
-      <section aria-labelledby="order-items" className="space-y-4">
-        <h2 id="order-items" className="text-xl font-semibold">
-          {canReadFinance ? "Líneas, impuestos y WAC" : "Líneas e impuestos"}
-        </h2>
-        <div
-          role="region"
-          aria-label="Tabla de líneas e impuestos del pedido"
-          tabIndex={0}
-          className="overflow-x-auto rounded-xl border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-        >
-          <table className="w-full min-w-[980px] text-left text-sm">
-            <caption className="sr-only">
-              Instantáneas de las líneas del pedido y cantidades reembolsadas
-            </caption>
-            <thead className="bg-secondary">
-              <tr>
-                {[
-                  "Producto",
-                  "Cantidad",
-                  "Precio",
-                  "Descuento",
-                  "IVA",
-                  ...(canReadFinance ? ["WAC unitario"] : []),
-                  "Total",
-                ].map((heading) => (
-                  <th key={heading} scope="col" className="p-3">
-                    {heading}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {order.items.map((item) => (
-                <tr key={item.id} className="border-t border-border align-top">
-                  <th scope="row" className="p-3">
-                    {item.title}
-                    <span className="block text-xs font-normal text-muted-foreground">
-                      {item.sku}
-                    </span>
-                    <span className="mt-1 block text-xs font-normal">
-                      {item.trackSerial ? "Requiere Serial/IMEI" : "Sin serial"} · Reembolsadas{" "}
-                      {item.refundedQuantity}
-                    </span>
-                    {item.taxes.map((tax) => (
-                      <span
-                        key={`${tax.code}-${tax.rule}`}
-                        className="block text-xs font-normal text-muted-foreground"
-                      >
-                        {tax.code} · {taxRuleLabels[tax.rule] ?? tax.rule} · {tax.rateBps / 100} %
-                      </span>
-                    ))}
-                  </th>
-                  <td className="p-3">{item.quantity}</td>
-                  <td className="p-3">{formatCopCents(item.unitPriceCents)}</td>
-                  <td className="p-3">{formatCopCents(item.discountCents)}</td>
-                  <td className="p-3">{formatCopCents(item.taxCents)}</td>
-                  {canReadFinance ? (
-                    <td className="p-3">
-                      {canReadFinance && item.unitCostWacCents !== undefined
-                        ? formatCopCents(item.unitCostWacCents)
-                        : "—"}
-                    </td>
-                  ) : null}
-                  <td className="p-3 font-semibold">{formatCopCents(item.lineTotalCents)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      </AdminCard>
+
+      <AdminCard
+        id="lineas"
+        headingId="order-items"
+        title={canReadFinance ? "Líneas, impuestos y WAC" : "Líneas e impuestos"}
+        badge={<AdminStatusBadge label={order.items.length} tone="neutral" />}
+      >
+        <div className="space-y-4">
+          <AdminDataTable
+            ariaLabel="Tabla de líneas e impuestos del pedido"
+            caption="Instantáneas de las líneas del pedido y cantidades reembolsadas"
+            columns={itemColumns}
+            rows={itemRows}
+            minWidthClass="min-w-[920px]"
+          />
+          <dl className="grid gap-3 rounded-xl border border-border bg-secondary/40 p-4 text-sm sm:grid-cols-4">
+            {[
+              ["Subtotal", order.subtotalCents],
+              ["Descuentos", order.discountCents],
+              ["Impuestos", order.taxCents],
+              ["Flete", order.shippingCents],
+            ].map(([label, value]) => (
+              <div key={label as string}>
+                <dt className="text-xs text-muted-foreground">{label}</dt>
+                <dd className="mt-1 font-mono font-semibold tabular-nums">
+                  {formatCopCents(value as string)}
+                </dd>
+              </div>
+            ))}
+          </dl>
         </div>
-        <dl className="grid gap-3 rounded-xl border border-border bg-card p-5 text-sm sm:grid-cols-4">
-          {[
-            ["Subtotal", order.subtotalCents],
-            ["Descuentos", order.discountCents],
-            ["Impuestos", order.taxCents],
-            ["Flete", order.shippingCents],
-          ].map(([label, value]) => (
-            <div key={label as string}>
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className="mt-1 font-semibold">{formatCopCents(value as string)}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-      <section aria-labelledby="order-shipments" className="space-y-4">
-        <h2 id="order-shipments" className="text-xl font-semibold">
-          Envíos y asignación Serial/IMEI
-        </h2>
+      </AdminCard>
+
+      <AdminCard
+        id="envios"
+        headingId="order-shipments"
+        title="Envíos y asignación Serial/IMEI"
+        badge={<AdminStatusBadge label={order.shipments.length} tone="neutral" />}
+      >
         {order.shipments.length === 0 ? (
-          <Empty>No hay envíos asociados al pedido.</Empty>
+          <AdminEmptyState title="Sin envíos" description="No hay envíos asociados al pedido." />
         ) : (
           <ul className="space-y-4">
             {order.shipments.map((shipment) => {
@@ -274,26 +377,43 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
                   unit.locationId === shipment.originLocationId &&
                   (unit.shipmentId === null || unit.shipmentId === shipment.id),
               );
+              const shipmentStatusLabel = labelFor(shipmentStatusLabels, shipment.status);
+              const fulfillmentStageLabel = shipment.fulfillmentStatus
+                ? labelFor(orderFulfillmentStatusLabels, shipment.fulfillmentStatus)
+                : "Sin alistamiento";
+
               return (
-                <li key={shipment.id} className="rounded-xl border border-border bg-card p-5">
-                  <div className="flex flex-wrap justify-between gap-3">
-                    <div>
-                      <h3 className="font-semibold">
-                        {shipment.provider
-                          ? labelFor(shippingProviderLabels, shipment.provider)
-                          : "Envío"}{" "}
-                        · {labelFor(shipmentStatusLabels, shipment.status)}
-                      </h3>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        {shipment.fulfillmentStatus
-                          ? labelFor(orderFulfillmentStatusLabels, shipment.fulfillmentStatus)
-                          : "Sin alistamiento"}{" "}
-                        · Promesa {dateFormatter.format(new Date(shipment.promisedAt))}
+                <li
+                  key={shipment.id}
+                  className="space-y-3 rounded-xl border border-border bg-secondary/25 p-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-semibold text-foreground">
+                          {shipment.provider
+                            ? labelFor(shippingProviderLabels, shipment.provider)
+                            : "Envío"}
+                        </h3>
+                        <AdminStatusBadge
+                          status={shipment.status}
+                          label={shipmentStatusLabel}
+                          dot
+                        />
+                        <AdminStatusBadge
+                          status={shipment.fulfillmentStatus ?? "PENDING"}
+                          label={fulfillmentStageLabel}
+                        />
+                      </div>
+                      <p className="text-sm text-muted-foreground">
+                        Promesa {dateFormatter.format(new Date(shipment.promisedAt))}
                       </p>
                     </div>
-                    <p className="text-sm">{shipment.trackingCode ?? "Sin guía"}</p>
+                    <p className="font-mono text-sm break-all text-muted-foreground">
+                      {shipment.trackingCode ?? "Sin guía"}
+                    </p>
                   </div>
-                  <ul className="mt-3 space-y-1 text-sm">
+                  <ul className="space-y-1 text-sm text-foreground">
                     {shipment.items.map((item) => (
                       <li key={item.id}>
                         {item.quantity} × {item.title}
@@ -302,14 +422,25 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
                     ))}
                   </ul>
                   {shipment.packages.length ? (
-                    <p className="mt-3 text-sm text-muted-foreground">
-                      {shipment.packages
-                        .map(
-                          (record) =>
-                            `Bulto ${record.packageNumber}: ${formatPackageStatus(record.status)}${record.trackingCode ? ` · ${record.trackingCode}` : ""}`,
-                        )
-                        .join(" | ")}
-                    </p>
+                    <ul className="flex flex-wrap gap-2 text-xs">
+                      {shipment.packages.map((record) => (
+                        <li
+                          key={record.id}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-muted-foreground"
+                        >
+                          <span className="font-medium text-foreground">
+                            Bulto {record.packageNumber}:
+                          </span>
+                          <AdminStatusBadge
+                            status={record.status}
+                            label={formatPackageStatus(record.status)}
+                          />
+                          {record.trackingCode ? (
+                            <span className="font-mono break-all">{record.trackingCode}</span>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
                   ) : null}
                   {canDispatch && shipment.fulfillmentStatus === "LABELLED" ? (
                     <DispatchShipmentForm
@@ -320,7 +451,7 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
                     />
                   ) : null}
                   {canDispatch && shipment.fulfillmentStatus === "SHIPPED" ? (
-                    <div className="mt-3 border-t border-border pt-3">
+                    <div className="border-t border-border pt-3">
                       <DeliverShipmentForm shipmentId={shipment.id} />
                     </div>
                   ) : null}
@@ -329,58 +460,42 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
             })}
           </ul>
         )}
-      </section>
-      <section aria-labelledby="order-serials" className="space-y-4">
-        <h2 id="order-serials" className="text-xl font-semibold">
-          Unidades serializadas del pedido
-        </h2>
+      </AdminCard>
+
+      <AdminCard
+        id="seriales"
+        headingId="order-serials"
+        title="Unidades serializadas del pedido"
+        badge={<AdminStatusBadge label={order.serialUnits.length} tone="neutral" />}
+      >
         {order.serialUnits.length === 0 ? (
-          <Empty>El pedido no tiene unidades serializadas asociadas.</Empty>
+          <AdminEmptyState
+            title="Sin unidades serializadas"
+            description="El pedido no tiene unidades serializadas asociadas."
+          />
         ) : (
-          <div
-            role="region"
-            aria-label="Tabla de unidades serializadas del pedido"
-            tabIndex={0}
-            className="overflow-x-auto rounded-xl border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-          >
-            <table className="w-full min-w-[680px] text-left text-sm">
-              <caption className="sr-only">
-                Serial, IMEI, estado y envío de cada unidad vendida
-              </caption>
-              <thead className="bg-secondary">
-                <tr>
-                  {["Serial", "IMEI", "Estado", "Envío"].map((heading) => (
-                    <th key={heading} scope="col" className="p-3">
-                      {heading}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {order.serialUnits.map((unit) => (
-                  <tr key={unit.id} className="border-t border-border">
-                    <th scope="row" className="p-3 font-mono">
-                      {unit.serial}
-                    </th>
-                    <td className="p-3 font-mono">{unit.imei ?? "No aplica"}</td>
-                    <td className="p-3">{labelFor(serializedUnitStatusLabels, unit.status)}</td>
-                    <td className="p-3 font-mono text-xs">
-                      {unit.shipmentId ?? "Pendiente de asignación"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <AdminDataTable
+            ariaLabel="Tabla de unidades serializadas del pedido"
+            caption="Serial, IMEI, estado y envío de cada unidad vendida"
+            columns={serialColumns}
+            rows={serialRows}
+            minWidthClass="min-w-[680px]"
+          />
         )}
-      </section>
+      </AdminCard>
+
       {canReadPayments && order.payments !== undefined ? (
-        <section aria-labelledby="order-payments" className="space-y-4">
-          <h2 id="order-payments" className="text-xl font-semibold">
-            Libro de pagos
-          </h2>
+        <AdminCard
+          id="pagos"
+          headingId="order-payments"
+          title="Libro de pagos"
+          badge={<AdminStatusBadge label={order.payments.length} tone="neutral" />}
+        >
           {order.payments.length === 0 ? (
-            <Empty>No hay intentos de pago registrados.</Empty>
+            <AdminEmptyState
+              title="Sin pagos registrados"
+              description="No hay intentos de pago registrados."
+            />
           ) : (
             <ul className="space-y-3">
               {order.payments.map((attempt) => {
@@ -394,26 +509,53 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
                       (tx.kind === "VOID" &&
                         ["PENDING", "PROCESSING", "SUCCEEDED"].includes(tx.status)),
                   );
+                const attemptStatusLabel = labelFor(paymentAttemptStatusLabels, attempt.status);
                 return (
-                  <li key={attempt.id} className="rounded-xl border border-border bg-card p-5">
-                    <div className="flex flex-wrap justify-between gap-3">
-                      <h3 className="font-semibold">
-                        {labelFor(paymentProviderLabels, attempt.provider)} ·{" "}
-                        {labelFor(paymentAttemptStatusLabels, attempt.status)}
-                      </h3>
-                      <p className="font-semibold">{formatCopCents(attempt.amountCents)}</p>
+                  <li
+                    key={attempt.id}
+                    className="space-y-2.5 rounded-xl border border-border bg-secondary/25 p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-semibold text-foreground">
+                            {labelFor(paymentProviderLabels, attempt.provider)}
+                          </h3>
+                          <AdminStatusBadge
+                            status={attempt.status}
+                            label={attemptStatusLabel}
+                            dot
+                          />
+                        </div>
+                        <p className="text-sm text-muted-foreground">
+                          <span className="font-mono break-all">{attempt.reference}</span> ·{" "}
+                          {dateFormatter.format(new Date(attempt.createdAt))}
+                        </p>
+                      </div>
+                      <p className="font-mono font-semibold tabular-nums">
+                        {formatCopCents(attempt.amountCents)}
+                      </p>
                     </div>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {attempt.reference} · {dateFormatter.format(new Date(attempt.createdAt))}
-                    </p>
                     {attempt.transactions.length ? (
-                      <ul className="mt-3 space-y-1 text-sm">
+                      <ul className="space-y-1.5 border-t border-border/75 pt-2.5 text-sm">
                         {attempt.transactions.map((transaction) => (
-                          <li key={transaction.id}>
-                            {labelFor(paymentTransactionKindLabels, transaction.kind)} ·{" "}
-                            {labelFor(paymentTransactionStatusLabels, transaction.status)} ·{" "}
-                            {formatCopCents(transaction.amountCents)} ·{" "}
-                            {transaction.externalId ?? "Sin ID externo"}
+                          <li
+                            key={transaction.id}
+                            className="flex flex-wrap items-center gap-2 text-muted-foreground"
+                          >
+                            <span className="font-medium text-foreground">
+                              {labelFor(paymentTransactionKindLabels, transaction.kind)}
+                            </span>
+                            <AdminStatusBadge
+                              status={transaction.status}
+                              label={labelFor(paymentTransactionStatusLabels, transaction.status)}
+                            />
+                            <span className="font-mono tabular-nums">
+                              {formatCopCents(transaction.amountCents)}
+                            </span>
+                            <span className="font-mono text-xs break-all">
+                              {transaction.externalId ?? "Sin ID externo"}
+                            </span>
                           </li>
                         ))}
                       </ul>
@@ -429,136 +571,177 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
               })}
             </ul>
           )}
-        </section>
+        </AdminCard>
       ) : null}
+
       {canReadPayments && order.refunds !== undefined ? (
-        <section aria-labelledby="order-refunds" className="space-y-4">
-          <h2 id="order-refunds" className="text-xl font-semibold">
-            Reembolsos
-          </h2>
-          {order.refunds.length === 0 ? (
-            <Empty>No hay reembolsos solicitados para este pedido.</Empty>
-          ) : (
-            <ul className="space-y-4">
-              {order.refunds.map((refund) => (
-                <li key={refund.id} className="rounded-xl border border-border bg-card p-5">
-                  <div className="flex flex-wrap justify-between gap-3">
-                    <div>
-                      <h3 className="font-semibold">
-                        {labelFor(refundReasonLabels, refund.reason)} ·{" "}
-                        {labelFor(refundStatusLabels, refund.status)}
-                      </h3>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        {refund.items.map((item) => `${item.quantity} unidades`).join(" · ")} ·{" "}
-                        {dateFormatter.format(new Date(refund.createdAt))}
+        <AdminCard
+          id="reembolsos"
+          headingId="order-refunds"
+          title="Reembolsos"
+          badge={<AdminStatusBadge label={order.refunds.length} tone="neutral" />}
+        >
+          <div className="space-y-4">
+            {order.refunds.length === 0 ? (
+              <AdminEmptyState
+                title="Sin reembolsos"
+                description="No hay reembolsos solicitados para este pedido."
+              />
+            ) : (
+              <ul className="space-y-4">
+                {order.refunds.map((refund) => (
+                  <li
+                    key={refund.id}
+                    className="space-y-2.5 rounded-xl border border-border bg-secondary/25 p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-semibold text-foreground">
+                            {labelFor(refundReasonLabels, refund.reason)}
+                          </h3>
+                          <AdminStatusBadge
+                            status={refund.status}
+                            label={labelFor(refundStatusLabels, refund.status)}
+                            dot
+                          />
+                        </div>
+                        <p className="text-sm text-muted-foreground">
+                          {refund.items.map((item) => `${item.quantity} unidades`).join(" · ")} ·{" "}
+                          {dateFormatter.format(new Date(refund.createdAt))}
+                        </p>
+                      </div>
+                      <p className="font-mono font-semibold tabular-nums">
+                        {formatCopCents(refund.totalCents)}
                       </p>
                     </div>
-                    <p className="font-semibold">{formatCopCents(refund.totalCents)}</p>
-                  </div>
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    Subtotal {formatCopCents(refund.subtotalCents)} · IVA{" "}
-                    {formatCopCents(refund.taxCents)} · Flete {formatCopCents(refund.shippingCents)}
-                  </p>
-                  {refund.note ? <p className="mt-2 text-sm">{refund.note}</p> : null}
-                  {canRefund && ["REQUESTED", "APPROVED", "FAILED"].includes(refund.status) ? (
-                    <RefundExecutionForm
-                      refundId={refund.id}
-                      requiresApproval={refund.status === "REQUESTED"}
-                    />
-                  ) : null}
-                  {canRefund
-                    ? refund.transactions
-                        .filter(
-                          (transaction) =>
-                            ["PENDING", "PROCESSING"].includes(transaction.status) &&
-                            transaction.provider !== "STORE_CREDIT",
-                        )
-                        .map((transaction) => (
-                          <CompensationForm key={transaction.id} transactionId={transaction.id} />
-                        ))
-                    : null}
-                  {canRefund && !refund.hasPostSaleLink && refund.status === "REQUESTED" ? (
-                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                      <RefundTransitionForm
-                        orderId={order.id}
-                        refundId={refund.id}
-                        transition="reject"
-                      />
-                      <RefundTransitionForm
-                        orderId={order.id}
-                        refundId={refund.id}
-                        transition="cancel"
-                      />
-                    </div>
-                  ) : null}
-                  {canRefund &&
-                  !refund.hasPostSaleLink &&
-                  ["APPROVED", "FAILED"].includes(refund.status) ? (
-                    <div className="mt-3">
-                      <RefundTransitionForm
-                        orderId={order.id}
-                        refundId={refund.id}
-                        transition="cancel"
-                      />
-                    </div>
-                  ) : null}
-                  {refund.hasPostSaleLink &&
-                  ["REQUESTED", "APPROVED", "FAILED"].includes(refund.status) ? (
-                    <p className="mt-3 text-xs text-muted-foreground">
-                      Reembolso vinculado a posventa: gestiona su cancelación desde{" "}
-                      <Link href={`/admin/posventa?q=${encodedOrderNumber}`} className="underline">
-                        Posventa, RMA y PQR
-                      </Link>
-                      .
+                    <p className="text-sm text-muted-foreground">
+                      Subtotal {formatCopCents(refund.subtotalCents)} · IVA{" "}
+                      {formatCopCents(refund.taxCents)} · Flete{" "}
+                      {formatCopCents(refund.shippingCents)}
                     </p>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-          {canRefund && refundable && hasRemainingItems ? (
-            <RequestRefundForm
-              key={order.refunds.length}
-              orderId={order.id}
-              idempotencyKey={`admin-refund:${randomUUID()}`}
-              items={order.items.map(({ id, title, quantity, refundedQuantity }) => ({
-                id,
-                title,
-                quantity,
-                refundedQuantity,
-              }))}
-            />
-          ) : null}
-        </section>
+                    {refund.note ? (
+                      <p className="text-sm break-words text-foreground">{refund.note}</p>
+                    ) : null}
+                    {canRefund && ["REQUESTED", "APPROVED", "FAILED"].includes(refund.status) ? (
+                      <RefundExecutionForm
+                        refundId={refund.id}
+                        requiresApproval={refund.status === "REQUESTED"}
+                      />
+                    ) : null}
+                    {canRefund
+                      ? refund.transactions
+                          .filter(
+                            (transaction) =>
+                              ["PENDING", "PROCESSING"].includes(transaction.status) &&
+                              transaction.provider !== "STORE_CREDIT",
+                          )
+                          .map((transaction) => (
+                            <CompensationForm key={transaction.id} transactionId={transaction.id} />
+                          ))
+                      : null}
+                    {canRefund && !refund.hasPostSaleLink && refund.status === "REQUESTED" ? (
+                      <div className="grid gap-3 pt-1 sm:grid-cols-2">
+                        <RefundTransitionForm
+                          orderId={order.id}
+                          refundId={refund.id}
+                          transition="reject"
+                        />
+                        <RefundTransitionForm
+                          orderId={order.id}
+                          refundId={refund.id}
+                          transition="cancel"
+                        />
+                      </div>
+                    ) : null}
+                    {canRefund &&
+                    !refund.hasPostSaleLink &&
+                    ["APPROVED", "FAILED"].includes(refund.status) ? (
+                      <div className="pt-1">
+                        <RefundTransitionForm
+                          orderId={order.id}
+                          refundId={refund.id}
+                          transition="cancel"
+                        />
+                      </div>
+                    ) : null}
+                    {refund.hasPostSaleLink &&
+                    ["REQUESTED", "APPROVED", "FAILED"].includes(refund.status) ? (
+                      <p className="text-xs text-muted-foreground">
+                        Reembolso vinculado a posventa: gestiona su cancelación desde{" "}
+                        <Link
+                          href={`/admin/posventa?q=${encodedOrderNumber}`}
+                          className="underline"
+                        >
+                          Posventa, RMA y PQR
+                        </Link>
+                        .
+                      </p>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {canRefund && refundable && hasRemainingItems ? (
+              <RequestRefundForm
+                key={order.refunds.length}
+                orderId={order.id}
+                idempotencyKey={`admin-refund:${randomUUID()}`}
+                items={order.items.map(({ id, title, quantity, refundedQuantity }) => ({
+                  id,
+                  title,
+                  quantity,
+                  refundedQuantity,
+                }))}
+              />
+            ) : null}
+          </div>
+        </AdminCard>
       ) : null}
-      <section aria-labelledby="order-timeline" className="space-y-4">
-        <h2 id="order-timeline" className="text-xl font-semibold">
-          Línea de tiempo
-        </h2>
+
+      <AdminCard
+        id="linea-tiempo"
+        headingId="order-timeline"
+        title="Línea de tiempo"
+        badge={<AdminStatusBadge label={order.timeline.length} tone="neutral" />}
+      >
         {order.timeline.length === 0 ? (
-          <Empty>No hay eventos de estado.</Empty>
+          <AdminEmptyState title="Sin eventos" description="No hay eventos de estado." />
         ) : (
           <ol className="space-y-3">
             {order.timeline.map((event) => (
-              <li key={event.id} className="rounded-xl border border-border bg-card p-4 text-sm">
-                <time className="text-muted-foreground" dateTime={event.occurredAt}>
+              <li
+                key={event.id}
+                className="space-y-2 rounded-xl border border-border bg-secondary/25 p-4 text-sm"
+              >
+                <time className="block text-xs text-muted-foreground" dateTime={event.occurredAt}>
                   {dateFormatter.format(new Date(event.occurredAt))}
                 </time>
-                <p className="mt-1 font-medium">
-                  {labelFor(orderStatusLabels, event.orderStatus)} ·{" "}
-                  {labelFor(paymentStatusLabels, event.paymentStatus)} ·{" "}
-                  {labelFor(fulfillmentStatusLabels, event.fulfillmentStatus)}
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <AdminStatusBadge
+                    status={event.orderStatus}
+                    label={labelFor(orderStatusLabels, event.orderStatus)}
+                    dot
+                  />
+                  <AdminStatusBadge
+                    status={event.paymentStatus}
+                    label={labelFor(paymentStatusLabels, event.paymentStatus)}
+                    dot
+                  />
+                  <AdminStatusBadge
+                    status={event.fulfillmentStatus}
+                    label={labelFor(fulfillmentStatusLabels, event.fulfillmentStatus)}
+                    dot
+                  />
+                </div>
                 {event.reason ? (
-                  <p className="mt-1 text-muted-foreground">
-                    {formatOrderEventReason(event.reason)}
-                  </p>
+                  <p className="text-muted-foreground">{formatOrderEventReason(event.reason)}</p>
                 ) : null}
               </li>
             ))}
           </ol>
         )}
-      </section>
+      </AdminCard>
     </div>
   );
 }
