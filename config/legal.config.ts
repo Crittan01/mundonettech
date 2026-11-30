@@ -344,7 +344,7 @@ export const legalConfig = {
           "Meta Conversions API opera entre servidores únicamente cuando otorgas autorización publicitaria explícita, enviando solo hashes de contacto y datos de la compra descritos en el aviso de privacidad. Cuando actualizamos la versión de la política ({{version_privacidad}}), el sitio te solicita revisar y confirmar nuevamente tus preferencias.",
         ]),
         section("no-esenciales", "Revocación y ausencia de condicionamiento", [
-          "Nunca condicionamos el acceso al catálogo ni la finalización de una compra a la aceptación de cookies opcionales (funcionales, analíticas o de marketing). Puedes cambiar o revocar tus preferencias en cualquier momento con efecto inmediato.",
+          "Ni rechazar una cookie no esencial ni negar la autorización para Meta Conversions API impide realizar una compra. Nunca condicionamos el acceso al catálogo ni la finalización de un pedido a la aceptación de cookies opcionales (funcionales, analíticas o de marketing), y puedes cambiar o revocar tus preferencias en cualquier momento con efecto inmediato.",
         ]),
         section("control", "Cómo controlarlas o reabrir tus preferencias", [
           "Puedes modificar tu elección en cualquier momento desde el botón «Configurar cookies» disponible al final de esta página y en el pie de página de toda la tienda, o borrar/bloquear cookies desde la configuración de tu navegador. Bloquear las estrictamente necesarias puede impedir el inicio de sesión o la finalización segura de una compra.",
