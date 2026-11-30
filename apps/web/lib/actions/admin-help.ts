@@ -10,12 +10,7 @@ import {
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import {
-  actionError,
-  actionSuccess,
-  closedFormObject,
-  type ActionState,
-} from "@/lib/action-state";
+import { actionError, actionSuccess, closedFormObject, type ActionState } from "@/lib/action-state";
 import { getDatabase } from "@/lib/db";
 import { AdminAuthorizationError, getAdminSession } from "@/lib/security/admin-auth";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
@@ -52,7 +47,10 @@ export async function markReleaseNoteReadAction(
     if (!fields) {
       return actionError("El formulario contiene campos inesperados o duplicados.");
     }
-    const releaseNoteId = z.string().uuid().parse(fields.releaseNoteId ?? "");
+    const releaseNoteId = z
+      .string()
+      .uuid()
+      .parse(fields.releaseNoteId ?? "");
     const context = await getRequestSecurityContext();
     await new AdminHelpService(getDatabase()).markReleaseNoteRead(releaseNoteId, {
       actorAdminUserId: session.profile.id,

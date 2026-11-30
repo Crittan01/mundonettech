@@ -34,7 +34,8 @@ export function resolveLiveEditTarget(
     const rest = key.slice("cms:page:".length);
     const parts = rest.split(":");
     const pageIdentifier = parts[0];
-    const blockId = parts[1] === "block" && parts[2] && uuidPattern.test(parts[2]) ? parts[2] : null;
+    const blockId =
+      parts[1] === "block" && parts[2] && uuidPattern.test(parts[2]) ? parts[2] : null;
     const blockHash = blockId ? `#block-${blockId}` : "";
     if (pageIdentifier) {
       const matched = pages.find(
