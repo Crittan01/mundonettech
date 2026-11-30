@@ -93,7 +93,10 @@ export function AdminHelpDrawer({
         event.preventDefault();
         last.focus();
       }
-    } else if (document.activeElement === last) {
+    } else if (
+      document.activeElement === last ||
+      !panelRef.current?.contains(document.activeElement)
+    ) {
       event.preventDefault();
       first.focus();
     }

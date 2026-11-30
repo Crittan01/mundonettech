@@ -48,6 +48,7 @@ export {
   buildCanonicalStoreTokens,
   canonicalStoreTokenNames,
   hasUnresolvedTokens,
+  interpolateOptionalCmsText,
 } from "./tokens.js";
 export type { CanonicalStoreTokensInput } from "./tokens.js";
 export { CmsMediaService } from "./media-service.js";

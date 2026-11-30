@@ -40,10 +40,19 @@ export interface CanonicalStoreTokensInput {
 
 const anyTokenPattern = /\{\{|\}\}/;
 
+function stripUnsafeTokenChars(value: string): string {
+  let current = value.replace(/[\u0000-\u001f\u007f]/g, " ");
+  let previous: string;
+  do {
+    previous = current;
+    current = current.replace(/\{\{|\}\}/g, "").replace(/<(?:[a-zA-Z!/])/g, "");
+  } while (current !== previous);
+  return current.trim();
+}
+
 function cleanTokenValue(value: string, fallback: string): string {
-  const trimmed = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
-  const safe = trimmed.length > 0 ? trimmed : fallback;
-  return safe.replace(/\{\{|\}\}/g, "").replace(/<(?:[a-zA-Z!/])/g, "");
+  const cleaned = stripUnsafeTokenChars(value);
+  return cleaned.length > 0 ? cleaned : stripUnsafeTokenChars(fallback);
 }
 
 export function buildCanonicalStoreTokens(input: CanonicalStoreTokensInput): CmsTokens {
@@ -98,6 +107,9 @@ export function assertNoUnresolvedTokens(text: string, context = "CMS text"): vo
 
 export function interpolateOptionalCmsText(input: string | null, tokens: CmsTokens): string | null {
   if (input === null) return null;
-  if (Object.keys(tokens).length === 0) return input;
+  if (Object.keys(tokens).length === 0) {
+    assertNoUnresolvedTokens(input, "CMS text");
+    return input;
+  }
   return interpolateCmsText(input, tokens);
 }

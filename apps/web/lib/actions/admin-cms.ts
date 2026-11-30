@@ -568,8 +568,8 @@ export async function saveStoreSettingsAction(
       .string()
       .trim()
       .min(1)
-      .max(50)
-      .regex(/^[A-Za-z0-9._-]+$/)
+      .max(20)
+      .regex(/^\d+\.\d+\.\d+$/)
       .parse(fields.privacyPolicyVersion ?? "");
     const announcementEnabled = ["on", "true"].includes(fields.announcementEnabled ?? "");
     const announcementId =
@@ -783,6 +783,8 @@ export async function archiveCmsMediaAction(
     return errorMessage(error, values);
   }
   updateTag("cms:media");
+  updateTag("cms");
+  updateTag("storefront:cms");
   revalidatePath("/admin/contenido/medios");
   redirect("/admin/contenido/medios?archived=1");
 }

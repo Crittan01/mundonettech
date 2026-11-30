@@ -11,7 +11,13 @@ interface LiveEditPageSummary {
 
 interface LiveEditSessionPayload {
   readonly active?: boolean;
+  readonly canWriteSettings?: boolean;
   readonly pages?: readonly LiveEditPageSummary[];
+}
+
+interface ActiveLiveEditState {
+  readonly canWriteSettings: boolean;
+  readonly pages: readonly LiveEditPageSummary[];
 }
 
 const LazyLiveEditOverlay = dynamic(
@@ -20,7 +26,7 @@ const LazyLiveEditOverlay = dynamic(
 );
 
 export function LiveEditMount() {
-  const [pages, setPages] = useState<readonly LiveEditPageSummary[] | null>(null);
+  const [session, setSession] = useState<ActiveLiveEditState | null>(null);
 
   useEffect(() => {
     const hasHint = document.cookie
@@ -42,7 +48,10 @@ export function LiveEditMount() {
         if (!response.ok || cancelled) return;
         const payload = (await response.json()) as LiveEditSessionPayload;
         if (!payload.active || !Array.isArray(payload.pages) || cancelled) return;
-        setPages(payload.pages);
+        setSession({
+          canWriteSettings: Boolean(payload.canWriteSettings),
+          pages: payload.pages,
+        });
       } catch {
         // Silently stay inactive when unauthorized or aborted.
       }
@@ -54,6 +63,6 @@ export function LiveEditMount() {
     };
   }, []);
 
-  if (!pages) return null;
-  return <LazyLiveEditOverlay pages={pages} />;
+  if (!session) return null;
+  return <LazyLiveEditOverlay pages={session.pages} canWriteSettings={session.canWriteSettings} />;
 }

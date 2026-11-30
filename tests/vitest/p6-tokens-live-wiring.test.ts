@@ -6,7 +6,10 @@ import {
   assertNoUnresolvedTokens,
   buildCanonicalStoreTokens,
   canonicalStoreTokenNames,
+  CmsService,
+  CmsValidationError,
   hasUnresolvedTokens,
+  interpolateOptionalCmsText,
   renderCmsBlock,
   resolveStorefrontConfig,
   storefrontConfigSchema,
@@ -24,6 +27,8 @@ import {
   LegalConfigurationError,
   resolveLegalConfiguration,
 } from "../../packages/legal-co/dist/index.js";
+import { resolveLiveEditTarget } from "../../apps/web/components/cms/live-edit-overlay";
+import { sanitizeStorefrontReturnTo } from "../../apps/web/lib/security/live-edit";
 
 describe("P6 canonical tokens, StoreSettings policies, legal resolution and admin help", () => {
   it("resolves storefrontConfig policies with Golden Fallback and rejects HTML or extra keys", () => {
@@ -154,6 +159,94 @@ describe("P6 canonical tokens, StoreSettings policies, legal resolution and admi
     ).toThrow(LegalConfigurationError);
     expect(hasUnresolvedTokens("Texto con {{pendiente}}")).toBe(true);
     expect(() => assertNoUnresolvedTokens("Texto con {{pendiente}}", "test")).toThrow();
+    expect(() => interpolateOptionalCmsText("Hola {{pendiente}}", {})).toThrow();
+  });
+
+  it("sanitizes nested token/HTML smuggling in cleanTokenValue to a fixed point with Golden Fallback", () => {
+    const tokens = buildCanonicalStoreTokens({
+      storeName: storeConfig.name,
+      domain: storeConfig.domain,
+      siteUrl: storeConfig.url,
+      currency: storeConfig.currency,
+      locale: storeConfig.locale,
+      timeZone: storeConfig.timeZone,
+      supportEmail: "{{}}",
+      privacyEmail: "privacidad@mundonettech.co",
+      whatsappE164: "+573001112233",
+      businessHours: "{}}{ Horario seguro",
+      warrantySummary: "<<script>Garantía",
+      deliveryPromiseText: "{{}}",
+      deliveryPromiseDays: 10,
+      daneCoverageText: "Cobertura DANE",
+      privacyPolicyVersion: "1.2.0",
+    });
+
+    expect(tokens.correo).toBe(`contacto@${storeConfig.domain}`);
+    expect(tokens.horario).not.toContain("{{");
+    expect(tokens.horario).not.toContain("}}");
+    expect(tokens.garantia).not.toMatch(/<[a-zA-Z!/]/);
+    expect(tokens.promesa_entrega).toContain("10 días calendario");
+    expect(() =>
+      resolveLegalConfiguration(buildLegalConfiguration(legalConfig), tokens),
+    ).not.toThrow();
+  });
+
+  it("rejects unresolved tokens or post-interpolation overflow in CmsService page metadata", async () => {
+    const tokens = buildCanonicalStoreTokens({
+      storeName: storeConfig.name,
+      domain: storeConfig.domain,
+      siteUrl: storeConfig.url,
+      currency: storeConfig.currency,
+      locale: storeConfig.locale,
+      timeZone: storeConfig.timeZone,
+      supportEmail: "soporte@mundonettech.co",
+      privacyEmail: "privacidad@mundonettech.co",
+      whatsappE164: "+573001112233",
+      businessHours: "Lun–Vie",
+      warrantySummary: "G".repeat(180),
+      deliveryPromiseText: "Entrega rápida",
+      deliveryPromiseDays: 5,
+      daneCoverageText: "Colombia",
+      privacyPolicyVersion: "1.2.0",
+    });
+    const cms = new CmsService({} as never, tokens);
+    const audit = {
+      actorAdminUserId: "00000000-0000-4000-8000-000000000001",
+      ipHash: new Uint8Array(32),
+      userAgentHash: null,
+    };
+    await expect(
+      cms.createPage({ slug: "promo-bad", title: "Oferta {{desconocido}}" }, [], audit),
+    ).rejects.toThrow(CmsValidationError);
+    await expect(
+      cms.createPage(
+        { slug: "promo-overflow", title: `${"A".repeat(40)} {{garantia}}` },
+        [],
+        audit,
+      ),
+    ).rejects.toThrow(CmsValidationError);
+  });
+
+  it("hardens sanitizeStorefrontReturnTo and resolveLiveEditTarget against path traversal, Unicode and RBAC leaks", () => {
+    expect(sanitizeStorefrontReturnTo("/productos?page=2#top")).toBe("/productos?page=2#top");
+    expect(sanitizeStorefrontReturnTo("https://evil.test/")).toBe("/");
+    expect(sanitizeStorefrontReturnTo("//evil.test/")).toBe("/");
+    expect(sanitizeStorefrontReturnTo("/productos/../admin")).toBe("/");
+    expect(sanitizeStorefrontReturnTo("/admin.json")).toBe("/");
+    expect(sanitizeStorefrontReturnTo("/productos/guía—2026")).toBe(
+      "/productos/gu%C3%ADa%E2%80%942026",
+    );
+    expect(sanitizeStorefrontReturnTo(`/${"a".repeat(310)}`)).toBe("/");
+
+    const pageId = "00000000-0000-4000-8000-000000000010";
+    const blockId = "00000000-0000-4000-8000-000000000020";
+    expect(resolveLiveEditTarget("settings:announcement-bar", [], false)).toBeNull();
+    expect(resolveLiveEditTarget("settings:announcement-bar", [], true)).toBe(
+      "/admin/configuracion#settings-announcement-message",
+    );
+    expect(resolveLiveEditTarget(`cms:page:${pageId}:block:${blockId}`, [], false)).toBe(
+      `/admin/contenido/${pageId}#block-${blockId}`,
+    );
   });
 
   it("covers all 32 admin routes in contextual help and builds the 8-role x 3-ring RBAC matrix", () => {

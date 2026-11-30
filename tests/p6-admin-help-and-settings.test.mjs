@@ -68,8 +68,13 @@ describe("P6 AdminHelpService, RBAC unread counters and StoreSettings policies",
     const cmsNotes = await helpService.listReleaseNotesForAdmin(cmsEditor.id);
 
     assert.ok(superNotes.notes.length >= 6);
-    assert.ok(cmsNotes.notes.length >= 3);
+    assert.ok(cmsNotes.notes.length >= 2);
     assert.ok(superNotes.notes.length > cmsNotes.notes.length);
+    assert.equal(
+      cmsNotes.notes.some((note) => note.href === "/admin/configuracion"),
+      false,
+      "CMS_EDITOR must not receive release notes linking to /admin/configuracion",
+    );
     assert.equal(superNotes.unreadCount, superNotes.notes.length);
     assert.equal(cmsNotes.unreadCount, cmsNotes.notes.length);
 
@@ -90,18 +95,22 @@ describe("P6 AdminHelpService, RBAC unread counters and StoreSettings policies",
       AdminHelpNotFoundError,
     );
 
-    // Positive: CMS_EDITOR marks one targeted note as read; SUPERADMIN unread count stays unaffected
+    // Concurrent markReleaseNoteRead race must be idempotent (0 P2002) and log once
     const cmsTarget = cmsNotes.notes[0];
     assert.ok(cmsTarget);
-    const readAt = await helpService.markReleaseNoteRead(cmsTarget.id, auditFor(cmsEditor.id));
-    assert.ok(readAt instanceof Date);
+    const [readAtA, readAtB] = await Promise.all([
+      helpService.markReleaseNoteRead(cmsTarget.id, auditFor(cmsEditor.id)),
+      helpService.markReleaseNoteRead(cmsTarget.id, auditFor(cmsEditor.id)),
+    ]);
+    assert.ok(readAtA instanceof Date);
+    assert.equal(readAtA.toISOString(), readAtB.toISOString());
 
     // Idempotent replay returns same readAt without error
     const replayReadAt = await helpService.markReleaseNoteRead(
       cmsTarget.id,
       auditFor(cmsEditor.id),
     );
-    assert.equal(replayReadAt.toISOString(), readAt.toISOString());
+    assert.equal(replayReadAt.toISOString(), readAtA.toISOString());
 
     assert.equal(
       await helpService.countUnreadReleaseNotesForRole(cmsEditor.id, "CMS_EDITOR"),
@@ -112,9 +121,12 @@ describe("P6 AdminHelpService, RBAC unread counters and StoreSettings policies",
       superNotes.unreadCount,
     );
 
-    // Mark all remaining for CMS_EDITOR
-    const markedCount = await helpService.markAllReleaseNotesRead(auditFor(cmsEditor.id));
-    assert.equal(markedCount, cmsNotes.unreadCount - 1);
+    // Concurrent markAllReleaseNotesRead must not emit spurious count:0 audit logs
+    const [markedA, markedB] = await Promise.all([
+      helpService.markAllReleaseNotesRead(auditFor(cmsEditor.id)),
+      helpService.markAllReleaseNotesRead(auditFor(cmsEditor.id)),
+    ]);
+    assert.equal(markedA + markedB, cmsNotes.unreadCount - 1);
     assert.equal(await helpService.countUnreadReleaseNotesForRole(cmsEditor.id, "CMS_EDITOR"), 0);
 
     const logs = await db.adminActionLog.findMany({
@@ -126,7 +138,7 @@ describe("P6 AdminHelpService, RBAC unread counters and StoreSettings policies",
     assert.equal(logs.length, 2);
   });
 
-  it("rejects suspended admins and isolates notification counts strictly by RBAC", async () => {
+  it("rejects suspended admins, spoofed roles, invalid hashes and enforces SQL triggers/CHECKs", async () => {
     const suspended = await db.adminUser.create({
       data: {
         authUserId: randomUUID(),
@@ -139,6 +151,58 @@ describe("P6 AdminHelpService, RBAC unread counters and StoreSettings policies",
     await assert.rejects(
       () => helpService.listReleaseNotesForAdmin(suspended.id),
       AdminActorAuthorizationError,
+    );
+    await assert.rejects(
+      () => helpService.countUnreadReleaseNotesForRole(suspended.id, "STORE_MANAGER"),
+      AdminActorAuthorizationError,
+    );
+    await assert.rejects(
+      () => helpService.countUnreadReleaseNotesForRole(cmsEditor.id, "SUPERADMIN"),
+      AdminHelpForbiddenError,
+    );
+    await assert.rejects(
+      () => opsService.countUnreadNotificationsForRole(suspended.id, "STORE_MANAGER"),
+      AdminActorAuthorizationError,
+    );
+    await assert.rejects(
+      () => opsService.countUnreadNotificationsForRole(cmsEditor.id, "SUPERADMIN"),
+      AdminActorAuthorizationError,
+    );
+    await assert.rejects(
+      () =>
+        helpService.markAllReleaseNotesRead({
+          actorAdminUserId: superAdmin.id,
+          ipHash: new Uint8Array(16),
+          userAgentHash: null,
+        }),
+      TypeError,
+    );
+
+    // SQL DDL hardening: ARRAY[NULL] rejected by CHECK, and history/append-only triggers block DELETE/UPDATE
+    await assert.rejects(
+      () =>
+        db.$executeRawUnsafe(
+          `INSERT INTO "AdminReleaseNote" ("slug", "version", "title", "summary", "area", "href", "targetRoles")
+           VALUES ('bad-null-roles', '1.0.0', 'T', 'S', 'sistema', '/admin/ayuda', ARRAY[NULL]::"AdminRole"[])`,
+        ),
+      /23514|AdminReleaseNote_targetRoles_nonempty/,
+    );
+    const anyNote = await db.adminReleaseNote.findFirstOrThrow();
+    await assert.rejects(
+      () => db.$executeRawUnsafe(`DELETE FROM "AdminReleaseNote" WHERE "id" = '${anyNote.id}'`),
+      /55000|cannot be deleted/,
+    );
+    await assert.rejects(
+      () =>
+        db.$executeRawUnsafe(
+          `UPDATE "AdminReleaseNote" SET "slug" = 'mutated-slug' WHERE "id" = '${anyNote.id}'`,
+        ),
+      /55000|immutable/,
+    );
+    const anyRead = await db.adminReleaseNoteRead.findFirstOrThrow();
+    await assert.rejects(
+      () => db.$executeRawUnsafe(`DELETE FROM "AdminReleaseNoteRead" WHERE "id" = '${anyRead.id}'`),
+      /55000|append-only/,
     );
 
     await db.notification.createMany({
@@ -171,7 +235,33 @@ describe("P6 AdminHelpService, RBAC unread counters and StoreSettings policies",
     assert.equal(cmsUnread, 1);
   });
 
-  it("persists StoreSettings policies and privacyPolicyVersion with audit log", async () => {
+  it("persists StoreSettings policies and semver privacyPolicyVersion with real AdminActionLog", async () => {
+    const audit = auditFor(superAdmin.id);
+    // Rejects non-semver privacyPolicyVersion so /legal/* and /sitemap.xml can never 500
+    await assert.rejects(
+      () =>
+        settingsService.save(
+          {
+            taxRegime: "NO_RESPONSABLE_IVA",
+            annualRevenueAlertUvt: 3500,
+            currency: "COP",
+            timeZone: "America/Bogota",
+            orderNumberPrefix: "MNT",
+            orderNumberPadding: 4,
+            uvtValueCents: "5237400",
+            uvtYear: 2026,
+            standardShippingCents: "0",
+            deliveryPromiseDays: 12,
+            reservationMinutes: 120,
+            clickAndCollectEnabled: false,
+            localDeliveryEnabled: false,
+            privacyPolicyVersion: "v2.0",
+          },
+          audit,
+        ),
+      /semantic versioning/i,
+    );
+
     const saved = await settingsService.save(
       {
         taxRegime: "NO_RESPONSABLE_IVA",
@@ -197,7 +287,7 @@ describe("P6 AdminHelpService, RBAC unread counters and StoreSettings policies",
           },
         },
       },
-      auditFor(superAdmin.id),
+      audit,
     );
     assert.equal(saved.deliveryPromiseDays, 12);
     assert.equal(saved.privacyPolicyVersion, "1.9.0");
@@ -207,5 +297,14 @@ describe("P6 AdminHelpService, RBAC unread counters and StoreSettings policies",
       deliveryPromiseText: "Despachos en 12 días calendario a todo el país.",
       warrantySummary: "Garantía oficial en Colombia con serial verificado.",
     });
+
+    const settingsLog = await db.adminActionLog.findFirst({
+      where: {
+        actorAdminUserId: superAdmin.id,
+        action: "STORE_SETTINGS_UPDATED",
+        requestId: audit.requestId,
+      },
+    });
+    assert.ok(settingsLog, "Expected STORE_SETTINGS_UPDATED AdminActionLog record");
   });
 });

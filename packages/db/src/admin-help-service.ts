@@ -1,7 +1,7 @@
 import { isAdminRole, type AdminHelpArea, type AdminRoleValue } from "@mundonettech/core";
 
 import type { PrismaClient } from "./generated/client.js";
-import { assertUuid } from "./inventory-shared.js";
+import { assertUuid, inInventoryTransaction } from "./inventory-shared.js";
 import {
   assertAdminActorInTransaction,
   recordAdminAction,
@@ -53,50 +53,71 @@ function validateAuditHashes(audit: AdminActionAudit): void {
   }
 }
 
+const maxReleaseNotesPageSize = 100;
+
 export class AdminHelpService {
   constructor(private readonly db: PrismaClient) {}
 
-  async countUnreadReleaseNotesForRole(adminUserId: string, role: AdminRoleValue): Promise<number> {
+  async countUnreadReleaseNotesForRole(
+    adminUserId: string,
+    expectedRole?: AdminRoleValue,
+  ): Promise<number> {
     assertUuid(adminUserId, "adminUserId");
-    if (!isAdminRole(role)) return 0;
-    return this.db.adminReleaseNote.count({
-      where: {
-        targetRoles: { has: role },
-        reads: { none: { adminUserId } },
-      },
+    if (expectedRole !== undefined && !isAdminRole(expectedRole)) {
+      throw new AdminHelpForbiddenError("Invalid admin role.");
+    }
+    return this.db.$transaction(async (tx) => {
+      const actor = await assertAdminActorInTransaction(tx, adminUserId, "dashboard:read");
+      if (expectedRole !== undefined && actor.role !== expectedRole) {
+        throw new AdminHelpForbiddenError("Role mismatch for active admin actor.");
+      }
+      return tx.adminReleaseNote.count({
+        where: {
+          targetRoles: { has: actor.role },
+          reads: { none: { adminUserId: actor.id } },
+        },
+      });
     });
   }
 
   async listReleaseNotesForAdmin(adminUserId: string): Promise<AdminReleaseNotesList> {
     assertUuid(adminUserId, "adminUserId");
-    const actor = await this.db.$transaction((tx) =>
-      assertAdminActorInTransaction(tx, adminUserId, "dashboard:read"),
-    );
-    const notes = await this.db.adminReleaseNote.findMany({
-      where: { targetRoles: { has: actor.role } },
-      include: { reads: { where: { adminUserId: actor.id }, select: { readAt: true } } },
-      orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+    return this.db.$transaction(async (tx) => {
+      const actor = await assertAdminActorInTransaction(tx, adminUserId, "dashboard:read");
+      const [notes, unreadCount] = await Promise.all([
+        tx.adminReleaseNote.findMany({
+          where: { targetRoles: { has: actor.role } },
+          include: { reads: { where: { adminUserId: actor.id }, select: { readAt: true } } },
+          orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+          take: maxReleaseNotesPageSize,
+        }),
+        tx.adminReleaseNote.count({
+          where: {
+            targetRoles: { has: actor.role },
+            reads: { none: { adminUserId: actor.id } },
+          },
+        }),
+      ]);
+      const views: AdminReleaseNoteView[] = notes.map((note) => ({
+        id: note.id,
+        slug: note.slug,
+        version: note.version,
+        title: note.title,
+        summary: note.summary,
+        area: note.area as AdminHelpArea,
+        href: note.href,
+        targetRoles: note.targetRoles as AdminRoleValue[],
+        publishedAt: note.publishedAt.toISOString(),
+        readAt: note.reads[0]?.readAt.toISOString() ?? null,
+      }));
+      return { notes: views, unreadCount };
     });
-    const views: AdminReleaseNoteView[] = notes.map((note) => ({
-      id: note.id,
-      slug: note.slug,
-      version: note.version,
-      title: note.title,
-      summary: note.summary,
-      area: note.area as AdminHelpArea,
-      href: note.href,
-      targetRoles: note.targetRoles as AdminRoleValue[],
-      publishedAt: note.publishedAt.toISOString(),
-      readAt: note.reads[0]?.readAt.toISOString() ?? null,
-    }));
-    const unreadCount = views.filter((note) => note.readAt === null).length;
-    return { notes: views, unreadCount };
   }
 
   async markReleaseNoteRead(releaseNoteId: string, audit: AdminActionAudit): Promise<Date> {
     assertUuid(releaseNoteId, "releaseNoteId");
     validateAuditHashes(audit);
-    return this.db.$transaction(async (tx) => {
+    return inInventoryTransaction(this.db, async (tx) => {
       const actor = await assertAdminActorInTransaction(
         tx,
         audit.actorAdminUserId,
@@ -112,6 +133,23 @@ export class AdminHelpService {
       if (!note.targetRoles.includes(actor.role)) {
         throw new AdminHelpForbiddenError("Release note is not targeted to the active admin role.");
       }
+      const inserted = await tx.$queryRaw<Array<{ readAt: Date }>>`
+        INSERT INTO "AdminReleaseNoteRead" ("releaseNoteId", "adminUserId")
+        VALUES (${releaseNoteId}::uuid, ${actor.id}::uuid)
+        ON CONFLICT ("releaseNoteId", "adminUserId") DO NOTHING
+        RETURNING "readAt"
+      `;
+      if (inserted[0]) {
+        await recordAdminAction(
+          tx,
+          audit,
+          "RELEASE_NOTE_MARKED_READ",
+          "AdminReleaseNote",
+          releaseNoteId,
+          { slug: note.slug, version: note.version },
+        );
+        return inserted[0].readAt;
+      }
       const existing = await tx.adminReleaseNoteRead.findUnique({
         where: {
           releaseNoteId_adminUserId: {
@@ -121,31 +159,16 @@ export class AdminHelpService {
         },
         select: { readAt: true },
       });
-      if (existing) {
-        return existing.readAt;
+      if (!existing) {
+        throw new AdminHelpNotFoundError("Release note read receipt could not be verified.");
       }
-      const created = await tx.adminReleaseNoteRead.create({
-        data: {
-          releaseNoteId,
-          adminUserId: actor.id,
-        },
-        select: { readAt: true },
-      });
-      await recordAdminAction(
-        tx,
-        audit,
-        "RELEASE_NOTE_MARKED_READ",
-        "AdminReleaseNote",
-        releaseNoteId,
-        { slug: note.slug, version: note.version },
-      );
-      return created.readAt;
+      return existing.readAt;
     });
   }
 
   async markAllReleaseNotesRead(audit: AdminActionAudit): Promise<number> {
     validateAuditHashes(audit);
-    return this.db.$transaction(async (tx) => {
+    return inInventoryTransaction(this.db, async (tx) => {
       const actor = await assertAdminActorInTransaction(
         tx,
         audit.actorAdminUserId,
@@ -166,6 +189,7 @@ export class AdminHelpService {
         })),
         skipDuplicates: true,
       });
+      if (inserted.count === 0) return 0;
       await recordAdminAction(
         tx,
         audit,

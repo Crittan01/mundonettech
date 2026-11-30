@@ -426,7 +426,8 @@ export const securityPostureManifest = {
       referencedColumns: [],
       deleteAction: null,
       validated: true,
-      definition: 'CHECK (cardinality("targetRoles") > 0)',
+      definition:
+        'CHECK (cardinality("targetRoles") >= 1 AND cardinality("targetRoles") <= 8 AND array_ndims("targetRoles") = 1 AND array_position("targetRoles", NULL::"AdminRole") IS NULL)',
     },
     {
       table: "AdminReleaseNote",
@@ -10730,6 +10731,13 @@ export const securityPostureManifest = {
       searchPath: ["search_path=pg_catalog,public"],
     },
     {
+      identity: "enforce_admin_release_note_history()",
+      kind: "f",
+      securityDefiner: true,
+      owner: "postgres",
+      searchPath: ["search_path=pg_catalog,public"],
+    },
+    {
       identity: "enforce_blocked_identity_state()",
       kind: "f",
       securityDefiner: true,
@@ -19417,6 +19425,19 @@ export const securityPostureManifest = {
         'CREATE TRIGGER "AdminRecoveryCode_immutable_consumption" BEFORE UPDATE ON "AdminRecoveryCode" FOR EACH ROW EXECUTE FUNCTION enforce_recovery_code_immutability()',
     },
     {
+      table: "AdminReleaseNote",
+      name: "AdminReleaseNote_protect_history",
+      function: "enforce_admin_release_note_history()",
+      timing: "BEFORE",
+      level: "ROW",
+      events: ["DELETE", "UPDATE"],
+      enabled: "O",
+      deferrable: false,
+      initiallyDeferred: false,
+      definition:
+        'CREATE TRIGGER "AdminReleaseNote_protect_history" BEFORE DELETE OR UPDATE ON "AdminReleaseNote" FOR EACH ROW EXECUTE FUNCTION enforce_admin_release_note_history()',
+    },
+    {
       table: "AdminReleaseNoteRead",
       name: "AdminReleaseNoteRead_append_only",
       function: "prevent_append_only_mutation()",
@@ -22842,6 +22863,7 @@ export const securityPostureManifest = {
     "20261128150000_p1_settings_and_cookie_consent",
     "20261128220000_p2_reviews_featured_and_settings",
     "20261130010000_p6_admin_release_notes",
+    "20261130020000_p6_admin_release_notes_hardening",
   ],
   signedColumns: [
     {

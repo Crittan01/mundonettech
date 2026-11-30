@@ -167,8 +167,10 @@ export async function captureB2bOpportunityAction(
     );
   }
   try {
-    const privacy = legalDocument("privacidad");
-    const dataProcessing = legalDocument("tratamiento-datos-personales");
+    const [privacy, dataProcessing] = await Promise.all([
+      legalDocument("privacidad"),
+      legalDocument("tratamiento-datos-personales"),
+    ]);
     const security = await getRequestSecurityContext();
     await consumeOperationRateLimit(getDatabase(), {
       operation: "b2b.opportunity.capture",
@@ -250,9 +252,11 @@ export async function acceptB2bProposalAction(
         values,
       );
     }
-    const terms = legalDocument("terminos-y-condiciones");
-    const privacy = legalDocument("privacidad");
-    const dataProcessing = legalDocument("tratamiento-datos-personales");
+    const [terms, privacy, dataProcessing] = await Promise.all([
+      legalDocument("terminos-y-condiciones"),
+      legalDocument("privacidad"),
+      legalDocument("tratamiento-datos-personales"),
+    ]);
     const acceptanceProofHash = sha256(
       JSON.stringify({
         proposalId: proposal.id,

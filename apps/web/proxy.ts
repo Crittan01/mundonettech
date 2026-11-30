@@ -15,6 +15,8 @@ import {
   customerIdleSeconds,
   guestOrderCookie,
   liveEditCookie,
+  liveEditHintCookie,
+  liveEditHintCookieOptions,
   sessionCookieOptions,
 } from "@/lib/security/session-policy";
 
@@ -174,10 +176,14 @@ export async function proxy(request: NextRequest) {
     applyHeaders(notFound, csp, isDevelopment);
     return notFound;
   }
-  const hasLiveEditCookie =
+  const hasCookie = (name: string): boolean =>
     typeof request.cookies.has === "function"
-      ? request.cookies.has(liveEditCookie)
-      : request.cookies.getAll().some(({ name }) => name === liveEditCookie);
+      ? request.cookies.has(name)
+      : request.cookies.getAll().some((cookie) => cookie.name === name);
+  const hasRawLiveEditCookie = hasCookie(liveEditCookie);
+  const hasLiveEditHintCookie = hasCookie(liveEditHintCookie);
+  const hasAdminActivityCookie = hasCookie(adminActivityCookie);
+  const hasLiveEditCookie = hasRawLiveEditCookie && hasAdminActivityCookie;
   const isLiveEditRequest =
     hasLiveEditCookie ||
     (request.nextUrl.pathname.startsWith("/pagina/") &&
@@ -286,8 +292,20 @@ export async function proxy(request: NextRequest) {
           expires: new Date(0),
         });
       }
+      if (isAdmin && (hasRawLiveEditCookie || hasLiveEditHintCookie) && !isPrefetch) {
+        response.cookies.set(liveEditCookie, "", {
+          ...sessionCookieOptions,
+          maxAge: 0,
+          expires: new Date(0),
+        });
+        response.cookies.set(liveEditHintCookie, "", {
+          ...liveEditHintCookieOptions,
+          maxAge: 0,
+          expires: new Date(0),
+        });
+      }
     }
-  } else if (user && (pathname.startsWith("/pagina/") || hasLiveEditCookie) && !isPrefetch) {
+  } else if (user && (pathname.startsWith("/pagina/") || hasRawLiveEditCookie) && !isPrefetch) {
     const adminToken = request.cookies.get(adminActivityCookie)?.value;
     if (adminToken) {
       try {
@@ -311,8 +329,42 @@ export async function proxy(request: NextRequest) {
           maxAge: 0,
           expires: new Date(0),
         });
+        if (hasRawLiveEditCookie || hasLiveEditHintCookie) {
+          response.cookies.set(liveEditCookie, "", {
+            ...sessionCookieOptions,
+            maxAge: 0,
+            expires: new Date(0),
+          });
+          response.cookies.set(liveEditHintCookie, "", {
+            ...liveEditHintCookieOptions,
+            maxAge: 0,
+            expires: new Date(0),
+          });
+        }
       }
+    } else if (hasRawLiveEditCookie || hasLiveEditHintCookie) {
+      response.cookies.set(liveEditCookie, "", {
+        ...sessionCookieOptions,
+        maxAge: 0,
+        expires: new Date(0),
+      });
+      response.cookies.set(liveEditHintCookie, "", {
+        ...liveEditHintCookieOptions,
+        maxAge: 0,
+        expires: new Date(0),
+      });
     }
+  } else if (!user && (hasRawLiveEditCookie || hasLiveEditHintCookie) && !isPrefetch) {
+    response.cookies.set(liveEditCookie, "", {
+      ...sessionCookieOptions,
+      maxAge: 0,
+      expires: new Date(0),
+    });
+    response.cookies.set(liveEditHintCookie, "", {
+      ...liveEditHintCookieOptions,
+      maxAge: 0,
+      expires: new Date(0),
+    });
   } else if (
     user &&
     !isPrefetch &&

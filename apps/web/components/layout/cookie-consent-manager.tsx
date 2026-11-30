@@ -141,10 +141,10 @@ export function CookieConsentManager({
   }, []);
 
   useEffect(() => {
-    if (!isClient || isAdminRoute) return;
+    if (isAdminRoute) return;
     window.addEventListener(COOKIE_CONSENT_OPEN_EVENT, openModal);
     return () => window.removeEventListener(COOKIE_CONSENT_OPEN_EVENT, openModal);
-  }, [isClient, isAdminRoute, openModal]);
+  }, [isAdminRoute, openModal]);
 
   const savePreferences = useCallback(
     (preferences: CookieConsentPreferences, source: "cookie-banner" | "cookie-modal") => {

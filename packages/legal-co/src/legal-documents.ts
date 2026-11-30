@@ -88,6 +88,9 @@ function link(value: unknown, path: string): LegalLink {
   exactKeys(input, ["label", "href"], path);
   const label = text(input.label, `${path}.label`, 160);
   const rawHref = text(input.href, `${path}.href`, 2048);
+  if (rawHref.includes("{{") || rawHref.includes("}}")) {
+    fail(`${path}.href`, "cannot contain template token markers.");
+  }
   if (rawHref.startsWith("/")) {
     const [rawPathname = "", rawHash, extraHash] = rawHref.split("#");
     if (

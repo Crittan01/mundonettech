@@ -9,6 +9,7 @@ import {
 import type { Prisma, PrismaClient } from "./generated/client.js";
 import { acquireOperationLocks, assertUuid, inInventoryTransaction } from "./inventory-shared.js";
 import {
+  AdminActorAuthorizationError,
   assertAdminActorInTransaction,
   recordAdminAction,
   type AdminActionAudit,
@@ -107,18 +108,26 @@ export class OperationsService {
 
   async countUnreadNotificationsForRole(
     adminUserId: string,
-    role: AdminRoleValue,
+    expectedRole?: AdminRoleValue,
   ): Promise<number> {
     assertUuid(adminUserId, "adminUserId");
-    if (!isAdminRole(role)) return 0;
-    return this.db.notification.count({
-      where: {
-        AND: [
-          { resolvedAt: null },
-          notificationWhereForRole(role),
-          { reads: { none: { adminUserId } } },
-        ],
-      },
+    if (expectedRole !== undefined && !isAdminRole(expectedRole)) {
+      throw new AdminActorAuthorizationError("Invalid admin role.");
+    }
+    return this.db.$transaction(async (tx) => {
+      const actor = await assertAdminActorInTransaction(tx, adminUserId, "dashboard:read");
+      if (expectedRole !== undefined && actor.role !== expectedRole) {
+        throw new AdminActorAuthorizationError("Role mismatch for active admin actor.");
+      }
+      return tx.notification.count({
+        where: {
+          AND: [
+            { resolvedAt: null },
+            notificationWhereForRole(actor.role),
+            { reads: { none: { adminUserId: actor.id } } },
+          ],
+        },
+      });
     });
   }
 

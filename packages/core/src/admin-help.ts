@@ -1,4 +1,5 @@
 import {
+  adminPermissions,
   adminRing,
   adminRoles,
   hasAdminPermission,
@@ -73,7 +74,7 @@ export const adminHelpGuides: readonly AdminHelpGuide[] = [
       "Revisa alertas filtradas por tu rol, prioriza pedidos pagados por alistar, envíos vencidos y conciliaciones abiertas.",
     routeHref: "/admin/hoy",
     requiredPermission: "dashboard:read",
-    requiresStepUpMfa: false,
+    requiresStepUpMfa: true,
     steps: [
       "Abre /admin/hoy al iniciar turno y revisa las notificaciones críticas sin leer en la parte superior.",
       "Verifica la cola de pedidos pagados pendientes de alistamiento y asigna despacho o número de guía.",
@@ -256,7 +257,7 @@ export const adminContextualHelpByPrefix: readonly AdminContextualHelpEntry[] = 
     title: "Operación del día",
     purpose:
       "Concentra alertas RBAC activas, pedidos pagados por alistar y conciliaciones pendientes.",
-    requiresStepUpMfa: false,
+    requiresStepUpMfa: true,
     requiredPermission: "dashboard:read",
     checklist: [
       "Atiende primero alertas CRITICAL (envíos vencidos o pagos tardíos).",
@@ -281,18 +282,33 @@ export const adminContextualHelpByPrefix: readonly AdminContextualHelpEntry[] = 
     relatedGuideId: "playbook-operacion-diaria",
   },
   {
+    routePrefix: "/admin/catalogo/nuevo",
+    area: "comercial",
+    title: "Crear nuevo producto",
+    purpose: "Registra un nuevo producto, variantes iniciales, precios COP y categoría.",
+    requiresStepUpMfa: true,
+    requiredPermission: "catalog:write",
+    checklist: [
+      "Define nombre, marca, categoría, grupo tributario y variante inicial con SKU válido.",
+      "Valida GTIN/EAN reales y configuración de seriales/IMEI antes de publicar.",
+    ],
+    securityTip:
+      "Crear productos exige permiso catalog:write, step-up MFA vigente y registro de auditoría.",
+    relatedGuideId: "playbook-catalogo-stock-wac",
+  },
+  {
     routePrefix: "/admin/catalogo/",
     area: "comercial",
     title: "Detalle y edición de producto",
-    purpose: "Edita atributos, variantes, medios R2 y ajusta inventario rápido por bodega.",
+    purpose: "Consulta atributos, variantes, medios R2 y ajusta inventario rápido por bodega.",
     requiresStepUpMfa: true,
-    requiredPermission: "catalog:write",
+    requiredPermission: "catalog:read",
     checklist: [
       "Verifica visibilidad y stock vendible antes de publicar cambios.",
       "Usa el editor compacto de stock solo en variantes sin Serial/IMEI obligatorio.",
     ],
     securityTip:
-      "Guardar cambios exige step-up MFA vigente e invalida la caché de producto/categoría/marca.",
+      "Guardar cambios exige permiso catalog:write, step-up MFA vigente e invalida la caché de producto/categoría/marca.",
     relatedGuideId: "playbook-catalogo-stock-wac",
   },
   {
@@ -806,47 +822,6 @@ export function resolveAdminContextualHelp(pathname: string): AdminContextualHel
   return match ?? adminContextualHelpByPrefix[adminContextualHelpByPrefix.length - 1]!;
 }
 
-const allPermissionsForCount: readonly AdminPermission[] = [
-  "dashboard:read",
-  "orders:read",
-  "postsale:read",
-  "postsale:write",
-  "crm:read",
-  "crm:write",
-  "crm:merge",
-  "crm:suppress",
-  "b2b:read",
-  "b2b:write",
-  "reviews:read",
-  "reviews:write",
-  "finance:read",
-  "users:read",
-  "users:write",
-  "security:read_own",
-  "security:write_own",
-  "audit:read",
-  "catalog:read",
-  "catalog:write",
-  "content:read",
-  "content:write",
-  "settings:read",
-  "settings:write",
-  "pricing:read",
-  "pricing:write",
-  "sales:read",
-  "sales:write",
-  "integrations:read",
-  "integrations:write",
-  "payments:read",
-  "payments:write",
-  "fulfillment:read",
-  "fulfillment:write",
-  "communications:read",
-  "communications:write",
-  "invoices:read",
-  "invoices:write",
-];
-
 export function adminRoleMatrix(): readonly AdminRoleMatrixRow[] {
   return adminRoles.map((role) => ({
     role,
@@ -860,10 +835,13 @@ export function adminRoleMatrix(): readonly AdminRoleMatrixRow[] {
         hasAdminPermission(role, "orders:read") || hasAdminPermission(role, "fulfillment:read"),
       posventaYResenas:
         hasAdminPermission(role, "postsale:read") || hasAdminPermission(role, "reviews:read"),
-      crmYCrecimiento: hasAdminPermission(role, "crm:read"),
+      crmYCrecimiento:
+        hasAdminPermission(role, "crm:read") || hasAdminPermission(role, "communications:read"),
       b2b: hasAdminPermission(role, "b2b:read"),
       finanzas:
-        hasAdminPermission(role, "finance:read") || hasAdminPermission(role, "payments:read"),
+        hasAdminPermission(role, "finance:read") ||
+        hasAdminPermission(role, "payments:read") ||
+        hasAdminPermission(role, "invoices:read"),
       contenidoYConfig:
         hasAdminPermission(role, "content:read") || hasAdminPermission(role, "settings:read"),
       canalesEIntegraciones: hasAdminPermission(role, "integrations:read"),
@@ -871,6 +849,6 @@ export function adminRoleMatrix(): readonly AdminRoleMatrixRow[] {
         hasAdminPermission(role, "users:read") || hasAdminPermission(role, "audit:read"),
     },
     canUseStepUpMfa: true,
-    permissionCount: allPermissionsForCount.filter((perm) => hasAdminPermission(role, perm)).length,
+    permissionCount: adminPermissions.filter((perm) => hasAdminPermission(role, perm)).length,
   }));
 }

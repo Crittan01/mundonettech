@@ -10,12 +10,23 @@ import {
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { actionError, actionSuccess, formString, type ActionState } from "@/lib/action-state";
+import {
+  actionError,
+  actionSuccess,
+  closedFormObject,
+  type ActionState,
+} from "@/lib/action-state";
 import { getDatabase } from "@/lib/db";
 import { AdminAuthorizationError, getAdminSession } from "@/lib/security/admin-auth";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
 
 function failure(error: unknown): ActionState {
+  if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {
+    return {
+      ...actionError("Confirma tu autenticador antes de marcar novedades como leídas."),
+      mfaStale: true,
+    };
+  }
   if (error instanceof AdminAuthorizationError) {
     return actionError("Tu sesión administrativa no está activa o no tiene permiso.");
   }
@@ -33,8 +44,15 @@ export async function markReleaseNoteReadAction(
   formData: FormData,
 ): Promise<ActionState> {
   try {
-    const session = await getAdminSession({ permission: "dashboard:read" });
-    const releaseNoteId = z.string().uuid().parse(formString(formData, "releaseNoteId"));
+    const session = await getAdminSession({
+      permission: "dashboard:read",
+      requireRecentMfa: true,
+    });
+    const fields = closedFormObject(formData, ["releaseNoteId"]);
+    if (!fields) {
+      return actionError("El formulario contiene campos inesperados o duplicados.");
+    }
+    const releaseNoteId = z.string().uuid().parse(fields.releaseNoteId ?? "");
     const context = await getRequestSecurityContext();
     await new AdminHelpService(getDatabase()).markReleaseNoteRead(releaseNoteId, {
       actorAdminUserId: session.profile.id,
@@ -50,9 +68,19 @@ export async function markReleaseNoteReadAction(
   }
 }
 
-export async function markAllReleaseNotesReadAction(): Promise<ActionState> {
+export async function markAllReleaseNotesReadAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
   try {
-    const session = await getAdminSession({ permission: "dashboard:read" });
+    const session = await getAdminSession({
+      permission: "dashboard:read",
+      requireRecentMfa: true,
+    });
+    const fields = closedFormObject(formData, []);
+    if (!fields) {
+      return actionError("El formulario contiene campos inesperados o duplicados.");
+    }
     const context = await getRequestSecurityContext();
     const marked = await new AdminHelpService(getDatabase()).markAllReleaseNotesRead({
       actorAdminUserId: session.profile.id,

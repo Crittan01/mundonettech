@@ -1,6 +1,12 @@
 import "server-only";
 
-import { buildCmsSeo, CmsService, type CmsPageView, type CmsSeoImage } from "@mundonettech/cms";
+import {
+  buildCmsSeo,
+  CmsService,
+  interpolateOptionalCmsText,
+  type CmsPageView,
+  type CmsSeoImage,
+} from "@mundonettech/cms";
 import { storeConfig } from "@mundonettech/config/store";
 import { cacheLife, cacheTag } from "next/cache";
 
@@ -41,10 +47,10 @@ export async function getPublicCmsPage(slug: string): Promise<CmsPageView | null
 export async function getPublicCmsPageLinks(): Promise<readonly CmsPublicPageLink[]> {
   "use cache";
   cacheLife(cmsLife);
-  cacheTag("cms", "storefront:cms");
+  cacheTag("cms", "storefront:cms", "storefront:settings");
   const db = getDatabase();
-  const now = await getDatabaseClock(db);
-  return db.cmsPage.findMany({
+  const [now, tokens] = await Promise.all([getDatabaseClock(db), getCanonicalStorefrontTokens()]);
+  const pages = await db.cmsPage.findMany({
     where: {
       status: "PUBLISHED",
       deletedAt: null,
@@ -60,6 +66,10 @@ export async function getPublicCmsPageLinks(): Promise<readonly CmsPublicPageLin
     orderBy: [{ title: "asc" }, { slug: "asc" }],
     take: 24,
   });
+  return pages.map((page) => ({
+    slug: page.slug,
+    title: interpolateOptionalCmsText(page.title, tokens) ?? page.title,
+  }));
 }
 
 export async function getPreviewCmsPage(

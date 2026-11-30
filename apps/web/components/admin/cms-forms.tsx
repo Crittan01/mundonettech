@@ -891,21 +891,24 @@ export function StoreSettingsForm({ settings }: { settings: StoreSettingsInput }
             </label>
             <div
               id="privacyPolicyVersion"
-              className="space-y-2 rounded-xl border border-warning/40 bg-warning/10 p-3.5"
+              className="scroll-mt-28 space-y-2 rounded-xl border border-warning/40 bg-warning/10 p-3.5"
             >
               <Label htmlFor="settings-privacy-version">Versión de política de privacidad</Label>
               <Input
                 id="settings-privacy-version"
                 name="privacyPolicyVersion"
                 defaultValue={privacyVersionDefault}
-                maxLength={50}
-                pattern="[A-Za-z0-9._-]+"
+                maxLength={20}
+                pattern="[0-9]+\.[0-9]+\.[0-9]+"
+                placeholder="1.2.0"
                 disabled={pending}
                 required
               />
               <p className="text-xs font-medium text-foreground">
-                Aviso Ley 1581: incrementa esta versión cada vez que modifiques textos de
-                privacidad, tratamiento de datos o cookies para exigir nuevo consentimiento.
+                Aviso Ley 1581: usa formato semver (por ejemplo{" "}
+                <code className="font-mono">1.2.0</code>) e incrementa esta versión cada vez que
+                modifiques textos de privacidad, tratamiento de datos o cookies para exigir nuevo
+                consentimiento.
               </p>
             </div>
             <div className="space-y-2">

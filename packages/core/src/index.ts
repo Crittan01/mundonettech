@@ -1,5 +1,6 @@
 export {
   adminNavigation,
+  adminPermissions,
   adminRing,
   adminRoles,
   canAssignAdminRole,

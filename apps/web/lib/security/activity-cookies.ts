@@ -15,6 +15,9 @@ import {
   customerIdleSeconds,
   factorResetCookie,
   factorResetSeconds,
+  liveEditCookie,
+  liveEditHintCookie,
+  liveEditHintCookieOptions,
   sessionCookieOptions,
 } from "@/lib/security/session-policy";
 
@@ -101,6 +104,12 @@ export async function clearActivityCookies(): Promise<void> {
   expireCookie(store, adminActivityCookie);
   expireCookie(store, customerActivityCookie);
   expireCookie(store, factorResetCookie);
+  expireCookie(store, liveEditCookie);
+  store.set(liveEditHintCookie, "", {
+    ...liveEditHintCookieOptions,
+    maxAge: 0,
+    expires: new Date(0),
+  });
 }
 
 export async function clearCustomerCartCookie(): Promise<void> {

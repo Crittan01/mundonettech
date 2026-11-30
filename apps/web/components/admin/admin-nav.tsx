@@ -140,10 +140,10 @@ function SidebarNavList({
                       {badgeCount > 0 ? (
                         <span
                           data-testid={badgeTestId}
-                          aria-label={`${badgeCount} pendientes`}
-                          className="rounded-full bg-brand-cyan px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-surface tabular-nums"
+                          className="rounded-full bg-brand-cyan px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-cyan-foreground tabular-nums"
                         >
-                          {badgeCount > 99 ? "99+" : badgeCount}
+                          <span aria-hidden="true">{badgeCount > 99 ? "99+" : badgeCount}</span>
+                          <span className="sr-only"> ({badgeCount} pendientes)</span>
                         </span>
                       ) : null}
                       {active ? (
@@ -629,8 +629,11 @@ export function AdminShellClient({
         !event.metaKey &&
         !event.ctrlKey &&
         !event.altKey &&
+        !event.isComposing &&
+        !event.defaultPrevented &&
         !paletteOpen &&
-        !isEditableElement(event.target)
+        !isEditableElement(event.target) &&
+        (helpOpen || !document.querySelector('[aria-modal="true"], dialog[open]'))
       ) {
         event.preventDefault();
         setHelpOpen((open) => !open);

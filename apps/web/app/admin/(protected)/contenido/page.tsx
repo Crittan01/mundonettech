@@ -151,14 +151,21 @@ export default async function AdminContentPage({ searchParams }: PageProps<"/adm
         <p className="text-sm text-foreground">
           <strong className="font-semibold">Cumplimiento Ley 1581:</strong> si modificas avisos de
           privacidad, cookies o tratamiento de datos, recuerda incrementar{" "}
-          <code className="font-mono text-xs">privacyPolicyVersion</code> en{" "}
-          <Link
-            href="/admin/configuracion#privacyPolicyVersion"
-            className="font-semibold text-primary underline underline-offset-4"
-          >
-            Configuración de tienda
-          </Link>{" "}
-          para solicitar re-consentimiento en la tienda.
+          <code className="font-mono text-xs">privacyPolicyVersion</code>{" "}
+          {hasAdminPermission(session.profile.role, "settings:read") ? (
+            <>
+              en{" "}
+              <Link
+                href="/admin/configuracion#privacyPolicyVersion"
+                className="font-semibold text-primary underline underline-offset-4"
+              >
+                Configuración de tienda
+              </Link>{" "}
+              para solicitar re-consentimiento en la tienda.
+            </>
+          ) : (
+            "coordinando con un rol autorizado en Configuración de tienda para solicitar re-consentimiento."
+          )}
         </p>
       </AdminCard>
 

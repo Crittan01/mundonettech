@@ -2,8 +2,10 @@ import "server-only";
 
 import {
   buildCanonicalStoreTokens,
+  interpolateOptionalCmsText,
   renderCmsBlock,
   resolveStorefrontConfig,
+  type CmsTokens,
   type ResolvedAnnouncementBar,
   type ResolvedFooterConfig,
   type ResolvedPaymentMethodsConfig,
@@ -127,6 +129,26 @@ export async function getStorefrontPublicSettings(): Promise<StorefrontPublicSet
   };
 }
 
+export function buildTokensFromStorefrontSettings(settings: StorefrontPublicSettings): CmsTokens {
+  return buildCanonicalStoreTokens({
+    storeName: storeConfig.name,
+    domain: storeConfig.domain,
+    siteUrl: storeConfig.url,
+    currency: storeConfig.currency,
+    locale: storeConfig.locale,
+    timeZone: storeConfig.timeZone,
+    supportEmail: settings.footer.supportEmail,
+    privacyEmail: legalConfig.operator.privacyEmail,
+    whatsappE164: settings.whatsappE164,
+    businessHours: settings.footer.businessHours,
+    warrantySummary: settings.policies.warrantySummary,
+    deliveryPromiseText: settings.policies.deliveryPromiseText,
+    deliveryPromiseDays: settings.deliveryPromiseDays,
+    daneCoverageText: settings.footer.daneCoverageText,
+    privacyPolicyVersion: settings.privacyPolicyVersion,
+  });
+}
+
 export async function getHomePromoBanner(): Promise<ResolvedHomePromoBanner | null> {
   "use cache";
   cacheLife(storefrontLife);
@@ -172,23 +194,8 @@ export async function getHomePromoBanner(): Promise<ResolvedHomePromoBanner | nu
     });
 
     if (cmsPage) {
-      const tokens = buildCanonicalStoreTokens({
-        storeName: storeConfig.name,
-        domain: storeConfig.domain,
-        siteUrl: storeConfig.url,
-        currency: storeConfig.currency,
-        locale: storeConfig.locale,
-        timeZone: storeConfig.timeZone,
-        supportEmail: settings.footer.supportEmail,
-        privacyEmail: legalConfig.operator.privacyEmail,
-        whatsappE164: settings.whatsappE164,
-        businessHours: settings.footer.businessHours,
-        warrantySummary: settings.policies.warrantySummary,
-        deliveryPromiseText: settings.policies.deliveryPromiseText,
-        deliveryPromiseDays: settings.deliveryPromiseDays,
-        daneCoverageText: settings.footer.daneCoverageText,
-        privacyPolicyVersion: settings.privacyPolicyVersion,
-      });
+      const tokens = buildTokensFromStorefrontSettings(settings);
+      const resolvedPageTitle = interpolateOptionalCmsText(cmsPage.title, tokens) ?? cmsPage.title;
       for (const block of cmsPage.blocks) {
         const latestVersion = block.versions[0];
         if (!latestVersion) continue;
@@ -197,7 +204,7 @@ export async function getHomePromoBanner(): Promise<ResolvedHomePromoBanner | nu
             const rendered = renderCmsBlock("CTA", latestVersion.content, tokens);
             return {
               campaignId: `cms:${cmsPage.slug}:${latestVersion.id}`,
-              badge: promo.badge ?? cmsPage.title,
+              badge: promo.badge ?? resolvedPageTitle,
               title: rendered.title,
               body: rendered.body ?? promo.body,
               ctaLabel: rendered.primaryCta?.label ?? promo.ctaLabel,
@@ -209,7 +216,7 @@ export async function getHomePromoBanner(): Promise<ResolvedHomePromoBanner | nu
             const rendered = renderCmsBlock("HERO", latestVersion.content, tokens);
             return {
               campaignId: `cms:${cmsPage.slug}:${latestVersion.id}`,
-              badge: promo.badge ?? cmsPage.title,
+              badge: promo.badge ?? resolvedPageTitle,
               title: rendered.heading,
               body: rendered.subheading ?? promo.body,
               ctaLabel: rendered.primaryCta?.label ?? promo.ctaLabel,

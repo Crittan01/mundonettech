@@ -151,7 +151,7 @@ function catalogFeedItems(
 async function readGoogleMerchantFeed(): Promise<string> {
   "use cache";
   cacheLife(seoLife);
-  cacheTag("seo", "merchant-feed", "catalog", "catalog:inventory");
+  cacheTag("seo", "merchant-feed", "catalog", "storefront:catalog", "catalog:inventory");
   const products = await new CatalogService(getDatabase()).getFeedProducts();
   const channel = {
     title: storeConfig.name,
@@ -185,7 +185,7 @@ export function getGoogleMerchantFeed(): Promise<string> {
 async function readMetaCatalogFeed(): Promise<MetaCatalogFeed> {
   "use cache";
   cacheLife(seoLife);
-  cacheTag("seo", "meta-catalog-feed", "catalog", "catalog:inventory");
+  cacheTag("seo", "meta-catalog-feed", "catalog", "storefront:catalog", "catalog:inventory");
   const products = await new CatalogService(getDatabase()).getFeedProducts();
   return buildMetaCatalogCsv(catalogFeedItems(products, getPublicMediaOrigin()));
 }

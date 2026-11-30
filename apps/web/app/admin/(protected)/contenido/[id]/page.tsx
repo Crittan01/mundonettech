@@ -115,12 +115,14 @@ export default async function CmsPageDetail({
             </Button>
             {canWrite ? (
               <>
-                <form method="post" action="/api/admin/live-edit/enable">
-                  <input type="hidden" name="returnTo" value={`/pagina/${page.slug}`} />
-                  <Button type="submit" variant="outline" size="sm">
-                    Editar en tienda
-                  </Button>
-                </form>
+                {page.status === "PUBLISHED" ? (
+                  <form method="post" action="/api/admin/live-edit/enable">
+                    <input type="hidden" name="returnTo" value={`/pagina/${page.slug}`} />
+                    <Button type="submit" variant="outline" size="sm">
+                      Editar en tienda
+                    </Button>
+                  </form>
+                ) : null}
                 <Button asChild size="sm">
                   <Link href={`/pagina/${page.slug}?liveEdit=1`}>Abrir edición en vivo</Link>
                 </Button>
@@ -147,14 +149,21 @@ export default async function CmsPageDetail({
               : "Recordatorio Ley 1581:"}
           </strong>{" "}
           si actualizas textos vinculados al aviso de privacidad o uso de cookies, incrementa{" "}
-          <code className="font-mono text-xs">privacyPolicyVersion</code> en{" "}
-          <Link
-            href="/admin/configuracion#privacyPolicyVersion"
-            className="font-semibold text-primary underline underline-offset-4"
-          >
-            Configuración de tienda
-          </Link>
-          .
+          <code className="font-mono text-xs">privacyPolicyVersion</code>{" "}
+          {hasAdminPermission(session.profile.role, "settings:read") ? (
+            <>
+              en{" "}
+              <Link
+                href="/admin/configuracion#privacyPolicyVersion"
+                className="font-semibold text-primary underline underline-offset-4"
+              >
+                Configuración de tienda
+              </Link>
+              .
+            </>
+          ) : (
+            "coordinando con un rol autorizado en Configuración de tienda."
+          )}
         </p>
       </AdminCard>
 
@@ -203,7 +212,8 @@ export default async function CmsPageDetail({
             return (
               <article
                 key={block.id}
-                className="space-y-5 rounded-xl border border-border bg-secondary/20 p-5"
+                id={`block-${block.id}`}
+                className="scroll-mt-24 space-y-5 rounded-xl border border-border bg-secondary/20 p-5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-1">

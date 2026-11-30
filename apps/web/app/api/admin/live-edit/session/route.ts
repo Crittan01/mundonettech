@@ -1,25 +1,21 @@
+import { hasAdminPermission } from "@mundonettech/core";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
 import { getDatabase } from "@/lib/db";
 import { getAdminSession } from "@/lib/security/admin-auth";
-import { liveEditCookie } from "@/lib/security/session-policy";
-
-const noStoreHeaders = {
-  "Cache-Control": "private, no-store, max-age=0",
-  "X-Content-Type-Options": "nosniff",
-  "X-Robots-Tag": "noindex, nofollow, noarchive",
-} as const;
+import { expireLiveEditCookies, liveEditNoStoreHeaders } from "@/lib/security/live-edit";
+import { liveEditCookie, liveEditHintCookie } from "@/lib/security/session-policy";
 
 function methodNotAllowed(): Response {
   return NextResponse.json(
     { error: "Method not allowed." },
-    { status: 405, headers: { ...noStoreHeaders, Allow: "GET" } },
+    { status: 405, headers: { ...liveEditNoStoreHeaders, Allow: "GET" } },
   );
 }
 
 export async function HEAD() {
-  return new Response(null, { status: 405, headers: { ...noStoreHeaders, Allow: "GET" } });
+  return new Response(null, { status: 405, headers: { ...liveEditNoStoreHeaders, Allow: "GET" } });
 }
 
 export const POST = methodNotAllowed;
@@ -30,13 +26,26 @@ export const OPTIONS = methodNotAllowed;
 
 export async function GET(): Promise<Response> {
   const cookieStore = await cookies();
-  if (!cookieStore.has(liveEditCookie)) {
-    return NextResponse.json({ active: false }, { status: 401, headers: noStoreHeaders });
+  const hasLiveCookie = cookieStore.has(liveEditCookie);
+  const hasHintCookie = cookieStore.has(liveEditHintCookie);
+  if (!hasLiveCookie) {
+    const response = NextResponse.json(
+      { active: false },
+      { status: 401, headers: liveEditNoStoreHeaders },
+    );
+    if (hasHintCookie) expireLiveEditCookies(response);
+    return response;
   }
+  let session: Awaited<ReturnType<typeof getAdminSession>>;
   try {
-    await getAdminSession({ permission: "content:write" });
+    session = await getAdminSession({ permission: "content:write" });
   } catch {
-    return NextResponse.json({ active: false }, { status: 401, headers: noStoreHeaders });
+    const response = NextResponse.json(
+      { active: false },
+      { status: 401, headers: liveEditNoStoreHeaders },
+    );
+    expireLiveEditCookies(response);
+    return response;
   }
 
   const pages = await getDatabase().cmsPage.findMany({
@@ -46,5 +55,10 @@ export async function GET(): Promise<Response> {
     take: 60,
   });
 
-  return NextResponse.json({ active: true, pages }, { status: 200, headers: noStoreHeaders });
+  const canWriteSettings = hasAdminPermission(session.profile.role, "settings:write");
+
+  return NextResponse.json(
+    { active: true, canWriteSettings, pages },
+    { status: 200, headers: liveEditNoStoreHeaders },
+  );
 }

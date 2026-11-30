@@ -9,14 +9,12 @@ export default async function ProtectedAdminLayout({ children }: { children: Rea
   const session = await requireAdminPage();
   const db = getDatabase();
   const [unreadNotificationsCount, unreadReleaseNotesCount] = await Promise.all([
-    new OperationsService(db).countUnreadNotificationsForRole(
-      session.profile.id,
-      session.profile.role,
-    ),
-    new AdminHelpService(db).countUnreadReleaseNotesForRole(
-      session.profile.id,
-      session.profile.role,
-    ),
+    new OperationsService(db)
+      .countUnreadNotificationsForRole(session.profile.id, session.profile.role)
+      .catch(() => 0),
+    new AdminHelpService(db)
+      .countUnreadReleaseNotesForRole(session.profile.id, session.profile.role)
+      .catch(() => 0),
   ]);
   return (
     <AdminShell

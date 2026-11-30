@@ -1,4 +1,5 @@
 import type { CmsBlockView, CmsPageView } from "@mundonettech/cms";
+import { hasAdminPermission } from "@mundonettech/core";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
@@ -65,6 +66,7 @@ export async function CmsLiveEditor({
   }
   const image = getCmsOpenGraphImage(page, getPublicMediaOrigin());
   const blockIds = page.blocks.map((block) => block.id);
+  const canReadSettings = hasAdminPermission(session.profile.role, "settings:read");
 
   return (
     <div className="space-y-10" data-live-edit="true">
@@ -95,14 +97,21 @@ export async function CmsLiveEditor({
         </div>
         <p className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-2.5 text-xs text-foreground">
           <strong>Recordatorio Ley 1581:</strong> si editas textos de privacidad o cookies, recuerda
-          incrementar <code className="font-mono">privacyPolicyVersion</code> en{" "}
-          <Link
-            href="/admin/configuracion#privacyPolicyVersion"
-            className="font-semibold text-primary underline underline-offset-4"
-          >
-            Configuración de tienda
-          </Link>
-          .
+          incrementar <code className="font-mono">privacyPolicyVersion</code>{" "}
+          {canReadSettings ? (
+            <>
+              en{" "}
+              <Link
+                href="/admin/configuracion#privacyPolicyVersion"
+                className="font-semibold text-primary underline underline-offset-4"
+              >
+                Configuración de tienda
+              </Link>
+              .
+            </>
+          ) : (
+            "coordinando con un rol con acceso a Configuración de tienda."
+          )}
         </p>
         <CmsStepUp session={session} />
         {page.status !== "PUBLISHED" ? (

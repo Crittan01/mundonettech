@@ -37,3 +37,10 @@ export const sessionCookieOptions = {
   secure: process.env.NODE_ENV === "production",
   path: "/",
 };
+
+export const liveEditHintCookieOptions = {
+  httpOnly: false,
+  sameSite: "strict" as const,
+  secure: process.env.NODE_ENV === "production",
+  path: "/",
+};

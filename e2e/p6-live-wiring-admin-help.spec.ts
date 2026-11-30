@@ -160,37 +160,47 @@ test("P6 Live Wiring: StoreSettings updateTag propagates immediately to Storefro
     const legalEnviosBody = await page.locator("main").innerText();
     expect(legalEnviosBody).not.toContain("{{");
     expect(legalEnviosBody).not.toContain("}}");
+
+    await page.goto("/legal", { waitUntil: "domcontentloaded" });
+    const legalIndexBody = await page.locator("main").innerText();
+    expect(legalIndexBody).not.toContain("{{");
+    expect(legalIndexBody).not.toContain("}}");
   } finally {
     if (previousSettings) {
-      await db.storeSettings
-        .update({
-          where: { key: "default" },
-          data: {
-            taxRegime: previousSettings.taxRegime,
-            annualRevenueAlertUvt: previousSettings.annualRevenueAlertUvt,
-            currency: previousSettings.currency,
-            timeZone: previousSettings.timeZone,
-            orderNumberPrefix: previousSettings.orderNumberPrefix,
-            orderNumberPadding: previousSettings.orderNumberPadding,
-            uvtValueCents: previousSettings.uvtValueCents,
-            uvtYear: previousSettings.uvtYear,
-            standardShippingCents: previousSettings.standardShippingCents,
-            deliveryPromiseDays: previousSettings.deliveryPromiseDays,
-            reservationMinutes: previousSettings.reservationMinutes,
-            clickAndCollectEnabled: previousSettings.clickAndCollectEnabled,
-            localDeliveryEnabled: previousSettings.localDeliveryEnabled,
-            codEnabled: previousSettings.codEnabled,
-            whatsappE164: previousSettings.whatsappE164,
-            privacyPolicyVersion: previousSettings.privacyPolicyVersion,
-            storefrontConfig: previousSettings.storefrontConfig ?? {},
-          },
-        })
-        .catch(() => undefined);
+      const prevConfig = (previousSettings.storefrontConfig ?? {}) as {
+        announcementBar?: { message?: string };
+        footer?: { supportEmail?: string };
+        policies?: { deliveryPromiseText?: string };
+      };
+      try {
+        await authenticateAdmin(page, adminProfile);
+        await page.goto("/admin/configuracion", { waitUntil: "domcontentloaded" });
+        await page
+          .locator("#settings-announcement-message")
+          .fill(prevConfig.announcementBar?.message ?? "");
+        await page.locator("#settings-footer-email").fill(prevConfig.footer?.supportEmail ?? "");
+        await page
+          .locator("#settings-delivery-promise-text")
+          .fill(prevConfig.policies?.deliveryPromiseText ?? "");
+        await page.locator("#settings-privacy-version").fill(previousSettings.privacyPolicyVersion);
+        await page.getByRole("button", { name: "Guardar configuración" }).click();
+        await expect(page.getByText(/Configuración guardada/i)).toBeVisible();
+      } catch {
+        await db.storeSettings
+          .update({
+            where: { key: "default" },
+            data: {
+              privacyPolicyVersion: previousSettings.privacyPolicyVersion,
+              storefrontConfig: previousSettings.storefrontConfig ?? {},
+            },
+          })
+          .catch(() => undefined);
+      }
     }
   }
 });
 
-test("P6 Opt-in Live Edit (aal2) has zero public cache footprint and exits cleanly via POST", async ({
+test("P6 Opt-in Live Edit (aal2) respects RBAC, has zero public cache footprint and exits cleanly via POST", async ({
   page,
 }) => {
   test.setTimeout(90_000);
@@ -229,28 +239,46 @@ test("P6 Opt-in Live Edit (aal2) has zero public cache footprint and exits clean
   await expect(page.getByTestId("live-edit-bar")).toHaveCount(0);
   expect(await page.locator("[data-cms-key]").count()).toBe(0);
 
-  // Authenticated aal2 + content:write activates opt-in Live Edit from /admin/contenido
+  // CMS_EDITOR (content:write, NO settings:write) activates opt-in Live Edit without settings:* links
   await authenticateAdmin(page, cmsEditorProfile);
   await page.goto("/admin/contenido", { waitUntil: "domcontentloaded" });
   await expect(page.getByTestId("cms-privacy-version-notice")).toBeVisible();
+  await expect(
+    page.getByTestId("cms-privacy-version-notice").locator('a[href*="/admin/configuracion"]'),
+  ).toHaveCount(0);
   await page.getByTestId("enable-live-edit-button").click();
   await page.waitForURL("**/");
 
   const bar = page.getByTestId("live-edit-bar");
   await expect(bar).toBeVisible();
   await expect(bar).toContainText("Modo edición");
+  expect(await page.locator('[data-cms-key^="settings:"]').count()).toBe(0);
+  await expectAccessibleAndNoOverflow(page, "LiveEditOverlay 1440px");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expectAccessibleAndNoOverflow(page, "LiveEditOverlay 375px");
+  await page.setViewportSize({ width: 1440, height: 900 });
 
-  // Annotated [data-cms-key] target intercepts click and opens exact admin editor
+  await page.getByTestId("live-edit-exit-button").click();
+  await page.waitForURL("**/");
+  await expect(page.getByTestId("live-edit-bar")).toHaveCount(0);
+  expect(await page.locator("[data-cms-key]").count()).toBe(0);
+
+  // SUPERADMIN (content:write + settings:write) clicks settings:announcement-bar and lands on /admin/configuracion
+  await authenticateAdmin(page, adminProfile);
+  await page.goto("/admin/contenido", { waitUntil: "domcontentloaded" });
+  await page.getByTestId("enable-live-edit-button").click();
+  await page.waitForURL("**/");
+  await expect(page.getByTestId("live-edit-bar")).toBeVisible();
   const announcementTarget = page.locator('[data-cms-key="settings:announcement-bar"]');
   await expect(announcementTarget).toBeVisible();
   await announcementTarget.click();
   await page.waitForURL("**/admin/configuracion**");
+  await expect(page.locator("#settings-announcement-message")).toBeVisible();
 
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await page.getByTestId("live-edit-exit-button").click();
   await page.waitForURL("**/");
   await expect(page.getByTestId("live-edit-bar")).toHaveCount(0);
-  expect(await page.locator("[data-cms-key]").count()).toBe(0);
 });
 
 test("P6 /admin/ayuda, contextual ? drawer, PG release notes and RBAC unread counters", async ({
@@ -264,9 +292,10 @@ test("P6 /admin/ayuda, contextual ? drawer, PG release notes and RBAC unread cou
 
   await expect(page.getByRole("heading", { name: "Centro de ayuda y novedades" })).toBeVisible();
   const sidebarBadge = page.getByTestId("admin-nav-unread-releases").first();
+  const sidebarBadgeNumber = sidebarBadge.locator('[aria-hidden="true"]');
   await expect(sidebarBadge).toBeVisible();
-  const initialCount = Number.parseInt((await sidebarBadge.innerText()).trim(), 10);
-  expect(initialCount).toBeGreaterThanOrEqual(3);
+  const initialCount = Number.parseInt((await sidebarBadgeNumber.innerText()).trim(), 10);
+  expect(initialCount).toBeGreaterThanOrEqual(2);
 
   await expectAccessibleAndNoOverflow(page, "Admin Ayuda 1440px");
 
@@ -274,12 +303,16 @@ test("P6 /admin/ayuda, contextual ? drawer, PG release notes and RBAC unread cou
   const firstMarkButton = page.locator('[data-testid^="mark-release-read-"]').first();
   await expect(firstMarkButton).toBeVisible();
   await firstMarkButton.click();
-  await expect(sidebarBadge).toHaveText(String(initialCount - 1));
+  await expect(sidebarBadgeNumber).toHaveText(String(initialCount - 1));
   await expect(page.getByTestId("help-tab-unread-count")).toHaveText(String(initialCount - 1));
 
   await page.reload({ waitUntil: "domcontentloaded" });
   const afterCountText = (
-    await page.getByTestId("admin-nav-unread-releases").first().innerText()
+    await page
+      .getByTestId("admin-nav-unread-releases")
+      .first()
+      .locator('[aria-hidden="true"]')
+      .innerText()
   ).trim();
   expect(Number.parseInt(afterCountText, 10)).toBe(initialCount - 1);
 

@@ -411,8 +411,8 @@ export const securitySurfaceManifest = {
     suppressCrmContactAction: [],
   },
   "apps/web/lib/actions/admin-help.ts": {
-    markReleaseNoteReadAction: { calls: ["getAdminSession"], recentMfa: false },
-    markAllReleaseNotesReadAction: { calls: ["getAdminSession"], recentMfa: false },
+    markReleaseNoteReadAction: [],
+    markAllReleaseNotesReadAction: [],
   },
   "apps/web/lib/actions/admin-integrations.ts": {
     createWompiCredentialAction: [],

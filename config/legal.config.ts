@@ -1,7 +1,7 @@
 import { storeConfig } from "./store.config.js";
 
 const effectiveDate = "2026-11-23";
-const version = "1.1.0";
+const version = storeConfig.storefront.privacyPolicyVersion;
 const law1480 = {
   label: "Ley 1480 de 2011 — Estatuto del Consumidor",
   href: "https://www.secretariasenado.gov.co/senado/basedoc/ley_1480_2011.html",
@@ -37,8 +37,8 @@ export const legalConfig = {
     tradeName: storeConfig.name,
     countryCode: "CO",
     siteUrl: storeConfig.url,
-    contactEmail: "servicioalcliente@mundonettech.co",
-    privacyEmail: "privacidad@mundonettech.co",
+    contactEmail: storeConfig.storefront.footer.supportEmail,
+    privacyEmail: `privacidad@${storeConfig.domain}`,
   },
   documents: [
     {

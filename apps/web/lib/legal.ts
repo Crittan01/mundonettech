@@ -13,9 +13,10 @@ import { getStorefrontPublicSettings } from "@/lib/storefront";
 import { getCanonicalStorefrontTokens } from "@/lib/storefront-tokens";
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const semverPattern = /^\d+\.\d+\.\d+$/;
 
-export function getConfiguredLegalDocument(slug: string): LegalDocument {
-  const document = legalConfig.documents.find((candidate) => candidate.slug === slug);
+export async function getConfiguredLegalDocument(slug: string): Promise<LegalDocument> {
+  const document = await getLegalDocument(slug);
   if (!document) throw new Error(`Legal document ${slug} is not configured.`);
   return document;
 }
@@ -28,9 +29,12 @@ async function readLegalDocuments(): Promise<LegalDocument[]> {
     getStorefrontPublicSettings(),
     getCanonicalStorefrontTokens(),
   ]);
+  const safePrivacyVersion = semverPattern.test(settings.privacyPolicyVersion)
+    ? settings.privacyPolicyVersion
+    : undefined;
   const resolved = resolveLegalConfiguration(buildLegalConfiguration(legalConfig), tokens, {
     contactEmail: settings.footer.supportEmail,
-    privacyPolicyVersion: settings.privacyPolicyVersion,
+    ...(safePrivacyVersion ? { privacyPolicyVersion: safePrivacyVersion } : {}),
   });
   return [...resolved.documents];
 }
