@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
 export const operationsTables = [
+  "AdminReleaseNote",
+  "AdminReleaseNoteRead",
   "Notification",
   "NotificationRead",
   "OperationRateLimit",
@@ -33,6 +35,20 @@ export async function seedOperationsFixture(client, { adminId, catalog, checkout
   await client.query(
     `INSERT INTO "NotificationRead" ("notificationId", "adminUserId") VALUES ($1, $2)`,
     [notificationId, adminId],
+  );
+  const releaseNoteId = randomUUID();
+  await client.query(
+    `INSERT INTO "AdminReleaseNote" (
+      "id", "slug", "version", "title", "summary", "area", "href", "targetRoles"
+    ) VALUES (
+      $1, $2, '1.6.0', 'Novedad de matriz', 'Resumen operativo sin PII.', 'sistema', '/admin/ayuda',
+      ARRAY['SUPERADMIN']::"AdminRole"[]
+    )`,
+    [releaseNoteId, `matrix-release-note-${randomUUID()}`],
+  );
+  await client.query(
+    `INSERT INTO "AdminReleaseNoteRead" ("releaseNoteId", "adminUserId") VALUES ($1, $2)`,
+    [releaseNoteId, adminId],
   );
   const ipHash = randomBytes(32);
   await client.query(

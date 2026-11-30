@@ -212,6 +212,12 @@ const itemMetadataByHref: Readonly<Record<string, AdminNavMetadata>> = {
     description: "Salud operativa agregada, respaldos GPG R2 y simulacros DR.",
     keywords: ["backups", "dr", "recuperacion", "monitoreo", "estado"],
   },
+  "/admin/ayuda": {
+    groupId: "sistema",
+    groupTitle: "Sistema y control",
+    description: "Guías operativas por área, matriz RBAC de 8 roles y novedades del equipo.",
+    keywords: ["ayuda", "playbooks", "novedades", "rbac", "roles", "guias"],
+  },
 };
 
 function normalizeAdminPathname(pathname: string): string {

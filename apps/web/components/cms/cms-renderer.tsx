@@ -444,8 +444,11 @@ export async function CachedCmsPageRenderer({ page }: { page: CmsPageView }) {
   cacheLife(cmsRenderLife);
   cacheTag(
     "cms",
+    "storefront:cms",
+    "storefront:settings",
     "cms:media",
     "catalog",
+    "storefront:catalog",
     "catalog:inventory",
     "catalog:cms-grid",
     `cms:page:${page.slug}`,

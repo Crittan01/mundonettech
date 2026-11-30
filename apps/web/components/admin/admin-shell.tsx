@@ -9,9 +9,13 @@ import { roleLabels } from "@/lib/admin-presenters";
 
 export function AdminShell({
   profile,
+  unreadNotificationsCount = 0,
+  unreadReleaseNotesCount = 0,
   children,
 }: {
   profile: Omit<AdminUser, "role"> & { role: AdminRoleValue };
+  unreadNotificationsCount?: number;
+  unreadReleaseNotesCount?: number;
   children: ReactNode;
 }) {
   const signOutSlot = (
@@ -35,6 +39,8 @@ export function AdminShell({
         maskedEmail={maskEmail(profile.email)}
         roleLabel={roleLabels[profile.role]}
         ring={adminRing(profile.role)}
+        unreadNotificationsCount={unreadNotificationsCount}
+        unreadReleaseNotesCount={unreadReleaseNotesCount}
         signOutSlot={signOutSlot}
       >
         {children}

@@ -12,6 +12,7 @@ import {
   type CmsBlockType,
 } from "@mundonettech/cms";
 import { storeConfig } from "@mundonettech/config/store";
+import { requiredLegalSlugs } from "@mundonettech/legal-co";
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -34,12 +35,10 @@ import {
   getRequestSecurityContext,
   type RequestSecurityContext,
 } from "@/lib/security/request-context";
+import { getCanonicalStorefrontTokens } from "@/lib/storefront-tokens";
 
-function cmsService(): CmsService {
-  return new CmsService(getDatabase(), {
-    "store.name": storeConfig.name,
-    "store.domain": storeConfig.domain,
-  });
+async function cmsService(): Promise<CmsService> {
+  return new CmsService(getDatabase(), await getCanonicalStorefrontTokens());
 }
 
 async function authorize(
@@ -211,6 +210,8 @@ const cmsSnapshotFields = new Set([
   "promoBody",
   "promoCtaLabel",
   "promoCtaHref",
+  "deliveryPromiseText",
+  "warrantySummary",
   "privacyPolicyVersion",
   "announcementEnabled",
   "announcementId",
@@ -265,6 +266,8 @@ const storeSettingsAllowedFields = [
   "promoBody",
   "promoCtaLabel",
   "promoCtaHref",
+  "deliveryPromiseText",
+  "warrantySummary",
   "privacyPolicyVersion",
   "announcementEnabled",
   "announcementId",
@@ -281,6 +284,7 @@ function cmsSnapshot(formData: FormData): Record<string, string> {
 
 function invalidateCms(options: { pageId?: string; slugs?: readonly (string | undefined)[] } = {}) {
   updateTag("cms");
+  updateTag("storefront:cms");
   updateTag("storefront:home");
   updateTag("seo");
   updateTag("sitemap");
@@ -320,7 +324,8 @@ export async function createCmsPageAction(
   try {
     const { session, request } = await authorize("content:write");
     const type = formString(formData, "blockType") as CmsBlockType;
-    const page = await cmsService().createPage(
+    const cms = await cmsService();
+    const page = await cms.createPage(
       pageInput(formData),
       [{ type, content: contentJson(formData), isVisible: true }],
       audit(session, request),
@@ -342,7 +347,8 @@ export async function updateCmsPageAction(
   try {
     const { session, request } = await authorize("content:write");
     const id = z.uuid().parse(formString(formData, "pageId"));
-    const page = await cmsService().updatePage(id, pageInput(formData), audit(session, request));
+    const cms = await cmsService();
+    const page = await cms.updatePage(id, pageInput(formData), audit(session, request));
     invalidateCms({ pageId: id, slugs: [page.previousSlug, page.slug] });
     if (formString(formData, "liveEdit") === "1" && page.previousSlug !== page.slug) {
       liveEditSlug = page.slug;
@@ -362,7 +368,8 @@ export async function addCmsBlockAction(
   try {
     const { session, request } = await authorize("content:write");
     const pageId = z.uuid().parse(formString(formData, "pageId"));
-    await cmsService().addBlock(
+    const cms = await cmsService();
+    await cms.addBlock(
       pageId,
       {
         type: formString(formData, "blockType") as CmsBlockType,
@@ -390,7 +397,8 @@ export async function createCmsVersionAction(
   try {
     const { session, request } = await authorize("content:write");
     const blockId = z.uuid().parse(formString(formData, "blockId"));
-    const version = await cmsService().createDraftVersion(
+    const cms = await cmsService();
+    const version = await cms.createDraftVersion(
       blockId,
       contentJson(formData),
       audit(session, request),
@@ -411,7 +419,8 @@ export async function publishCmsVersionAction(
   try {
     const { session, request } = await authorize("content:write");
     const versionId = z.uuid().parse(formString(formData, "versionId"));
-    await cmsService().publishVersion(versionId, audit(session, request));
+    const cms = await cmsService();
+    await cms.publishVersion(versionId, audit(session, request));
     const page = await resolvePageByVersion(versionId);
     invalidateCms({ ...(page ? { pageId: page.id, slugs: [page.slug] } : {}) });
     return actionSuccess("Versión publicada. La página usará la versión vigente más reciente.");
@@ -428,7 +437,8 @@ export async function scheduleCmsVersionAction(
   try {
     const { session, request } = await authorize("content:write");
     const versionId = z.uuid().parse(formString(formData, "versionId"));
-    await cmsService().scheduleVersion(
+    const cms = await cmsService();
+    await cms.scheduleVersion(
       versionId,
       localDate(formString(formData, "effectiveAt")),
       audit(session, request),
@@ -449,7 +459,8 @@ export async function publishCmsPageAction(
   try {
     const { session, request } = await authorize("content:write");
     const pageId = z.uuid().parse(formString(formData, "pageId"));
-    const page = await cmsService().publishPage(pageId, audit(session, request));
+    const cms = await cmsService();
+    const page = await cms.publishPage(pageId, audit(session, request));
     invalidateCms({ pageId, slugs: [page.slug] });
     return actionSuccess("Página publicada con sus bloques vigentes.");
   } catch (error) {
@@ -465,7 +476,8 @@ export async function scheduleCmsPageAction(
   try {
     const { session, request } = await authorize("content:write");
     const pageId = z.uuid().parse(formString(formData, "pageId"));
-    const page = await cmsService().schedulePage(
+    const cms = await cmsService();
+    const page = await cms.schedulePage(
       pageId,
       localDate(formString(formData, "scheduledFor")),
       audit(session, request),
@@ -485,7 +497,8 @@ export async function archiveCmsPageAction(
   try {
     const { session, request } = await authorize("content:write");
     const pageId = z.uuid().parse(formString(formData, "pageId"));
-    const page = await cmsService().archivePage(pageId, audit(session, request));
+    const cms = await cmsService();
+    const page = await cms.archivePage(pageId, audit(session, request));
     invalidateCms({ pageId, slugs: [page.slug] });
     return actionSuccess("Página archivada; su historial permanece disponible.");
   } catch (error) {
@@ -505,7 +518,8 @@ export async function reorderCmsBlocksAction(
       .array(z.uuid())
       .max(100)
       .parse(JSON.parse(formString(formData, "blockIds")));
-    await cmsService().reorderBlocks(pageId, blockIds, audit(session, request));
+    const cms = await cmsService();
+    await cms.reorderBlocks(pageId, blockIds, audit(session, request));
     const page = await getDatabase().cmsPage.findUnique({
       where: { id: pageId },
       select: { slug: true },
@@ -529,7 +543,8 @@ export async function setCmsBlockVisibilityAction(
       .enum(["true", "false"])
       .transform((value) => value === "true")
       .parse(formString(formData, "isVisible"));
-    await cmsService().setBlockVisibility(blockId, isVisible, audit(session, request));
+    const cms = await cmsService();
+    await cms.setBlockVisibility(blockId, isVisible, audit(session, request));
     const page = await resolvePageByBlock(blockId);
     invalidateCms({ ...(page ? { pageId: page.id, slugs: [page.slug] } : {}) });
     return actionSuccess("Visibilidad del bloque actualizada.");
@@ -553,8 +568,8 @@ export async function saveStoreSettingsAction(
       .string()
       .trim()
       .min(1)
-      .max(50)
-      .regex(/^[A-Za-z0-9._-]+$/)
+      .max(20)
+      .regex(/^\d+\.\d+\.\d+$/)
       .parse(fields.privacyPolicyVersion ?? "");
     const announcementEnabled = ["on", "true"].includes(fields.announcementEnabled ?? "");
     const announcementId =
@@ -594,6 +609,11 @@ export async function saveStoreSettingsAction(
     const promoBody = (fields.promoBody ?? "").trim();
     const promoCtaLabel = (fields.promoCtaLabel ?? "").trim();
     const promoCtaHref = (fields.promoCtaHref ?? "").trim();
+    const deliveryPromiseText =
+      (fields.deliveryPromiseText ?? "").trim() ||
+      storeConfig.storefront.policies.deliveryPromiseText;
+    const warrantySummary =
+      (fields.warrantySummary ?? "").trim() || storeConfig.storefront.policies.warrantySummary;
 
     const settings = await new StoreSettingsService(getDatabase()).save(
       {
@@ -689,6 +709,10 @@ export async function saveStoreSettingsAction(
             ...(promoCtaLabel ? { ctaLabel: promoCtaLabel } : {}),
             ...(promoCtaHref ? { ctaHref: promoCtaHref } : {}),
           },
+          policies: {
+            deliveryPromiseText,
+            warrantySummary,
+          },
         },
       },
       audit(session, request),
@@ -698,6 +722,14 @@ export async function saveStoreSettingsAction(
     updateTag("storefront:footer");
     updateTag("storefront:layout");
     updateTag("storefront:home");
+    updateTag("storefront:cms");
+    updateTag("cms");
+    updateTag("legal");
+    updateTag("legal:documents");
+    for (const legalSlug of requiredLegalSlugs) {
+      updateTag(`legal:doc:${legalSlug}`);
+    }
+    updateTag("help-center");
     revalidatePath("/admin/configuracion");
     revalidatePath("/checkout");
     return actionSuccess(
@@ -728,6 +760,7 @@ export async function updateCmsMediaAltAction(
     );
     updateTag("cms:media");
     updateTag("cms");
+    updateTag("storefront:cms");
     revalidatePath("/admin/contenido/medios");
     return actionSuccess("Texto alternativo actualizado.");
   } catch (error) {
@@ -750,6 +783,8 @@ export async function archiveCmsMediaAction(
     return errorMessage(error, values);
   }
   updateTag("cms:media");
+  updateTag("cms");
+  updateTag("storefront:cms");
   revalidatePath("/admin/contenido/medios");
   redirect("/admin/contenido/medios?archived=1");
 }

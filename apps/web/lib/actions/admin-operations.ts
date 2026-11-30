@@ -47,6 +47,7 @@ function assertClosedForm(formData: FormData, allowedFields: readonly string[]):
 }
 
 function revalidateOperations(orderId?: string): void {
+  revalidatePath("/admin", "layout");
   revalidatePath("/admin/hoy");
   revalidatePath("/admin/dashboard");
   revalidatePath("/admin/pedidos");
@@ -120,6 +121,7 @@ export async function markNotificationReadAction(
     });
     revalidatePath("/admin/hoy");
     revalidatePath("/admin/dashboard");
+    revalidatePath("/admin", "layout");
     return actionSuccess("Notificación marcada como leída solo para tu usuario.");
   } catch (error) {
     if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {

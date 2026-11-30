@@ -28,6 +28,7 @@ export async function StoreFooter() {
   cacheTag("storefront:footer");
   cacheTag("storefront:settings");
   cacheTag("catalog");
+  cacheTag("storefront:catalog");
   cacheTag("legal");
 
   const [settings, navigation] = await Promise.all([

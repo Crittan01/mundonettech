@@ -21,6 +21,7 @@ import {
   type CmsContentFor,
   type CmsTokens,
 } from "./blocks.js";
+import { interpolateOptionalCmsText } from "./tokens.js";
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -162,14 +163,45 @@ function text(
   return normalized || null;
 }
 
-function pageInput(input: CmsPageInput) {
+function validateRenderedPageText(
+  value: string | null,
+  field: string,
+  max: number,
+  required: boolean,
+  tokens: CmsTokens,
+): void {
+  if (value === null) return;
+  if (Object.keys(tokens).length === 0) {
+    if (value.includes("{{") || value.includes("}}")) {
+      throw new CmsValidationError(`${field} contains unknown or malformed tokens.`);
+    }
+    return;
+  }
+  let resolved: string | null;
+  try {
+    resolved = interpolateOptionalCmsText(value, tokens);
+  } catch (error) {
+    throw new CmsValidationError(
+      error instanceof Error ? error.message : `${field} contains invalid tokens.`,
+    );
+  }
+  text(resolved ?? undefined, field, max, required);
+}
+
+function pageInput(input: CmsPageInput, tokens: CmsTokens = {}) {
   const slug = text(input.slug, "slug", 160, true)?.toLowerCase();
   if (!slug || !slugPattern.test(slug)) throw new CmsValidationError("Invalid CMS page slug.");
+  const title = text(input.title, "title", 200, true)!;
+  const seoTitle = text(input.seoTitle, "seoTitle", 200);
+  const seoDescription = text(input.seoDescription, "seoDescription", 300);
+  validateRenderedPageText(title, "title", 200, true, tokens);
+  validateRenderedPageText(seoTitle, "seoTitle", 200, false, tokens);
+  validateRenderedPageText(seoDescription, "seoDescription", 300, false, tokens);
   return {
     slug,
-    title: text(input.title, "title", 200, true)!,
-    seoTitle: text(input.seoTitle, "seoTitle", 200),
-    seoDescription: text(input.seoDescription, "seoDescription", 300),
+    title,
+    seoTitle,
+    seoDescription,
   };
 }
 
@@ -454,7 +486,7 @@ export class CmsService {
     context: CmsAudit,
   ): Promise<CmsPage> {
     assertUuid(context.actorAdminUserId, "actorAdminUserId");
-    const page = pageInput(input);
+    const page = pageInput(input, this.tokens);
     if (!Array.isArray(blocks) || blocks.length > maxBlocksPerPage) {
       throw new CmsValidationError(`A CMS page accepts at most ${maxBlocksPerPage} blocks.`);
     }
@@ -526,7 +558,7 @@ export class CmsService {
   ): Promise<CmsPage & { previousSlug: string }> {
     assertUuid(id, "pageId");
     assertUuid(context.actorAdminUserId, "actorAdminUserId");
-    const page = pageInput(input);
+    const page = pageInput(input, this.tokens);
     try {
       return await this.db.$transaction(async (tx) => {
         await assertAdminActorInTransaction(tx, context.actorAdminUserId, "content:write");
@@ -1254,9 +1286,9 @@ export class CmsService {
     return {
       id: page.id,
       slug: page.slug,
-      title: page.title,
-      seoTitle: page.seoTitle,
-      seoDescription: page.seoDescription,
+      title: interpolateOptionalCmsText(page.title, this.tokens) ?? page.title,
+      seoTitle: interpolateOptionalCmsText(page.seoTitle, this.tokens),
+      seoDescription: interpolateOptionalCmsText(page.seoDescription, this.tokens),
       status: page.status,
       publishedAt: page.publishedAt?.toISOString() ?? null,
       blocks,
@@ -1305,9 +1337,9 @@ export class CmsService {
     return {
       id: page.id,
       slug: page.slug,
-      title: page.title,
-      seoTitle: page.seoTitle,
-      seoDescription: page.seoDescription,
+      title: interpolateOptionalCmsText(page.title, this.tokens) ?? page.title,
+      seoTitle: interpolateOptionalCmsText(page.seoTitle, this.tokens),
+      seoDescription: interpolateOptionalCmsText(page.seoDescription, this.tokens),
       status: page.status,
       publishedAt: page.publishedAt?.toISOString() ?? null,
       blocks,

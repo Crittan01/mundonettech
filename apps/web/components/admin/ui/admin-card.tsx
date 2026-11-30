@@ -19,6 +19,7 @@ export function AdminCard({
   padding = "default",
   id,
   ariaLabelledBy,
+  "data-testid": dataTestId,
 }: {
   readonly as?: "section" | "article" | undefined;
   readonly title?: ReactNode;
@@ -32,6 +33,7 @@ export function AdminCard({
   readonly padding?: keyof typeof paddingMap | undefined;
   readonly id?: string | undefined;
   readonly ariaLabelledBy?: string | undefined;
+  readonly "data-testid"?: string | undefined;
 }) {
   const Container = as;
   const Heading = headingLevel;
@@ -40,6 +42,7 @@ export function AdminCard({
     <Container
       id={id}
       aria-labelledby={resolvedAriaLabelledBy}
+      data-testid={dataTestId}
       className={`rounded-2xl border border-border bg-card text-card-foreground shadow-xs ${paddingMap[padding]} ${className}`.trim()}
     >
       {title || description || actions || badge ? (

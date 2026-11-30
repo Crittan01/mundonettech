@@ -129,8 +129,10 @@ function validateSettings(input: StoreSettingsInput) {
       throw new CmsValidationError("Invalid privacy policy version.");
     }
     const trimmed = input.privacyPolicyVersion.trim();
-    if (!trimmed || trimmed.length > 50 || !/^[A-Za-z0-9._-]+$/.test(trimmed)) {
-      throw new CmsValidationError("Invalid privacy policy version.");
+    if (!trimmed || trimmed.length > 20 || !/^\d+\.\d+\.\d+$/.test(trimmed)) {
+      throw new CmsValidationError(
+        "Invalid privacy policy version. Use semantic versioning (e.g. 1.2.0).",
+      );
     }
     privacyPolicyVersion = trimmed;
   }

@@ -29,7 +29,16 @@ function absolute(path: string): string {
 async function readSitemapEntries(): Promise<SitemapXmlEntry[]> {
   "use cache";
   cacheLife(seoLife);
-  cacheTag("seo", "sitemap", "catalog", "cms", "legal", "help-center");
+  cacheTag(
+    "seo",
+    "sitemap",
+    "catalog",
+    "storefront:catalog",
+    "cms",
+    "storefront:cms",
+    "legal",
+    "help-center",
+  );
   const db = getDatabase();
   const [catalog, pages, legalDocuments] = await Promise.all([
     new CatalogService(db).getSeoEntries(),
@@ -142,7 +151,7 @@ function catalogFeedItems(
 async function readGoogleMerchantFeed(): Promise<string> {
   "use cache";
   cacheLife(seoLife);
-  cacheTag("seo", "merchant-feed", "catalog", "catalog:inventory");
+  cacheTag("seo", "merchant-feed", "catalog", "storefront:catalog", "catalog:inventory");
   const products = await new CatalogService(getDatabase()).getFeedProducts();
   const channel = {
     title: storeConfig.name,
@@ -176,7 +185,7 @@ export function getGoogleMerchantFeed(): Promise<string> {
 async function readMetaCatalogFeed(): Promise<MetaCatalogFeed> {
   "use cache";
   cacheLife(seoLife);
-  cacheTag("seo", "meta-catalog-feed", "catalog", "catalog:inventory");
+  cacheTag("seo", "meta-catalog-feed", "catalog", "storefront:catalog", "catalog:inventory");
   const products = await new CatalogService(getDatabase()).getFeedProducts();
   return buildMetaCatalogCsv(catalogFeedItems(products, getPublicMediaOrigin()));
 }

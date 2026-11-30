@@ -114,9 +114,19 @@ export default async function CmsPageDetail({
               <Link href="/admin/contenido/medios">Mediateca</Link>
             </Button>
             {canWrite ? (
-              <Button asChild size="sm">
-                <Link href={`/pagina/${page.slug}?liveEdit=1`}>Abrir edición en vivo</Link>
-              </Button>
+              <>
+                {page.status === "PUBLISHED" ? (
+                  <form method="post" action="/api/admin/live-edit/enable">
+                    <input type="hidden" name="returnTo" value={`/pagina/${page.slug}`} />
+                    <Button type="submit" variant="outline" size="sm">
+                      Editar en tienda
+                    </Button>
+                  </form>
+                ) : null}
+                <Button asChild size="sm">
+                  <Link href={`/pagina/${page.slug}?liveEdit=1`}>Abrir edición en vivo</Link>
+                </Button>
+              </>
             ) : null}
           </>
         }
@@ -130,6 +140,32 @@ export default async function CmsPageDetail({
           </p>
         </AdminCard>
       ) : null}
+
+      <AdminCard padding="compact" data-testid="cms-privacy-version-notice">
+        <p className="text-sm text-foreground">
+          <strong className="font-semibold">
+            {/(privacidad|cookies|datos|legal)/i.test(`${page.slug} ${page.title}`)
+              ? "Atención · página de privacidad/legal:"
+              : "Recordatorio Ley 1581:"}
+          </strong>{" "}
+          si actualizas textos vinculados al aviso de privacidad o uso de cookies, incrementa{" "}
+          <code className="font-mono text-xs">privacyPolicyVersion</code>{" "}
+          {hasAdminPermission(session.profile.role, "settings:read") ? (
+            <>
+              en{" "}
+              <Link
+                href="/admin/configuracion#privacyPolicyVersion"
+                className="font-semibold text-primary underline underline-offset-4"
+              >
+                Configuración de tienda
+              </Link>
+              .
+            </>
+          ) : (
+            "coordinando con un rol autorizado en Configuración de tienda."
+          )}
+        </p>
+      </AdminCard>
 
       {canWrite ? <CmsStepUp session={session} /> : null}
 
@@ -176,7 +212,8 @@ export default async function CmsPageDetail({
             return (
               <article
                 key={block.id}
-                className="space-y-5 rounded-xl border border-border bg-secondary/20 p-5"
+                id={`block-${block.id}`}
+                className="scroll-mt-24 space-y-5 rounded-xl border border-border bg-secondary/20 p-5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-1">

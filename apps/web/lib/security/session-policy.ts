@@ -22,6 +22,9 @@ export const guestOrderCookie =
   process.env.NODE_ENV === "production" ? "__Host-guest_order" : "guest_order";
 export const referralCookie =
   process.env.NODE_ENV === "production" ? "__Host-mnt_referral" : "mnt_referral";
+export const liveEditCookie =
+  process.env.NODE_ENV === "production" ? "__Host-mnt_live_edit" : "mnt_live_edit";
+export const liveEditHintCookie = "mnt_live_edit_hint";
 
 const channelOAuthCookiePolicy = resolveMercadoLibreOAuthCookiePolicy(process.env);
 export const channelOAuthCookieSecure = channelOAuthCookiePolicy.secure;
@@ -30,6 +33,13 @@ export const channelOAuthCookiePath = channelOAuthCookiePolicy.path;
 
 export const sessionCookieOptions = {
   httpOnly: true,
+  sameSite: "strict" as const,
+  secure: process.env.NODE_ENV === "production",
+  path: "/",
+};
+
+export const liveEditHintCookieOptions = {
+  httpOnly: false,
   sameSite: "strict" as const,
   secure: process.env.NODE_ENV === "production",
   path: "/",

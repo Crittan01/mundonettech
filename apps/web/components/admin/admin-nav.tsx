@@ -2,6 +2,7 @@
 
 import {
   ExternalLink,
+  HelpCircle,
   LayoutGrid,
   Search,
   Shield,
@@ -23,6 +24,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { AdminHelpDrawer } from "@/components/admin/admin-help-drawer";
 import {
   getAdminNavMetadata,
   groupAdminNavigation,
@@ -38,6 +40,8 @@ interface AdminShellClientProps {
   readonly maskedEmail: string;
   readonly roleLabel: string;
   readonly ring: number;
+  readonly unreadNotificationsCount?: number;
+  readonly unreadReleaseNotesCount?: number;
   readonly signOutSlot: ReactNode;
   readonly children: ReactNode;
 }
@@ -76,10 +80,14 @@ function GroupIcon({ groupId }: { readonly groupId: string }) {
 function SidebarNavList({
   items,
   pathname,
+  unreadNotificationsCount = 0,
+  unreadReleaseNotesCount = 0,
   onNavigate,
 }: {
   readonly items: readonly AdminNavItem[];
   readonly pathname: string | null;
+  readonly unreadNotificationsCount?: number;
+  readonly unreadReleaseNotesCount?: number;
   readonly onNavigate?: () => void;
 }) {
   const groups = useMemo(() => groupAdminNavigation(items), [items]);
@@ -96,6 +104,18 @@ function SidebarNavList({
           <ul className="space-y-0.5">
             {group.items.map((item) => {
               const active = pathname ? isAdminNavItemActive(pathname, item.href, allHrefs) : false;
+              const badgeCount =
+                item.href === "/admin/hoy"
+                  ? unreadNotificationsCount
+                  : item.href === "/admin/ayuda"
+                    ? unreadReleaseNotesCount
+                    : 0;
+              const badgeTestId =
+                item.href === "/admin/hoy"
+                  ? "admin-nav-unread-notifications"
+                  : item.href === "/admin/ayuda"
+                    ? "admin-nav-unread-releases"
+                    : undefined;
               return (
                 <li key={item.href}>
                   <Link
@@ -103,7 +123,7 @@ function SidebarNavList({
                     prefetch={false}
                     aria-current={active ? "page" : undefined}
                     {...(onNavigate ? { onClick: onNavigate } : {})}
-                    className={`relative flex min-h-10 items-center justify-between rounded-lg px-2.5 py-2 text-sm font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface ${
+                    className={`relative flex min-h-10 items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface ${
                       active
                         ? "bg-brand-cyan-muted text-brand-cyan ring-1 ring-brand-cyan/35"
                         : "text-brand-surface-foreground/85 hover:bg-brand-surface-elevated hover:text-brand-surface-foreground"
@@ -116,12 +136,23 @@ function SidebarNavList({
                       />
                     ) : null}
                     <span className="truncate">{item.label}</span>
-                    {active ? (
-                      <span
-                        aria-hidden="true"
-                        className="ml-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-cyan"
-                      />
-                    ) : null}
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      {badgeCount > 0 ? (
+                        <span
+                          data-testid={badgeTestId}
+                          className="rounded-full bg-brand-cyan px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-cyan-foreground tabular-nums"
+                        >
+                          <span aria-hidden="true">{badgeCount > 99 ? "99+" : badgeCount}</span>
+                          <span className="sr-only"> ({badgeCount} pendientes)</span>
+                        </span>
+                      ) : null}
+                      {active ? (
+                        <span
+                          aria-hidden="true"
+                          className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-cyan"
+                        />
+                      ) : null}
+                    </span>
                   </Link>
                 </li>
               );
@@ -135,14 +166,24 @@ function SidebarNavList({
 
 function ActiveSidebarNavList({
   items,
+  unreadNotificationsCount = 0,
+  unreadReleaseNotesCount = 0,
   onNavigate,
 }: {
   readonly items: readonly AdminNavItem[];
+  readonly unreadNotificationsCount?: number;
+  readonly unreadReleaseNotesCount?: number;
   readonly onNavigate?: () => void;
 }) {
   const pathname = usePathname() ?? "/admin";
   return (
-    <SidebarNavList items={items} pathname={pathname} {...(onNavigate ? { onNavigate } : {})} />
+    <SidebarNavList
+      items={items}
+      pathname={pathname}
+      unreadNotificationsCount={unreadNotificationsCount}
+      unreadReleaseNotesCount={unreadReleaseNotesCount}
+      {...(onNavigate ? { onNavigate } : {})}
+    />
   );
 }
 
@@ -490,16 +531,27 @@ function AdminCommandPaletteContent({
   );
 }
 
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  return Boolean(target.closest('[contenteditable="true"], [contenteditable=""]'));
+}
+
 export function AdminShellClient({
   items,
   maskedEmail,
   roleLabel,
   ring,
+  unreadNotificationsCount = 0,
+  unreadReleaseNotesCount = 0,
   signOutSlot,
   children,
 }: AdminShellClientProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const toggleButtonRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -507,6 +559,7 @@ export function AdminShellClient({
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setMobileOpen(false);
+    setHelpOpen(false);
     setPaletteOpen(true);
   }, []);
 
@@ -519,6 +572,16 @@ export function AdminShellClient({
     }
   }, []);
 
+  const openHelp = useCallback(() => {
+    setMobileOpen(false);
+    setPaletteOpen(false);
+    setHelpOpen(true);
+  }, []);
+
+  const closeHelp = useCallback(() => {
+    setHelpOpen(false);
+  }, []);
+
   const closeMobile = useCallback((restoreFocus = false) => {
     setMobileOpen(false);
     if (restoreFocus) {
@@ -529,6 +592,7 @@ export function AdminShellClient({
   const handleRouteChange = useCallback(() => {
     setMobileOpen(false);
     setPaletteOpen(false);
+    setHelpOpen(false);
   }, []);
 
   useEffect(() => {
@@ -560,8 +624,25 @@ export function AdminShellClient({
         } else {
           openPalette();
         }
+      } else if (
+        event.key === "?" &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.isComposing &&
+        !event.defaultPrevented &&
+        !paletteOpen &&
+        !isEditableElement(event.target) &&
+        (helpOpen || !document.querySelector('[aria-modal="true"], dialog[open]'))
+      ) {
+        event.preventDefault();
+        setHelpOpen((open) => !open);
+        setMobileOpen(false);
       } else if (event.key === "Escape") {
-        if (paletteOpen) {
+        if (helpOpen) {
+          event.preventDefault();
+          closeHelp();
+        } else if (paletteOpen) {
           event.preventDefault();
           closePalette();
         } else if (mobileOpen) {
@@ -572,7 +653,7 @@ export function AdminShellClient({
     }
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [mobileOpen, paletteOpen, openPalette, closePalette, closeMobile]);
+  }, [helpOpen, mobileOpen, paletteOpen, openPalette, closePalette, closeHelp, closeMobile]);
 
   return (
     <div className="flex min-h-screen flex-col bg-secondary/75 lg:flex-row">
@@ -615,8 +696,21 @@ export function AdminShellClient({
           aria-label="Navegación administrativa"
           className="flex-1 overflow-y-auto overscroll-contain"
         >
-          <Suspense fallback={<SidebarNavList items={items} pathname={null} />}>
-            <ActiveSidebarNavList items={items} />
+          <Suspense
+            fallback={
+              <SidebarNavList
+                items={items}
+                pathname={null}
+                unreadNotificationsCount={unreadNotificationsCount}
+                unreadReleaseNotesCount={unreadReleaseNotesCount}
+              />
+            }
+          >
+            <ActiveSidebarNavList
+              items={items}
+              unreadNotificationsCount={unreadNotificationsCount}
+              unreadReleaseNotesCount={unreadReleaseNotesCount}
+            />
           </Suspense>
         </nav>
         <div className="shrink-0 border-t border-brand-surface-border bg-brand-surface-elevated/60 p-3.5">
@@ -666,6 +760,20 @@ export function AdminShellClient({
                   aria-hidden="true"
                   className="hidden rounded-full border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] text-secondary-foreground after:content-['⌘K'] sm:inline"
                 />
+              </button>
+              <button
+                type="button"
+                onClick={() => (helpOpen ? closeHelp() : openHelp())}
+                aria-expanded={helpOpen}
+                aria-label="Ayuda contextual"
+                data-testid="admin-contextual-help-trigger"
+                className="relative inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-full border border-input bg-card px-2.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              >
+                <HelpCircle className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                <span className="hidden sm:inline">?</span>
+                {unreadReleaseNotesCount > 0 ? (
+                  <span aria-hidden="true" className="size-2 rounded-full bg-primary" />
+                ) : null}
               </button>
               <Link
                 href="/"
@@ -723,11 +831,18 @@ export function AdminShellClient({
                     <SidebarNavList
                       items={items}
                       pathname={null}
+                      unreadNotificationsCount={unreadNotificationsCount}
+                      unreadReleaseNotesCount={unreadReleaseNotesCount}
                       onNavigate={() => closeMobile(false)}
                     />
                   }
                 >
-                  <ActiveSidebarNavList items={items} onNavigate={() => closeMobile(false)} />
+                  <ActiveSidebarNavList
+                    items={items}
+                    unreadNotificationsCount={unreadNotificationsCount}
+                    unreadReleaseNotesCount={unreadReleaseNotesCount}
+                    onNavigate={() => closeMobile(false)}
+                  />
                 </Suspense>
               </nav>
               <div className="flex items-center justify-between gap-2 border-t border-brand-surface-border bg-brand-surface-elevated p-3">
@@ -768,6 +883,16 @@ export function AdminShellClient({
             items={items}
             roleLabel={roleLabel}
             ring={ring}
+          />
+        </Suspense>
+      ) : null}
+      {helpOpen ? (
+        <Suspense fallback={null}>
+          <AdminHelpDrawer
+            open={helpOpen}
+            onClose={closeHelp}
+            items={items}
+            unreadReleaseNotesCount={unreadReleaseNotesCount}
           />
         </Suspense>
       ) : null}

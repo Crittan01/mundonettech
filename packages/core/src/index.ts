@@ -1,5 +1,6 @@
 export {
   adminNavigation,
+  adminPermissions,
   adminRing,
   adminRoles,
   canAssignAdminRole,
@@ -8,6 +9,19 @@ export {
   isAdminRole,
 } from "./rbac.js";
 export type { AdminPermission, AdminRing, AdminRoleValue } from "./rbac.js";
+export {
+  adminContextualHelpByPrefix,
+  adminHelpAreaLabels,
+  adminHelpGuides,
+  adminRoleMatrix,
+  resolveAdminContextualHelp,
+} from "./admin-help.js";
+export type {
+  AdminContextualHelpEntry,
+  AdminHelpArea,
+  AdminHelpGuide,
+  AdminRoleMatrixRow,
+} from "./admin-help.js";
 export { maskEmail, maskIdentifier, maskName, maskPhone, sanitizeAuditValue } from "./pii-mask.js";
 export { normalizeEmail, validatePasswordPolicy } from "./password-policy.js";
 export type { PasswordPolicyIssue } from "./password-policy.js";

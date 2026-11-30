@@ -19,7 +19,13 @@ export {
   paymentReversalNoticeBusinessDays,
 } from "./colombian-sla.js";
 export type { ColombianHoliday, RetractWindow } from "./colombian-sla.js";
-export { buildLegalConfiguration, LegalConfigurationError } from "./legal-documents.js";
+export {
+  buildLegalConfiguration,
+  interpolateLegalText,
+  LegalConfigurationError,
+  resolveLegalConfiguration,
+} from "./legal-documents.js";
+export type { LegalResolutionOverrides, LegalTokens } from "./legal-documents.js";
 export { requiredLegalSlugs } from "./legal-types.js";
 export type {
   LegalConfiguration,

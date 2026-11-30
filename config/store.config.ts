@@ -78,6 +78,12 @@ export const storeConfig = {
       ctaLabel: "Explorar novedades",
       ctaHref: "/productos",
     },
+    policies: {
+      deliveryPromiseText:
+        "Despachos verificados DANE en toda Colombia (plazo legal máximo de 30 días calendario).",
+      warrantySummary:
+        "Garantía legal y del fabricante en Colombia con trazabilidad por serial o IMEI (Ley 1480 de 2011).",
+    },
   },
 } as const;
 

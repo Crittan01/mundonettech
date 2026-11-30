@@ -247,6 +247,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
               paymentMethods={storefrontSettings.paymentMethods}
               codEnabled={storefrontSettings.codEnabled}
               daneCoverageText={storefrontSettings.footer.daneCoverageText}
+              deliveryPromiseText={storefrontSettings.policies.deliveryPromiseText}
               whatsappProductHref={whatsappProductHref}
             />
           </div>

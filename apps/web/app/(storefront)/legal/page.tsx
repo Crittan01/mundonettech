@@ -1,15 +1,18 @@
+import { buildWhatsAppUrl } from "@mundonettech/cms";
 import { storeConfig } from "@mundonettech/config/store";
 import { buildBreadcrumbJsonLd } from "@mundonettech/core";
 import {
   ArrowRight,
   Award,
   Building2,
+  Clock,
   Cookie,
   Database,
   ExternalLink,
   FileText,
   Mail,
   MapPin,
+  MessageCircle,
   MessageSquareWarning,
   RotateCcw,
   Scale,
@@ -24,6 +27,7 @@ import Link from "next/link";
 import { JsonLd } from "@/components/seo/json-ld";
 import { defaultSocialImage } from "@/lib/brand-seo";
 import { getLegalDocuments, getLegalOperator } from "@/lib/legal";
+import { getStorefrontPublicSettings } from "@/lib/storefront";
 
 const canonicalUrl = new URL("/legal", storeConfig.url).toString();
 const pageTitle = "Legal, privacidad y atención al consumidor";
@@ -64,11 +68,16 @@ const documentIcons: Record<string, LucideIcon> = {
 export default async function LegalIndexPage() {
   "use cache";
   cacheLife("max");
-  cacheTag("legal", "legal:documents");
-  const [documents, operator] = await Promise.all([
+  cacheTag("legal", "legal:documents", "storefront:settings");
+  const [documents, operator, storefrontSettings] = await Promise.all([
     getLegalDocuments(),
-    Promise.resolve(getLegalOperator()),
+    getLegalOperator(),
+    getStorefrontPublicSettings(),
   ]);
+  const whatsappHref = buildWhatsAppUrl(
+    storefrontSettings.whatsappE164,
+    storefrontSettings.whatsapp.supportMessage,
+  );
   const breadcrumbs = buildBreadcrumbJsonLd([
     { name: "Inicio", url: storeConfig.url },
     { name: "Centro legal", url: canonicalUrl },
@@ -201,6 +210,34 @@ export default async function LegalIndexPage() {
               </a>
             </dd>
           </div>
+          <div className="rounded-xl border border-border bg-secondary/50 p-4">
+            <dt className="flex items-center gap-1.5 text-muted-foreground">
+              <Clock className="size-4 text-primary" aria-hidden="true" />
+              <span>Horario de atención</span>
+            </dt>
+            <dd className="mt-1.5 font-medium text-foreground">
+              {storefrontSettings.footer.businessHours}
+            </dd>
+          </div>
+          {whatsappHref && storefrontSettings.whatsappE164 ? (
+            <div className="rounded-xl border border-border bg-secondary/50 p-4">
+              <dt className="flex items-center gap-1.5 text-muted-foreground">
+                <MessageCircle className="size-4 text-primary" aria-hidden="true" />
+                <span>WhatsApp comercial</span>
+              </dt>
+              <dd className="mt-1.5 font-medium">
+                <a
+                  href={whatsappHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary underline-offset-4 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {storefrontSettings.whatsappE164}
+                  <span className="sr-only"> (se abre en una nueva pestaña)</span>
+                </a>
+              </dd>
+            </div>
+          ) : null}
         </dl>
         <div className="mt-6 rounded-xl border border-border bg-secondary/40 p-4 text-sm leading-6 text-muted-foreground">
           También puedes acudir a la{" "}

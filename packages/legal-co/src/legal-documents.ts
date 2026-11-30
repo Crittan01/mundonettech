@@ -88,6 +88,9 @@ function link(value: unknown, path: string): LegalLink {
   exactKeys(input, ["label", "href"], path);
   const label = text(input.label, `${path}.label`, 160);
   const rawHref = text(input.href, `${path}.href`, 2048);
+  if (rawHref.includes("{{") || rawHref.includes("}}")) {
+    fail(`${path}.href`, "cannot contain template token markers.");
+  }
   if (rawHref.startsWith("/")) {
     const [rawPathname = "", rawHash, extraHash] = rawHref.split("#");
     if (
@@ -200,4 +203,87 @@ export function buildLegalConfiguration(value: unknown): LegalConfiguration {
     operator: operator(input.operator),
     documents: requiredLegalSlugs.map((slug) => bySlug.get(slug)!),
   };
+}
+
+const legalTokenPattern = /(?<!\{)\{\{\s*([a-z][a-z0-9_.]{0,63})\s*\}\}(?!\})/g;
+const privacyVersionedSlugs = new Set<string>([
+  "privacidad",
+  "tratamiento-datos-personales",
+  "cookies",
+]);
+
+export type LegalTokens = Readonly<Record<string, string>>;
+
+export interface LegalResolutionOverrides {
+  readonly contactEmail?: string;
+  readonly privacyEmail?: string;
+  readonly privacyPolicyVersion?: string;
+}
+
+export function interpolateLegalText(input: string, tokens: LegalTokens): string {
+  if (controlPattern.test(input) || htmlPattern.test(input)) {
+    throw new LegalConfigurationError("Legal text contains forbidden HTML or control characters.");
+  }
+  const resolved = input.replace(legalTokenPattern, (_match, token: string) => {
+    if (!Object.hasOwn(tokens, token)) {
+      throw new LegalConfigurationError(`Unknown legal token: ${token}.`);
+    }
+    const replacement = tokens[token]!;
+    if (
+      replacement.includes("{{") ||
+      replacement.includes("}}") ||
+      controlPattern.test(replacement) ||
+      htmlPattern.test(replacement)
+    ) {
+      throw new LegalConfigurationError(`Unsafe value for legal token: ${token}.`);
+    }
+    return replacement;
+  });
+  if (resolved.includes("{{") || resolved.includes("}}")) {
+    throw new LegalConfigurationError("Legal text contains unresolved or malformed token markers.");
+  }
+  if (htmlPattern.test(resolved) || controlPattern.test(resolved)) {
+    throw new LegalConfigurationError("Resolved legal text contains forbidden HTML or controls.");
+  }
+  return resolved;
+}
+
+export function resolveLegalConfiguration(
+  config: LegalConfiguration,
+  tokens: LegalTokens,
+  overrides: LegalResolutionOverrides = {},
+): LegalConfiguration {
+  const normalizedVersion = overrides.privacyPolicyVersion?.trim();
+  const nextOperator: LegalOperator = {
+    ...config.operator,
+    ...(overrides.contactEmail?.trim() ? { contactEmail: overrides.contactEmail.trim() } : {}),
+    ...(overrides.privacyEmail?.trim() ? { privacyEmail: overrides.privacyEmail.trim() } : {}),
+  };
+  const nextDocuments = config.documents.map((doc) => ({
+    ...doc,
+    version:
+      normalizedVersion && privacyVersionedSlugs.has(doc.slug) ? normalizedVersion : doc.version,
+    title: interpolateLegalText(doc.title, tokens),
+    summary: interpolateLegalText(doc.summary, tokens),
+    sections: doc.sections.map((item) => ({
+      ...item,
+      title: interpolateLegalText(item.title, tokens),
+      paragraphs: item.paragraphs.map((p) => interpolateLegalText(p, tokens)),
+      ...(item.bullets
+        ? { bullets: item.bullets.map((b) => interpolateLegalText(b, tokens)) }
+        : {}),
+      ...(item.links
+        ? {
+            links: item.links.map((entry) => ({
+              label: interpolateLegalText(entry.label, tokens),
+              href: entry.href,
+            })),
+          }
+        : {}),
+    })),
+  }));
+  return buildLegalConfiguration({
+    operator: nextOperator,
+    documents: nextDocuments,
+  });
 }

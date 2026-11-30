@@ -147,8 +147,10 @@ export default async function HomePage() {
   cacheTag("storefront:reviews");
   cacheTag("reviews");
   cacheTag("catalog");
+  cacheTag("storefront:catalog");
   cacheTag("catalog:inventory");
   cacheTag("cms");
+  cacheTag("storefront:cms");
 
   const [latest, cmsPages, verifiedReviews, publicSettings, homePromo] = await Promise.all([
     searchCatalog({ pageSize: 4, sort: "newest" }),

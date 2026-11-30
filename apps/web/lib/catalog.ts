@@ -31,14 +31,29 @@ function normalizeCacheSlug(raw: string): string | null {
 export async function searchCatalog(filters: CatalogSearchFilters): Promise<CatalogSearchResult> {
   "use cache";
   cacheLife(catalogLife);
-  cacheTag("catalog", "catalog:search", "catalog:inventory", "reviews");
+  cacheTag(
+    "catalog",
+    "storefront:catalog",
+    "catalog:search",
+    "catalog:inventory",
+    "reviews",
+    "storefront:reviews",
+  );
   return catalogService().search(filters);
 }
 
 async function readCachedProduct(slug: string): Promise<CatalogProductDetail | null> {
   "use cache";
   cacheLife(catalogLife);
-  cacheTag("catalog", "catalog:inventory", "reviews", `catalog:product:${slug}`);
+  cacheTag(
+    "catalog",
+    "storefront:catalog",
+    "catalog:inventory",
+    "reviews",
+    "storefront:reviews",
+    `catalog:product:${slug}`,
+    `product:${slug}`,
+  );
   return catalogService().getProductBySlug(slug);
 }
 
@@ -51,7 +66,7 @@ export async function getCatalogProduct(slug: string): Promise<CatalogProductDet
 async function readCachedCategory(slug: string): Promise<CatalogCategory | null> {
   "use cache";
   cacheLife(catalogLife);
-  cacheTag("catalog");
+  cacheTag("catalog", "storefront:catalog", `category:${slug}`);
   return catalogService().getCategory(slug);
 }
 
@@ -64,7 +79,7 @@ export async function getCatalogCategory(slug: string): Promise<CatalogCategory 
 async function readCachedBrand(slug: string): Promise<CatalogBrand | null> {
   "use cache";
   cacheLife(catalogLife);
-  cacheTag("catalog");
+  cacheTag("catalog", "storefront:catalog", `brand:${slug}`);
   return catalogService().getBrand(slug);
 }
 
@@ -79,10 +94,13 @@ async function readCachedProductList(slugs: readonly string[]) {
   cacheLife(catalogLife);
   cacheTag(
     "catalog",
+    "storefront:catalog",
     "catalog:inventory",
     "catalog:cms-grid",
     "reviews",
+    "storefront:reviews",
     ...slugs.map((slug) => `catalog:product:${slug}`),
+    ...slugs.map((slug) => `product:${slug}`),
   );
   return catalogService().getProductsBySlugs(slugs);
 }
@@ -99,10 +117,13 @@ async function readComparedProducts(slugs: readonly string[]) {
   cacheLife(catalogLife);
   cacheTag(
     "catalog",
+    "storefront:catalog",
     "catalog:inventory",
     "catalog:compare",
     "reviews",
+    "storefront:reviews",
     ...slugs.map((slug) => `catalog:product:${slug}`),
+    ...slugs.map((slug) => `product:${slug}`),
   );
   return catalogService().compare(slugs);
 }

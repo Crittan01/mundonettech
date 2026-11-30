@@ -1,15 +1,19 @@
 import "server-only";
 
 import {
+  buildCanonicalStoreTokens,
+  interpolateOptionalCmsText,
   renderCmsBlock,
   resolveStorefrontConfig,
   type CmsTokens,
   type ResolvedAnnouncementBar,
   type ResolvedFooterConfig,
   type ResolvedPaymentMethodsConfig,
+  type ResolvedPoliciesConfig,
   type ResolvedPromoBannerConfig,
   type ResolvedWhatsAppConfig,
 } from "@mundonettech/cms";
+import { legalConfig } from "@mundonettech/config/legal";
 import { storeConfig } from "@mundonettech/config/store";
 import { cacheLife, cacheTag } from "next/cache";
 
@@ -21,12 +25,14 @@ const storefrontLife = { stale: 30, revalidate: 60, expire: 3600 } as const;
 export interface StorefrontPublicSettings {
   readonly privacyPolicyVersion: string;
   readonly codEnabled: boolean;
+  readonly deliveryPromiseDays: number;
   readonly whatsappE164: string | null;
   readonly announcementBar: ResolvedAnnouncementBar;
   readonly whatsapp: ResolvedWhatsAppConfig;
   readonly footer: ResolvedFooterConfig;
   readonly paymentMethods: ResolvedPaymentMethodsConfig;
   readonly promoBanner: ResolvedPromoBannerConfig;
+  readonly policies: ResolvedPoliciesConfig;
 }
 
 export interface ResolvedHomePromoBanner {
@@ -67,13 +73,14 @@ export interface StorefrontNavigationData {
   readonly totalActiveProducts: number;
 }
 
-function storefrontFallback() {
+export function storefrontFallback() {
   return {
     announcementBar: storeConfig.storefront.announcementBar,
     whatsapp: storeConfig.storefront.whatsapp,
     footer: storeConfig.storefront.footer,
     paymentMethods: storeConfig.storefront.paymentMethods,
     promoBanner: storeConfig.storefront.promoBanner,
+    policies: storeConfig.storefront.policies,
   };
 }
 
@@ -87,6 +94,7 @@ export async function getStorefrontPublicSettings(): Promise<StorefrontPublicSet
     select: {
       privacyPolicyVersion: true,
       codEnabled: true,
+      deliveryPromiseDays: true,
       whatsappE164: true,
       storefrontConfig: true,
     },
@@ -95,6 +103,8 @@ export async function getStorefrontPublicSettings(): Promise<StorefrontPublicSet
   const privacyPolicyVersion =
     stored?.privacyPolicyVersion?.trim() || storeConfig.storefront.privacyPolicyVersion;
   const codEnabled = stored?.codEnabled ?? storeConfig.storefront.codEnabled;
+  const deliveryPromiseDays =
+    stored?.deliveryPromiseDays ?? storeConfig.checkout.deliveryPromiseDays;
   const hasExplicitWhatsAppConfig =
     typeof stored?.storefrontConfig === "object" &&
     stored.storefrontConfig !== null &&
@@ -108,19 +118,42 @@ export async function getStorefrontPublicSettings(): Promise<StorefrontPublicSet
   return {
     privacyPolicyVersion,
     codEnabled,
+    deliveryPromiseDays,
     whatsappE164,
     announcementBar: resolved.announcementBar,
     whatsapp: resolved.whatsapp,
     footer: resolved.footer,
     paymentMethods: resolved.paymentMethods,
     promoBanner: resolved.promoBanner,
+    policies: resolved.policies,
   };
+}
+
+export function buildTokensFromStorefrontSettings(settings: StorefrontPublicSettings): CmsTokens {
+  return buildCanonicalStoreTokens({
+    storeName: storeConfig.name,
+    domain: storeConfig.domain,
+    siteUrl: storeConfig.url,
+    currency: storeConfig.currency,
+    locale: storeConfig.locale,
+    timeZone: storeConfig.timeZone,
+    supportEmail: settings.footer.supportEmail,
+    privacyEmail: legalConfig.operator.privacyEmail,
+    whatsappE164: settings.whatsappE164,
+    businessHours: settings.footer.businessHours,
+    warrantySummary: settings.policies.warrantySummary,
+    deliveryPromiseText: settings.policies.deliveryPromiseText,
+    deliveryPromiseDays: settings.deliveryPromiseDays,
+    daneCoverageText: settings.footer.daneCoverageText,
+    privacyPolicyVersion: settings.privacyPolicyVersion,
+  });
 }
 
 export async function getHomePromoBanner(): Promise<ResolvedHomePromoBanner | null> {
   "use cache";
   cacheLife(storefrontLife);
   cacheTag("storefront:settings");
+  cacheTag("storefront:cms");
   cacheTag("cms");
   cacheTag("storefront:home");
 
@@ -161,13 +194,8 @@ export async function getHomePromoBanner(): Promise<ResolvedHomePromoBanner | nu
     });
 
     if (cmsPage) {
-      const tokens: CmsTokens = {
-        "store.name": storeConfig.name,
-        "store.domain": storeConfig.domain,
-        "store.currency": storeConfig.currency,
-        "store.locale": storeConfig.locale,
-        "store.timeZone": storeConfig.timeZone,
-      };
+      const tokens = buildTokensFromStorefrontSettings(settings);
+      const resolvedPageTitle = interpolateOptionalCmsText(cmsPage.title, tokens) ?? cmsPage.title;
       for (const block of cmsPage.blocks) {
         const latestVersion = block.versions[0];
         if (!latestVersion) continue;
@@ -176,7 +204,7 @@ export async function getHomePromoBanner(): Promise<ResolvedHomePromoBanner | nu
             const rendered = renderCmsBlock("CTA", latestVersion.content, tokens);
             return {
               campaignId: `cms:${cmsPage.slug}:${latestVersion.id}`,
-              badge: promo.badge ?? cmsPage.title,
+              badge: promo.badge ?? resolvedPageTitle,
               title: rendered.title,
               body: rendered.body ?? promo.body,
               ctaLabel: rendered.primaryCta?.label ?? promo.ctaLabel,
@@ -188,7 +216,7 @@ export async function getHomePromoBanner(): Promise<ResolvedHomePromoBanner | nu
             const rendered = renderCmsBlock("HERO", latestVersion.content, tokens);
             return {
               campaignId: `cms:${cmsPage.slug}:${latestVersion.id}`,
-              badge: promo.badge ?? cmsPage.title,
+              badge: promo.badge ?? resolvedPageTitle,
               title: rendered.heading,
               body: rendered.subheading ?? promo.body,
               ctaLabel: rendered.primaryCta?.label ?? promo.ctaLabel,
@@ -219,7 +247,7 @@ export async function getHomePromoBanner(): Promise<ResolvedHomePromoBanner | nu
 export async function getStorefrontNavigationData(): Promise<StorefrontNavigationData> {
   "use cache";
   cacheLife(storefrontLife);
-  cacheTag("catalog");
+  cacheTag("catalog", "storefront:catalog");
 
   const db = getDatabase();
   const activeProductWhere = {

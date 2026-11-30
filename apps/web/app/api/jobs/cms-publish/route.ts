@@ -76,6 +76,7 @@ export async function POST(request: Request) {
 
     if (result.versions > 0 || result.pages > 0) {
       revalidateTag("cms", { expire: 0 });
+      revalidateTag("storefront:cms", { expire: 0 });
       revalidateTag("storefront:home", { expire: 0 });
       revalidateTag("seo", { expire: 0 });
       revalidateTag("sitemap", { expire: 0 });

@@ -1,7 +1,7 @@
 import { storeConfig } from "./store.config.js";
 
 const effectiveDate = "2026-11-23";
-const version = "1.1.0";
+const version = storeConfig.storefront.privacyPolicyVersion;
 const law1480 = {
   label: "Ley 1480 de 2011 — Estatuto del Consumidor",
   href: "https://www.secretariasenado.gov.co/senado/basedoc/ley_1480_2011.html",
@@ -37,8 +37,8 @@ export const legalConfig = {
     tradeName: storeConfig.name,
     countryCode: "CO",
     siteUrl: storeConfig.url,
-    contactEmail: "servicioalcliente@mundonettech.co",
-    privacyEmail: "privacidad@mundonettech.co",
+    contactEmail: storeConfig.storefront.footer.supportEmail,
+    privacyEmail: `privacidad@${storeConfig.domain}`,
   },
   documents: [
     {
@@ -53,7 +53,7 @@ export const legalConfig = {
           "identificacion",
           "Identificación y ámbito",
           [
-            `${storeConfig.name} opera el comercio electrónico disponible en ${storeConfig.url} y comercializa productos de tecnología en Colombia.`,
+            "{{razon_social}} opera el comercio electrónico disponible en {{sitio_url}} y comercializa productos de tecnología en Colombia.",
             "Estos términos regulan la navegación, el registro, las ofertas y las compras realizadas directamente en el sitio. Al enviar un pedido aceptas las condiciones informadas en esa transacción, sin que ello reduzca los derechos irrenunciables que te reconoce la ley colombiana.",
           ],
           { links: [law1480, law2439] },
@@ -110,7 +110,7 @@ export const legalConfig = {
           { links: [sic] },
         ),
         section("contacto", "Contacto y actualizaciones", [
-          `Para solicitudes sobre una compra escribe a servicioalcliente@${storeConfig.domain}. Indica tu número de orden cuando exista y evita enviar contraseñas, códigos OTP o datos completos de instrumentos de pago.`,
+          "Para solicitudes sobre una compra escribe a {{correo}}, por WhatsApp al {{whatsapp}} o en horario {{horario}}. Indica tu número de orden cuando exista y evita enviar contraseñas, códigos OTP o datos completos de instrumentos de pago.",
           "Las modificaciones aplican a operaciones posteriores a su publicación, salvo que una norma exija efectos diferentes. La versión y fecha de entrada en vigor aparecen al inicio de este documento.",
         ]),
       ],
@@ -126,7 +126,7 @@ export const legalConfig = {
           "responsable",
           "Responsable del tratamiento",
           [
-            `${storeConfig.name} decide sobre las bases de datos asociadas con la operación de ${storeConfig.url}. El canal para consultas y reclamos de privacidad es privacidad@${storeConfig.domain}.`,
+            "{{razon_social}} decide sobre las bases de datos asociadas con la operación de {{sitio_url}}. El canal para consultas y reclamos de privacidad es {{correo_privacidad}}.",
             "Este aviso resume el tratamiento aplicado en el sitio. La política de tratamiento de datos personales desarrolla los principios, procedimientos y condiciones aplicables.",
           ],
           {
@@ -184,7 +184,7 @@ export const legalConfig = {
           "Una transferencia o transmisión internacional se realiza con las garantías y el fundamento jurídico exigidos por la normativa colombiana. No vendemos tus datos personales.",
         ]),
         section("solicitudes", "Cómo ejercer tus derechos", [
-          `Escribe a privacidad@${storeConfig.domain} con tu nombre, correo asociado, descripción de la solicitud y los soportes pertinentes. No incluyas contraseñas ni códigos de verificación. Podemos pedir información proporcionada para validar tu identidad antes de revelar o modificar datos.`,
+          "Escribe a {{correo_privacidad}} con tu nombre, correo asociado, descripción de la solicitud y los soportes pertinentes. No incluyas contraseñas ni códigos de verificación. Podemos pedir información proporcionada para validar tu identidad antes de revelar o modificar datos.",
           "Las consultas se atienden dentro de los términos legales. Si necesitamos información adicional te explicaremos qué falta y cómo completarla.",
         ]),
       ],
@@ -206,7 +206,7 @@ export const legalConfig = {
           { links: [law1581] },
         ),
         section("responsable", "Responsable, encargados y titulares", [
-          `${storeConfig.name} actúa como responsable frente a las bases de datos de clientes, usuarios y solicitudes. Los proveedores tecnológicos y operativos que tratan datos por cuenta nuestra actúan como encargados bajo instrucciones documentadas.`,
+          "{{razon_social}} ({{dominio}}) actúa como responsable frente a las bases de datos de clientes, usuarios y solicitudes. Los proveedores tecnológicos y operativos que tratan datos por cuenta nuestra actúan como encargados bajo instrucciones documentadas.",
           "La condición de titular corresponde a la persona natural a quien se refiere el dato. Las solicitudes de terceros exigen acreditar representación y alcance.",
         ]),
         section("autorizacion", "Autorización y excepciones", [
@@ -251,7 +251,7 @@ export const legalConfig = {
           },
         ),
         section("procedimiento", "Procedimiento de consultas y reclamos", [
-          `Radica tu solicitud en privacidad@${storeConfig.domain}. Describe de forma clara si consultas, corriges, revocas o solicitas supresión e incluye soportes útiles. Verificaremos la identidad de manera proporcional antes de responder.`,
+          "Radica tu solicitud en {{correo_privacidad}}. Describe de forma clara si consultas, corriges, revocas o solicitas supresión e incluye soportes útiles. Verificaremos la identidad de manera proporcional antes de responder.",
           "Las consultas se responden en un máximo de diez días hábiles. Los reclamos se tramitan en hasta quince días hábiles; cuando no sea posible responder dentro del término, informamos los motivos y la nueva fecha dentro de los límites legales. Si la solicitud está incompleta, se solicitará la corrección conforme al procedimiento aplicable.",
           "El responsable mantiene trazabilidad de recepción, respuesta, correcciones y bloqueos necesarios mientras se resuelve una controversia.",
         ]),
@@ -305,7 +305,7 @@ export const legalConfig = {
           "Puedes borrar o bloquear cookies desde el navegador. Bloquear las estrictamente necesarias puede impedir el inicio de sesión o la finalización segura de una compra. Las preferencias de marketing pueden revocarse por los enlaces de baja y los canales de privacidad.",
         ]),
         section("contacto", "Consultas", [
-          `Para preguntas sobre estas tecnologías escribe a privacidad@${storeConfig.domain}. La versión publicada identifica la fecha desde la cual aplica.`,
+          "Para preguntas sobre estas tecnologías escribe a {{correo_privacidad}}. La versión publicada identifica la fecha desde la cual aplica.",
         ]),
       ],
     },
@@ -334,7 +334,7 @@ export const legalConfig = {
           "Cuando un producto esté marcado para revisión de excepción, analizaremos el caso y explicaremos la decisión sin convertir esa revisión en una negativa automática.",
         ]),
         section("solicitud", "Cómo solicitarlo", [
-          `Escribe a servicioalcliente@${storeConfig.domain} dentro del plazo. Incluye número de orden, producto y cantidad que deseas devolver, motivo opcional, datos de contacto y evidencias del estado del bien. No envíes claves ni números completos de tarjetas.`,
+          "Escribe a {{correo}} o contáctanos por WhatsApp ({{whatsapp}}) en horario {{horario}} dentro del plazo. Incluye número de orden, producto y cantidad que deseas devolver, motivo opcional, datos de contacto y evidencias del estado del bien. No envíes claves ni números completos de tarjetas.",
           "El retracto puede ser parcial por línea o cantidad cuando la orden contiene varios productos. Indicaremos los datos correctos y completos requeridos para la devolución y las opciones de reembolso de forma clara y específica.",
         ]),
         section("devolucion", "Condiciones y transporte", [
@@ -373,7 +373,7 @@ export const legalConfig = {
       effectiveDate,
       sections: [
         section("vigencia", "Garantía legal y comercial", [
-          "Todo producto incluye la garantía legal aplicable. La ficha informa los meses de garantía comercial o del fabricante cuando existen; el plazo comercial se entiende sin perjuicio de derechos legales que no puedan reducirse.",
+          "{{garantia}} La ficha informa los meses de garantía comercial o del fabricante cuando existen; el plazo comercial se entiende sin perjuicio de derechos legales que no puedan reducirse.",
           "La garantía cubre defectos de fabricación, idoneidad, calidad y falta de conformidad en los términos de la ley y de las condiciones informadas. No se limita a la decisión unilateral del fabricante.",
         ]),
         section(
@@ -396,7 +396,7 @@ export const legalConfig = {
           "La revisión técnica no suspende derechos legales ni impide que aportes pruebas o solicites una segunda evaluación cuando exista controversia.",
         ]),
         section("procedimiento", "Cómo reclamar", [
-          `Escribe a servicioalcliente@${storeConfig.domain} con número de orden, producto, serial o IMEI cuando aplique, descripción de la falla y evidencias. Indica si el equipo contiene información sensible y realiza respaldos cuando sea posible; no envíes contraseñas.`,
+          "Escribe a {{correo}} o comunícate al {{whatsapp}} ({{horario}}) con número de orden, producto, serial o IMEI cuando aplique, descripción de la falla y evidencias. Indica si el equipo contiene información sensible y realiza respaldos cuando sea posible; no envíes contraseñas.",
           "Te informaremos el procedimiento de entrega o recolección y el diagnóstico. La reparación, cambio o devolución se gestiona según la ley, la gravedad, la repetición de fallas y las opciones que te correspondan.",
         ]),
         section("datos", "Datos en equipos y accesorios", [
@@ -425,7 +425,7 @@ export const legalConfig = {
           "plazo",
           "Plazo aceptado antes del pago",
           [
-            "Antes de finalizar la transacción informamos el plazo de entrega aplicable al destino, inventario y modalidad elegida. Ese plazo aceptado es el compromiso principal. Si no se establece uno, la entrega vence a más tardar treinta días calendario desde el día siguiente a la comunicación del pedido.",
+            "{{promesa_entrega}} ({{cobertura_dane}}). Antes de finalizar la transacción informamos el plazo de entrega aplicable al destino, inventario y modalidad elegida. Ese plazo aceptado es el compromiso principal. Si no se establece uno, la entrega vence a más tardar {{plazo_entrega_dias}} días calendario desde el día siguiente a la comunicación del pedido.",
           ],
           { links: [law2439] },
         ),
@@ -466,7 +466,7 @@ export const legalConfig = {
           "canales",
           "Canales de atención",
           [
-            `El canal general es servicioalcliente@${storeConfig.domain}; para privacidad utiliza privacidad@${storeConfig.domain}. Estos canales permiten dejar constancia escrita de la solicitud y adjuntar soportes.`,
+            "El canal general es {{correo}} y la atención por WhatsApp es {{whatsapp}} ({{horario}}); para privacidad utiliza {{correo_privacidad}}. Estos canales permiten dejar constancia escrita de la solicitud y adjuntar soportes.",
             "No debes enviar contraseñas, códigos OTP, números completos de tarjetas ni información que no sea necesaria para tramitar el caso.",
           ],
           { links: [sic] },

@@ -317,13 +317,16 @@ function mutationMessage(error: unknown, values: Record<string, string>): Action
   );
 }
 
-function invalidateCatalog(options: {
+async function invalidateCatalog(options: {
   productId: string;
   slug?: string;
   previousSlug?: string;
   includeReviews?: boolean;
-}): void {
+  previousCategoryId?: string;
+  previousBrandId?: string;
+}): Promise<void> {
   updateTag("catalog");
+  updateTag("storefront:catalog");
   updateTag("catalog:search");
   updateTag("catalog:compare");
   updateTag("catalog:cms-grid");
@@ -332,11 +335,50 @@ function invalidateCatalog(options: {
   updateTag("sitemap");
   if (options.slug) {
     updateTag(`catalog:product:${options.slug}`);
+    updateTag(`product:${options.slug}`);
     if (options.includeReviews) updateTag(`reviews:${options.slug}`);
   }
   if (options.previousSlug && options.previousSlug !== options.slug) {
     updateTag(`catalog:product:${options.previousSlug}`);
+    updateTag(`product:${options.previousSlug}`);
     if (options.includeReviews) updateTag(`reviews:${options.previousSlug}`);
+  }
+  const db = getDatabase();
+  const hasProductLookup = typeof db?.product?.findUnique === "function";
+  const hasCategoryLookup = typeof db?.category?.findUnique === "function";
+  const hasBrandLookup = typeof db?.brand?.findUnique === "function";
+  const [productRelations, previousCategory, previousBrand] = await Promise.all([
+    hasProductLookup
+      ? db.product.findUnique({
+          where: { id: options.productId },
+          select: {
+            category: { select: { slug: true } },
+            brand: { select: { slug: true } },
+          },
+        })
+      : Promise.resolve(null),
+    options.previousCategoryId && hasCategoryLookup
+      ? db.category.findUnique({
+          where: { id: options.previousCategoryId },
+          select: { slug: true },
+        })
+      : Promise.resolve(null),
+    options.previousBrandId && hasBrandLookup
+      ? db.brand.findUnique({
+          where: { id: options.previousBrandId },
+          select: { slug: true },
+        })
+      : Promise.resolve(null),
+  ]);
+  for (const catSlug of new Set(
+    [productRelations?.category.slug, previousCategory?.slug].filter(Boolean) as string[],
+  )) {
+    updateTag(`category:${catSlug}`);
+  }
+  for (const brandSlug of new Set(
+    [productRelations?.brand.slug, previousBrand?.slug].filter(Boolean) as string[],
+  )) {
+    updateTag(`brand:${brandSlug}`);
   }
   revalidatePath("/admin/catalogo");
   revalidatePath(`/admin/catalogo/${options.productId}`);
@@ -368,7 +410,7 @@ export async function createCatalogProductAction(
         userAgentHash: context.userAgentHash,
       },
     );
-    invalidateCatalog({ productId: created.id, slug: created.slug });
+    await invalidateCatalog({ productId: created.id, slug: created.slug });
     createdId = created.id;
   } catch (error) {
     return mutationMessage(error, values);
@@ -389,17 +431,27 @@ export async function updateCatalogProductAction(
       return actionError("Los datos del producto no son válidos.", values);
     }
     const context = await getRequestSecurityContext();
+    const previousProduct = await getDatabase().product.findUnique({
+      where: { id: productId },
+      select: { categoryId: true, brandId: true },
+    });
     const updated = await new CatalogService(getDatabase()).updateProduct(productId, product, {
       actorAdminUserId: session.profile.id,
       requestId: randomUUID(),
       ipHash: context.ipHash,
       userAgentHash: context.userAgentHash,
     });
-    invalidateCatalog({
+    await invalidateCatalog({
       productId,
       slug: updated.slug,
       previousSlug: updated.previousSlug,
       includeReviews: true,
+      ...(previousProduct
+        ? {
+            previousCategoryId: previousProduct.categoryId,
+            previousBrandId: previousProduct.brandId,
+          }
+        : {}),
     });
     return actionSuccess("Producto actualizado y cambio registrado en auditoría.");
   } catch (error) {
@@ -426,7 +478,7 @@ export async function upsertCatalogVariantAction(
       ipHash: context.ipHash,
       userAgentHash: context.userAgentHash,
     });
-    invalidateCatalog({ productId, slug: saved.slug });
+    await invalidateCatalog({ productId, slug: saved.slug });
     return actionSuccess("Variante guardada y cambio registrado en auditoría.");
   } catch (error) {
     return mutationMessage(error, values);
@@ -468,7 +520,7 @@ export async function upsertCatalogAttributeAction(
         userAgentHash: context.userAgentHash,
       },
     );
-    invalidateCatalog({ productId, slug: saved.slug });
+    await invalidateCatalog({ productId, slug: saved.slug });
     return actionSuccess("Atributo técnico guardado y registrado en auditoría.");
   } catch (error) {
     return mutationMessage(error, values);
@@ -501,7 +553,7 @@ export async function removeCatalogAttributeAction(
         userAgentHash: context.userAgentHash,
       },
     );
-    invalidateCatalog({ productId, slug: removed.slug });
+    await invalidateCatalog({ productId, slug: removed.slug });
     return actionSuccess("Atributo eliminado y registrado en auditoría.");
   } catch (error) {
     return mutationMessage(error, values);
@@ -547,7 +599,7 @@ export async function upsertCatalogCompatibilityAction(
         userAgentHash: context.userAgentHash,
       },
     );
-    invalidateCatalog({ productId: parsed.data.productId, slug: saved.slug });
+    await invalidateCatalog({ productId: parsed.data.productId, slug: saved.slug });
     return actionSuccess("Compatibilidad guardada y registrada en auditoría.");
   } catch (error) {
     return mutationMessage(error, values);
@@ -580,7 +632,7 @@ export async function removeCatalogCompatibilityAction(
         userAgentHash: context.userAgentHash,
       },
     );
-    invalidateCatalog({ productId, slug: removed.slug });
+    await invalidateCatalog({ productId, slug: removed.slug });
     return actionSuccess("Compatibilidad eliminada y registrada en auditoría.");
   } catch (error) {
     return mutationMessage(error, values);
@@ -660,7 +712,7 @@ export async function updateCatalogMediaAction(
       },
       mediaAudit(session, request),
     );
-    invalidateCatalog({ productId, slug: result.slug });
+    await invalidateCatalog({ productId, slug: result.slug });
     return actionSuccess("Texto alternativo y orden actualizados en el catálogo.");
   } catch (error) {
     return mediaMutationError(error, values);
@@ -680,7 +732,7 @@ export async function archiveCatalogMediaAction(
       z.string().uuid().parse(formString(formData, "mediaId")),
       mediaAudit(session, request),
     );
-    invalidateCatalog({ productId, slug: result.slug });
+    await invalidateCatalog({ productId, slug: result.slug });
   } catch (error) {
     return mediaMutationError(error, values);
   }
@@ -747,7 +799,7 @@ export async function adjustCatalogVariantStockAction(
       },
     );
     updateTag("catalog:inventory");
-    invalidateCatalog({ productId: updated.productId, slug: updated.slug });
+    await invalidateCatalog({ productId: updated.productId, slug: updated.slug });
     return actionSuccess(
       `Inventario actualizado: ${updated.available} disponibles (${updated.onHand} físicos, colchón ${updated.safetyStock}).`,
     );

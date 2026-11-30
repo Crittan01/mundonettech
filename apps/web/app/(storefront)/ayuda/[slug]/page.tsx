@@ -45,7 +45,7 @@ export async function generateMetadata({ params }: PageProps<"/ayuda/[slug]">): 
 export default async function HelpArticlePage({ params }: PageProps<"/ayuda/[slug]">) {
   "use cache";
   cacheLife("max");
-  cacheTag("help-center");
+  cacheTag("help-center", "storefront:settings");
   const [{ slug }, storefrontSettings] = await Promise.all([params, getStorefrontPublicSettings()]);
   const article = getHelpArticle(slug);
   if (!article) notFound();

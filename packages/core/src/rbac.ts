@@ -11,45 +11,47 @@ export const adminRoles = [
 
 export type AdminRoleValue = (typeof adminRoles)[number];
 export type AdminRing = 1 | 2 | 3;
-export type AdminPermission =
-  | "dashboard:read"
-  | "orders:read"
-  | "postsale:read"
-  | "postsale:write"
-  | "crm:read"
-  | "crm:write"
-  | "crm:merge"
-  | "crm:suppress"
-  | "b2b:read"
-  | "b2b:write"
-  | "reviews:read"
-  | "reviews:write"
-  | "finance:read"
-  | "users:read"
-  | "users:write"
-  | "security:read_own"
-  | "security:write_own"
-  | "audit:read"
-  | "catalog:read"
-  | "catalog:write"
-  | "content:read"
-  | "content:write"
-  | "settings:read"
-  | "settings:write"
-  | "pricing:read"
-  | "pricing:write"
-  | "sales:read"
-  | "sales:write"
-  | "integrations:read"
-  | "integrations:write"
-  | "payments:read"
-  | "payments:write"
-  | "fulfillment:read"
-  | "fulfillment:write"
-  | "communications:read"
-  | "communications:write"
-  | "invoices:read"
-  | "invoices:write";
+export const adminPermissions = [
+  "dashboard:read",
+  "orders:read",
+  "postsale:read",
+  "postsale:write",
+  "crm:read",
+  "crm:write",
+  "crm:merge",
+  "crm:suppress",
+  "b2b:read",
+  "b2b:write",
+  "reviews:read",
+  "reviews:write",
+  "finance:read",
+  "users:read",
+  "users:write",
+  "security:read_own",
+  "security:write_own",
+  "audit:read",
+  "catalog:read",
+  "catalog:write",
+  "content:read",
+  "content:write",
+  "settings:read",
+  "settings:write",
+  "pricing:read",
+  "pricing:write",
+  "sales:read",
+  "sales:write",
+  "integrations:read",
+  "integrations:write",
+  "payments:read",
+  "payments:write",
+  "fulfillment:read",
+  "fulfillment:write",
+  "communications:read",
+  "communications:write",
+  "invoices:read",
+  "invoices:write",
+] as const;
+export type AdminPermission = (typeof adminPermissions)[number];
 
 const rings: Readonly<Record<AdminRoleValue, AdminRing>> = {
   SUPERADMIN: 1,
@@ -299,7 +301,8 @@ export function adminNavigation(role: AdminRoleValue): readonly {
     | "/admin/usuarios"
     | "/admin/seguridad"
     | "/admin/auditoria"
-    | "/admin/salud";
+    | "/admin/salud"
+    | "/admin/ayuda";
   label: string;
 }[] {
   return [
@@ -380,5 +383,6 @@ export function adminNavigation(role: AdminRoleValue): readonly {
           { href: "/admin/salud" as const, label: "Salud y recuperación" },
         ]
       : []),
+    { href: "/admin/ayuda", label: "Ayuda y novedades" },
   ];
 }

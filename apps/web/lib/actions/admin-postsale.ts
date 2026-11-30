@@ -281,9 +281,11 @@ export async function moderateReviewAction(
     updateTag("storefront:home");
     updateTag(`reviews:${result.productSlug}`);
     updateTag("catalog");
+    updateTag("storefront:catalog");
     updateTag("catalog:search");
     updateTag("catalog:cms-grid");
     updateTag(`catalog:product:${result.productSlug}`);
+    updateTag(`product:${result.productSlug}`);
     revalidatePath(`/producto/${result.productSlug}`);
     return actionSuccess(
       result.replayed

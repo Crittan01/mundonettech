@@ -319,9 +319,11 @@ export async function confirmCheckoutAction(
   try {
     const reference = await readCheckoutCartReference();
     if (!reference) return actionError("Tu carrito ya no está disponible.", values);
-    const terms = legalDocument("terminos-y-condiciones");
-    const privacy = legalDocument("privacidad");
-    const dataProcessing = legalDocument("tratamiento-datos-personales");
+    const [terms, privacy, dataProcessing] = await Promise.all([
+      legalDocument("terminos-y-condiciones"),
+      legalDocument("privacidad"),
+      legalDocument("tratamiento-datos-personales"),
+    ]);
     const destination = {
       departmentCode: input.departmentCode,
       municipalityCode: input.municipalityCode,

@@ -277,7 +277,7 @@ describe("A4 — upload control order and public-cache wiring", () => {
     const preview = cms.slice(cms.indexOf("export async function getPreviewCmsPage"));
     const auth = preview.indexOf("await getAdminSession({ permission });");
     const normalize = preview.indexOf("normalizeCmsSlug(slug)");
-    const service = preview.indexOf("cmsService().getPreviewPage");
+    const service = preview.indexOf("(await cmsService()).getPreviewPage");
     expect(auth).toBeGreaterThanOrEqual(0);
     expect(normalize).toBeGreaterThan(auth);
     expect(service).toBeGreaterThan(normalize);
