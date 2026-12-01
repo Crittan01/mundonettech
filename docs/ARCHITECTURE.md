@@ -18,7 +18,7 @@ mundonettech/
 │       │   ├── referido/[code]/    # Atribución de referidos con cookie __Host-
 │       │   ├── admin/              # Login + MFA TOTP aal2 + Shell 8 roles + Vistas limpias
 │       │   └── api/                # Webhooks firmados, 5 jobs protegidos, feeds XML/CSV y sondas /api/health/*
-│       └── components/             # Segregación estricta: ui/, layout/, catalog/, cms/, admin/, orders/, cart/, account/, auth/, b2b/, analytics/, seo/
+│       └── components/             # Segregación estricta: ui/, forms/ (16 controles Poka-Yoke), layout/, catalog/, cms/, admin/, orders/, cart/, account/, auth/, b2b/, analytics/, seo/
 ├── config/                         # ÚNICO lugar con marca, dominio, paleta, textos semilla y taxonomía
 │   ├── store.config.ts             # Nombre, mundonettech.co, MNT-YYYY-NNNN, régimen fiscal, módulos activos
 │   ├── theme.config.ts             # Tokens CSS semánticos Tailwind v4 (preset Tech Precision) y fuentes

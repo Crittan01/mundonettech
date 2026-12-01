@@ -314,7 +314,9 @@ test("P1 Ley 1581 cookies: strict FunnelMetrics gate, PG audit persistence, Foot
     await adminPage.goto("http://127.0.0.1:4110/admin/configuracion", {
       waitUntil: "domcontentloaded",
     });
-    const versionInput = adminPage.getByLabel("Versión de política de privacidad");
+    await expect(adminPage.getByRole("button", { name: "Guardar configuración" })).toBeEnabled();
+    await adminPage.getByRole("tab", { name: "Identidad Legal y Correos" }).click();
+    const versionInput = adminPage.locator("#settings-privacy-version");
     await expect(versionInput).toBeVisible();
     await versionInput.fill("1.2.0");
     await adminPage.getByRole("button", { name: "Guardar configuración" }).click();

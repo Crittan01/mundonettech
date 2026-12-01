@@ -22,7 +22,7 @@
 
 - `[x]` ✅ **Fases 0–6 + Auditoría `A1`–`A10` + `M1`–`V3` (`ADR-001`..`058`):** plataforma base retail/mayorista PG 17 + Next 16, RLS, CI SHA-pinned e identidad «Titanium & Electric Sky».
 - `[x]` ✅ **Compuerta Producto (`P1`–`P7`, PRs `#57`–`#64`) + Cierre Legal CO (`#65`):** Storefront + 45 rutas `/admin` + cableado vivo + identidad legal en BD sin PII en Git (`112` E2E WCAG AA, OWASP, `k6`, Lighthouse `98–100`).
-- `[ ]` **`U1` (`feat/u1-smart-forms-and-settings`):** kit `components/forms/` (16 controles: `$ COP`, `% bps`, `HH:MM`, NIT DV DIAN, `+57`, DANE combobox, `BusinessHoursBuilder`, redes, correo, OTP) + `/admin/configuracion` en 4 Tabs sin centavos ni jerga «Flex».
+- `[R]` **`U1` (`feat/u1-smart-forms-and-settings`):** kit `components/forms/` (16 controles: `$ COP`, `% bps`, `HH:MM`, NIT DV DIAN, `+57`, DANE combobox, `BusinessHoursBuilder`, redes, correo, OTP) + `/admin/configuracion` en 4 Tabs sin centavos ni jerga «Flex».
 - `[ ]` **`U2` (`feat/u2-admin-commercial-ux`):** Admin Comercial (`/catalogo/*` con `$ COP` + margen en vivo + GS1, `/precios/*` con `$ COP`/`%` condicional, `/inventario` y `/canales` con `%` comisión).
 - `[ ]` **`U3` (`feat/u3-admin-ops-logistics-ux`):** Admin Operación (`/logistica` en Tabs + zonas Bogotá con `$ COP`, `HH:MM` y `DaneCombobox` chips, `/pagos` COD/créditos `$ COP`, `/pedidos/[id]`, `/facturacion`, `/posventa` Tabs y `/resenas`).
 - `[ ]` **`U4` (`feat/u4-admin-crm-b2b-cms-ux`):** Admin CRM/B2B/Venta asistida (NIT DIAN, `+57`, DANE, `$ COP`), CMS/redirecciones/comunicaciones (asistente de tokens y vista previa), Crecimiento y Gobierno con Tabs y validación inline.
@@ -34,6 +34,6 @@
 
 ## 3. Handoff
 
-- **Siguiente:** **Implementador `U1`** (desde `develop` limpio → rama `feat/u1-smart-forms-and-settings`): construir el kit `components/forms/` y rediseñar `/admin/configuracion` en 4 Tabs según [`UX_POKA_YOKE_CONTRACT.md`](UX_POKA_YOKE_CONTRACT.md).
+- **Siguiente:** **Auditor `U1`** (rama `feat/u1-smart-forms-and-settings`, estado `[R]`): auditar el 100 % del kit y `/admin/configuracion` contra `ADR-066`; evidencia del implementador: `782` AST, `1.951` pruebas, `116` E2E WCAG AA, OWASP, `917` checks k6 (`76` invariantes/`0` deadlocks), Lighthouse `97–100` móvil/`100` escritorio, `0` vuln. y rodaje `:4010` (`375`/`1440 px`). Certificar según §6.3, abrir PR y fusionar; luego pasar a `U2`.
 - **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/UX_POKA_YOKE_CONTRACT.md`, `docs/ARCHITECTURE.md` y `docs/SECURITY.md`.
 - **Certificado `[x]` (`P7` `#64` + Legal CO `#65`):** `758` AST, `52` mig., `135` tablas, `2.343` RLS, `1.476+` pruebas, `112` E2E WCAG AA, OWASP, `k6`, Lighthouse `98–100` y `0` vuln.

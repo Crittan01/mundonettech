@@ -142,10 +142,14 @@ test("P7 Integral Admin ↔ Storefront: live settings, catalog stock, focused CO
     await page.setViewportSize({ width: 1440, height: 900 });
     await authenticateAdmin(page, adminProfile);
     await page.goto("/admin/configuracion", { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("button", { name: "Guardar configuración" })).toBeEnabled();
     await expect(page.getByRole("heading", { name: "Configuración" })).toBeVisible();
 
+    await page.getByRole("tab", { name: "Tienda, WhatsApp y Campañas" }).click();
     await page.locator("#settings-announcement-message").fill(testAnnouncement);
+    await page.getByRole("tab", { name: "Identidad Legal y Correos" }).click();
     await page.locator("#settings-delivery-promise-text").fill(testDeliveryPromise);
+    await page.getByRole("tab", { name: "Logística y Pagos" }).click();
     const codCheckbox = page.locator('input[name="codEnabled"]');
     if (!(await codCheckbox.isChecked())) {
       await codCheckbox.check();
@@ -340,12 +344,16 @@ test("P7 Integral Admin ↔ Storefront: live settings, catalog stock, focused CO
       await page.setViewportSize({ width: 1440, height: 900 });
       await authenticateAdmin(page, adminProfile);
       await page.goto("/admin/configuracion", { waitUntil: "domcontentloaded" });
+      await expect(page.getByRole("button", { name: "Guardar configuración" })).toBeEnabled();
+      await page.getByRole("tab", { name: "Tienda, WhatsApp y Campañas" }).click();
       await page
         .locator("#settings-announcement-message")
         .fill(prevConfig.announcementBar?.message ?? "");
+      await page.getByRole("tab", { name: "Identidad Legal y Correos" }).click();
       await page
         .locator("#settings-delivery-promise-text")
         .fill(prevConfig.policies?.deliveryPromiseText ?? "");
+      await page.getByRole("tab", { name: "Logística y Pagos" }).click();
       const codCheckbox = page.locator('input[name="codEnabled"]');
       if (restoreCod !== (await codCheckbox.isChecked())) {
         if (restoreCod) await codCheckbox.check();

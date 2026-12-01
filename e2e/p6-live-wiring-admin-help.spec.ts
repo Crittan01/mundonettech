@@ -134,9 +134,12 @@ test("P6 Live Wiring: StoreSettings updateTag propagates immediately to Storefro
     await page.setViewportSize({ width: 1440, height: 900 });
     await authenticateAdmin(page, adminProfile);
     await page.goto("/admin/configuracion", { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("button", { name: "Guardar configuración" })).toBeEnabled();
     await expect(page.getByRole("heading", { name: "Configuración" })).toBeVisible();
 
+    await page.getByRole("tab", { name: "Tienda, WhatsApp y Campañas" }).click();
     await page.locator("#settings-announcement-message").fill(testAnnouncement);
+    await page.getByRole("tab", { name: "Identidad Legal y Correos" }).click();
     await page.locator("#settings-footer-email").fill(testSupportEmail);
     await page.locator("#settings-delivery-promise-text").fill(testPromise);
     await page.locator("#settings-privacy-version").fill(testPrivacyVersion);
@@ -175,9 +178,12 @@ test("P6 Live Wiring: StoreSettings updateTag propagates immediately to Storefro
       try {
         await authenticateAdmin(page, adminProfile);
         await page.goto("/admin/configuracion", { waitUntil: "domcontentloaded" });
+        await expect(page.getByRole("button", { name: "Guardar configuración" })).toBeEnabled();
+        await page.getByRole("tab", { name: "Tienda, WhatsApp y Campañas" }).click();
         await page
           .locator("#settings-announcement-message")
           .fill(prevConfig.announcementBar?.message ?? "");
+        await page.getByRole("tab", { name: "Identidad Legal y Correos" }).click();
         await page.locator("#settings-footer-email").fill(prevConfig.footer?.supportEmail ?? "");
         await page
           .locator("#settings-delivery-promise-text")
