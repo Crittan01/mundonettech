@@ -1,6 +1,7 @@
 export {
   OtpCodeInput,
   OrderCodeInput,
+  type OrderCodeInputProps,
   PasswordStrengthInput,
   type PasswordStrengthInputProps,
 } from "./access-inputs";
@@ -16,11 +17,13 @@ export {
   SocialUrlInput,
   type SocialUrlInputProps,
   TitleCaseInput,
+  type TitleCaseInputProps,
   ValidatedEmailInput,
 } from "./identity-inputs";
 export type { ColombianDocumentType, SocialPlatform } from "./identity-utils";
 export {
   CopCurrencyInput,
+  type CopCurrencyInputProps,
   DurationInput,
   type DurationInputProps,
   PercentageBpsInput,

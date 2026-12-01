@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 
+import { storeConfig } from "../../config/dist/store.config.js";
+
 import {
+  DEFAULT_ORDER_CODE_PREFIX,
   DEFAULT_PASSWORD_MIN_LENGTH,
   OTP_LENGTH,
   PASSWORD_MAX_LENGTH,
+  buildOrderCodePattern,
   distributeOtpDigits,
   emptyOtpDigits,
   evaluatePasswordStrength,
@@ -164,6 +168,8 @@ describe("OrderCodeInput utilities", () => {
   it.each([
     "ABC-2026-0001",
     "MNT-202-0001",
+    "MNT-202-00001",
+    "MNT-20260-001",
     "MNT-20260-0001",
     "MNT-2026-001",
     "MNT-2026-00010",
@@ -174,6 +180,24 @@ describe("OrderCodeInput utilities", () => {
   ])("rejects an exact-pattern violation: %s", (code) => {
     expect(isValidOrderCode(code)).toBe(false);
     expectFailure(validateOrderCode(code), "invalid");
+  });
+
+  it("derives the default prefix from storeConfig and supports custom prefixes and padding", () => {
+    expect(DEFAULT_ORDER_CODE_PREFIX).toBe(storeConfig.orderNumber.prefix);
+    expect(buildOrderCodePattern({ prefix: "PED", sequenceLength: 6 })).toBe(
+      "PED-[0-9]{4}-[0-9]{6}",
+    );
+    expect(normalizeOrderCodeInput("ped2026000042", { prefix: "PED", sequenceLength: 6 })).toBe(
+      "PED-2026-000042",
+    );
+    expect(validateOrderCode("ped-2026-000042", { prefix: "PED", sequenceLength: 6 })).toEqual({
+      ok: true,
+      serializedValue: "PED-2026-000042",
+    });
+    expect(isPartialOrderCodeInput("PED-2026-00004", { prefix: "PED", sequenceLength: 6 })).toBe(
+      true,
+    );
+    expectFailure(validateOrderCode("MNT-2026-0001", { prefix: "PED" }), "invalid");
   });
 
   it.each(["", "M", "MN", "MNT", "MNT-", "MNT-2", "MNT-2026", "MNT-2026-", "MNT-2026-0001"])(

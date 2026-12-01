@@ -1,12 +1,18 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 
 import { FieldShell, fieldDescribedBy } from "./field-shell";
-import { pastedText, rejectInvalidKey } from "./input-guards";
+import {
+  droppedText,
+  isEditingKey,
+  pastedText,
+  rejectInvalidKey,
+  valueWithInsertedText,
+} from "./input-guards";
 import {
   calculateNitVerificationDigit,
   colombianDocumentTypes,
@@ -38,6 +44,10 @@ const documentTypeLabels: Readonly<Record<ColombianDocumentType, string>> = {
   PP: "PP — Pasaporte",
 };
 
+function isColombianDocumentType(value: string): value is ColombianDocumentType {
+  return (colombianDocumentTypes as readonly string[]).includes(value);
+}
+
 function isRequiredField(optional: boolean | undefined, required: boolean | undefined): boolean {
   return required ?? !optional;
 }
@@ -53,6 +63,26 @@ function nitValidMessage(value: string): string | undefined {
 function nitValidationValue(value: string): string {
   const normalized = normalizeNitEditingValue(value);
   return normalized && !normalized.includes("-") ? `${normalized}-` : normalized;
+}
+
+function handleNitKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
+  rejectInvalidKey(event, /^[0-9-]$/);
+  if (event.defaultPrevented || isEditingKey(event) || event.key.length !== 1) return;
+  const candidate = valueWithInsertedText(event.currentTarget, event.key);
+  if ((candidate.match(/-/g)?.length ?? 0) > 1) {
+    event.preventDefault();
+    return;
+  }
+  const hyphenIndex = candidate.indexOf("-");
+  if (hyphenIndex >= 0) {
+    const base = candidate.slice(0, hyphenIndex);
+    const dv = candidate.slice(hyphenIndex + 1);
+    if (base.length > 10 || dv.length > 1) {
+      event.preventDefault();
+    }
+  } else if (candidate.length > 11) {
+    event.preventDefault();
+  }
 }
 
 export function ColombianNitInput({
@@ -84,7 +114,7 @@ export function ColombianNitInput({
     combinedError,
     validMessage,
   );
-  useNativeValidity(inputRef, combinedError);
+  useNativeValidity(inputRef, validationError);
 
   function updateValue(nextValue: string, pasted = false) {
     const normalized = pasted ? normalizeNit(nextValue) : normalizeNitEditingValue(nextValue);
@@ -110,13 +140,22 @@ export function ColombianNitInput({
         onChange={(event) => updateValue(event.target.value)}
         onPaste={(event) => {
           event.preventDefault();
-          updateValue(pastedText(event), true);
+          const text = pastedText(event);
+          if (!/\d/.test(text)) return;
+          updateValue(text, true);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          const text = droppedText(event);
+          if (!/\d/.test(text)) return;
+          updateValue(text, true);
         }}
         onBlur={() => {
           setTouched(true);
           updateValue(completeNitWithVerificationDigit(normalizedValue));
         }}
-        onKeyDown={(event) => rejectInvalidKey(event, /^[0-9-]$/)}
+        onInvalid={() => setTouched(true)}
+        onKeyDown={handleNitKeyDown}
         required={isRequired}
         disabled={disabled}
         inputMode="text"
@@ -181,7 +220,7 @@ export function ColombianDocumentInput({
     combinedError,
     validMessage,
   );
-  useNativeValidity(inputRef, combinedError);
+  useNativeValidity(inputRef, validationError);
 
   function updateValue(nextValue: string, pasted = false) {
     const normalized =
@@ -192,6 +231,12 @@ export function ColombianDocumentInput({
         : normalizeDocumentNumber(currentType, nextValue);
     setValue(normalized);
     onValueChange?.(normalized);
+  }
+
+  function applyPastedDocument(rawText: string) {
+    const candidate = normalizeDocumentNumber(currentType, rawText);
+    if (!candidate) return;
+    updateValue(rawText, true);
   }
 
   return (
@@ -211,7 +256,9 @@ export function ColombianDocumentInput({
           name={typeName}
           value={currentType}
           onChange={(event) => {
-            setSelectedType(event.target.value as ColombianDocumentType);
+            const nextType = event.target.value;
+            if (!isColombianDocumentType(nextType)) return;
+            setSelectedType(nextType);
             setValue("");
             setTouched(false);
             onValueChange?.("");
@@ -220,7 +267,6 @@ export function ColombianDocumentInput({
           disabled={disabled}
           className="min-w-0 px-2"
           aria-label="Tipo de documento"
-          aria-invalid={combinedError ? true : undefined}
           aria-describedby={describedBy}
         >
           {availableTypes.map((type) => (
@@ -235,24 +281,30 @@ export function ColombianDocumentInput({
           value={normalizedValue}
           onChange={(event) => updateValue(event.target.value)}
           onPaste={(event) => {
-            if (currentType !== "NIT") return;
             event.preventDefault();
-            updateValue(pastedText(event), true);
+            applyPastedDocument(pastedText(event));
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            applyPastedDocument(droppedText(event));
           }}
           onBlur={() => {
             setTouched(true);
-            updateValue(completeNitWithVerificationDigit(normalizedValue));
+            if (currentType === "NIT") {
+              updateValue(completeNitWithVerificationDigit(normalizedValue));
+            }
           }}
-          onKeyDown={(event) =>
+          onInvalid={() => setTouched(true)}
+          onKeyDown={(event) => {
+            if (currentType === "NIT") {
+              handleNitKeyDown(event);
+              return;
+            }
             rejectInvalidKey(
               event,
-              currentType === "NIT"
-                ? /^[0-9-]$/
-                : currentType === "CC" || currentType === "TI"
-                  ? /^[0-9]$/
-                  : /^[A-Za-z0-9]$/,
-            )
-          }
+              currentType === "CC" || currentType === "TI" ? /^[0-9]$/ : /^[A-Za-z0-9]$/,
+            );
+          }}
           required={isRequired}
           disabled={disabled}
           inputMode={currentType === "CC" || currentType === "TI" ? "numeric" : "text"}
@@ -300,7 +352,7 @@ export function ColombianPhoneInput({
   const combinedError = error ?? (value || touched ? validationError : undefined);
   const describedBy = fieldDescribedBy(id, Boolean(description || impact), combinedError);
   const serializedValue = serializeColombianPhone(value);
-  useNativeValidity(inputRef, combinedError);
+  useNativeValidity(inputRef, validationError);
 
   function updateValue(nextValue: string) {
     const formatted = formatColombianPhoneInput(nextValue);
@@ -329,10 +381,23 @@ export function ColombianPhoneInput({
           id={id}
           value={value}
           onChange={(event) => updateValue(event.target.value)}
+          onPaste={(event) => {
+            event.preventDefault();
+            const text = pastedText(event);
+            if (!/\d/.test(text)) return;
+            updateValue(text);
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            const text = droppedText(event);
+            if (!/\d/.test(text)) return;
+            updateValue(text);
+          }}
           onBlur={() => {
             setTouched(true);
             updateValue(value);
           }}
+          onInvalid={() => setTouched(true)}
           onKeyDown={(event) => rejectInvalidKey(event, /^[0-9]$/)}
           required={isRequired}
           disabled={disabled}
@@ -371,7 +436,7 @@ export function ValidatedEmailInput({
   const validationError = validateEmail(value, isRequired);
   const combinedError = error ?? (value || touched ? validationError : undefined);
   const describedBy = fieldDescribedBy(id, Boolean(description || impact), combinedError);
-  useNativeValidity(inputRef, combinedError);
+  useNativeValidity(inputRef, validationError);
 
   function updateValue(nextValue: string) {
     const normalized = normalizeEmail(nextValue);
@@ -400,6 +465,7 @@ export function ValidatedEmailInput({
           setTouched(true);
           updateValue(value);
         }}
+        onInvalid={() => setTouched(true)}
         required={isRequired}
         disabled={disabled}
         inputMode="email"
@@ -442,7 +508,7 @@ export function SocialUrlInput({
   const combinedError = error ?? (value.trim() || touched ? validationError : undefined);
   const describedBy = fieldDescribedBy(id, Boolean(description || impact), combinedError);
   const serializedValue = normalizeSocialUrl(platform, value) ?? "";
-  useNativeValidity(inputRef, combinedError);
+  useNativeValidity(inputRef, validationError);
 
   function updateValue(nextValue: string) {
     setValue(nextValue);
@@ -470,6 +536,7 @@ export function SocialUrlInput({
           const normalized = normalizeSocialUrl(platform, value);
           updateValue(normalized === null ? value.trim() : normalized);
         }}
+        onInvalid={() => setTouched(true)}
         required={isRequired}
         disabled={disabled}
         inputMode="url"
@@ -485,6 +552,10 @@ export function SocialUrlInput({
   );
 }
 
+export interface TitleCaseInputProps extends SmartFieldProps {
+  readonly maxLength?: number | undefined;
+}
+
 export function TitleCaseInput({
   id,
   name,
@@ -497,16 +568,22 @@ export function TitleCaseInput({
   required,
   disabled = false,
   error,
+  maxLength,
   onValueChange,
-}: SmartFieldProps) {
+}: TitleCaseInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(defaultValue ?? "");
   const [touched, setTouched] = useState(false);
   const isRequired = isRequiredField(optional, required);
-  const validationError = isRequired && !value.trim() ? "Este campo es obligatorio." : undefined;
-  const combinedError = error ?? (touched ? validationError : undefined);
+  const lengthError =
+    maxLength !== undefined && value.length > maxLength
+      ? `Este campo puede tener máximo ${maxLength} caracteres.`
+      : undefined;
+  const validationError =
+    lengthError ?? (isRequired && !value.trim() ? "Este campo es obligatorio." : undefined);
+  const combinedError = error ?? (lengthError || touched ? validationError : undefined);
   const describedBy = fieldDescribedBy(id, Boolean(description || impact), combinedError);
-  useNativeValidity(inputRef, combinedError);
+  useNativeValidity(inputRef, validationError);
 
   return (
     <FieldShell
@@ -533,8 +610,10 @@ export function TitleCaseInput({
           setValue(normalized);
           onValueChange?.(normalized);
         }}
+        onInvalid={() => setTouched(true)}
         required={isRequired}
         disabled={disabled}
+        maxLength={maxLength}
         autoCapitalize="words"
         aria-invalid={combinedError ? true : undefined}
         aria-describedby={describedBy}

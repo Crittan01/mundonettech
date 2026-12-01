@@ -11,6 +11,7 @@ import {
   AdminStatusBadge,
   StorefrontVisibilityChip,
 } from "@/components/admin/ui";
+import { getDatabaseClock } from "@/lib/database-clock";
 import { getDatabase } from "@/lib/db";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 import { storefrontFallback } from "@/lib/storefront";
@@ -31,7 +32,7 @@ const bogotaFormatter = new Intl.DateTimeFormat("es-CO", {
 export default async function StoreSettingsPage() {
   const session = await requireAdminPage("settings:read");
   const database = getDatabase();
-  const [stored, daneDirectory] = await Promise.all([
+  const [stored, daneDirectory, now] = await Promise.all([
     new StoreSettingsService(database).get(),
     database.daneDepartment.findMany({
       select: {
@@ -44,7 +45,14 @@ export default async function StoreSettingsPage() {
       },
       orderBy: { name: "asc" },
     }),
+    getDatabaseClock(database),
   ]);
+  const referenceYear = Number(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Bogota",
+      year: "numeric",
+    }).format(now),
+  );
   const daneOptions = daneDirectory.flatMap((department) =>
     department.municipalities.map((municipality) => ({
       code: municipality.code,
@@ -210,7 +218,11 @@ export default async function StoreSettingsPage() {
       {canWrite ? (
         <>
           <CmsStepUp session={session} />
-          <StoreSettingsForm settings={settings} daneOptions={daneOptions} />
+          <StoreSettingsForm
+            settings={settings}
+            daneOptions={daneOptions}
+            referenceYear={referenceYear}
+          />
         </>
       ) : (
         <AdminCard

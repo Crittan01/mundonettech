@@ -1,13 +1,17 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type FocusEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 import {
+  DEFAULT_ORDER_CODE_PREFIX,
+  DEFAULT_ORDER_CODE_SEQUENCE_LENGTH,
   DEFAULT_PASSWORD_MIN_LENGTH,
+  OTP_LENGTH,
   PASSWORD_MAX_LENGTH,
+  buildOrderCodePattern,
   distributeOtpDigits,
   emptyOtpDigits,
   evaluatePasswordStrength,
@@ -24,12 +28,23 @@ import {
   type OtpDigits,
 } from "./access-utils";
 import { FieldShell, fieldDescribedBy } from "./field-shell";
-import { isEditingKey, pastedText, rejectInvalidKey } from "./input-guards";
+import {
+  droppedText,
+  isEditingKey,
+  pastedText,
+  rejectInvalidKey,
+  valueWithInsertedText,
+} from "./input-guards";
 import type { SmartFieldProps } from "./types";
 import { useNativeValidity } from "./use-native-validity";
 
 export interface PasswordStrengthInputProps extends SmartFieldProps {
   readonly minLength?: number | undefined;
+}
+
+export interface OrderCodeInputProps extends SmartFieldProps {
+  readonly prefix?: string | undefined;
+  readonly sequenceLength?: number | undefined;
 }
 
 function requiredState(optional: boolean | undefined, required: boolean | undefined): boolean {
@@ -41,12 +56,6 @@ function combinedError(
   localError: string | undefined,
 ): string | undefined {
   return externalError || localError;
-}
-
-function valueWithInsertedText(input: HTMLInputElement, text: string): string {
-  const start = input.selectionStart ?? input.value.length;
-  const end = input.selectionEnd ?? start;
-  return `${input.value.slice(0, start)}${text}${input.value.slice(end)}`;
 }
 
 export function PasswordStrengthInput({
@@ -67,21 +76,21 @@ export function PasswordStrengthInput({
   const isRequired = requiredState(optional, required);
   const [value, setValue] = useState(defaultValue ?? "");
   const [isVisible, setIsVisible] = useState(false);
+  const [touched, setTouched] = useState(false);
   const inputReference = useRef<HTMLInputElement>(null);
   const strength = evaluatePasswordStrength(value, minLength);
   const validation = validatePassword(value, { optional: !isRequired, minLength });
-  const error = combinedError(externalError, validation.ok ? undefined : validation.error);
+  const localError = validation.ok ? undefined : validation.error;
+  const visibleLocalError = value || touched ? localError : undefined;
+  const error = combinedError(externalError, visibleLocalError);
   const criteriaId = `${id}-criteria`;
-  const baseDescribedBy = fieldDescribedBy(
-    id,
-    Boolean(description || impact),
-    error,
+  const validMessage =
     value && validation.ok && strength.isStrong
       ? "La contraseña cumple todos los criterios de seguridad."
-      : undefined,
-  );
+      : undefined;
+  const baseDescribedBy = fieldDescribedBy(id, Boolean(description || impact), error, validMessage);
   const describedBy = baseDescribedBy ? `${baseDescribedBy} ${criteriaId}` : criteriaId;
-  useNativeValidity(inputReference, error);
+  useNativeValidity(inputReference, localError);
 
   return (
     <FieldShell
@@ -92,11 +101,7 @@ export function PasswordStrengthInput({
       impactHref={impactHref}
       required={isRequired}
       error={error}
-      validMessage={
-        value && validation.ok && strength.isStrong
-          ? "La contraseña cumple todos los criterios de seguridad."
-          : undefined
-      }
+      validMessage={validMessage}
     >
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="min-w-0 flex-1">
@@ -113,6 +118,8 @@ export function PasswordStrengthInput({
             disabled={disabled}
             aria-invalid={error ? true : undefined}
             aria-describedby={describedBy}
+            onBlur={() => setTouched(true)}
+            onInvalid={() => setTouched(true)}
             onChange={(event) => {
               setValue(event.target.value);
               onValueChange?.(event.target.value);
@@ -126,7 +133,6 @@ export function PasswordStrengthInput({
           className="shrink-0 sm:self-start"
           disabled={disabled}
           aria-controls={id}
-          aria-pressed={isVisible}
           onClick={() => setIsVisible((current) => !current)}
         >
           {isVisible ? "Ocultar contraseña" : "Mostrar contraseña"}
@@ -162,16 +168,36 @@ export function OrderCodeInput({
   required,
   disabled = false,
   error: externalError,
+  prefix = DEFAULT_ORDER_CODE_PREFIX,
+  sequenceLength = DEFAULT_ORDER_CODE_SEQUENCE_LENGTH,
   onValueChange,
-}: SmartFieldProps) {
+}: OrderCodeInputProps) {
   const isRequired = requiredState(optional, required);
-  const parseOptions = { optional: !isRequired };
-  const [value, setValue] = useState(() => normalizeOrderCodeInput(defaultValue ?? ""));
+  const codeOptions = { optional: !isRequired, prefix, sequenceLength };
+  const [value, setValue] = useState(() =>
+    normalizeOrderCodeInput(defaultValue ?? "", codeOptions),
+  );
+  const [touched, setTouched] = useState(false);
   const inputReference = useRef<HTMLInputElement>(null);
-  const validation = validateOrderCode(value, parseOptions);
-  const error = combinedError(externalError, validation.ok ? undefined : validation.error);
+  const validation = validateOrderCode(value, codeOptions);
+  const localError = validation.ok ? undefined : validation.error;
+  const visibleLocalError = value.trim() || touched ? localError : undefined;
+  const error = combinedError(externalError, visibleLocalError);
   const describedBy = fieldDescribedBy(id, Boolean(description || impact), error);
-  useNativeValidity(inputReference, error);
+  useNativeValidity(inputReference, localError);
+
+  const normalizedPrefix = prefix.trim().toUpperCase();
+  const placeholder = `${normalizedPrefix}-YYYY-${"N".repeat(sequenceLength)}`;
+  const pattern = buildOrderCodePattern(codeOptions);
+
+  function applyInsertedText(input: HTMLInputElement, rawText: string) {
+    if (!isOrderCodeTextAllowed(rawText)) return;
+    const candidate = valueWithInsertedText(input, rawText);
+    if (!isPartialOrderCodeInput(candidate, codeOptions)) return;
+    const normalized = normalizeOrderCodeInput(candidate, codeOptions);
+    setValue(normalized);
+    onValueChange?.(validateOrderCode(normalized, codeOptions).serializedValue);
+  }
 
   return (
     <FieldShell
@@ -194,38 +220,44 @@ export function OrderCodeInput({
         autoCapitalize="characters"
         spellCheck={false}
         maxLength={30}
-        placeholder="MNT-YYYY-NNNN"
-        pattern="MNT-[0-9]{4}-[0-9]{4}"
+        placeholder={placeholder}
+        pattern={pattern}
         className="font-mono uppercase tabular-nums"
         required={isRequired}
         disabled={disabled}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
+        onInvalid={() => setTouched(true)}
         onKeyDown={(event) => {
           rejectInvalidKey(event, /^[A-Za-z0-9-]$/);
           if (event.defaultPrevented || isEditingKey(event) || event.key.length !== 1) return;
-          if (!isPartialOrderCodeInput(valueWithInsertedText(event.currentTarget, event.key))) {
-            event.preventDefault();
-          }
-        }}
-        onPaste={(event) => {
-          const text = pastedText(event);
           if (
-            !isOrderCodeTextAllowed(text) ||
-            !isPartialOrderCodeInput(valueWithInsertedText(event.currentTarget, text))
+            !isPartialOrderCodeInput(
+              valueWithInsertedText(event.currentTarget, event.key),
+              codeOptions,
+            )
           ) {
             event.preventDefault();
           }
         }}
+        onPaste={(event) => {
+          event.preventDefault();
+          applyInsertedText(event.currentTarget, pastedText(event));
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          applyInsertedText(event.currentTarget, droppedText(event));
+        }}
         onChange={(event) => {
-          const normalized = normalizeOrderCodeInput(event.target.value);
+          const normalized = normalizeOrderCodeInput(event.target.value, codeOptions);
           setValue(normalized);
-          onValueChange?.(validateOrderCode(normalized, parseOptions).serializedValue);
+          onValueChange?.(validateOrderCode(normalized, codeOptions).serializedValue);
         }}
         onBlur={() => {
-          const normalized = normalizeOrderCodeInput(value);
+          setTouched(true);
+          const normalized = normalizeOrderCodeInput(value, codeOptions);
           setValue(normalized);
-          onValueChange?.(validateOrderCode(normalized, parseOptions).serializedValue);
+          onValueChange?.(validateOrderCode(normalized, codeOptions).serializedValue);
         }}
       />
     </FieldShell>
@@ -249,22 +281,29 @@ export function OtpCodeInput({
   const isRequired = requiredState(optional, required);
   const parseOptions = { optional: !isRequired };
   const [initial] = useState(() => {
-    const initialValidation = validateOtpCode(defaultValue ?? "", parseOptions);
+    const raw = defaultValue?.trim() ?? "";
+    if (!raw) {
+      return { digits: emptyOtpDigits(), defaultError: undefined };
+    }
+    const initialValidation = validateOtpCode(raw, { optional: true });
     return {
-      digits: distributeOtpDigits(emptyOtpDigits(), defaultValue ?? "").digits,
+      digits: distributeOtpDigits(emptyOtpDigits(), raw).digits,
       defaultError: initialValidation.ok ? undefined : initialValidation.error,
     };
   });
   const [digits, setDigits] = useState<OtpDigits>(initial.digits);
   const [defaultError, setDefaultError] = useState(initial.defaultError);
+  const [touched, setTouched] = useState(false);
   const inputReferences = useRef<Array<HTMLInputElement | null>>([]);
   const firstInputReference = useRef<HTMLInputElement>(null);
   const validation = validateOtpDigits(digits, parseOptions);
   const localError = defaultError ?? (validation.ok ? undefined : validation.error);
-  const error = combinedError(externalError, localError);
+  const hasAnyDigit = digits.some((digit) => digit !== "");
+  const visibleLocalError = defaultError || touched || hasAnyDigit ? localError : undefined;
+  const error = combinedError(externalError, visibleLocalError);
   const describedBy = fieldDescribedBy(id, Boolean(description || impact), error);
   const serializedValue = defaultError ? "" : serializeOtpDigits(digits);
-  useNativeValidity(firstInputReference, error);
+  useNativeValidity(firstInputReference, localError);
 
   function focusInput(index: number): void {
     const input = inputReferences.current[index];
@@ -276,6 +315,12 @@ export function OtpCodeInput({
     setDigits(nextDigits);
     setDefaultError(undefined);
     onValueChange?.(serializeOtpDigits(nextDigits));
+  }
+
+  function handleGroupBlur(event: FocusEvent<HTMLDivElement>): void {
+    const nextFocus = event.relatedTarget;
+    if (nextFocus instanceof Node && event.currentTarget.contains(nextFocus)) return;
+    setTouched(true);
   }
 
   return (
@@ -292,6 +337,7 @@ export function OtpCodeInput({
         role="group"
         aria-label={label}
         aria-describedby={describedBy}
+        onBlur={handleGroupBlur}
         className="grid max-w-80 grid-cols-6 gap-2"
       >
         {digits.map((digit, index) => (
@@ -307,7 +353,7 @@ export function OtpCodeInput({
             inputMode="numeric"
             autoComplete={index === 0 ? "one-time-code" : "off"}
             spellCheck={false}
-            maxLength={1}
+            maxLength={OTP_LENGTH}
             pattern="[0-9]"
             aria-label={`Dígito ${index + 1} de 6`}
             aria-invalid={error ? true : undefined}
@@ -316,6 +362,7 @@ export function OtpCodeInput({
             required={isRequired}
             disabled={disabled}
             onFocus={(event) => event.currentTarget.select()}
+            onInvalid={() => setTouched(true)}
             onKeyDown={(event) => {
               rejectInvalidKey(event, /^[0-9]$/);
               if (event.defaultPrevented) return;
@@ -327,12 +374,17 @@ export function OtpCodeInput({
             }}
             onChange={(event) => {
               const rawValue = event.target.value;
-              if (rawValue && !sanitizeOtpInput(rawValue)) return;
+              const sanitized = sanitizeOtpInput(rawValue);
+              if (rawValue && !sanitized) return;
               if (!rawValue) {
                 commitDigits(navigateOtp(digits, "Delete", index).digits);
                 return;
               }
-              const distribution = distributeOtpDigits(digits, rawValue, index);
+              const effectiveInput =
+                sanitized.length === 2 && digit && sanitized.includes(digit)
+                  ? sanitized.replace(digit, "")
+                  : sanitized;
+              const distribution = distributeOtpDigits(digits, effectiveInput, index);
               commitDigits(distribution.digits);
               focusInput(distribution.focusIndex);
             }}

@@ -13,22 +13,20 @@ import {
 } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
-import { BusinessHoursBuilder } from "@/components/forms/business-hours-builder";
-import { DaneCombobox } from "@/components/forms/dane-combobox";
-import { FieldHelpHint } from "@/components/forms/field-help-hint";
 import {
+  BusinessHoursBuilder,
   ColombianNitInput,
   ColombianPhoneInput,
+  CopCurrencyInput,
+  DaneCombobox,
+  DurationInput,
+  FieldHelpHint,
   SocialUrlInput,
+  StrictIntegerInput,
   TitleCaseInput,
   ValidatedEmailInput,
-} from "@/components/forms/identity-inputs";
-import {
-  CopCurrencyInput,
-  DurationInput,
-  StrictIntegerInput,
-} from "@/components/forms/numeric-inputs";
-import type { DaneOption } from "@/components/forms/types";
+  type DaneOption,
+} from "@/components/forms";
 import { useNativeValidity } from "@/components/forms/use-native-validity";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,6 +43,8 @@ import {
   buildOrderNumberPreview,
   buildUvtYearOptions,
   calculateAnnualRevenueEquivalence,
+  hasUnsafeHtmlTag,
+  isSafeStorefrontHref,
   normalizeOrderNumberPrefix,
 } from "./store-settings-utils";
 
@@ -76,6 +76,7 @@ interface SettingsTextFieldProps {
   readonly required?: boolean | undefined;
   readonly maxLength?: number | undefined;
   readonly pattern?: string | undefined;
+  readonly patternError?: string | undefined;
   readonly placeholder?: string | undefined;
   readonly inputMode?: ComponentProps<"input">["inputMode"] | undefined;
   readonly autoComplete?: string | undefined;
@@ -98,6 +99,7 @@ function SettingsTextField({
   required = false,
   maxLength,
   pattern,
+  patternError,
   placeholder,
   inputMode,
   autoComplete = "off",
@@ -108,14 +110,28 @@ function SettingsTextField({
   error,
 }: SettingsTextFieldProps) {
   const [value, setValue] = useState(defaultValue);
+  const [touched, setTouched] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  useNativeValidity(inputRef, error);
+  const trimmed = value.trim();
+  const patternRegex = pattern ? new RegExp(`^(?:${pattern})$`) : null;
+  const localValidationError = /[\u0000-\u001f\u007f]/.test(value)
+    ? "Usa texto en una sola línea, sin caracteres de control."
+    : hasUnsafeHtmlTag(value)
+      ? "No uses etiquetas HTML en este campo."
+      : required && !trimmed
+        ? "Este campo es obligatorio."
+        : trimmed && patternRegex && !patternRegex.test(trimmed)
+          ? (patternError ?? "El formato ingresado no es válido.")
+          : undefined;
+  const effectiveError = error ?? localValidationError;
+  const visibleError = error ?? (value || touched ? localValidationError : undefined);
+  useNativeValidity(inputRef, effectiveError);
   const hasHelp = Boolean(description || impact);
   const describedBy =
     [
       hasHelp ? `${id}-hint` : null,
       showCounter && maxLength ? `${id}-counter` : null,
-      error ? `${id}-error` : null,
+      visibleError ? `${id}-error` : null,
     ]
       .filter((part): part is string => part !== null)
       .join(" ") || undefined;
@@ -156,8 +172,10 @@ function SettingsTextField({
         autoComplete={autoComplete}
         autoCapitalize={autoCapitalize}
         spellCheck={false}
-        aria-invalid={error ? true : undefined}
+        aria-invalid={visibleError ? true : undefined}
         aria-describedby={describedBy}
+        onBlur={() => setTouched(true)}
+        onInvalid={() => setTouched(true)}
         onChange={(event) => {
           const nextValue = normalize ? normalize(event.target.value) : event.target.value;
           setValue(nextValue);
@@ -170,9 +188,9 @@ function SettingsTextField({
         impact={impact}
         impactHref={impactHref}
       />
-      {error ? (
+      {visibleError ? (
         <p id={`${id}-error`} role="alert" className="text-xs font-medium text-destructive">
-          {error}
+          {visibleError}
         </p>
       ) : null}
     </div>
@@ -181,7 +199,7 @@ function SettingsTextField({
 
 interface SettingsTextAreaProps extends Omit<
   SettingsTextFieldProps,
-  "pattern" | "inputMode" | "autoComplete" | "autoCapitalize" | "normalize"
+  "pattern" | "patternError" | "inputMode" | "autoComplete" | "autoCapitalize" | "normalize"
 > {
   readonly maxLength: number;
   readonly rows?: number | undefined;
@@ -205,12 +223,18 @@ function SettingsTextArea({
   rows = 3,
 }: SettingsTextAreaProps) {
   const [value, setValue] = useState(defaultValue);
+  const [touched, setTouched] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const localError = /[\u0000-\u001f\u007f]/.test(value)
     ? "Usa un solo párrafo, sin saltos de línea ni otros caracteres de control."
-    : undefined;
-  const combinedError = error ?? localError;
-  useNativeValidity(inputRef, combinedError);
+    : hasUnsafeHtmlTag(value)
+      ? "No uses etiquetas HTML en este campo."
+      : required && !value.trim()
+        ? "Este campo es obligatorio."
+        : undefined;
+  const effectiveError = error ?? localError;
+  const combinedError = error ?? (value || touched ? localError : undefined);
+  useNativeValidity(inputRef, effectiveError);
   const hasHelp = Boolean(description || impact);
   const describedBy =
     [
@@ -254,6 +278,8 @@ function SettingsTextArea({
         rows={rows}
         aria-invalid={combinedError ? true : undefined}
         aria-describedby={describedBy}
+        onBlur={() => setTouched(true)}
+        onInvalid={() => setTouched(true)}
         onChange={(event) => {
           setValue(event.target.value);
           onValueChange?.(event.target.value);
@@ -292,6 +318,7 @@ function SettingsCheckbox({
   readonly onChange?: ((checked: boolean) => void) | undefined;
 }) {
   const [checked, setChecked] = useState(defaultChecked);
+  const descriptionId = description ? `${id}-description` : undefined;
   return (
     <div
       className={`min-w-0 rounded-xl border border-border bg-background p-3.5 ${disabled ? "opacity-60" : ""}`}
@@ -303,6 +330,7 @@ function SettingsCheckbox({
           type="checkbox"
           checked={checked}
           disabled={disabled}
+          aria-describedby={descriptionId}
           className="peer mt-0.5 size-4 shrink-0 accent-primary outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           onChange={(event) => {
             setChecked(event.target.checked);
@@ -314,7 +342,10 @@ function SettingsCheckbox({
         </Label>
       </div>
       {description ? (
-        <div className="mt-1.5 ml-7 text-xs leading-relaxed break-words text-muted-foreground">
+        <div
+          id={descriptionId}
+          className="mt-1.5 ml-7 text-xs leading-relaxed break-words text-muted-foreground"
+        >
           {description}
         </div>
       ) : null}
@@ -339,7 +370,14 @@ function CompactPreview({
   );
 }
 
-function FiscalOperationsPanel({ settings, values, pending }: SettingsPanelProps) {
+function FiscalOperationsPanel({
+  settings,
+  values,
+  pending,
+  referenceYear,
+}: SettingsPanelProps & {
+  readonly referenceYear: number;
+}) {
   const thresholdDefault = fieldDefault(
     values,
     "annualRevenueAlertUvt",
@@ -355,22 +393,15 @@ function FiscalOperationsPanel({ settings, values, pending }: SettingsPanelProps
   );
   const [threshold, setThreshold] = useState(thresholdDefault);
   const [uvtValueCents, setUvtValueCents] = useState(uvtValueDefault);
-  const [uvtYear, setUvtYear] = useState(uvtYearDefault);
   const [prefix, setPrefix] = useState(prefixDefault);
   const [padding, setPadding] = useState(paddingDefault);
-  const referenceYear = Number(
-    new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/Bogota",
-      year: "numeric",
-    }).format(new Date()),
-  );
   const parsedYear = Number(uvtYearDefault);
   const yearOptions = buildUvtYearOptions(
     Number.isInteger(parsedYear) ? parsedYear : settings.uvtYear,
     referenceYear,
   );
   const equivalence = calculateAnnualRevenueEquivalence(threshold, uvtValueCents);
-  const orderPreview = buildOrderNumberPreview(prefix, uvtYear, padding);
+  const orderPreview = buildOrderNumberPreview(prefix, String(referenceYear), padding);
 
   return (
     <div className="min-w-0 space-y-4">
@@ -387,6 +418,7 @@ function FiscalOperationsPanel({ settings, values, pending }: SettingsPanelProps
               defaultValue={fieldDefault(values, "taxRegime", settings.taxRegime)}
               disabled={pending}
               required
+              aria-describedby="settings-regime-hint"
             >
               <option value="NO_RESPONSABLE_IVA">No responsable de IVA</option>
               <option value="RESPONSABLE_IVA">Responsable de IVA</option>
@@ -405,7 +437,7 @@ function FiscalOperationsPanel({ settings, values, pending }: SettingsPanelProps
               defaultValue={uvtYearDefault}
               disabled={pending}
               required
-              onChange={(event) => setUvtYear(event.target.value)}
+              aria-describedby="settings-uvt-year-hint"
             >
               {yearOptions.map((year) => (
                 <option key={year} value={year}>
@@ -416,7 +448,7 @@ function FiscalOperationsPanel({ settings, values, pending }: SettingsPanelProps
             <FieldHelpHint
               id="settings-uvt-year-hint"
               description="Selecciona la vigencia oficial que corresponde al valor configurado."
-              impact="Alerta de ingresos y consecutivo de órdenes"
+              impact="Cálculo de la alerta de ingresos anuales y topes tributarios"
             />
           </div>
           <CopCurrencyInput
@@ -428,7 +460,8 @@ function FiscalOperationsPanel({ settings, values, pending }: SettingsPanelProps
             impact="Cálculo de la alerta de ingresos anuales"
             disabled={pending}
             required
-            error={/^0+$/.test(uvtValueCents) ? "La UVT debe ser mayor que $ 0." : undefined}
+            minCents={1n}
+            minCentsMessage="La UVT debe ser mayor que $ 0."
             onValueChange={setUvtValueCents}
           />
           <StrictIntegerInput
@@ -464,6 +497,7 @@ function FiscalOperationsPanel({ settings, values, pending }: SettingsPanelProps
               defaultValue={fieldDefault(values, "currency", settings.currency)}
               disabled={pending}
               required
+              aria-describedby="settings-currency-hint"
             >
               <option value="COP">COP — Peso colombiano</option>
             </Select>
@@ -481,6 +515,7 @@ function FiscalOperationsPanel({ settings, values, pending }: SettingsPanelProps
               defaultValue={fieldDefault(values, "timeZone", settings.timeZone)}
               disabled={pending}
               required
+              aria-describedby="settings-timezone-hint"
             >
               <option value="America/Bogota">America/Bogota — Hora de Colombia</option>
             </Select>
@@ -507,6 +542,7 @@ function FiscalOperationsPanel({ settings, values, pending }: SettingsPanelProps
             impact="Nuevas órdenes, comprobantes y seguimiento"
             maxLength={12}
             pattern="[A-Z][A-Z0-9-]{0,11}"
+            patternError="Comienza con una letra y usa solo letras mayúsculas, números o guiones (máximo 12)."
             autoCapitalize="characters"
             normalize={normalizeOrderNumberPrefix}
             onValueChange={setPrefix}
@@ -698,7 +734,6 @@ function LegalIdentityPanel({
 }) {
   const legalIdentity = settings.storefrontConfig?.legalIdentity;
   const holderDefault = fieldDefault(values, "legalHolderName", legalIdentity?.holderName ?? "");
-  const [holderName, setHolderName] = useState(holderDefault);
 
   return (
     <div className="min-w-0 space-y-4">
@@ -719,6 +754,7 @@ function LegalIdentityPanel({
               )}
               disabled={pending}
               required
+              aria-describedby="settings-legal-entity-type-hint"
             >
               <option value="NATURAL_PERSON">Persona natural comerciante</option>
               <option value="LEGAL_ENTITY">Persona jurídica (S.A.S. / sociedad)</option>
@@ -737,13 +773,8 @@ function LegalIdentityPanel({
             description="Escribe el nombre completo o la razón social como aparece en el RUT. La capitalización se ajusta al salir del campo."
             impact="Titular legal en documentos y comunicaciones"
             optional
+            maxLength={200}
             disabled={pending}
-            error={
-              holderName.length > 200
-                ? "El titular legal puede tener máximo 200 caracteres."
-                : undefined
-            }
-            onValueChange={setHolderName}
           />
           <ColombianNitInput
             id="settings-legal-tax-id"
@@ -862,6 +893,7 @@ function LegalIdentityPanel({
             impact="Consentimiento y trazabilidad de la política de privacidad"
             maxLength={20}
             pattern="[0-9]+\.[0-9]+\.[0-9]+"
+            patternError="Usa el formato numérico de tres partes, por ejemplo 1.2.0."
             placeholder="1.2.0"
             disabled={pending}
             required
@@ -996,7 +1028,9 @@ function StoreCampaignsPanel({ settings, values, pending }: SettingsPanelProps) 
   const announcementCtaHrefError =
     announcementCtaLabel.trim() && !announcementCtaHref.trim()
       ? "Escribe el destino del enlace o borra su texto."
-      : undefined;
+      : announcementCtaHref.trim() && !isSafeStorefrontHref(announcementCtaHref)
+        ? "Usa una ruta local que inicie con / (sin //) o una URL https:// válida."
+        : undefined;
   const promoContentError =
     promoEnabled && !promoCmsSlug.trim() && !promoTitle.trim() && !promoBody.trim()
       ? "Agrega una página CMS, un título o una descripción para activar el banner."
@@ -1008,7 +1042,9 @@ function StoreCampaignsPanel({ settings, values, pending }: SettingsPanelProps) 
   const promoCtaHrefError =
     promoCtaLabel.trim() && !promoCtaHref.trim()
       ? "Escribe el destino del enlace o borra su texto."
-      : undefined;
+      : promoCtaHref.trim() && !isSafeStorefrontHref(promoCtaHref)
+        ? "Usa una ruta local que inicie con / (sin //) o una URL https:// válida."
+        : undefined;
 
   return (
     <div className="min-w-0 space-y-4">
@@ -1219,6 +1255,7 @@ function StoreCampaignsPanel({ settings, values, pending }: SettingsPanelProps) 
               description="Usa letras, números, guiones o guiones bajos para distinguir esta campaña."
               maxLength={64}
               pattern="[A-Za-z0-9][A-Za-z0-9_-]*"
+              patternError="Inicia con letra o número y usa solo letras, números, guiones o guiones bajos."
               disabled={pending}
             />
             <SettingsTextField
@@ -1299,6 +1336,7 @@ function StoreCampaignsPanel({ settings, values, pending }: SettingsPanelProps) 
               description="Distingue esta campaña para controlar su presentación durante la sesión."
               maxLength={64}
               pattern="[A-Za-z0-9][A-Za-z0-9_-]*"
+              patternError="Inicia con letra o número y usa solo letras, números, guiones o guiones bajos."
               disabled={pending}
             />
             <SettingsTextField
@@ -1309,6 +1347,7 @@ function StoreCampaignsPanel({ settings, values, pending }: SettingsPanelProps) 
               description="Si está publicada, esta página tiene prioridad sobre el contenido de respaldo."
               maxLength={160}
               pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+              patternError="Usa solo minúsculas, números y guiones simples, por ejemplo promo-home."
               placeholder="promo-home"
               autoCapitalize="none"
               onValueChange={setPromoCmsSlug}
@@ -1413,12 +1452,15 @@ function StoreCampaignsPanel({ settings, values, pending }: SettingsPanelProps) 
 export function StoreSettingsForm({
   settings,
   daneOptions,
+  referenceYear,
 }: {
   readonly settings: StoreSettingsInput;
   readonly daneOptions: readonly DaneOption[];
+  readonly referenceYear: number;
 }) {
   const [state, run, pending] = useActionState(saveStoreSettingsAction, initialActionState);
   const hydrated = useHydrated();
+  const formRef = useRef<HTMLFormElement>(null);
   const submissionLock = useRef(false);
   const [revisionState, setRevisionState] = useState({
     actionState: state,
@@ -1446,17 +1488,32 @@ export function StoreSettingsForm({
       "#settings-footer-email": "identidad-correos",
       "#privacyPolicyVersion": "identidad-correos",
     };
-    const tabId = tabByHash[window.location.hash];
-    if (!tabId) return;
-    const tab = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(
+    const hash = window.location.hash;
+    const tabId = tabByHash[hash];
+    const form = formRef.current;
+    if (!tabId || !form) return;
+    const tab = Array.from(form.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(
       (candidate) => candidate.getAttribute("aria-controls")?.endsWith(`-panel-${tabId}`),
     );
     tab?.click();
+    window.requestAnimationFrame(() => {
+      const target = form.querySelector<HTMLElement>(hash);
+      target?.scrollIntoView({ block: "center" });
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement
+      ) {
+        target.focus();
+      }
+    });
   }, []);
 
   return (
     <form
+      ref={formRef}
       method="post"
+      noValidate
       aria-busy={pending}
       className="min-w-0 space-y-5"
       onSubmit={(event) => {
@@ -1497,6 +1554,7 @@ export function StoreSettingsForm({
                 settings={settings}
                 values={state.values}
                 pending={pending}
+                referenceYear={referenceYear}
               />
             ),
           },

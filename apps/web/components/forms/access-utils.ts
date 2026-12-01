@@ -1,6 +1,10 @@
+import { storeConfig } from "@mundonettech/config/store";
+
 export const DEFAULT_PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 128;
 export const OTP_LENGTH = 6;
+export const DEFAULT_ORDER_CODE_PREFIX = storeConfig.orderNumber.prefix;
+export const DEFAULT_ORDER_CODE_SEQUENCE_LENGTH = 4;
 
 export type AccessErrorCode = "required" | "invalid" | "incomplete";
 
@@ -20,6 +24,11 @@ export type AccessValidationResult = AccessValidationSuccess | AccessValidationF
 
 export interface OptionalAccessOptions {
   readonly optional?: boolean | undefined;
+}
+
+export interface OrderCodeOptions extends OptionalAccessOptions {
+  readonly prefix?: string | undefined;
+  readonly sequenceLength?: number | undefined;
 }
 
 export type PasswordCriterionKey = "length" | "uppercase" | "lowercase" | "number" | "symbol";
@@ -58,6 +67,30 @@ function assertPasswordMinLength(minLength: number): void {
   if (!Number.isSafeInteger(minLength) || minLength < 1 || minLength > PASSWORD_MAX_LENGTH) {
     throw new RangeError("Password minimum length must be an integer between 1 and 128.");
   }
+}
+
+function resolveOrderCodeConfig(options: OrderCodeOptions = {}): {
+  readonly prefix: string;
+  readonly sequenceLength: number;
+} {
+  const prefix = (options.prefix ?? DEFAULT_ORDER_CODE_PREFIX).trim().toUpperCase();
+  if (!/^[A-Z][A-Z0-9-]{0,11}$/.test(prefix)) {
+    throw new RangeError("Order code prefix must start with a letter and have at most 12 chars.");
+  }
+  const sequenceLength = options.sequenceLength ?? DEFAULT_ORDER_CODE_SEQUENCE_LENGTH;
+  if (!Number.isSafeInteger(sequenceLength) || sequenceLength < 1 || sequenceLength > 12) {
+    throw new RangeError("Order code sequence length must be an integer between 1 and 12.");
+  }
+  return { prefix, sequenceLength };
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function buildOrderCodePattern(options: OrderCodeOptions = {}): string {
+  const { prefix, sequenceLength } = resolveOrderCodeConfig(options);
+  return `${prefix.replace(/-/g, "\\-")}-[0-9]{4}-[0-9]{${sequenceLength}}`;
 }
 
 export function evaluatePasswordStrength(
@@ -103,51 +136,67 @@ export function sanitizeOrderCodeInput(value: string): string {
     .replace(/[^A-Z0-9-]/g, "");
 }
 
-export function normalizeOrderCodeInput(value: string): string {
+export function normalizeOrderCodeInput(value: string, options: OrderCodeOptions = {}): string {
+  const { prefix } = resolveOrderCodeConfig(options);
   const sanitized = sanitizeOrderCodeInput(value);
-  if (!sanitized || "MNT".startsWith(sanitized)) return sanitized;
-  if (!sanitized.startsWith("MNT")) return sanitized;
+  if (!sanitized || prefix.startsWith(sanitized)) return sanitized;
+  if (!sanitized.startsWith(prefix)) return sanitized;
 
-  const remainder = sanitized.slice(3);
+  const remainder = sanitized.slice(prefix.length);
   if (/[^0-9-]/.test(remainder)) return sanitized;
-  const digits = remainder.replace(/-/g, "");
-  if (!digits) return remainder.includes("-") ? "MNT-" : "MNT";
+  const afterPrefix = remainder.replace(/^-+/, "");
+  if (!afterPrefix) return remainder.includes("-") ? `${prefix}-` : prefix;
 
-  const year = digits.slice(0, 4);
-  const sequence = digits.slice(4);
-  if (sequence) return `MNT-${year}-${sequence}`;
-  if (digits.length === 4 && remainder.endsWith("-")) return `MNT-${year}-`;
-  return `MNT-${year}`;
+  if (afterPrefix.includes("-")) {
+    const parts = afterPrefix.split(/-+/);
+    if (parts.length === 2 && parts[1] === "") {
+      return `${prefix}-${parts[0]}-`;
+    }
+    return `${prefix}-${parts.join("-")}`;
+  }
+
+  const year = afterPrefix.slice(0, 4);
+  const sequence = afterPrefix.slice(4);
+  if (sequence) return `${prefix}-${year}-${sequence}`;
+  return `${prefix}-${year}`;
 }
 
-export function isPartialOrderCodeInput(value: string): boolean {
-  const normalized = normalizeOrderCodeInput(value);
-  if (!normalized || "MNT".startsWith(normalized)) return true;
-  return /^MNT-(?:\d{0,4}|\d{4}-\d{0,4})$/.test(normalized);
+export function isPartialOrderCodeInput(value: string, options: OrderCodeOptions = {}): boolean {
+  const { prefix, sequenceLength } = resolveOrderCodeConfig(options);
+  const normalized = normalizeOrderCodeInput(value, options);
+  if (!normalized || prefix.startsWith(normalized)) return true;
+  const partialRegex = new RegExp(
+    `^${escapeRegExp(prefix)}-(?:\\d{0,4}|\\d{4}-\\d{0,${sequenceLength}})$`,
+  );
+  return partialRegex.test(normalized);
 }
 
 export function isOrderCodeTextAllowed(value: string): boolean {
   return /^[A-Za-z0-9\s-]*$/.test(value);
 }
 
-export function isValidOrderCode(value: string): boolean {
-  return /^MNT-\d{4}-\d{4}$/.test(normalizeOrderCodeInput(value));
+export function isValidOrderCode(value: string, options: OrderCodeOptions = {}): boolean {
+  const { prefix, sequenceLength } = resolveOrderCodeConfig(options);
+  const exactRegex = new RegExp(`^${escapeRegExp(prefix)}-\\d{4}-\\d{${sequenceLength}}$`);
+  return exactRegex.test(normalizeOrderCodeInput(value, options));
 }
 
 export function validateOrderCode(
   value: string,
-  options: OptionalAccessOptions = {},
+  options: OrderCodeOptions = {},
 ): AccessValidationResult {
-  const normalized = normalizeOrderCodeInput(value);
+  const { prefix, sequenceLength } = resolveOrderCodeConfig(options);
+  const normalized = normalizeOrderCodeInput(value, options);
   if (!normalized) {
     return options.optional
       ? { ok: true, serializedValue: "" }
       : failure("required", "Ingresa el código del pedido.");
   }
-  if (!isValidOrderCode(normalized)) {
+  if (!isValidOrderCode(normalized, options)) {
+    const sequencePlaceholder = "N".repeat(sequenceLength);
     return failure(
       "invalid",
-      "Usa el formato MNT-YYYY-NNNN, con 4 dígitos de año y 4 de consecutivo.",
+      `Usa el formato ${prefix}-YYYY-${sequencePlaceholder}, con 4 dígitos de año y ${sequenceLength} de consecutivo.`,
     );
   }
   return { ok: true, serializedValue: normalized };

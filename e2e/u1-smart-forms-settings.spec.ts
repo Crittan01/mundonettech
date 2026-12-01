@@ -27,6 +27,7 @@ interface PersistedStorefrontConfig {
   readonly promoBanner?: { readonly title?: string };
   readonly footer?: {
     readonly supportEmail?: string;
+    readonly businessHours?: string;
     readonly socialLinks?: { readonly instagram?: string | null };
   };
   readonly policies?: { readonly deliveryPromiseText?: string };
@@ -113,7 +114,8 @@ async function selectBogota(page: Page) {
   await expect(listbox).toBeVisible();
   const option = page.locator("#settings-legal-city-option-11001");
   await expect(option).toBeVisible();
-  await option.click();
+  await city.press("ArrowDown");
+  await city.press("Enter");
   await expect(page.locator('input[name="legalCity"]')).toHaveValue("BOGOTÁ, D.C.");
 }
 
@@ -208,6 +210,22 @@ async function restoreStoreSettings(snapshot: StoreSettings | null) {
   });
 }
 
+async function restoreStoreSettingsWithCacheInvalidation(
+  page: Page,
+  snapshot: StoreSettings | null,
+) {
+  try {
+    await restoreStoreSettings(snapshot);
+    await openSettings(page);
+    await page.getByRole("button", { name: "Guardar configuración" }).click();
+    await expect(page.getByText(/Configuración guardada/i)).toBeVisible();
+  } catch {
+    // Fallback below ensures database restoration even if UI save fails.
+  } finally {
+    await restoreStoreSettings(snapshot);
+  }
+}
+
 async function expectAccessibleAndNoOverflow(page: Page, label: string) {
   const report = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
@@ -261,20 +279,38 @@ test("U1 smart controls validate, serialize and preserve state across all four t
     "La UVT debe ser mayor que $ 0.",
   );
   await uvt.fill("52ab374");
+  await expect(uvt).toHaveValue("0");
+  await uvt.fill("");
+  await uvt.pressSequentially("52ab374");
   await expect(uvt).toHaveValue("52374");
   await uvt.press("a");
   await expect(uvt).toHaveValue("52374");
   await expect(page.locator('input[name="uvtValueCents"]')).toHaveValue("5237400");
   await uvt.blur();
   await expect(uvt).toHaveValue("52.374");
+  await uvt.click();
+  await uvt.press("End");
+  await uvt.press("0");
+  await expect(uvt).toHaveValue("523740");
+  await uvt.blur();
+  await expect(uvt).toHaveValue("523.740");
+  await uvt.click();
+  await uvt.press("End");
+  await uvt.press("Backspace");
+  await expect(uvt).toHaveValue("52374");
+  await uvt.blur();
+  await expect(uvt).toHaveValue("52.374");
   await page.locator("#settings-threshold").fill("3500");
   await expect(page.getByText(/3500 UVT equivalen a \$ 183\.309\.000 COP\./)).toBeVisible();
 
-  const selectedYear = await page.locator("#settings-uvt-year").inputValue();
+  const currentBogotaYear = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Bogota",
+    year: "numeric",
+  }).format(new Date());
   await page.locator("#settings-prefix").fill("mnt");
   await expect(page.locator("#settings-prefix")).toHaveValue("MNT");
   await page.locator("#settings-padding").fill("4");
-  await expect(page.getByText(`MNT-${selectedYear}-0001`, { exact: true })).toBeVisible();
+  await expect(page.getByText(`MNT-${currentBogotaYear}-0001`, { exact: true })).toBeVisible();
 
   await selectSettingsTab(page, "Logística y Pagos");
   const shipping = page.locator("#settings-shipping");
@@ -303,6 +339,12 @@ test("U1 smart controls validate, serialize and preserve state across all four t
     "El dígito de verificación esperado es 4.",
   );
   await nit.fill("800197268-4");
+  const cityInput = page.locator("#settings-legal-city");
+  await cityInput.fill("armenia quindio");
+  await expect(page.locator("#settings-legal-city-option-63001")).toBeVisible();
+  await cityInput.press("ArrowDown");
+  await cityInput.press("Enter");
+  await expect(page.locator('input[name="legalCity"]')).toHaveValue(/ARMENIA,\s*QUIND[IÍ]O/i);
   await selectBogota(page);
 
   const footerEmail = page.locator("#settings-footer-email");
@@ -311,12 +353,24 @@ test("U1 smart controls validate, serialize and preserve state across all four t
   await expect(page.locator("#settings-footer-email-error")).toContainText(
     "Ingresa un correo completo",
   );
+  await selectSettingsTab(page, "Fiscal y Operación");
+  await page.getByRole("button", { name: "Guardar configuración" }).click();
+  await expect(
+    page.getByRole("tab", { name: "Identidad Legal y Correos", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(footerEmail).toBeVisible();
   await footerEmail.fill(" U1-Admin@Example.TEST ");
   await expect(footerEmail).toHaveValue("u1-admin@example.test");
 
   await selectSettingsTab(page, "Tienda, WhatsApp y Campañas");
   const phone = page.locator("#settings-whatsapp-e164");
-  await phone.fill("3143066212");
+  await phone.evaluate((element) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "+57 314 306 6212");
+    element.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  });
   await expect(phone).toHaveValue("314 306 6212");
   await expect(page.locator('input[name="whatsappE164"]')).toHaveValue("+573143066212");
 
@@ -413,6 +467,7 @@ test("U1 saves through the real Server Action and persists exact values in Postg
     expect(saved.privacyPolicyVersion).toBe("1.9.0");
     const config = saved.storefrontConfig as PersistedStorefrontConfig;
     expect(config.footer?.supportEmail).toBe(`u1-${runSuffix}@example.test`);
+    expect(config.footer?.businessHours).toContain("(hora Colombia)");
     expect(config.footer?.socialLinks?.instagram).toBe("https://instagram.com/usuario");
     expect(config.legalIdentity?.city).toBe("BOGOTÁ, D.C.");
     expect(config.legalIdentity?.holderName).toBe("Comercializadora de Pruebas S.A.S.");
@@ -420,8 +475,21 @@ test("U1 saves through the real Server Action and persists exact values in Postg
     expect(config.announcementBar?.message).toBe(announcementMessage);
     expect(config.promoBanner?.title).toBe(`Campaña U1 ${runSuffix}`);
     expect(config.policies?.deliveryPromiseText).toBe(`Entrega controlada U1 ${runSuffix}`);
+
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("button", { name: "Guardar configuración" })).toBeEnabled();
+    await expect(page.locator("#settings-uvt-value")).toHaveValue("52.374");
+    await selectSettingsTab(page, "Logística y Pagos");
+    await expect(page.locator("#settings-shipping")).toHaveValue("12.500");
+    await expect(page.locator("#settings-reservation")).toHaveValue("2");
+    await expect(page.locator("#settings-reservation-unit")).toHaveValue("hours");
+    await selectSettingsTab(page, "Identidad Legal y Correos");
+    await expect(page.locator("#settings-legal-tax-id")).toHaveValue("800197268-4");
+    await expect(page.locator("#settings-legal-city")).toHaveValue("BOGOTÁ, D.C.");
+    await selectSettingsTab(page, "Tienda, WhatsApp y Campañas");
+    await expect(page.locator("#settings-whatsapp-e164")).toHaveValue("314 306 6212");
   } finally {
-    await restoreStoreSettings(previousSettings);
+    await restoreStoreSettingsWithCacheInvalidation(page, previousSettings);
   }
 });
 

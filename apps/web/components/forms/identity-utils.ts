@@ -15,7 +15,7 @@ const socialPlatformLabels: Readonly<Record<SocialPlatform, string>> = {
 
 export function normalizeNit(value: string): string {
   const hyphenIndex = value.indexOf("-");
-  if (hyphenIndex >= 0 && hyphenIndex === value.lastIndexOf("-")) {
+  if (hyphenIndex >= 0) {
     const base = value.slice(0, hyphenIndex).replace(/\D/g, "").slice(0, 10);
     const verificationDigit = value.slice(hyphenIndex + 1).replace(/\D/g, "");
     return `${base}-${verificationDigit.slice(0, 1)}`;
@@ -95,9 +95,6 @@ export function validateDocumentNumber(
   if ((type === "CC" || type === "TI") && !/^\d{6,10}$/.test(normalized)) {
     return "Ingresa entre 6 y 10 dígitos, sin espacios ni símbolos.";
   }
-  if ((type === "CE" || type === "PP") && !/^[A-Z0-9]+$/.test(normalized)) {
-    return "Usa solo letras y números, sin espacios ni símbolos.";
-  }
   return undefined;
 }
 
@@ -111,8 +108,9 @@ export function formatColombianPhoneInput(value: string): string {
 }
 
 export function serializeColombianPhone(value: string): string {
+  if (validateColombianPhone(value, true) !== undefined) return "";
   const digits = formatColombianPhoneInput(value).replace(/\D/g, "");
-  return digits.length === 10 ? `+57${digits}` : "";
+  return `+57${digits}`;
 }
 
 export function validateColombianPhone(value: string, required = true): string | undefined {
@@ -166,8 +164,8 @@ const socialHosts: Readonly<Record<SocialPlatform, readonly string[]>> = {
 
 const instagramHandlePattern = /^[A-Za-z0-9](?:[A-Za-z0-9._]{0,28}[A-Za-z0-9_])?$/;
 const facebookHandlePattern = /^[A-Za-z0-9](?:[A-Za-z0-9.]{0,48}[A-Za-z0-9])?$/;
-const videoHandlePattern = /^[A-Za-z0-9._-]{1,100}$/;
-const tiktokHandlePattern = /^[A-Za-z0-9._]{1,32}$/;
+const videoHandlePattern = /^(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,100}$/;
+const tiktokHandlePattern = /^[A-Za-z0-9_](?:[A-Za-z0-9._]{0,30}[A-Za-z0-9_])?$/;
 const linkedinHandlePattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,98}[A-Za-z0-9])?$/;
 const facebookReservedPaths = new Set([
   "ads",
@@ -355,6 +353,15 @@ function normalizeTitleToken(token: string, index: number): string {
   }
   const acronym = titleCaseAcronyms[lower];
   if (acronym) return `${leading}${acronym}${trailing}`;
+  if (lower.endsWith(".") && !lower.slice(0, -1).includes(".")) {
+    const withoutPeriodAcronym = titleCaseAcronyms[lower.slice(0, -1)];
+    if (withoutPeriodAcronym) {
+      const normalizedAcronym = withoutPeriodAcronym.endsWith(".")
+        ? withoutPeriodAcronym
+        : `${withoutPeriodAcronym}.`;
+      return `${leading}${normalizedAcronym}${trailing}`;
+    }
+  }
   const firstLetterIndex = core.search(/\p{L}/u);
   const afterFirstLetter = firstLetterIndex >= 0 ? core.slice(firstLetterIndex + 1) : "";
   if (/\p{Ll}/u.test(core) && /\p{Lu}/u.test(afterFirstLetter)) {

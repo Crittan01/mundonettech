@@ -40,6 +40,26 @@ export function calculateAnnualRevenueEquivalence(
   return { totalCents, formattedCop: `${formatCopCurrency(totalCents)} COP` };
 }
 
+export function hasUnsafeHtmlTag(value: string): boolean {
+  return /<(?:[a-zA-Z!/])/.test(value);
+}
+
+export function isSafeStorefrontHref(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  if (/[\u0000-\u001f\u007f\s\\]/.test(trimmed)) return false;
+  if (trimmed.startsWith("/")) {
+    return !trimmed.startsWith("//");
+  }
+  if (!/^https:\/\//i.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
 export function buildUvtYearOptions(
   selectedYear: number,
   referenceYear: number,

@@ -55,6 +55,7 @@ export function DaneCombobox({
       ? daneOptionLabel(initialResolution.selected[0])
       : "",
   );
+  const [trackedDepartmentCode, setTrackedDepartmentCode] = useState(departmentCode);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [touched, setTouched] = useState(false);
@@ -66,6 +67,18 @@ export function DaneCombobox({
   const inputRef = useRef<HTMLInputElement>(null);
   const isRequired = required ?? !optional;
   const listboxId = `${id}-listbox`;
+
+  if (trackedDepartmentCode !== departmentCode) {
+    setTrackedDepartmentCode(departmentCode);
+    const filtered = departmentCode
+      ? selected.filter((option) => option.departmentCode === departmentCode)
+      : selected;
+    if (filtered.length !== selected.length) {
+      setSelected(filtered);
+      setQuery(!multiple && filtered[0] ? daneOptionLabel(filtered[0]) : "");
+      setActiveIndex(-1);
+    }
+  }
 
   const searchableOptions = useMemo(() => {
     if (!multiple) return options;
@@ -90,8 +103,7 @@ export function DaneCombobox({
     options.length === 0
       ? "El catálogo DANE no está disponible. Recarga el formulario para intentarlo de nuevo."
       : null;
-  const nativeError =
-    error ??
+  const localError =
     resolutionError ??
     catalogError ??
     (isRequired && selected.length === 0 ? missingSelectionMessage : null) ??
@@ -103,7 +115,15 @@ export function DaneCombobox({
     (touched && isRequired && selected.length === 0 ? missingSelectionMessage : null) ??
     undefined;
   const describedBy = fieldDescribedBy(id, Boolean(description || impact), visibleError);
-  useNativeValidity(inputRef, nativeError);
+  useNativeValidity(inputRef, localError);
+
+  const previousSerializedRef = useRef(serializedValue);
+  useEffect(() => {
+    if (previousSerializedRef.current !== serializedValue) {
+      previousSerializedRef.current = serializedValue;
+      onValueChange?.(serializedValue);
+    }
+  }, [onValueChange, serializedValue]);
 
   useEffect(() => {
     if (!open || !activeOption) return;
@@ -128,9 +148,6 @@ export function DaneCombobox({
     setQuery(multiple ? "" : daneOptionLabel(option));
     setActiveIndex(-1);
     setOpen(multiple);
-    onValueChange?.(
-      multiple ? serializeDaneValues(nextSelected) : serializeDaneValue(option, valueMode),
-    );
     inputRef.current?.focus();
   }
 
@@ -139,7 +156,6 @@ export function DaneCombobox({
     setSelected(nextSelected);
     setResolutionError(null);
     setTouched(true);
-    onValueChange?.(serializeDaneValues(nextSelected));
     inputRef.current?.focus();
   }
 
@@ -157,6 +173,11 @@ export function DaneCombobox({
           );
         }
       }
+      return;
+    }
+    if (open && search.options.length > 0 && (event.key === "Home" || event.key === "End")) {
+      event.preventDefault();
+      setActiveIndex(event.key === "Home" ? 0 : search.options.length - 1);
       return;
     }
     if (event.key === "Enter" && open) {
@@ -210,7 +231,8 @@ export function DaneCombobox({
           autoComplete="off"
           spellCheck={false}
           disabled={disabled}
-          required={isRequired}
+          required={isRequired && selected.length === 0}
+          aria-required={isRequired || undefined}
           aria-autocomplete="list"
           aria-expanded={open}
           aria-controls={open ? listboxId : undefined}
@@ -229,7 +251,6 @@ export function DaneCombobox({
             if (!multiple && !nextQuery && selected.length > 0) {
               setSelected([]);
               setResolutionError(null);
-              onValueChange?.("");
             } else if (!nextQuery.trim()) {
               setResolutionError(null);
             }
@@ -238,7 +259,10 @@ export function DaneCombobox({
         />
 
         {open ? (
-          <div className="absolute z-50 mt-1 max-h-80 w-full min-w-0 overflow-x-hidden overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg">
+          <div
+            onMouseDown={(event) => event.preventDefault()}
+            className="absolute z-50 mt-1 max-h-80 w-full min-w-0 overflow-x-hidden overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+          >
             {search.options.length === 0 ? (
               <p
                 role="status"
@@ -271,7 +295,6 @@ export function DaneCombobox({
                     role="option"
                     tabIndex={-1}
                     aria-selected={isSelected}
-                    onMouseDown={(event) => event.preventDefault()}
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => chooseOption(option)}
                     className={`cursor-pointer rounded-md px-3 py-2.5 text-sm outline-hidden ${

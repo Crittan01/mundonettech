@@ -437,14 +437,48 @@ describe("StrictIntegerInput numeric utilities", () => {
     expectFailure(parseStrictInteger("4", { min: 5, max: 10 }), "range");
     expectFailure(parseStrictInteger("11", { min: 5, max: 10 }), "range");
     expectFailure(parseStrictInteger("9007199254740992"), "range");
+    expect(
+      parseStrictInteger("-9007199254740991", {
+        min: Number.MIN_SAFE_INTEGER,
+        allowNegative: true,
+      }),
+    ).toEqual({
+      ok: true,
+      serializedValue: "-9007199254740991",
+      integer: Number.MIN_SAFE_INTEGER,
+    });
+    expectFailure(
+      parseStrictInteger("-9007199254740992", {
+        min: Number.MIN_SAFE_INTEGER,
+        allowNegative: true,
+      }),
+      "range",
+    );
   });
 
-  it.each(["e", "1e3", "+1", "-1", "1.0", "1,0", "abc", " 1 2", "--1"])(
-    "rejects forbidden characters and non-integers: %s",
-    (input) => {
-      expectFailure(parseStrictInteger(input), "invalid");
-    },
-  );
+  it.each([
+    "e",
+    "1e3",
+    "+1",
+    "-1",
+    "1.0",
+    "1,0",
+    "abc",
+    " 1 2",
+    "--1",
+    "١٢٣",
+    "１２３",
+    "1\u00002",
+    "1\n2",
+  ])("rejects forbidden characters and non-integers: %s", (input) => {
+    expectFailure(parseStrictInteger(input), "invalid");
+  });
+
+  it("rejects bare minus even when negative numbers are allowed and formats duration extremes", () => {
+    expectFailure(parseStrictInteger("-", { min: -10, allowNegative: true }), "invalid");
+    expect(formatDurationPreview(0n)).toBe("Equivale a 0 minutos.");
+    expect(formatDurationPreview(1_440_000n)).toBe("Equivale a 1.000 días.");
+  });
 
   it("supports negative integers only when enabled and included in bounds", () => {
     expect(parseStrictInteger("-5", { min: -10, max: 10, allowNegative: true })).toEqual({

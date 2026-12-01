@@ -192,6 +192,12 @@ describe("NIT edición progresiva y pegado", () => {
     expect(normalizeNitEditingValue("123456-34")).toBe("123456-3");
   });
 
+  it("mantiene intacta la base del NIT cuando se ingresa un segundo guion", () => {
+    expect(normalizeNit("800197268--")).toBe("800197268-");
+    expect(normalizeNitEditingValue("800197268--")).toBe("800197268-");
+    expect(normalizeNit("800197268--4")).toBe("800197268-4");
+  });
+
   it("permite editar dígitos intermedios y pegar una base todavía incompleta", () => {
     expect(normalizeNitEditingValue("123467")).toBe("123467");
     const pastedBase = normalizeNit("123456");
@@ -307,8 +313,9 @@ describe("ColombianPhoneInput utilidades", () => {
     expect(serializeColombianPhone("6091234567")).toBe("+576091234567");
   });
 
-  it("no transforma un prefijo internacional ajeno en E.164 colombiano válido", () => {
-    expect(serializeColombianPhone("+13143066212")).toBe("+571314306621");
+  it("no serializa un teléfono inválido o con prefijo internacional ajeno como E.164 colombiano", () => {
+    expect(serializeColombianPhone("+13143066212")).toBe("");
+    expect(serializeColombianPhone("2143066212")).toBe("");
     expect(validateColombianPhone("+13143066212")).toBeTypeOf("string");
   });
 
@@ -517,6 +524,10 @@ describe("SocialUrlInput utilidades", () => {
     { platform: "instagram" as const, value: "@termina." },
     { platform: "instagram" as const, value: `@${"a".repeat(31)}` },
     { platform: "tiktok" as const, value: "@usuario-con-guion" },
+    { platform: "tiktok" as const, value: "@." },
+    { platform: "tiktok" as const, value: "@.usuario." },
+    { platform: "youtube" as const, value: "@.." },
+    { platform: "youtube" as const, value: "@." },
     { platform: "linkedin" as const, value: "@usuario_con_guion_bajo" },
     { platform: "facebook" as const, value: "@usuario con espacios" },
   ])("rechaza un usuario inválido para $platform: $value", ({ platform, value }) => {
@@ -542,6 +553,7 @@ describe("TitleCaseInput utilidades", () => {
     { input: "bogotá d.c.", expected: "Bogotá D.C." },
     { input: "ti", expected: "TI" },
     { input: "tecnología usb-c led ups", expected: "Tecnología USB-C LED UPS" },
+    { input: "puerto usb-c. luz led.", expected: "Puerto USB-C. Luz LED." },
     { input: "maría-josé o'neill", expected: "María-José O'Neill" },
     { input: "élise ñandú", expected: "Élise Ñandú" },
     { input: "almacén nvme ssd hdmi", expected: "Almacén NVMe SSD HDMI" },

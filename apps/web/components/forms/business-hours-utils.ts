@@ -36,14 +36,6 @@ export function timeToMinutes(value: string): number | null {
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
-export function minutesToTime(minutes: number): string | null {
-  if (!Number.isSafeInteger(minutes) || minutes < 0 || minutes > 1439) return null;
-  const wholeMinutes = BigInt(minutes);
-  const hours = Number(wholeMinutes / 60n);
-  const remainder = Number(wholeMinutes % 60n);
-  return `${hours.toString().padStart(2, "0")}:${remainder.toString().padStart(2, "0")}`;
-}
-
 export function formatTime12Hour(value: string): string | null {
   if (timeToMinutes(value) === null) return null;
   const hour24 = Number(value.slice(0, 2));
@@ -76,7 +68,7 @@ function parseBlockValue(value: string, fallback: BusinessHoursBlock): BusinessH
 }
 
 export function parseBusinessHours(value: string): BusinessHoursSchedule | null {
-  const withoutTimeZone = value.trim().replace(/\s*\(hora\s+colombia\)\s*$/i, "");
+  const withoutTimeZone = value.trim().replace(/\s*\(hora\s+(?:de\s+)?colombia\)\s*$/i, "");
   if (!withoutTimeZone.trim()) return null;
 
   const schedule: {
@@ -134,6 +126,7 @@ export function formatBusinessHours(schedule: BusinessHoursSchedule): string {
       segments.push(`${shortLabels[key]} cerrado`);
       continue;
     }
+    if (validateBusinessHoursBlock(block) !== null) return "";
     const start = formatTime12Hour(block.start);
     const end = formatTime12Hour(block.end);
     if (!start || !end) return "";
@@ -230,6 +223,7 @@ export function resolveBusinessHoursDefault(
     };
   }
 
+  const scheduleErrors = validateBusinessHours(schedule);
   const serializedValue = formatBusinessHours(schedule);
-  return { schedule, serializedValue, error: validateBusinessHoursText(serializedValue) };
+  return { schedule, serializedValue, error: scheduleErrors[0] ?? null };
 }

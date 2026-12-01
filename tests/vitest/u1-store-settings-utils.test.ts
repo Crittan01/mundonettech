@@ -4,6 +4,8 @@ import {
   buildOrderNumberPreview,
   buildUvtYearOptions,
   calculateAnnualRevenueEquivalence,
+  hasUnsafeHtmlTag,
+  isSafeStorefrontHref,
   normalizeOrderNumberPrefix,
 } from "../../apps/web/components/admin/store-settings-utils";
 
@@ -103,5 +105,34 @@ describe("UVT year options", () => {
     expect(buildUvtYearOptions(9999, 2000)).toEqual([2000, 2001, 2002, 9999]);
     expect(() => buildUvtYearOptions(2026, 1999)).toThrow(RangeError);
     expect(() => buildUvtYearOptions(2026, 2026.5)).toThrow(RangeError);
+  });
+});
+
+describe("store settings inline safety helpers", () => {
+  it("detects unsafe HTML tags while allowing ordinary text and comparisons", () => {
+    expect(hasUnsafeHtmlTag("Envío gratis > $150.000")).toBe(false);
+    expect(hasUnsafeHtmlTag("Descuento < 10%")).toBe(false);
+    expect(hasUnsafeHtmlTag("<b>Promo</b>")).toBe(true);
+    expect(hasUnsafeHtmlTag("<!-- comentario -->")).toBe(true);
+    expect(hasUnsafeHtmlTag("</script>")).toBe(true);
+  });
+
+  it.each(["", "/productos", "/categoria/audio?orden=precio", "https://mundonettech.co/guia"])(
+    "accepts safe storefront href %s",
+    (href) => {
+      expect(isSafeStorefrontHref(href)).toBe(true);
+    },
+  );
+
+  it.each([
+    "productos",
+    "//evil.test/productos",
+    "http://mundonettech.co/productos",
+    "javascript:alert(1)",
+    "https://user:pass@mundonettech.co",
+    "/productos con espacios",
+    "/productos\\admin",
+  ])("rejects unsafe storefront href %s", (href) => {
+    expect(isSafeStorefrontHref(href)).toBe(false);
   });
 });

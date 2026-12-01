@@ -4,7 +4,7 @@ const MAX_TIME_OF_DAY_MINUTES = 1_439;
 export const DEFAULT_DURATION_MIN_MINUTES = 5;
 export const DEFAULT_DURATION_MAX_MINUTES = 10_080;
 
-export type NumericErrorCode = "required" | "invalid" | "range" | "overflow" | "divisibility";
+export type NumericErrorCode = "required" | "invalid" | "range" | "overflow";
 
 export interface NumericParseSuccess {
   readonly ok: true;
@@ -88,12 +88,13 @@ function assertSafeIntegerBounds(min: number, max: number): void {
 
 function parseSerializedNonNegativeInteger(
   value: string,
+  invalidMessage: string,
 ): { readonly ok: true; readonly value: bigint } | NumericParseFailure {
   if (value.startsWith("-")) {
-    return failure("range", "El valor no puede ser negativo.");
+    return failure("range", invalidMessage);
   }
   if (!/^\d+$/.test(value)) {
-    return failure("invalid", "El valor serializado debe ser un número entero no negativo.");
+    return failure("invalid", invalidMessage);
   }
   return { ok: true, value: BigInt(value) };
 }
@@ -171,13 +172,11 @@ export function parseCopCurrencyDefaultValue(
     );
     return required ?? { ok: true, serializedValue: "", cents: null };
   }
-  const parsed = parseSerializedNonNegativeInteger(serialized);
-  if (!parsed.ok) {
-    return failure(
-      parsed.code,
-      "El valor inicial no es válido. Ingresa un valor en pesos colombianos.",
-    );
-  }
+  const parsed = parseSerializedNonNegativeInteger(
+    serialized,
+    "El valor inicial no es válido. Ingresa un valor en pesos colombianos.",
+  );
+  if (!parsed.ok) return parsed;
   if (parsed.value > MAX_INT8) {
     return failure("overflow", "El valor inicial supera el máximo permitido.");
   }
@@ -257,10 +256,11 @@ export function parsePercentageBpsDefaultValue(
     const required = requiredError("Ingresa un porcentaje.", options.optional === true);
     return required ?? { ok: true, serializedValue: "", bps: null };
   }
-  const parsed = parseSerializedNonNegativeInteger(serialized);
-  if (!parsed.ok) {
-    return failure(parsed.code, "El porcentaje inicial no es válido.");
-  }
+  const parsed = parseSerializedNonNegativeInteger(
+    serialized,
+    "El porcentaje inicial no es válido.",
+  );
+  if (!parsed.ok) return parsed;
   if (parsed.value > MAX_PERCENTAGE_BPS) {
     return failure("range", "Ingresa un porcentaje entre 0 y 100.");
   }

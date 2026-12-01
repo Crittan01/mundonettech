@@ -6,7 +6,6 @@ import {
   formatBusinessHours,
   formatTime12Hour,
   getBusinessHoursAlerts,
-  minutesToTime,
   parseBusinessHours,
   resolveBusinessHoursDefault,
   timeToMinutes,
@@ -50,7 +49,8 @@ describe("DaneCombobox: búsqueda y resolución puras", () => {
     expect(normalizeDaneText("Bogotá, D.C.")).toBe("bogota d c");
     expect(daneOptionLabel(options[1]!)).toBe("Medellín, Antioquia");
     expect(daneOptionLabel(options[0]!)).toBe("Bogotá, D.C.");
-    expect(serializeDaneValue(options[1]!, "name")).toBe("Medellín");
+    expect(serializeDaneValue(options[1]!, "name")).toBe("Medellín, Antioquia");
+    expect(serializeDaneValue(options[0]!, "name")).toBe("Bogotá, D.C.");
   });
 
   it("busca instantáneamente por municipio, departamento, código y varios tokens", () => {
@@ -126,9 +126,13 @@ describe("DaneCombobox: búsqueda y resolución puras", () => {
     ).toEqual(['["11001"']);
   });
 
-  it("serializa selección simple por código o nombre y múltiple como acepta la Server Action", () => {
+  it("serializa selección simple por código o nombre calificado y múltiple como acepta la Server Action", () => {
     expect(serializeDaneValue(options[1]!)).toBe("05001");
-    expect(serializeDaneValue(options[1]!, "name")).toBe("Medellín");
+    expect(serializeDaneValue(options[1]!, "name")).toBe("Medellín, Antioquia");
+    expect(serializeDaneValue(options[4]!, "name")).toBe("Albania, Caquetá");
+    expect(serializeDaneValue(options[5]!, "name")).toBe("Albania, Santander");
+    expect(resolveDaneOption(options, serializeDaneValue(options[4]!, "name"))?.code).toBe("18029");
+    expect(resolveDaneOption(options, serializeDaneValue(options[5]!, "name"))?.code).toBe("68020");
     expect(serializeDaneValue(null)).toBe("");
     expect(serializeDaneValues([options[0]!, options[1]!, options[0]!])).toBe("11001,05001");
     expect(serializeDaneValues([])).toBe("");
@@ -136,28 +140,17 @@ describe("DaneCombobox: búsqueda y resolución puras", () => {
 });
 
 describe("BusinessHoursBuilder: conversiones enteras", () => {
-  it("convierte HH:MM a minutos exactos y viceversa", () => {
+  it("convierte HH:MM a minutos exactos", () => {
     expect(timeToMinutes("00:00")).toBe(0);
     expect(timeToMinutes("08:00")).toBe(480);
     expect(timeToMinutes("18:30")).toBe(1110);
     expect(timeToMinutes("23:59")).toBe(1439);
-    expect(minutesToTime(0)).toBe("00:00");
-    expect(minutesToTime(480)).toBe("08:00");
-    expect(minutesToTime(1110)).toBe("18:30");
-    expect(minutesToTime(1439)).toBe("23:59");
   });
 
   it.each(["8:00", "24:00", "12:60", "-01:00", "12:00:30", "abc", ""])(
     "rechaza la hora inválida %s",
     (value) => {
       expect(timeToMinutes(value)).toBeNull();
-    },
-  );
-
-  it.each([-1, 1440, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
-    "rechaza minutos fuera del dominio entero: %s",
-    (value) => {
-      expect(minutesToTime(value)).toBeNull();
     },
   );
 
@@ -197,6 +190,9 @@ describe("BusinessHoursBuilder: parseo, formato y validación", () => {
     expect(parsed?.sundayHolidays).toEqual({ closed: false, start: "10:30", end: "14:15" });
     expect(parsed?.weekdays.closed).toBe(true);
     expect(parsed?.saturday.closed).toBe(true);
+    expect(
+      parseBusinessHours("Lun–Vie 8:00 a. m. – 6:00 p. m. (hora de Colombia)")?.weekdays,
+    ).toEqual({ closed: false, start: "08:00", end: "18:00" });
   });
 
   it.each([
@@ -221,7 +217,13 @@ describe("BusinessHoursBuilder: parseo, formato y validación", () => {
     const invalid = scheduleWith({
       weekdays: { closed: false, start: "18:00", end: "08:00" },
     });
+    expect(formatBusinessHours(invalid)).toBe("");
     expect(validateBusinessHours(invalid)[0]).toContain("Lunes a viernes");
+    const invertedDefault = resolveBusinessHoursDefault(
+      "Lun–Vie 6:00 p. m. – 8:00 a. m. (hora Colombia)",
+    );
+    expect(invertedDefault.serializedValue).toBe("");
+    expect(invertedDefault.error).toContain("posterior");
   });
 
   it("bloquea horas inválidas sin serializar una cadena vacía como si fuera válida", () => {

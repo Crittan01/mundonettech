@@ -10,18 +10,21 @@ export function fieldDescribedBy(
   hasHelp: boolean,
   error?: string,
   validMessage?: string,
+  extraIds: readonly (string | null | undefined)[] = [],
 ): string | undefined {
   const ids = [
+    ...extraIds,
     hasHelp ? `${id}-hint` : null,
     error ? `${id}-error` : null,
     !error && validMessage ? `${id}-valid` : null,
-  ].filter((value): value is string => value !== null);
+  ].filter((value): value is string => Boolean(value));
   return ids.length > 0 ? ids.join(" ") : undefined;
 }
 
 export function FieldShell({
   id,
   label,
+  labelAsGroup = false,
   description,
   impact,
   impactHref,
@@ -33,6 +36,7 @@ export function FieldShell({
 }: {
   readonly id: string;
   readonly label: string;
+  readonly labelAsGroup?: boolean | undefined;
   readonly description?: string | undefined;
   readonly impact?: string | undefined;
   readonly impactHref?: string | undefined;
@@ -44,15 +48,27 @@ export function FieldShell({
 }) {
   return (
     <div className={cn("min-w-0 space-y-2", className)}>
-      <Label htmlFor={id}>
-        {label}
-        {required ? (
-          <span className="text-destructive" aria-hidden="true">
-            {" "}
-            *
-          </span>
-        ) : null}
-      </Label>
+      {labelAsGroup ? (
+        <p id={`${id}-label`} className="text-sm leading-none font-medium text-foreground">
+          {label}
+          {required ? (
+            <span className="text-destructive" aria-hidden="true">
+              {" "}
+              *
+            </span>
+          ) : null}
+        </p>
+      ) : (
+        <Label htmlFor={id}>
+          {label}
+          {required ? (
+            <span className="text-destructive" aria-hidden="true">
+              {" "}
+              *
+            </span>
+          ) : null}
+        </Label>
+      )}
       {children}
       <FieldHelpHint
         id={`${id}-hint`}

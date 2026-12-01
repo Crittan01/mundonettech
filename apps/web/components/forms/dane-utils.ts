@@ -176,7 +176,7 @@ export function serializeDaneValue(
   valueMode: DaneValueMode = "code",
 ): string {
   if (!option) return "";
-  return valueMode === "name" ? option.name : option.code;
+  return valueMode === "name" ? daneOptionLabel(option) : option.code;
 }
 
 export function serializeDaneValues(options: readonly DaneOption[]): string {

@@ -13,6 +13,7 @@ import {
   formatBusinessHours,
   getBusinessHoursAlerts,
   resolveBusinessHoursDefault,
+  validateBusinessHours,
   validateBusinessHoursBlock,
   validateBusinessHoursText,
   type BusinessHoursBlockKey,
@@ -54,17 +55,23 @@ export function BusinessHoursBuilder({
     sundayHolidays: validateBusinessHoursBlock(schedule.sundayHolidays),
   };
   const hasBlockError = BUSINESS_HOURS_BLOCK_KEYS.some((key) => blockErrors[key] !== null);
+  const scheduleErrors = validateBusinessHours(schedule);
   const textError = validateBusinessHoursText(serializedValue);
-  const structureError =
-    textError && (!hasBlockError || serializedValue.length > BUSINESS_HOURS_MAX_LENGTH)
+  const structureError = !hasBlockError
+    ? (scheduleErrors[0] ?? textError)
+    : serializedValue.length > BUSINESS_HOURS_MAX_LENGTH
       ? textError
       : null;
-  const globalError = error ?? initialError ?? structureError ?? undefined;
+  const localGlobalError = initialError ?? structureError ?? undefined;
+  const globalError = error ?? localGlobalError;
   const commonDescribedBy = fieldDescribedBy(id, Boolean(description || impact), globalError);
   const alerts = getBusinessHoursAlerts(schedule);
-  useNativeValidity(weekdaysStartRef, globalError ?? blockErrors.weekdays ?? undefined);
-  useNativeValidity(saturdayStartRef, globalError ?? blockErrors.saturday ?? undefined);
-  useNativeValidity(sundayHolidaysStartRef, globalError ?? blockErrors.sundayHolidays ?? undefined);
+  useNativeValidity(weekdaysStartRef, localGlobalError ?? blockErrors.weekdays ?? undefined);
+  useNativeValidity(saturdayStartRef, localGlobalError ?? blockErrors.saturday ?? undefined);
+  useNativeValidity(
+    sundayHolidaysStartRef,
+    localGlobalError ?? blockErrors.sundayHolidays ?? undefined,
+  );
 
   function commitSchedule(nextSchedule: BusinessHoursSchedule) {
     const nextSerializedValue = formatBusinessHours(nextSchedule);
@@ -109,8 +116,7 @@ export function BusinessHoursBuilder({
     const value = block[boundary];
     const boundaryLabel = boundary === "start" ? "Apertura" : "Cierre";
     const spokenBoundary = boundaryLabel.toLocaleLowerCase("es-CO");
-    const hourId =
-      key === "weekdays" && boundary === "start" ? id : `${id}-${key}-${boundary}-hour`;
+    const hourId = `${id}-${key}-${boundary}-hour`;
     const minuteId = `${id}-${key}-${boundary}-minute`;
     const disabledTime = disabled || block.closed;
     const invalid = Boolean(globalError || blockErrors[key]);
@@ -172,6 +178,7 @@ export function BusinessHoursBuilder({
     <FieldShell
       id={id}
       label={label}
+      labelAsGroup
       description={description}
       impact={impact}
       impactHref={impactHref}
@@ -179,7 +186,7 @@ export function BusinessHoursBuilder({
       error={globalError}
     >
       <input type="hidden" name={name} value={serializedValue} disabled={disabled} readOnly />
-      <div className="space-y-3">
+      <div id={id} role="group" aria-labelledby={`${id}-label`} className="space-y-3">
         {BUSINESS_HOURS_BLOCK_KEYS.map((key) => {
           const block = schedule[key];
           const blockError = blockErrors[key];
@@ -189,23 +196,24 @@ export function BusinessHoursBuilder({
               disabled={disabled}
               className="min-w-0 space-y-3 rounded-lg border border-border bg-card p-3"
             >
-              <legend className="w-full px-0 text-sm font-semibold text-foreground">
-                <span className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                  <span>{BUSINESS_HOURS_BLOCK_LABELS[key]}</span>
-                  <Button
-                    type="button"
-                    role="switch"
-                    aria-checked={block.closed}
-                    aria-label={`Cerrado en ${BUSINESS_HOURS_BLOCK_LABELS[key]}`}
-                    variant={block.closed ? "secondary" : "outline"}
-                    size="sm"
-                    disabled={disabled}
-                    onClick={() => toggleBlock(key)}
-                  >
-                    Cerrado: {block.closed ? "sí" : "no"}
-                  </Button>
+              <legend className="sr-only">{BUSINESS_HOURS_BLOCK_LABELS[key]}</legend>
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <span aria-hidden="true" className="text-sm font-semibold text-foreground">
+                  {BUSINESS_HOURS_BLOCK_LABELS[key]}
                 </span>
-              </legend>
+                <Button
+                  type="button"
+                  role="switch"
+                  aria-checked={block.closed}
+                  aria-label={`Cerrado en ${BUSINESS_HOURS_BLOCK_LABELS[key]}`}
+                  variant={block.closed ? "secondary" : "outline"}
+                  size="sm"
+                  disabled={disabled}
+                  onClick={() => toggleBlock(key)}
+                >
+                  Cerrado: {block.closed ? "sí" : "no"}
+                </Button>
+              </div>
               <div className="grid min-w-0 gap-3 sm:grid-cols-2">
                 {renderTimeControl(key, "start")}
                 {renderTimeControl(key, "end")}
