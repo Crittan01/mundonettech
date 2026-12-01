@@ -23,7 +23,7 @@
 - `[x]` ✅ **Fases 0–6 + Auditoría `A1`–`A10` + `M1`–`V3` (`ADR-001`..`058`):** plataforma base retail/mayorista PG 17 + Next 16, RLS, CI SHA-pinned e identidad «Titanium & Electric Sky».
 - `[x]` ✅ **Compuerta Producto (`P1`–`P7`, PRs `#57`–`#64`) + Cierre Legal CO (`#65`):** Storefront + 45 rutas `/admin` + cableado vivo + identidad legal en BD sin PII en Git (`112` E2E WCAG AA, OWASP, `k6`, Lighthouse `98–100`).
 - `[x]` ✅ **`U1` (`#70`, `ADR-066`):** kit `components/forms/` (16 controles *Poka-Yoke*) + `/admin/configuracion` en 4 Tabs sin «centavos»/«bps»/«Flex».
-- `[R]` **`U2` (`feat/u2-admin-commercial-ux`, `ADR-067`):** Admin Comercial (`/catalogo/*` con `$ COP` + margen en vivo + GS1, `/precios/*` con `$ COP`/`%` condicional, `/inventario` y `/canales` con `%` comisión).
+- `[x]` ✅ **`U2` (`#72`, `ADR-067`):** Admin Comercial 100 % (`/catalogo/*` 6 Tabs + margen en vivo + GS1 + `cm`/`mm`, `/precios/*` `$ COP`/`%` condicional + vigencias, `/inventario` y `/canales` con `%` + ajuste `$ COP`).
 - `[ ]` **`U3` (`feat/u3-admin-ops-logistics-ux`):** Admin Operación (`/logistica` en Tabs + zonas Bogotá con `$ COP`, `HH:MM` y `DaneCombobox` chips, `/pagos` COD/créditos `$ COP`, `/pedidos/[id]`, `/facturacion`, `/posventa` Tabs y `/resenas`).
 - `[ ]` **`U4` (`feat/u4-admin-crm-b2b-cms-ux`):** Admin CRM/B2B/Venta asistida (NIT DIAN, `+57`, DANE, `$ COP`), CMS/redirecciones/comunicaciones (asistente de tokens y vista previa), Crecimiento y Gobierno con Tabs y validación inline.
 - `[ ]` **`U5` (`feat/u5-client-forms-ux`):** Capa Cliente 100 % (Checkout con `DaneCombobox` + documento/DV DIAN + validación inline paso a paso, Mi Cuenta, B2B `/empresas`/`/propuesta`, `/rastrear` máscara + OTP 6 casillas, Auth fuerza contraseña, filtros `$ COP` PLP, Reseñas/Newsletter/PQR).
@@ -34,6 +34,6 @@
 
 ## 3. Handoff
 
-- **Siguiente:** **Auditor/Certificador `U2`** (rama `feat/u2-admin-commercial-ux` marcada `[R]`): auditar el 100 % de archivos y contratos §4.2/§6.3, elevar cualquier brecha, reejecutar §5 + `:4010` (`375`/`1440 px`), pasar a `[x]` y fusionar según el flujo dual.
+- **Siguiente:** **Implementador `U3`** (partir de `develop` limpio y crear rama `feat/u3-admin-ops-logistics-ux`): ejecutar §4.3 completo (`/admin/logistica` en Tabs + zonas Bogotá con `CopCurrencyInput`, `TimeOfDayMinutesInput`, `DurationInput` y `DaneCombobox` chips; `/admin/pagos` COD/créditos `$ COP`; `/admin/pedidos/[id]`, `/admin/facturacion`, `/admin/posventa` Tabs y `/admin/resenas`), aprobar compuertas §5 + `:4010` (`375`/`1440 px`) y marcar `[R]`.
 - **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/UX_POKA_YOKE_CONTRACT.md`, `docs/ARCHITECTURE.md` y `docs/SECURITY.md`.
-- **Implementado `[R]` (`U2`, `ADR-067`):** `799` AST, `2.102` pruebas, `124` E2E WCAG 2.1 AA, build standalone, OWASP, Lighthouse `97–100` móvil/`100` escritorio y rodaje visual `:4010` (`375`/`1440 px`).
+- **Certificado (`U2`, `#72`, `ADR-067`):** `798` AST, `2.114` pruebas, `125` E2E WCAG 2.1 AA, build standalone, OWASP, Lighthouse `98–100` móvil/`100` escritorio y rodaje visual `:4010` (`375`/`1440 px`).
