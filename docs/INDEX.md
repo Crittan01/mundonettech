@@ -15,6 +15,7 @@
 | Archivo | Cuándo leerlo |
 | --- | --- |
 | [`PRODUCTION_CONTRACT.md`](PRODUCTION_CONTRACT.md) | Contrato vinculante de la Compuerta Producto (`P1`–`P7`): decisiones cerradas, tabla de estados, criterios de aceptación y contratos de apertura/cierre |
+| [`UX_POKA_YOKE_CONTRACT.md`](UX_POKA_YOKE_CONTRACT.md) | Contrato vinculante de la Compuerta UX & *Poka-Yoke* (`U1`–`U6`): kit `components/forms/`, eliminación de centavos/bps/minutos crudos, Tabs y ergonomía visual Admin + Cliente |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Al diseñar o modificar paquetes `packages/*`, rutas `apps/web`, esquemas Prisma, medios 360°/3D, inventario, impuestos, pagos, logística o seguridad |
 | [`DECISIONS.md`](DECISIONS.md) | Al consultar o actualizar decisiones arquitectónicas (`ADR-001`…`ADR-065`) |
 | [`SECURITY.md`](SECURITY.md) | Modelo de amenazas OWASP/STRIDE, sesiones, RBAC 8 roles, MFA `aal2`, RLS y bóveda `AES-256-GCM` |

@@ -9,28 +9,31 @@
 | **Hito 1 — Go-Live** | **Fases 0–4A (`F0.1`–`F4A.3`)** | Fundación/RLS/MFA `aal2`/Bóveda, Catálogo/R2/360°/3D/WAC, CMS/Legal/SEO, Checkout/IVA/Pagos/Envíos/DIAN, Operación/`3.500 UVT`/RMA/PQR/Gates. | `[x]` |
 | **Hito 2 — Escala** | **Fases 4B–6 (`F4B.1`–`F6.4`)** | CRM 360 + B2B + Copiloto 0-PII, Lealtad + Lifecycle + Salud/Backups GPG/DR + Ayuda v2, Mercado Libre `MCO` + Meta Catalog/CAPI. | `[x]` |
 | **Compuerta Código** | **Auditoría Integral (`A1`–`A10`)** | 3 cortes estructurales + 5 espejos `Admin ↔ Cliente` + UX/Ops, multi-agente 0-supuestos. | `[x]` |
-| **Compuerta Producto** | **Madurez Productiva (`P1`–`P7`)** | P0 Auth + Chrome/Cookies (`P1`), Footer/Reseñas/Banners (`P2`), Catálogo/PDP (`P3`), Checkout/Cuenta/B2B (`P4`), UI `/admin` (`P5`), Cableado vivo + Ayuda (`P6`), Certificación (`P7`). | `[x]` |
-| **Compuerta Calle** | **Despliegue y Canales (`M1`–`M4`)** | `M1` Rodaje `:4010` ✅ · `M2` Legal + `STG` · `M3` Go-Live `mundonettech.co` · `M4` Meta/ML `MCO`. | `[/]` |
-| **Hito 3 (Diferido)** | **Fase 7 — WhatsApp + Agente IA** | **Congelada hasta cerrar `M2`–`M4`:** Cloud API + Gemini TS + Inbox `/admin/whatsapp`. | `[ ]` |
+| **Compuerta Producto** | **Madurez Productiva (`P1`–`P7`)** | P0 Auth + Chrome/Cookies (`P1`), Footer/Reseñas/Banners (`P2`), Catálogo/PDP (`P3`), Checkout/Cuenta/B2B (`P4`), UI `/admin` (`P5`), Cableado vivo + Ayuda (`P6`), Certificación (`P7`) + Legal CO (`#65`). | `[x]` |
+| **Compuerta UX** | **Ergonomía y *Poka-Yoke* (`U1`–`U6`)** | Kit `components/forms/` + `/admin/configuracion` Tabs (`U1`), Comercial (`U2`), Logística/Pagos/Posventa (`U3`), CRM/B2B/CMS/Gobierno (`U4`), Capa Cliente 100 % (`U5`), Certificación (`U6`). | `[/]` |
+| **Compuerta Calle** | **Despliegue y Canales (`M1`–`M4`)** | `M1` Rodaje `:4010` ✅ · tras `U6` + sandbox local: `M2` Legal + `STG` · `M3` Go-Live `mundonettech.co` · `M4` Meta/ML `MCO`. | `[ ]` |
+| **Hito 3 (Diferido)** | **Fase 7 — WhatsApp + Agente IA** | **Congelada hasta cerrar `U1`–`U6` y `M2`–`M4`:** Cloud API + Gemini TS + Inbox `/admin/whatsapp`. | `[ ]` |
 
 ---
 
-## 2. Fase Activa — Compuerta Calle (`M2`–`M4`)
+## 2. Fase Activa — Compuerta UX & *Poka-Yoke* (`U1`–`U6`)
 
-> Compuerta Producto `P1`–`P7` certificada al 100 % en [`PRODUCTION_CONTRACT.md`](PRODUCTION_CONTRACT.md). Detalles operativos en [`COMPLIANCE.md`](COMPLIANCE.md) y [`OPERATIONS.md`](OPERATIONS.md).
+> Contrato completo de controles, módulos, criterios y apertura/cierre en [`UX_POKA_YOKE_CONTRACT.md`](UX_POKA_YOKE_CONTRACT.md).
 
-- `[x]` ✅ **Fases 0–6 (`F0.1`–`F6.4`, `ADR-001`..`045`):** núcleo retail/mayorista completo en PG 17 + Next 16 (`29` Cliente, `43` Admin, `24` APIs, `133` tablas).
-- `[x]` ✅ **Auditoría Integral (`A1`–`A10`, `ADR-046`..`055`):** `guard:ast` + `guard:security-surface`, CSRF/SSRF/uploads, manifiesto PG17, espejos `Admin ↔ Cliente`, WCAG AA/tuteo, backup GPG/DR, CI SHA-pinned y rulesets.
-- `[x]` ✅ **`M1` + Rediseño Base (`ADR-056`..`058`):** rodaje `:4010`, identidad «Titanium & Electric Sky», WOFF2 locales, Home, Auth animado y 5 vistas `/admin` con gráficas SVG + sidebar oscuro + `Cmd+K` RBAC.
-- `[x]` ✅ **Compuerta Producto (`P1`–`P7`, `ADR-059`..`065`, PRs `#57`, `#59`–`#64`):** Auth P0/Chrome/Cookies, Footer/Newsletter/WhatsApp/`Review.featured`/banners, PLP/PDP/Favoritos/«Avísame»/`/comparar`, Carrito/Checkout/Cuenta/`/rastrear`/B2B, `components/admin/ui/` + `AdminMfaReauth` en 42 rutas `/admin`, cableado vivo `StoreSettings` + `updateTag` + tokens + Live Edit `aal2` + `/admin/ayuda` y certificación integral `P7` (`112` E2E WCAG AA, OWASP, `1.067` checks `k6`, Lighthouse `98–100`, `0` vuln. y rodaje `:4010`).
-- `[ ]` **`M2` — Legal + `STG`:** completar datos legales reales (`docs/COMPLIANCE.md`), provisionar Supabase STG + R2 STG + Preview aislado en `develop`, validar `release:verify`, `backup:create` y `dr:drill` en `STG`.
-- `[ ]` **`M3` — Go-Live `mundonettech.co`:** secretos aislados PRD, DNS/TLS, verificación humana `develop → production` + `release:verify` *fail-closed* y smoke test productivo.
-- `[ ]` **`M4` — Canales en Producción:** activar credenciales productivas Meta Catalog/CAPI y Mercado Libre `MCO`, liberando `Fase 7`.
+- `[x]` ✅ **Fases 0–6 + Auditoría `A1`–`A10` + `M1`–`V3` (`ADR-001`..`058`):** plataforma base retail/mayorista PG 17 + Next 16, RLS, CI SHA-pinned e identidad «Titanium & Electric Sky».
+- `[x]` ✅ **Compuerta Producto (`P1`–`P7`, PRs `#57`–`#64`) + Cierre Legal CO (`#65`):** Storefront + 45 rutas `/admin` + cableado vivo + identidad legal en BD sin PII en Git (`112` E2E WCAG AA, OWASP, `k6`, Lighthouse `98–100`).
+- `[ ]` **`U1` (`feat/u1-smart-forms-and-settings`):** kit `components/forms/` (16 controles: `$ COP`, `% bps`, `HH:MM`, NIT DV DIAN, `+57`, DANE combobox, `BusinessHoursBuilder`, redes, correo, OTP) + `/admin/configuracion` en 4 Tabs sin centavos ni jerga «Flex».
+- `[ ]` **`U2` (`feat/u2-admin-commercial-ux`):** Admin Comercial (`/catalogo/*` con `$ COP` + margen en vivo + GS1, `/precios/*` con `$ COP`/`%` condicional, `/inventario` y `/canales` con `%` comisión).
+- `[ ]` **`U3` (`feat/u3-admin-ops-logistics-ux`):** Admin Operación (`/logistica` en Tabs + zonas Bogotá con `$ COP`, `HH:MM` y `DaneCombobox` chips, `/pagos` COD/créditos `$ COP`, `/pedidos/[id]`, `/facturacion`, `/posventa` Tabs y `/resenas`).
+- `[ ]` **`U4` (`feat/u4-admin-crm-b2b-cms-ux`):** Admin CRM/B2B/Venta asistida (NIT DIAN, `+57`, DANE, `$ COP`), CMS/redirecciones/comunicaciones (asistente de tokens y vista previa), Crecimiento y Gobierno con Tabs y validación inline.
+- `[ ]` **`U5` (`feat/u5-client-forms-ux`):** Capa Cliente 100 % (Checkout con `DaneCombobox` + documento/DV DIAN + validación inline paso a paso, Mi Cuenta, B2B `/empresas`/`/propuesta`, `/rastrear` máscara + OTP 6 casillas, Auth fuerza contraseña, filtros `$ COP` PLP, Reseñas/Newsletter/PQR).
+- `[ ]` **`U6` (`chore/u6-ux-poka-yoke-certification`):** guarda anti-«centavos»/«bps» en UI, E2E de controles inteligentes, 8 suites completas (`Lighthouse ≥ 95`) y rodaje visual `:4010` liberando sandbox + `M2`–`M4`.
+- `[ ]` **Siguiente — Sandbox local + Compuerta Calle (`M2`–`M4`):** pruebas reales Cloudflare/Resend/Wompi/Aveonline/MeLi en `LOCAL` → `M2` `STG` → `M3` Go-Live `mundonettech.co` → `M4` Canales PRD → `Fase 7`.
 
 ---
 
 ## 3. Handoff
 
-- **Siguiente:** **Implementador `M2` (Legal + `STG`)** desde `develop` limpio (`docs/COMPLIANCE.md` y `docs/OPERATIONS.md`).
-- **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/COMPLIANCE.md`, `docs/OPERATIONS.md` y `docs/SECURITY.md`.
-- **Certificado `[x]` (`P7`, PR `#64`):** `758` AST, `176` Server Actions, `231` Route Handlers, `52` mig., `135` tablas, `2.343` RLS, `1.476` pruebas, `112` E2E WCAG AA, OWASP endurecido, `1.067` checks `k6` (`0` deadlocks), Lighthouse `98–100` móvil/`100` escritorio, `0` vuln. y rodaje `:4010`.
+- **Siguiente:** **Implementador `U1`** (desde `develop` limpio → rama `feat/u1-smart-forms-and-settings`): construir el kit `components/forms/` y rediseñar `/admin/configuracion` en 4 Tabs según [`UX_POKA_YOKE_CONTRACT.md`](UX_POKA_YOKE_CONTRACT.md).
+- **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/UX_POKA_YOKE_CONTRACT.md`, `docs/ARCHITECTURE.md` y `docs/SECURITY.md`.
+- **Certificado `[x]` (`P7` `#64` + Legal CO `#65`):** `758` AST, `52` mig., `135` tablas, `2.343` RLS, `1.476+` pruebas, `112` E2E WCAG AA, OWASP, `k6`, Lighthouse `98–100` y `0` vuln.
