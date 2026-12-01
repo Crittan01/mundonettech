@@ -21,8 +21,8 @@ import {
   type AdminDataTableRow,
   type AdminStatusTone,
 } from "@/components/admin/ui";
+import { StrictIntegerInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { single } from "@/lib/admin-search-params";
@@ -157,7 +157,7 @@ export default async function RfmAnalyticsPage({
         rfmClass: classLabel,
         recency: row.recencyDays ?? 999_999,
         frequency: row.frequency,
-        ltv: Number(row.ltvCents),
+        ltv: BigInt(row.ltvCents),
         lastCapturedAt: row.lastCapturedAt ? row.lastCapturedAt.getTime() : 0,
       },
       mobileTitle: row.customerEmail,
@@ -171,7 +171,7 @@ export default async function RfmAnalyticsPage({
       <AdminPageHeader
         eyebrow="Inteligencia de clientes"
         title="Analítica RFM y LTV"
-        description="Recencia desde la primera captura de cada pedido, frecuencia de pedidos con recaudo y LTV neto de anulaciones y reembolsos completados. Los importes se calculan con precisión entera en centavos COP."
+        description="Recencia desde la primera captura de cada pedido, frecuencia de pedidos con recaudo y LTV neto de anulaciones y reembolsos completados. Los importes se calculan con precisión entera en pesos colombianos (COP)."
         links={
           <>
             <Link
@@ -262,16 +262,15 @@ export default async function RfmAnalyticsPage({
               ))}
             </Select>
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="rfm-min-ltv">LTV mínimo en COP</Label>
-            <Input
+          <div className="min-w-0">
+            <StrictIntegerInput
               id="rfm-min-ltv"
               name="minLtvCop"
-              type="number"
-              min={0}
-              step={1}
+              label="LTV mínimo en COP"
               defaultValue={validMinLtvCop ?? ""}
-              placeholder="Sin mínimo"
+              min={0}
+              optional
+              suffix="COP"
             />
           </div>
           <Button type="submit" variant="outline">

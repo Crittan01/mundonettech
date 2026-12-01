@@ -33,6 +33,8 @@ const snapshotFields = new Set([
   "maxFrequency",
   "minNetLtvCop",
   "maxNetLtvCop",
+  "minNetLtvCents",
+  "maxNetLtvCents",
   "lastPurchaseWithinDays",
   "lastPurchaseOlderThanDays",
   "action",
@@ -179,9 +181,19 @@ function optionalInteger(formData: FormData, key: string, minimum: number, maxim
   return z.number().int().min(minimum).max(maximum).parse(Number(normalized));
 }
 
-function optionalMoney(formData: FormData, key: string) {
-  const value = z.string().trim().max(32).parse(formString(formData, key));
-  return value ? parseDecimalCopToCents(value) : null;
+function optionalMoney(formData: FormData, centsKey: string, legacyCopKey: string) {
+  const serializedCents = z
+    .string()
+    .regex(/^(?:0|[1-9][0-9]{0,18})$/)
+    .refine((value) => BigInt(value) <= 9_223_372_036_854_775_807n)
+    .or(z.literal(""))
+    .parse(formString(formData, centsKey));
+  const legacyCop = z.string().trim().max(32).parse(formString(formData, legacyCopKey));
+  if (serializedCents && legacyCop) {
+    throw new TypeError("Provide either serialized cents or legacy COP, not both.");
+  }
+  if (serializedCents) return serializedCents;
+  return legacyCop ? parseDecimalCopToCents(legacyCop) : null;
 }
 
 function segmentDefinition(formData: FormData) {
@@ -189,8 +201,8 @@ function segmentDefinition(formData: FormData) {
   return {
     minFrequency: optionalInteger(formData, "minFrequency", 0, 2_147_483_647),
     maxFrequency: optionalInteger(formData, "maxFrequency", 0, 2_147_483_647),
-    minNetLtvCents: optionalMoney(formData, "minNetLtvCop"),
-    maxNetLtvCents: optionalMoney(formData, "maxNetLtvCop"),
+    minNetLtvCents: optionalMoney(formData, "minNetLtvCents", "minNetLtvCop"),
+    maxNetLtvCents: optionalMoney(formData, "maxNetLtvCents", "maxNetLtvCop"),
     lastPurchaseWithinDays: optionalInteger(formData, "lastPurchaseWithinDays", 1, 36_500),
     lastPurchaseOlderThanDays: optionalInteger(formData, "lastPurchaseOlderThanDays", 0, 36_500),
     rfmClass: rfmClass ? z.enum(rfmClasses).parse(rfmClass) : null,
@@ -237,6 +249,8 @@ const segmentFields = [
   "maxFrequency",
   "minNetLtvCop",
   "maxNetLtvCop",
+  "minNetLtvCents",
+  "maxNetLtvCents",
   "lastPurchaseWithinDays",
   "lastPurchaseOlderThanDays",
 ] as const;

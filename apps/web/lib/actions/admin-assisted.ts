@@ -23,6 +23,7 @@ import {
 } from "@/lib/action-state";
 import { cartMutationMessage } from "@/lib/cart-errors";
 import { createCartToken } from "@/lib/cart-token";
+import { assertClosedForm } from "@/lib/crm-b2b-validation";
 import { getDatabase } from "@/lib/db";
 import { AdminAuthorizationError, getAdminSession } from "@/lib/security/admin-auth";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
@@ -85,6 +86,9 @@ function failure(error: unknown, values: Record<string, string>): ActionState {
   if (error instanceof AdminAuthorizationError || error instanceof AdminActorAuthorizationError) {
     return actionError("Tu sesión no está autorizada para gestionar ventas asistidas.", values);
   }
+  if (error instanceof TypeError || error instanceof RangeError || error instanceof z.ZodError) {
+    return actionError("Revisa los campos enviados en el formulario.", values);
+  }
   return actionError(cartMutationMessage(error, "admin"), values);
 }
 
@@ -101,6 +105,7 @@ export async function createAssistedSaleAction(
   let createdId: string;
   try {
     const audit = await context();
+    assertClosedForm(formData, ["customerEmail", "expirationHours"]);
     const parsed = quantitySchema.safeParse(formString(formData, "expirationHours"));
     const rawEmail = formString(formData, "customerEmail");
     if (!parsed.success || parsed.data < 1 || parsed.data > 720)
@@ -149,6 +154,16 @@ export async function mutateAssistedCartAction(
   const values = assistedSnapshot(formData);
   try {
     const audit = await context();
+    assertClosedForm(formData, [
+      "cartId",
+      "operation",
+      "quantity",
+      "sku",
+      "slug",
+      "itemId",
+      "bundleId",
+      "code",
+    ]);
     const cartId = formString(formData, "cartId");
     const operation = formString(formData, "operation");
     if (!uuidSchema.safeParse(cartId).success)
@@ -162,6 +177,7 @@ export async function mutateAssistedCartAction(
     );
     switch (operation) {
       case "add_variant": {
+        assertClosedForm(formData, ["cartId", "operation", "sku", "quantity"]);
         if (!quantity.success || quantity.data < 1)
           return actionError("Ingresa una cantidad positiva.", values);
         let sku: string;
@@ -182,23 +198,26 @@ export async function mutateAssistedCartAction(
         break;
       }
       case "add_bundle": {
+        assertClosedForm(formData, ["cartId", "operation", "slug", "quantity"]);
         if (!quantity.success || quantity.data < 1)
           return actionError("Ingresa una cantidad positiva.", values);
         let slug: string;
         try {
           slug = normalizePromotionSlug(formString(formData, "slug"), "bundle slug");
         } catch {
-          return actionError("Ingresa un slug de bundle válido en minúsculas.", values);
+          return actionError("Ingresa un identificador de paquete válido en minúsculas.", values);
         }
         const bundle = await getDatabase().bundle.findFirst({
           where: { slug, status: "ACTIVE", deletedAt: null },
           select: { id: true },
         });
-        if (!bundle) return actionError("No encontramos un bundle activo con ese slug.", values);
+        if (!bundle)
+          return actionError("No encontramos un paquete activo con ese identificador.", values);
         await service.addBundle(reference, bundle.id, quantity.data, audit);
         break;
       }
       case "set_quantity": {
+        assertClosedForm(formData, ["cartId", "operation", "itemId", "bundleId", "quantity"]);
         const itemId = formString(formData, "itemId");
         const bundleId = formString(formData, "bundleId");
         if (
@@ -213,6 +232,7 @@ export async function mutateAssistedCartAction(
         break;
       }
       case "remove_item": {
+        assertClosedForm(formData, ["cartId", "operation", "itemId"]);
         const itemId = formString(formData, "itemId");
         if (!uuidSchema.safeParse(itemId).success)
           return actionError("La línea no es válida.", values);
@@ -220,15 +240,18 @@ export async function mutateAssistedCartAction(
         break;
       }
       case "clear":
+        assertClosedForm(formData, ["cartId", "operation"]);
         await service.clear(reference, audit);
         break;
       case "apply_coupon": {
+        assertClosedForm(formData, ["cartId", "operation", "code"]);
         const code = z.string().min(2).max(64).safeParse(formString(formData, "code"));
         if (!code.success) return actionError("El código del cupón no es válido.", values);
         await service.applyCoupon(reference, code.data, audit);
         break;
       }
       case "remove_coupon":
+        assertClosedForm(formData, ["cartId", "operation"]);
         await service.removeCoupon(reference, audit);
         break;
       default:
@@ -248,6 +271,7 @@ export async function issueAssistedLinkAction(
   const values = assistedSnapshot(formData);
   try {
     const audit = await context();
+    assertClosedForm(formData, ["cartId", "expirationHours"]);
     const cartId = formString(formData, "cartId");
     const hours = quantitySchema.safeParse(formString(formData, "expirationHours"));
     if (
@@ -284,6 +308,7 @@ export async function cancelAssistedSaleAction(
   const values = assistedSnapshot(formData);
   try {
     const audit = await context();
+    assertClosedForm(formData, ["cartId"]);
     const cartId = formString(formData, "cartId");
     if (!uuidSchema.safeParse(cartId).success)
       return actionError("El carrito no es válido.", values);

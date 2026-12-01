@@ -42,15 +42,19 @@ export default async function RedirectsPage({
   const q = typeof query.q === "string" ? query.q.trim().slice(0, 200) : "";
   const active = query.active === "true" ? true : query.active === "false" ? false : undefined;
   const page = Math.max(1, Math.min(10_000, Number.parseInt(String(query.page ?? "1"), 10) || 1));
-  const result = await new UrlRedirectService(getDatabase()).list({
-    ...(q ? { q } : {}),
-    ...(active === undefined ? {} : { active }),
-    page,
-    pageSize: 30,
-  });
+  const redirectService = new UrlRedirectService(getDatabase());
+  const [result, activeEdges] = await Promise.all([
+    redirectService.list({
+      ...(q ? { q } : {}),
+      ...(active === undefined ? {} : { active }),
+      page,
+      pageSize: 30,
+    }),
+    redirectService.listActive(),
+  ]);
   const canWrite = hasAdminPermission(session.profile.role, "content:write");
   return (
-    <div className="space-y-8">
+    <div className="min-w-0 space-y-8">
       <AdminPageHeader
         backHref="/admin/contenido"
         backLabel="Volver al contenido"
@@ -70,8 +74,8 @@ export default async function RedirectsPage({
         <AdminCard padding="none">
           <details>
             <summary className="cursor-pointer p-5 font-semibold">Crear redirección</summary>
-            <div className="p-5 pt-0">
-              <CreateRedirectForm />
+            <div className="p-4 pt-0 sm:p-5 sm:pt-0">
+              <CreateRedirectForm edges={activeEdges} />
             </div>
           </details>
         </AdminCard>
@@ -89,8 +93,9 @@ export default async function RedirectsPage({
         clearHref={q || active !== undefined ? "/admin/contenido/redirecciones" : undefined}
         clearLabel="Limpiar"
         summary={`${result.total} ${result.total === 1 ? "redirección" : "redirecciones"}`}
+        gridClassName="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3 sm:flex sm:flex-wrap"
       >
-        <div className="min-w-60 flex-1">
+        <div className="col-span-2 min-w-0 sm:col-span-1 sm:min-w-60 sm:flex-1">
           <label htmlFor="redirect-search" className="sr-only">
             Buscar redirecciones
           </label>
@@ -122,7 +127,7 @@ export default async function RedirectsPage({
           {result.items.map((redirect) => (
             <article
               key={redirect.id}
-              className="rounded-2xl border border-border bg-card p-5 shadow-xs"
+              className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-xs sm:p-5"
             >
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0 space-y-1.5">
@@ -145,7 +150,7 @@ export default async function RedirectsPage({
               {canWrite ? (
                 <details className="mt-4 border-t border-border pt-4">
                   <summary className="cursor-pointer text-sm font-medium">Editar</summary>
-                  <div className="mt-4">
+                  <div className="mt-4 min-w-0">
                     <EditRedirectForm
                       redirect={{
                         id: redirect.id,
@@ -154,6 +159,7 @@ export default async function RedirectsPage({
                         statusCode: redirect.statusCode,
                         active: redirect.active,
                       }}
+                      edges={activeEdges}
                     />
                   </div>
                 </details>
@@ -169,7 +175,10 @@ export default async function RedirectsPage({
       )}
 
       {result.total > 0 ? (
-        <nav aria-label="Paginación de redirecciones" className="flex items-center justify-between">
+        <nav
+          aria-label="Paginación de redirecciones"
+          className="flex flex-wrap items-center justify-between gap-3"
+        >
           <span className="text-sm text-muted-foreground">
             Página {result.page} de {result.totalPages}
           </span>

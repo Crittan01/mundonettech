@@ -56,25 +56,58 @@ const statusToneByMetaStatus = {
   UNCERTAIN: "warning",
 } as const;
 
+const reconcileReferencePattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{2,127}$/;
+
+function validateReconcileReference(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return "Ingresa la referencia de conciliación.";
+  if (trimmed.length < 3 || trimmed.length > 128) {
+    return "La referencia debe tener entre 3 y 128 caracteres.";
+  }
+  if (!reconcileReferencePattern.test(trimmed)) {
+    return "Usa solo letras, números y . _ : / -, comenzando con letra o número.";
+  }
+  return undefined;
+}
+
 function ReconcileForm({ event }: { readonly event: MetaCapiEventView }) {
   const [state, action, pending] = useActionState(reconcileMetaCapiAction, initialActionState);
   const formRef = useRef<HTMLFormElement>(null);
+  const referenceInputRef = useRef<HTMLInputElement>(null);
   const handledSuccess = useRef<ActionState | null>(null);
   const defaultResolution =
     event.status === "UNCERTAIN" ? "CONFIRMED_SENT" : event.retryable ? "RETRY" : "DISCARD";
   const [resolution, setResolution] = useState<string>(defaultResolution);
+  const [reference, setReference] = useState<string>(state.values?.reference ?? "");
+  const [referenceTouched, setReferenceTouched] = useState(false);
+  const referenceError =
+    referenceTouched || reference.length > 0 ? validateReconcileReference(reference) : undefined;
+  const referenceDescribedBy = referenceError
+    ? `reference-help-${event.id} reference-error-${event.id}`
+    : `reference-help-${event.id}`;
   useEffect(() => {
     if (state.status === "success" && handledSuccess.current !== state) {
       handledSuccess.current = state;
       formRef.current?.reset();
+      setReference("");
+      setReferenceTouched(false);
     }
   }, [state]);
   return (
     <form
       ref={formRef}
+      noValidate
       onSubmit={(submitEvent) => {
         submitEvent.preventDefault();
         if (pending) return;
+        setReferenceTouched(true);
+        const validationError = validateReconcileReference(reference);
+        if (validationError || !submitEvent.currentTarget.checkValidity()) {
+          window.requestAnimationFrame(() => {
+            referenceInputRef.current?.focus();
+          });
+          return;
+        }
         const formData = new FormData(submitEvent.currentTarget);
         startTransition(() => action(formData));
       }}
@@ -102,21 +135,35 @@ function ReconcileForm({ event }: { readonly event: MetaCapiEventView }) {
         <div className="space-y-2">
           <Label htmlFor={`reference-${event.id}`}>Referencia de conciliación</Label>
           <Input
+            ref={referenceInputRef}
             id={`reference-${event.id}`}
             name="reference"
-            defaultValue={state.values?.reference ?? ""}
+            value={reference}
+            onChange={(changeEvent) => setReference(changeEvent.target.value)}
+            onBlur={() => setReferenceTouched(true)}
+            onInvalid={() => setReferenceTouched(true)}
             minLength={3}
             maxLength={128}
             pattern="[A-Za-z0-9][A-Za-z0-9._:\/\-]{2,127}"
             autoComplete="off"
             required
             disabled={pending}
-            aria-describedby={`reference-help-${event.id}`}
+            aria-invalid={referenceError ? true : undefined}
+            aria-describedby={referenceDescribedBy}
           />
           <p id={`reference-help-${event.id}`} className="text-xs text-muted-foreground">
             ID de evidencia del administrador de eventos de Meta o del caso operativo, sin datos
             personales.
           </p>
+          {referenceError ? (
+            <p
+              id={`reference-error-${event.id}`}
+              role="alert"
+              className="text-xs font-medium text-destructive"
+            >
+              {referenceError}
+            </p>
+          ) : null}
         </div>
         <Button type="submit" variant="outline" disabled={pending}>
           {pending ? "Conciliando…" : "Conciliar con MFA"}

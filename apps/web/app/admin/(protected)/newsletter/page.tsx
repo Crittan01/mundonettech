@@ -2,21 +2,22 @@ import { hasAdminPermission } from "@mundonettech/core";
 import Link from "next/link";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
-import { NewsletterUnsubscribeForm } from "@/components/admin/newsletter-admin-forms";
+import {
+  NewsletterSubscriberFilters,
+  NewsletterUnsubscribeForm,
+} from "@/components/admin/newsletter-admin-forms";
 import {
   AdminCard,
   AdminDataTable,
   AdminEmptyState,
-  AdminFilterBar,
   AdminKpiCard,
   AdminPageHeader,
   AdminStatusBadge,
+  AdminTabs,
   type AdminDataTableColumn,
   type AdminDataTableRow,
 } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
 import { single } from "@/lib/admin-search-params";
 import { newsletterService } from "@/lib/newsletter";
 import { requireAdminPage } from "@/lib/security/admin-auth";
@@ -223,80 +224,99 @@ export default async function AdminNewsletterPage({
         </AdminCard>
       )}
 
-      <AdminFilterBar
-        action="/admin/newsletter"
-        formKey={`${q}|${estado}`}
-        clearHref={hasFilters ? "/admin/newsletter" : undefined}
-        clearLabel="Limpiar"
-      >
-        <div className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-60">
-          <label htmlFor="newsletter-q" className="sr-only">
-            Buscar suscriptores
-          </label>
-          <Input
-            id="newsletter-q"
-            name="q"
-            defaultValue={q}
-            maxLength={120}
-            placeholder="Buscar por nombre, origen o correo"
-          />
-        </div>
-        <Select
-          name="estado"
-          defaultValue={estado}
-          aria-label="Filtrar por estado de suscripción"
-          fullWidth={false}
-        >
-          <option value="ALL">Todos los estados</option>
-          <option value="SUBSCRIBED">Suscritos activos</option>
-          <option value="UNSUBSCRIBED">Dados de baja</option>
-        </Select>
-        <Button type="submit" variant="outline">
-          Filtrar
-        </Button>
-      </AdminFilterBar>
+      <AdminTabs
+        ariaLabel="Gestión de newsletter"
+        defaultTabId="subscribers"
+        tabs={[
+          {
+            id: "subscribers",
+            label: "Suscriptores",
+            badge: numberFormatter.format(result.total),
+            content: (
+              <div className="min-w-0 space-y-5">
+                <NewsletterSubscriberFilters key={`${q}|${estado}`} query={q} status={estado} />
+                {result.items.length === 0 ? (
+                  <AdminEmptyState
+                    title={hasFilters ? "Sin coincidencias" : "Sin suscriptores todavía"}
+                    description={
+                      hasFilters
+                        ? "No hay suscriptores con estos criterios. Ajusta la búsqueda o limpia los filtros."
+                        : "Aún no hay suscriptores registrados en el boletín."
+                    }
+                  />
+                ) : (
+                  <AdminDataTable
+                    caption="Suscriptores del boletín con correo enmascarado"
+                    ariaLabel="Lista de suscriptores"
+                    columns={subscriberColumns}
+                    rows={rows}
+                  />
+                )}
 
-      {result.items.length === 0 ? (
-        <AdminEmptyState
-          title={hasFilters ? "Sin coincidencias" : "Sin suscriptores todavía"}
-          description={
-            hasFilters
-              ? "No hay suscriptores con estos criterios."
-              : "Aún no hay suscriptores registrados en el boletín."
-          }
-        />
-      ) : (
-        <AdminDataTable
-          caption="Suscriptores del boletín con correo enmascarado"
-          ariaLabel="Lista de suscriptores"
-          columns={subscriberColumns}
-          rows={rows}
-        />
-      )}
-
-      {result.total > 0 ? (
-        <nav
-          aria-label="Paginación de suscriptores"
-          className="flex flex-wrap items-center justify-between gap-3"
-        >
-          <span className="text-sm text-muted-foreground">
-            Página {result.page} de {result.totalPages} · {numberFormatter.format(result.total)}{" "}
-            {result.total === 1 ? "suscriptor" : "suscriptores"}
-          </span>
-          <div className="flex gap-2">
-            {result.page > 1 ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={newsletterHref(q, estado, result.page - 1)}>Anterior</Link>
-              </Button>
-            ) : null}
-            {result.page < result.totalPages ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={newsletterHref(q, estado, result.page + 1)}>Siguiente</Link>
-              </Button>
-            ) : null}
-          </div>
-        </nav>
-      ) : null}
+                {result.total > 0 ? (
+                  <nav
+                    aria-label="Paginación de suscriptores"
+                    className="flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <span className="text-sm text-muted-foreground">
+                      Página {result.page} de {result.totalPages} ·{" "}
+                      {numberFormatter.format(result.total)}{" "}
+                      {result.total === 1 ? "suscriptor" : "suscriptores"}
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {result.page > 1 ? (
+                        <Button asChild variant="outline" size="sm">
+                          <Link href={newsletterHref(q, estado, result.page - 1)}>Anterior</Link>
+                        </Button>
+                      ) : null}
+                      {result.page < result.totalPages ? (
+                        <Button asChild variant="outline" size="sm">
+                          <Link href={newsletterHref(q, estado, result.page + 1)}>Siguiente</Link>
+                        </Button>
+                      ) : null}
+                    </div>
+                  </nav>
+                ) : null}
+              </div>
+            ),
+          },
+          {
+            id: "privacy",
+            label: "Consentimiento y bajas",
+            content: (
+              <AdminCard
+                headingId="newsletter-privacy"
+                title="Consentimiento y supresión duradera"
+                description="La consulta y las acciones conservan la privacidad y la trazabilidad en servidor."
+              >
+                <div className="grid gap-4 md:grid-cols-3">
+                  <section className="rounded-xl border border-border bg-secondary/20 p-4">
+                    <h3 className="font-semibold">Autorización verificable</h3>
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      Cada suscripción conserva origen, versión de política y fecha. Solo una
+                      autorización vigente habilita comunicaciones comerciales.
+                    </p>
+                  </section>
+                  <section className="rounded-xl border border-border bg-secondary/20 p-4">
+                    <h3 className="font-semibold">Baja con confirmación</h3>
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      Dar de baja exige tu permiso de escritura y MFA reciente. La acción revoca el
+                      consentimiento, registra supresión RFC 8058 y deja auditoría.
+                    </p>
+                  </section>
+                  <section className="rounded-xl border border-border bg-secondary/20 p-4">
+                    <h3 className="font-semibold">Privacidad en la interfaz</h3>
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      El servidor enmascara nombres y correos. La búsqueda no cambia ese contrato ni
+                      expone destinatarios en registros de Lifecycle.
+                    </p>
+                  </section>
+                </div>
+              </AdminCard>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

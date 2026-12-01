@@ -18,6 +18,7 @@ import {
   AdminKpiCard,
   AdminPageHeader,
   AdminStatusBadge,
+  AdminTabs,
   type AdminDataTableColumn,
   type AdminDataTableRow,
 } from "@/components/admin/ui";
@@ -199,147 +200,197 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/admin/s
         </AdminCard>
       )}
 
-      {canWrite ? (
-        <AdminCard headingId="segment-create" title="Nuevo segmento">
-          <SegmentEditorForm />
-        </AdminCard>
-      ) : null}
-
-      <AdminCard
-        headingId="segment-list"
-        title="Segmentos persistidos"
-        actions={
-          showClearFilters ? (
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/segmentos">Limpiar filtros</Link>
-            </Button>
-          ) : undefined
+      <AdminTabs
+        key={`${detail?.segment.id ?? "none"}:${rawCursor ?? "first"}:${queryInvalid || detailNotFound ? "invalid" : "valid"}`}
+        ariaLabel="Gestión de segmentos"
+        defaultTabId={
+          detail
+            ? "detail"
+            : Boolean(rawCursor) || queryInvalid || detailNotFound || !canWrite
+              ? "list"
+              : "create"
         }
-      >
-        <div className="space-y-4">
-          {queryInvalid ? (
-            <p role="alert" className="text-sm text-destructive">
-              El segmento o cursor solicitado no es válido.
-            </p>
-          ) : detailNotFound ? (
-            <p role="alert" className="text-sm text-destructive">
-              El segmento solicitado no existe o ya no está disponible.
-            </p>
-          ) : null}
-
-          {segments.items.length === 0 ? (
-            <AdminEmptyState
-              title="Sin segmentos en esta página"
-              description="No hay segmentos en esta página. Crea uno para comenzar con una finalidad explícita."
-            />
-          ) : (
-            <div className="grid gap-4 lg:grid-cols-2">
-              {segments.items.map((segment) => (
-                <article
-                  key={segment.id}
-                  className="rounded-xl border border-border bg-secondary/25 p-5"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-lg font-semibold">{segment.name}</h3>
-                        <AdminStatusBadge
-                          status={segment.status}
-                          label={customerSegmentStatusLabels[segment.status]}
-                          dot
-                        />
-                      </div>
-                      <p className="text-sm text-muted-foreground">
-                        {segment.members} miembros · versión {segment.version}
-                      </p>
-                    </div>
+        tabs={[
+          ...(canWrite
+            ? [
+                {
+                  id: "create",
+                  label: "Nuevo segmento",
+                  content: (
+                    <AdminCard headingId="segment-create" title="Nuevo segmento">
+                      <SegmentEditorForm />
+                    </AdminCard>
+                  ),
+                },
+              ]
+            : []),
+          {
+            id: "list",
+            label: "Segmentos",
+            badge: segments.items.length,
+            content: (
+              <AdminCard
+                headingId="segment-list"
+                title="Segmentos persistidos"
+                actions={
+                  showClearFilters ? (
                     <Button asChild variant="outline" size="sm">
-                      <Link href={openSegmentHref(segment.id)}>
-                        Abrir<span className="sr-only"> {segment.name}</span>
-                      </Link>
+                      <Link href="/admin/segmentos">Limpiar filtros</Link>
                     </Button>
+                  ) : undefined
+                }
+              >
+                <div className="space-y-4">
+                  {queryInvalid ? (
+                    <p role="alert" className="text-sm text-destructive">
+                      El segmento o cursor solicitado no es válido.
+                    </p>
+                  ) : detailNotFound ? (
+                    <p role="alert" className="text-sm text-destructive">
+                      El segmento solicitado no existe o ya no está disponible.
+                    </p>
+                  ) : null}
+
+                  {segments.items.length === 0 ? (
+                    <AdminEmptyState
+                      title="Sin segmentos en esta página"
+                      description="No hay segmentos en esta página. Crea uno para comenzar con una finalidad explícita."
+                    />
+                  ) : (
+                    <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+                      {segments.items.map((segment) => (
+                        <article
+                          key={segment.id}
+                          className="min-w-0 rounded-xl border border-border bg-secondary/25 p-5 break-words"
+                        >
+                          <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="min-w-0 text-lg font-semibold break-words">
+                                  {segment.name}
+                                </h3>
+                                <AdminStatusBadge
+                                  status={segment.status}
+                                  label={customerSegmentStatusLabels[segment.status]}
+                                  dot
+                                />
+                              </div>
+                              <p className="text-sm text-muted-foreground">
+                                {segment.members} miembros · versión {segment.version}
+                              </p>
+                            </div>
+                            <Button asChild variant="outline" size="sm">
+                              <Link href={openSegmentHref(segment.id)}>
+                                Abrir<span className="sr-only"> {segment.name}</span>
+                              </Link>
+                            </Button>
+                          </div>
+                          <p className="mt-3 text-sm">
+                            {segment.description ?? "Sin descripción."}
+                          </p>
+                          <p className="mt-2 text-xs text-muted-foreground">
+                            {segment.definition.rfmClass
+                              ? rfmClassLabels[segment.definition.rfmClass]
+                              : "Todas las clases RFM"}
+                            {" · "}
+                            {segment.lastRefreshedAt
+                              ? `Evaluado ${dateFormatter.format(segment.lastRefreshedAt)}`
+                              : "Pendiente de primera evaluación"}
+                          </p>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+
+                  {rawCursor || segments.nextCursor ? (
+                    <nav
+                      aria-label="Paginación de segmentos"
+                      className="flex flex-wrap items-center gap-3"
+                    >
+                      {rawCursor ? (
+                        <Button asChild variant="outline" size="sm">
+                          <Link href={firstPageHref}>Primera página</Link>
+                        </Button>
+                      ) : null}
+                      {segments.nextCursor ? (
+                        <Button asChild variant="outline" size="sm">
+                          <Link href={`/admin/segmentos?${nextParams.toString()}`}>
+                            Página siguiente
+                          </Link>
+                        </Button>
+                      ) : null}
+                    </nav>
+                  ) : null}
+                </div>
+              </AdminCard>
+            ),
+          },
+          {
+            id: "detail",
+            label: "Detalle y evidencia",
+            badge: detail?.history.length,
+            content: detail ? (
+              <AdminCard
+                headingId="segment-detail"
+                title={detail.segment.name}
+                badge={
+                  <AdminStatusBadge
+                    status={detail.segment.status}
+                    label={customerSegmentStatusLabels[detail.segment.status]}
+                    dot
+                  />
+                }
+                description={`Versión ${detail.segment.version} · ${detail.history.length} registros de evidencia`}
+              >
+                <div className="space-y-5">
+                  {canWrite ? (
+                    <SegmentStateButtons
+                      key={`state:${detail.segment.id}`}
+                      segment={{
+                        id: detail.segment.id,
+                        version: detail.segment.version,
+                        status: detail.segment.status,
+                      }}
+                    />
+                  ) : null}
+                  {canWrite && detail.segment.status === "DRAFT" ? (
+                    <div className="rounded-xl border border-border bg-secondary/25 p-5">
+                      <SegmentEditorForm
+                        key={`editor:${detail.segment.id}`}
+                        segment={detail.segment}
+                      />
+                    </div>
+                  ) : null}
+                  <div className="space-y-3">
+                    <h3 className="text-xl font-semibold">Evidencia de entradas y salidas</h3>
+                    {detail.history.length === 0 ? (
+                      <AdminEmptyState
+                        title="Sin cambios de membresía"
+                        description="Todavía no hay cambios de membresía. Activa el segmento y ejecuta su evaluación."
+                      />
+                    ) : (
+                      <AdminDataTable
+                        caption="Historial auditable de membresía del segmento"
+                        ariaLabel="Tabla de historial de membresía del segmento"
+                        columns={historyColumns}
+                        rows={historyRows}
+                        minWidthClass="min-w-[68rem]"
+                      />
+                    )}
                   </div>
-                  <p className="mt-3 text-sm">{segment.description ?? "Sin descripción."}</p>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    {segment.definition.rfmClass
-                      ? rfmClassLabels[segment.definition.rfmClass]
-                      : "Todas las clases RFM"}
-                    {" · "}
-                    {segment.lastRefreshedAt
-                      ? `Evaluado ${dateFormatter.format(segment.lastRefreshedAt)}`
-                      : "Pendiente de primera evaluación"}
-                  </p>
-                </article>
-              ))}
-            </div>
-          )}
-
-          {rawCursor || segments.nextCursor ? (
-            <nav aria-label="Paginación de segmentos" className="flex flex-wrap items-center gap-3">
-              {rawCursor ? (
-                <Button asChild variant="outline" size="sm">
-                  <Link href={firstPageHref}>Primera página</Link>
-                </Button>
-              ) : null}
-              {segments.nextCursor ? (
-                <Button asChild variant="outline" size="sm">
-                  <Link href={`/admin/segmentos?${nextParams.toString()}`}>Página siguiente</Link>
-                </Button>
-              ) : null}
-            </nav>
-          ) : null}
-        </div>
-      </AdminCard>
-
-      {detail ? (
-        <AdminCard
-          headingId="segment-detail"
-          title={detail.segment.name}
-          badge={
-            <AdminStatusBadge
-              status={detail.segment.status}
-              label={customerSegmentStatusLabels[detail.segment.status]}
-              dot
-            />
-          }
-          description={`Versión ${detail.segment.version} · ${detail.history.length} registros de evidencia`}
-        >
-          <div className="space-y-5">
-            {canWrite ? (
-              <SegmentStateButtons
-                key={`state:${detail.segment.id}`}
-                segment={{
-                  id: detail.segment.id,
-                  version: detail.segment.version,
-                  status: detail.segment.status,
-                }}
-              />
-            ) : null}
-            {canWrite && detail.segment.status === "DRAFT" ? (
-              <div className="rounded-xl border border-border bg-secondary/25 p-5">
-                <SegmentEditorForm key={`editor:${detail.segment.id}`} segment={detail.segment} />
-              </div>
-            ) : null}
-            <div className="space-y-3">
-              <h3 className="text-xl font-semibold">Evidencia de entradas y salidas</h3>
-              {detail.history.length === 0 ? (
+                </div>
+              </AdminCard>
+            ) : (
+              <AdminCard headingId="segment-detail-empty" title="Detalle y evidencia">
                 <AdminEmptyState
-                  title="Sin cambios de membresía"
-                  description="Todavía no hay cambios de membresía. Activa el segmento y ejecuta su evaluación."
+                  title="Selecciona un segmento"
+                  description="Abre un segmento desde el listado para editar su borrador, cambiar su estado o consultar la evidencia histórica inmutable."
                 />
-              ) : (
-                <AdminDataTable
-                  caption="Historial auditable de membresía del segmento"
-                  ariaLabel="Tabla de historial de membresía del segmento"
-                  columns={historyColumns}
-                  rows={historyRows}
-                  minWidthClass="min-w-[68rem]"
-                />
-              )}
-            </div>
-          </div>
-        </AdminCard>
-      ) : null}
+              </AdminCard>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

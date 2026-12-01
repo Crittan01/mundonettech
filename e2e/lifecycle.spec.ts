@@ -140,7 +140,7 @@ test("admin creates, activates and executes a consented lifecycle journey end to
   await page.goto("/admin/segmentos");
   await expect(page.getByRole("heading", { name: "Segmentos y consentimiento" })).toBeVisible();
   await expectAccessible(page);
-  await page.getByLabel("Nombre", { exact: true }).fill(segmentName);
+  await page.locator("#segment-new-name").fill(segmentName);
   await page
     .getByLabel("Descripción y finalidad")
     .fill(
@@ -162,7 +162,7 @@ test("admin creates, activates and executes a consented lifecycle journey end to
 
   const journeyName = `Bienvenida lifecycle ${runSuffix}`;
   await page.goto("/admin/lifecycle");
-  await page.getByLabel("Nombre", { exact: true }).fill(journeyName);
+  await page.locator("#journey-new-name").fill(journeyName);
   await page.getByLabel("Segmento de entrada").selectOption(segment.id);
   await page.getByLabel("Objetivo del journey").fill("Presentar la cuenta y sus beneficios.");
   await page.getByRole("button", { name: "Crear journey", exact: true }).click();
@@ -238,9 +238,9 @@ test("segment money thresholds preserve exact cents and empty values on unchange
   await authenticate(page, admin);
   const segmentName = `Umbrales exactos ${runSuffix}`;
   await page.goto("/admin/segmentos");
-  await page.getByLabel("Nombre", { exact: true }).fill(segmentName);
-  await page.getByLabel("Mínimo", { exact: true }).fill("123,45");
-  await page.getByLabel("Máximo", { exact: true }).fill("123,45");
+  await page.locator("#segment-new-name").fill(segmentName);
+  await page.locator("#segment-new-min-ltv").fill("123,45");
+  await page.locator("#segment-new-max-ltv").fill("123,45");
   await page.getByRole("button", { name: "Crear segmento", exact: true }).click();
   await expect(page.getByText("Segmento creado en borrador.")).toBeVisible();
   const created = await db.customerSegment.findFirstOrThrow({ where: { name: segmentName } });
@@ -252,10 +252,12 @@ test("segment money thresholds preserve exact cents and empty values on unchange
   await page.goto(`/admin/segmentos?segmento=${created.id}`);
   const editor = page
     .locator("form")
-    .filter({ has: page.locator('input[name="segmentId"]') })
-    .filter({ has: page.locator('input[name="minNetLtvCop"]') });
-  await expect(editor.locator('input[name="minNetLtvCop"]')).toHaveValue("123.45");
-  await expect(editor.locator('input[name="maxNetLtvCop"]')).toHaveValue("123.45");
+    .filter({ has: page.locator(`input[name="segmentId"][value="${created.id}"]`) })
+    .filter({ has: page.locator('input[name="minNetLtvCents"]') });
+  await expect(editor.locator('input[name="minNetLtvCents"]')).toHaveValue("12345");
+  await expect(editor.locator('input[name="maxNetLtvCents"]')).toHaveValue("12345");
+  await expect(editor.locator(`#segment-${created.id}-min-ltv`)).toHaveValue("123,45");
+  await expect(editor.locator(`#segment-${created.id}-max-ltv`)).toHaveValue("123,45");
   await editor.getByRole("button", { name: "Actualizar borrador" }).click();
   await expect(page.getByText("Segmento actualizado con control de versión.")).toBeVisible();
   const updated = await db.customerSegment.findUniqueOrThrow({ where: { id: created.id } });
@@ -269,8 +271,8 @@ test("segment money thresholds preserve exact cents and empty values on unchange
   });
 
   await page.reload();
-  await editor.locator('input[name="minNetLtvCop"]').fill("");
-  await editor.locator('input[name="maxNetLtvCop"]').fill("");
+  await editor.locator(`#segment-${created.id}-min-ltv`).fill("");
+  await editor.locator(`#segment-${created.id}-max-ltv`).fill("");
   await editor.getByRole("button", { name: "Actualizar borrador" }).click();
   await expect(page.getByText("Segmento actualizado con control de versión.")).toBeVisible();
   const emptied = await db.customerSegment.findUniqueOrThrow({ where: { id: created.id } });
@@ -285,7 +287,7 @@ test("lifecycle and RFM routes stay closed to roles without their permissions", 
     await page.goto(path);
     await expect(page).toHaveURL(/\/admin\/login\?reason=security/);
     await expect(page.getByRole("heading", { name: "Segmentos y consentimiento" })).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Journeys lifecycle" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Recorridos de ciclo de vida" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Analítica RFM y LTV" })).toHaveCount(0);
   }
 });

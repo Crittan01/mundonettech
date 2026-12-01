@@ -25,7 +25,7 @@
 - `[x]` ✅ **`U1` (`#70`, `ADR-066`):** kit `components/forms/` (16 controles *Poka-Yoke*) + `/admin/configuracion` en 4 Tabs sin «centavos»/«bps»/«Flex».
 - `[x]` ✅ **`U2` (`#72`, `ADR-067`):** Admin Comercial 100 % (`/catalogo/*` 6 Tabs + margen en vivo + GS1 + `cm`/`mm`, `/precios/*` `$ COP`/`%` condicional + vigencias, `/inventario` y `/canales` con `%` + ajuste `$ COP`).
 - `[x]` ✅ **`U3` (`#73`, `ADR-068`):** Admin Operación 100 % (`/logistica` Tabs + zonas `$ COP`/`HH:MM`/`DaneCombobox` + bultos/despacho, `/pagos` COD/crédito exacto, `/pedidos`, `/facturacion`, `/posventa` Tabs y `/resenas`).
-- `[ ]` **`U4` (`feat/u4-admin-crm-b2b-cms-ux`):** Admin CRM/B2B/Venta asistida (NIT DIAN, `+57`, DANE, `$ COP`), CMS/redirecciones/comunicaciones (asistente de tokens y vista previa), Crecimiento y Gobierno con Tabs y validación inline.
+- `[x]` ✅ **`U4` (`#74`, `ADR-069`):** Admin CRM/B2B/Venta asistida, CMS/Redirecciones/Comunicaciones, Crecimiento/RFM y Gobierno 100 % (Tabs, asistentes de tokens/bloques, DV DIAN, bóveda con guías, `AdminConfirmDialog` y CSP Zod `jitless`).
 - `[ ]` **`U5` (`feat/u5-client-forms-ux`):** Capa Cliente 100 % (Checkout con `DaneCombobox` + documento/DV DIAN + validación inline paso a paso, Mi Cuenta, B2B `/empresas`/`/propuesta`, `/rastrear` máscara + OTP 6 casillas, Auth fuerza contraseña, filtros `$ COP` PLP, Reseñas/Newsletter/PQR).
 - `[ ]` **`U6` (`chore/u6-ux-poka-yoke-certification`):** guarda anti-«centavos»/«bps» en UI, E2E de controles inteligentes, 8 suites completas (`Lighthouse ≥ 95`) y rodaje visual `:4010` liberando sandbox + `M2`–`M4`.
 - `[ ]` **Siguiente — Sandbox local + Compuerta Calle (`M2`–`M4`):** pruebas reales Cloudflare/Resend/Wompi/Aveonline/MeLi en `LOCAL` → `M2` `STG` → `M3` Go-Live `mundonettech.co` → `M4` Canales PRD → `Fase 7`.
@@ -34,6 +34,6 @@
 
 ## 3. Handoff
 
-- **Siguiente:** **Implementador `U4`** (rama `feat/u4-admin-crm-b2b-cms-ux` desde `develop` limpio): ejecutar el 100 % de §4.4 (`/admin/crm/*`, `/admin/b2b/*`, `/admin/venta-asistida`, `/admin/contenido/*`, `/admin/comunicaciones`, crecimiento y gobierno), aprobar §5 + `:4010` (`375`/`1440 px`) y marcar `[R]`.
+- **Siguiente:** **Implementador `U5`** (rama `feat/u5-client-forms-ux` desde `develop` limpio): ejecutar el 100 % de §4.5 (Capa Cliente: Checkout `/checkout` y `/pagar/[token]`, Mi Cuenta, B2B `/empresas` y `/propuesta/[token]`, `/rastrear`, Auth, filtros PLP, Reseñas, «Avísame», Newsletter y PQR), aprobar §5 + `:4010` (`375`/`1440 px`) y marcar `[R]`.
 - **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/UX_POKA_YOKE_CONTRACT.md`, `docs/ARCHITECTURE.md` y `docs/DECISIONS.md`.
-- **Certificado (`U3`, `#73`, `ADR-068`):** `807` AST, `2.214` pruebas, `136` E2E WCAG 2.1 AA, standalone, OWASP, Lighthouse `95–99` móvil/`100` escritorio y `:4010` (`375`/`1440 px`).
+- **Certificado (`U4`, `#74`, `ADR-069`):** `839` AST, `2.380` pruebas, `162` E2E WCAG 2.1 AA, standalone, OWASP, Lighthouse `99–100` móvil/`100` escritorio y `:4010` (`375`/`1440 px`).

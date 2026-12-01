@@ -175,10 +175,29 @@ async function authenticateCustomer(page: Page, profile: { authUserId: string; e
 
 async function expectWcagAndNoOverflow(page: Page, label: string) {
   await expect(page.locator("h1").first(), `${label} h1`).toBeVisible();
-  const report = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-    .analyze();
+  const sandboxedIframes = page.locator('iframe[sandbox=""][srcdoc]');
+  const sandboxedCount = await sandboxedIframes.count();
+  const builder = new AxeBuilder({ page });
+  if (sandboxedCount > 0) {
+    builder.setLegacyMode(true).options({ iframes: false });
+  }
+  const report = await builder.withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(report.violations, `${label} axe violations`).toEqual([]);
+
+  for (let index = 0; index < sandboxedCount; index += 1) {
+    const srcdoc = await sandboxedIframes.nth(index).getAttribute("srcdoc");
+    if (!srcdoc) continue;
+    const preview = await page.context().newPage();
+    try {
+      await preview.setContent(srcdoc);
+      const iframeReport = await new AxeBuilder({ page: preview })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        .analyze();
+      expect(iframeReport.violations, `${label} sandboxed iframe #${index + 1} axe`).toEqual([]);
+    } finally {
+      await preview.close();
+    }
+  }
 
   const overflow = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
@@ -1031,7 +1050,14 @@ test("all 43 admin routes pass WCAG 2.1 AA axe, RBAC/PII/filter contracts and ze
       await expect(page.locator("body")).not.toContainText(superAdmin.email);
     }
     if (route === "/admin/seguridad") {
-      await expect(page.getByText("Identidad confirmada (step-up MFA)").first()).toBeVisible();
+      await page.getByRole("tab", { name: "Actividad de seguridad", exact: true }).click();
+      await expect(
+        page
+          .locator("li")
+          .filter({ has: page.locator("time") })
+          .getByText("Identidad confirmada (step-up MFA)")
+          .first(),
+      ).toBeVisible();
       await expect(page.locator("body")).not.toContainText("ADMIN_STEP_UP_VERIFIED");
     }
 

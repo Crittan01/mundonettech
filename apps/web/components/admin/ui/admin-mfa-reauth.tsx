@@ -10,6 +10,7 @@ import {
   useId,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
 
@@ -211,16 +212,34 @@ export function AdminMfaReauth({
   readonly onExpiredChange?: ((expired: boolean) => void) | undefined;
 }) {
   const inlineCodeId = useId();
+  const inlineErrorId = useId();
   const modalCodeId = useId();
+  const modalErrorId = useId();
   const modalTitleId = useId();
   const modalDescriptionId = useId();
   const hydrated = useHydrated();
   const [modalOpen, setModalOpen] = useState(false);
+  const [inlineCode, setInlineCode] = useState("");
+  const [inlineError, setInlineError] = useState<string | null>(null);
+  const [modalCode, setModalCode] = useState("");
+  const [modalError, setModalError] = useState<string | null>(null);
   const [dismissedError, setDismissedError] = useState<ActionState | null>(null);
   const modalRef = useRef<HTMLDivElement>(null);
+  const inlineInputRef = useRef<HTMLInputElement>(null);
   const modalInputRef = useRef<HTMLInputElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const modalOpenRef = useRef(false);
+
+  function handleCodeKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key.length === 1 && !/^[0-9]$/.test(event.key)) {
+      event.preventDefault();
+    }
+  }
+
+  function sanitizeTotpCode(value: string): string {
+    return value.replace(/[^0-9]/g, "").slice(0, 6);
+  }
 
   const { expired, confirmedMessage, markConfirmed, markStale } = useStepUpDeadline({
     initialRemainingMs,
@@ -236,6 +255,10 @@ export function AdminMfaReauth({
       const result = await stepUpAdminAction(prev, formData);
       if (result.status === "success") {
         setModalOpen(false);
+        setInlineCode("");
+        setModalCode("");
+        setInlineError(null);
+        setModalError(null);
         markConfirmed(result.message ?? "Identidad confirmada por diez minutos.");
       }
       return result;
@@ -345,9 +368,16 @@ export function AdminMfaReauth({
         <form
           id="admin-step-up-prompt"
           method="post"
+          noValidate
           onSubmit={(event) => {
             event.preventDefault();
             if (!hydrated || stepping) return;
+            if (!/^[0-9]{6}$/.test(inlineCode)) {
+              setInlineError("Ingresa los 6 dígitos actuales de tu autenticador.");
+              inlineInputRef.current?.focus();
+              return;
+            }
+            setInlineError(null);
             const formData = new FormData(event.currentTarget);
             startTransition(() => stepUpAction(formData));
           }}
@@ -387,6 +417,7 @@ export function AdminMfaReauth({
             <div className="space-y-2">
               <Label htmlFor={inlineCodeId}>Código actual del autenticador</Label>
               <Input
+                ref={inlineInputRef}
                 id={inlineCodeId}
                 name="code"
                 inputMode="numeric"
@@ -394,9 +425,22 @@ export function AdminMfaReauth({
                 pattern="[0-9]{6}"
                 maxLength={6}
                 required
+                value={inlineCode}
+                onKeyDown={handleCodeKeyDown}
+                onChange={(event) => {
+                  setInlineCode(sanitizeTotpCode(event.target.value));
+                  if (inlineError) setInlineError(null);
+                }}
+                aria-invalid={inlineError ? true : undefined}
+                aria-describedby={inlineError ? inlineErrorId : undefined}
                 disabled={stepping}
                 className="w-44 font-mono tracking-widest tabular-nums"
               />
+              {inlineError ? (
+                <p id={inlineErrorId} role="alert" className="text-xs font-medium text-destructive">
+                  {inlineError}
+                </p>
+              ) : null}
             </div>
             <Button type="submit" disabled={!hydrated || stepping}>
               {stepping ? "Confirmando…" : "Confirmar identidad"}
@@ -461,9 +505,16 @@ export function AdminMfaReauth({
                 </div>
                 <form
                   method="post"
+                  noValidate
                   onSubmit={(event) => {
                     event.preventDefault();
                     if (!hydrated || stepping) return;
+                    if (!/^[0-9]{6}$/.test(modalCode)) {
+                      setModalError("Ingresa los 6 dígitos actuales de tu autenticador.");
+                      modalInputRef.current?.focus();
+                      return;
+                    }
+                    setModalError(null);
                     const formData = new FormData(event.currentTarget);
                     startTransition(() => stepUpAction(formData));
                   }}
@@ -482,9 +533,26 @@ export function AdminMfaReauth({
                       pattern="[0-9]{6}"
                       maxLength={6}
                       required
+                      value={modalCode}
+                      onKeyDown={handleCodeKeyDown}
+                      onChange={(event) => {
+                        setModalCode(sanitizeTotpCode(event.target.value));
+                        if (modalError) setModalError(null);
+                      }}
+                      aria-invalid={modalError ? true : undefined}
+                      aria-describedby={modalError ? modalErrorId : undefined}
                       disabled={stepping}
                       className="font-mono tracking-widest tabular-nums"
                     />
+                    {modalError ? (
+                      <p
+                        id={modalErrorId}
+                        role="alert"
+                        className="text-xs font-medium text-destructive"
+                      >
+                        {modalError}
+                      </p>
+                    ) : null}
                   </div>
                   {visibleStepUpError ? <FormMessage state={visibleStepUpError} /> : null}
                   <div className="flex flex-wrap justify-end gap-2 pt-1">

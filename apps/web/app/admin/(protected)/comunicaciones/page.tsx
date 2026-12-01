@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { storeConfig } from "@mundonettech/config/store";
 import { hasAdminPermission, maskEmail } from "@mundonettech/core";
 import type { EmailEventStatus } from "@mundonettech/db";
 import { defaultEmailTemplate, emailTemplateKeys } from "@mundonettech/integrations";
@@ -15,6 +16,7 @@ import {
   AdminKpiCard,
   AdminPageHeader,
   AdminStatusBadge,
+  AdminTabs,
   type AdminDataTableColumn,
   type AdminDataTableRow,
   type AdminStatusTone,
@@ -78,13 +80,12 @@ function emailStatusTone(status: EmailEventStatus): AdminStatusTone {
 }
 
 function communicationsHref(q: string, estado: string, tema: string, page: number): string {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ tab: "eventos" });
   if (q) params.set("q", q);
   if (estado) params.set("estado", estado);
   if (tema) params.set("tema", tema);
   if (page > 1) params.set("page", String(page));
-  const qs = params.toString();
-  return qs ? `/admin/comunicaciones?${qs}` : "/admin/comunicaciones";
+  return `/admin/comunicaciones?${params.toString()}`;
 }
 
 export default async function CommunicationsPage({
@@ -108,6 +109,7 @@ export default async function CommunicationsPage({
     1,
     Math.min(10_000, Number.isSafeInteger(parsedPage) ? parsedPage : 1),
   );
+  const defaultTab = single(raw.tab) === "eventos" ? "eventos" : "plantillas";
   const pageSize = 25;
 
   const eventWhere = {
@@ -128,13 +130,7 @@ export default async function CommunicationsPage({
   const [total, templates] = await Promise.all([
     db.emailEvent.count({ where: eventWhere }),
     db.emailTemplateOverride.findMany({
-      select: {
-        id: true,
-        templateKey: true,
-        version: true,
-        status: true,
-        subject: true,
-      },
+      select: { id: true, templateKey: true, version: true, status: true, subject: true },
       orderBy: [{ templateKey: "asc" }, { version: "desc" }],
       take: 100,
     }),
@@ -234,8 +230,141 @@ export default async function CommunicationsPage({
     };
   });
 
+  const templatesPanel = (
+    <div className="min-w-0 space-y-6">
+      {canWrite ? (
+        <AdminCard headingId="template-editor" title="Nueva versión de plantilla">
+          <EmailTemplateForm
+            templates={defaults}
+            idempotencyKey={randomUUID()}
+            previewValues={{ storeName: storeConfig.name }}
+          />
+        </AdminCard>
+      ) : null}
+      <AdminCard headingId="template-history" title="Versiones personalizadas">
+        {templates.length === 0 ? (
+          <AdminEmptyState description="Las plantillas predeterminadas están vigentes; aún no hay versiones personalizadas." />
+        ) : (
+          <ul className="space-y-3">
+            {templates.map((template) => (
+              <li
+                key={template.id}
+                className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border bg-secondary/25 p-4"
+              >
+                <div className="min-w-0 space-y-1">
+                  <h3 className="font-semibold break-words">
+                    {emailTemplateLabels[template.templateKey] ?? template.templateKey} · versión{" "}
+                    {template.version}
+                  </h3>
+                  <p className="text-sm break-words text-muted-foreground">{template.subject}</p>
+                </div>
+                <AdminStatusBadge
+                  status={template.status}
+                  label={templateStatusLabels[template.status] ?? template.status}
+                  dot
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </AdminCard>
+    </div>
+  );
+
+  const eventsPanel = (
+    <AdminCard headingId="email-events" title="Eventos recientes">
+      <div className="space-y-4">
+        <AdminFilterBar
+          action="/admin/comunicaciones"
+          formKey={`${q}|${estado}|${tema}`}
+          clearHref={hasFilters ? "/admin/comunicaciones?tab=eventos" : undefined}
+          clearLabel="Limpiar"
+        >
+          <input type="hidden" name="tab" value="eventos" />
+          <div className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-56">
+            <label htmlFor="comm-q" className="sr-only">
+              Buscar eventos de correo
+            </label>
+            <Input
+              id="comm-q"
+              name="q"
+              defaultValue={q}
+              maxLength={100}
+              placeholder="Número de pedido, clave de plantilla o tema"
+            />
+          </div>
+          <Select
+            name="estado"
+            defaultValue={estado}
+            aria-label="Filtrar por estado de envío"
+            fullWidth={false}
+          >
+            <option value="">Todos los estados</option>
+            {allowedEventStates.map((st) => (
+              <option key={st} value={st}>
+                {statusLabels[st]}
+              </option>
+            ))}
+          </Select>
+          <Select name="tema" defaultValue={tema} aria-label="Filtrar por tema" fullWidth={false}>
+            <option value="">Todos los temas</option>
+            {allowedTopics.map((tp) => (
+              <option key={tp} value={tp}>
+                {emailTopicLabels[tp]}
+              </option>
+            ))}
+          </Select>
+          <Button type="submit" variant="outline">
+            Filtrar
+          </Button>
+        </AdminFilterBar>
+
+        {events.length === 0 ? (
+          <AdminEmptyState
+            description={
+              hasFilters
+                ? "No hay correos que coincidan con estos filtros."
+                : "Aún no hay correos transaccionales registrados."
+            }
+          />
+        ) : (
+          <AdminDataTable
+            caption="Eventos recientes de correo transaccional"
+            ariaLabel="Tabla de eventos de correo transaccional"
+            columns={eventColumns}
+            rows={eventRows}
+          />
+        )}
+
+        {total > 0 ? (
+          <nav
+            aria-label="Paginación de eventos de correo"
+            className="flex flex-wrap items-center justify-between gap-3"
+          >
+            <span className="text-sm text-muted-foreground">
+              Página {page} de {totalPages} · {numberFormatter.format(total)}{" "}
+              {total === 1 ? "correo" : "correos"}
+            </span>
+            <div className="flex gap-2">
+              {page > 1 ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={communicationsHref(q, estado, tema, page - 1)}>Anterior</Link>
+                </Button>
+              ) : null}
+              {page < totalPages ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={communicationsHref(q, estado, tema, page + 1)}>Siguiente</Link>
+                </Button>
+              ) : null}
+            </div>
+          </nav>
+        ) : null}
+      </div>
+    </AdminCard>
+  );
+
   return (
-    <div className="space-y-8">
+    <div className="min-w-0 space-y-8">
       <AdminPageHeader
         eyebrow="Correo operativo y plantillas"
         title="Comunicaciones transaccionales"
@@ -283,128 +412,29 @@ export default async function CommunicationsPage({
         </AdminCard>
       )}
 
-      {canWrite ? (
-        <AdminCard headingId="template-editor" title="Nueva versión de plantilla">
-          <EmailTemplateForm templates={defaults} idempotencyKey={randomUUID()} />
-        </AdminCard>
-      ) : null}
-
-      <AdminCard headingId="template-history" title="Versiones personalizadas">
-        {templates.length === 0 ? (
-          <AdminEmptyState description="Las plantillas predeterminadas están vigentes; aún no hay versiones personalizadas." />
-        ) : (
-          <ul className="space-y-3">
-            {templates.map((template) => (
-              <li
-                key={template.id}
-                className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border bg-secondary/25 p-4"
-              >
-                <div className="min-w-0 space-y-1">
-                  <h3 className="font-semibold">
-                    {emailTemplateLabels[template.templateKey] ?? template.templateKey} · versión{" "}
-                    {template.version}
-                  </h3>
-                  <p className="text-sm text-muted-foreground">{template.subject}</p>
-                </div>
-                <AdminStatusBadge
-                  status={template.status}
-                  label={templateStatusLabels[template.status] ?? template.status}
-                  dot
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-      </AdminCard>
-
-      <AdminCard headingId="email-events" title="Eventos recientes">
-        <div className="space-y-4">
-          <AdminFilterBar
-            action="/admin/comunicaciones"
-            formKey={`${q}|${estado}|${tema}`}
-            clearHref={hasFilters ? "/admin/comunicaciones" : undefined}
-            clearLabel="Limpiar"
-          >
-            <div className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-56">
-              <label htmlFor="comm-q" className="sr-only">
-                Buscar eventos de correo
-              </label>
-              <Input
-                id="comm-q"
-                name="q"
-                defaultValue={q}
-                maxLength={100}
-                placeholder="Número de pedido, clave de plantilla o tema"
-              />
-            </div>
-            <Select
-              name="estado"
-              defaultValue={estado}
-              aria-label="Filtrar por estado de envío"
-              fullWidth={false}
-            >
-              <option value="">Todos los estados</option>
-              {allowedEventStates.map((st) => (
-                <option key={st} value={st}>
-                  {statusLabels[st]}
-                </option>
-              ))}
-            </Select>
-            <Select name="tema" defaultValue={tema} aria-label="Filtrar por tema" fullWidth={false}>
-              <option value="">Todos los temas</option>
-              {allowedTopics.map((tp) => (
-                <option key={tp} value={tp}>
-                  {emailTopicLabels[tp]}
-                </option>
-              ))}
-            </Select>
-            <Button type="submit" variant="outline">
-              Filtrar
-            </Button>
-          </AdminFilterBar>
-
-          {events.length === 0 ? (
-            <AdminEmptyState
-              description={
-                hasFilters
-                  ? "No hay correos que coincidan con estos filtros."
-                  : "Aún no hay correos transaccionales registrados."
-              }
-            />
-          ) : (
-            <AdminDataTable
-              caption="Eventos recientes de correo transaccional"
-              ariaLabel="Tabla de eventos de correo transaccional"
-              columns={eventColumns}
-              rows={eventRows}
-            />
-          )}
-
-          {total > 0 ? (
-            <nav
-              aria-label="Paginación de eventos de correo"
-              className="flex flex-wrap items-center justify-between gap-3"
-            >
-              <span className="text-sm text-muted-foreground">
-                Página {page} de {totalPages} · {numberFormatter.format(total)}{" "}
-                {total === 1 ? "correo" : "correos"}
+      <AdminTabs
+        key={defaultTab}
+        ariaLabel="Secciones de comunicaciones"
+        defaultTabId={defaultTab}
+        tabs={[
+          {
+            id: "plantillas",
+            label: "Plantillas y versiones",
+            badge: (
+              <span className="text-xs tabular-nums">
+                {numberFormatter.format(templates.length)}
               </span>
-              <div className="flex gap-2">
-                {page > 1 ? (
-                  <Button asChild variant="outline" size="sm">
-                    <Link href={communicationsHref(q, estado, tema, page - 1)}>Anterior</Link>
-                  </Button>
-                ) : null}
-                {page < totalPages ? (
-                  <Button asChild variant="outline" size="sm">
-                    <Link href={communicationsHref(q, estado, tema, page + 1)}>Siguiente</Link>
-                  </Button>
-                ) : null}
-              </div>
-            </nav>
-          ) : null}
-        </div>
-      </AdminCard>
+            ),
+            content: templatesPanel,
+          },
+          {
+            id: "eventos",
+            label: "Eventos de correo",
+            badge: <span className="text-xs tabular-nums">{numberFormatter.format(total)}</span>,
+            content: eventsPanel,
+          },
+        ]}
+      />
     </div>
   );
 }

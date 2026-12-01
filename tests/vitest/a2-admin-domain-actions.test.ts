@@ -9,6 +9,7 @@ import * as integrations from "../../packages/integrations/dist/index.js";
 import * as legalCo from "../../packages/legal-co/dist/index.js";
 import * as media from "../../packages/media/dist/index.js";
 import * as numericUtils from "../../apps/web/components/forms/numeric-utils";
+import * as crmB2bValidation from "../../apps/web/lib/crm-b2b-validation";
 import { loadActionModule } from "./a2-action-loader.js";
 
 interface ActionResult {
@@ -197,6 +198,7 @@ const mocks: Record<string, unknown> = {
   "next/cache": { revalidatePath, updateTag },
   "next/navigation": { redirect: vi.fn() },
   "@/components/forms/numeric-utils": numericUtils,
+  "@/lib/crm-b2b-validation": crmB2bValidation,
   "@/lib/action-state": actionState,
   "@/lib/admin-pricing-presenters": { bogotaInputValue: vi.fn(() => "") },
   "@/lib/db": { getDatabase },
@@ -340,7 +342,7 @@ describe("A2/A4/P2 — autorización y cierre de los 85 actions administrativos 
     const form = new FormData();
     form.set("legalName", "Organización React");
     form.set("commercialName", "");
-    form.set("taxId", "901.888.777-6");
+    form.set("taxId", "901.888.777-3");
     form.set("$ACTION_REF_5", "");
     form.set("$ACTION_5:0", "action-transport-metadata");
     form.set("$ACTION_5:1", "bound-action-metadata");

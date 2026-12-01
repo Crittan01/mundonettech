@@ -249,7 +249,9 @@ test("customer generates and attributes a verifiable referral and admin reviews 
   await authenticate(page, admin, "admin");
   await page.goto("/admin/fidelizacion");
   await expect(page.getByRole("heading", { name: "Fidelización y recuperación" })).toBeVisible();
+  await page.getByRole("tab", { name: /^Referidos/ }).click();
   await expect(page.getByText(referralCode.code, { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: /^Carritos/ }).click();
   await expect(page.getByText("Sin autorización comercial vigente", { exact: true })).toBeVisible();
   const abandoned = await db.abandonedCart.findUniqueOrThrow({ where: { id: abandonedId } });
   expect(abandoned.lastReminderOutcome).toBe("NO_CONSENT");

@@ -1,6 +1,11 @@
 "use client";
 
-import { cmsBlockTypes, type CmsBlockType, type CmsSeoImage } from "@mundonettech/cms";
+import {
+  cmsBlockTypes,
+  type CmsBlockType,
+  type CmsSeoImage,
+  type CmsTokens,
+} from "@mundonettech/cms";
 import { useRouter } from "next/navigation";
 import type { FormEvent, ReactNode } from "react";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
@@ -35,18 +40,18 @@ import {
   uploadAdminMedia,
 } from "@/lib/media-upload-client";
 
-type ServerAction = (previous: ActionState, formData: FormData) => Promise<ActionState>;
-const inputClass =
-  "w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
+import { CmsContentEditor } from "./cms-content-editor";
+import { CharacterCounter } from "./editor-insertion-assistant";
+import {
+  cmsBlockTypeLabels,
+  cmsPageFieldError,
+  futureBogotaDateTimeError,
+  mediaAltTextError,
+} from "./editor-insertion";
 
-const blockTypeLabels: Record<CmsBlockType, string> = {
-  HERO: "HERO · Portada principal",
-  RICH_TEXT: "RICH_TEXT · Texto editorial",
-  IMAGE: "IMAGE · Imagen de mediateca",
-  CTA: "CTA · Llamado a la acción",
-  PRODUCT_GRID: "PRODUCT_GRID · Grilla de productos",
-  FAQ: "FAQ · Preguntas frecuentes",
-};
+type ServerAction = (previous: ActionState, formData: FormData) => Promise<ActionState>;
+
+const blockTypeLabels = cmsBlockTypeLabels;
 
 const blockTemplates: Record<CmsBlockType, string> = {
   HERO: JSON.stringify(
@@ -66,14 +71,7 @@ const blockTemplates: Record<CmsBlockType, string> = {
     null,
     2,
   ),
-  IMAGE: JSON.stringify(
-    {
-      mediaId: "00000000-0000-4000-8000-000000000000",
-      caption: "Detalle de producto",
-    },
-    null,
-    2,
-  ),
+  IMAGE: JSON.stringify({ mediaId: "", caption: "Detalle de producto" }, null, 2),
   CTA: JSON.stringify(
     {
       title: "Equipa tu operación con {{store.name}}",
@@ -84,11 +82,7 @@ const blockTemplates: Record<CmsBlockType, string> = {
     2,
   ),
   PRODUCT_GRID: JSON.stringify(
-    {
-      heading: "Destacados de la categoría",
-      categorySlug: "audio",
-      maxItems: 8,
-    },
+    { heading: "Destacados de la categoría", categorySlug: "audio", maxItems: 8 },
     null,
     2,
   ),
@@ -122,9 +116,15 @@ function StatefulForm({
   srSuffix?: string | undefined;
   resetOnSuccess?: boolean;
   className?: string;
-  children: (values: Record<string, string> | undefined, pending: boolean) => ReactNode;
+  children: (
+    values: Record<string, string> | undefined,
+    pending: boolean,
+    showErrors: boolean,
+  ) => ReactNode;
 }) {
   const [state, run, pending] = useActionState(action, initialActionState);
+  const [showErrors, setShowErrors] = useState(false);
+  const [clientError, setClientError] = useState<string | null>(null);
   const hydrated = useHydrated();
   const formRef = useRef<HTMLFormElement>(null);
   const handledSuccess = useRef<ActionState | null>(null);
@@ -132,45 +132,84 @@ function StatefulForm({
     if (resetOnSuccess && state.status === "success" && handledSuccess.current !== state) {
       handledSuccess.current = state;
       formRef.current?.reset();
+      setShowErrors(false);
     }
   }, [resetOnSuccess, state]);
   return (
     <form
       ref={formRef}
       method="post"
+      noValidate
+      onInput={() => {
+        if (clientError) setClientError(null);
+      }}
+      onChange={() => {
+        if (clientError) setClientError(null);
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         if (!hydrated || pending) return;
-        const formData = new FormData(event.currentTarget);
+        const form = event.currentTarget;
+        setShowErrors(true);
+        if (!form.checkValidity() || form.querySelector('[data-invalid="true"]')) {
+          setClientError("Revisa los campos marcados antes de enviar el formulario.");
+          window.requestAnimationFrame(() => {
+            form
+              .querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="true"], :invalid')
+              ?.focus();
+          });
+          return;
+        }
+        setClientError(null);
+        const formData = new FormData(form);
         startTransition(() => run(formData));
       }}
       aria-busy={pending}
       className={className}
     >
-      {children(state.values, pending)}
+      {children(state.values, pending, showErrors)}
       <Button type="submit" variant="outline" size="sm" disabled={!hydrated || pending}>
         {pending ? "Procesando…" : submitLabel}
         {srSuffix ? <span className="sr-only">{srSuffix}</span> : null}
       </Button>
-      <FormMessage state={state} />
+      <FormMessage state={clientError ? { status: "error", message: clientError } : state} />
     </form>
   );
 }
+
+type PageFieldName = "slug" | "title" | "seoTitle" | "seoDescription";
+
+const pageFieldLabels: Record<PageFieldName, string> = {
+  slug: "Slug",
+  title: "Título",
+  seoTitle: "Título SEO",
+  seoDescription: "Descripción SEO",
+};
 
 function PageFields({
   page,
   values,
   idPrefix,
   openGraphImage,
+  tokens,
   disabled = false,
+  showErrors = false,
 }: {
   page?:
-    | { slug: string; title: string; seoTitle: string | null; seoDescription: string | null }
+    | {
+        id: string;
+        slug: string;
+        title: string;
+        seoTitle: string | null;
+        seoDescription: string | null;
+      }
     | undefined;
   values?: Record<string, string> | undefined;
   idPrefix: string;
   openGraphImage: CmsSeoImage | null | undefined;
+  tokens: CmsTokens;
   disabled?: boolean;
+  showErrors?: boolean;
 }) {
   const defaults = {
     slug: values?.slug ?? page?.slug ?? "",
@@ -178,77 +217,98 @@ function PageFields({
     seoTitle: values?.seoTitle ?? page?.seoTitle ?? "",
     seoDescription: values?.seoDescription ?? page?.seoDescription ?? "",
   };
+  const pageFingerprint = page
+    ? JSON.stringify([
+        page.id,
+        page.slug,
+        page.title,
+        page.seoTitle ?? "",
+        page.seoDescription ?? "",
+      ])
+    : "";
   const [fields, setFields] = useState(defaults);
+  const [touched, setTouched] = useState<Partial<Record<PageFieldName, boolean>>>({});
   const [lastSyncedValues, setLastSyncedValues] = useState(values);
-  const [lastPage, setLastPage] = useState(page);
-  if (page !== lastPage) {
-    setLastPage(page);
+  const [lastPageFingerprint, setLastPageFingerprint] = useState(pageFingerprint);
+  if (pageFingerprint !== lastPageFingerprint) {
+    setLastPageFingerprint(pageFingerprint);
     setLastSyncedValues(values);
     setFields(defaults);
   } else if (values !== lastSyncedValues) {
     setLastSyncedValues(values);
-    if (values !== undefined) {
-      setFields(defaults);
-    }
+    if (values !== undefined) setFields(defaults);
   }
 
-  function updateField(field: keyof typeof defaults, value: string) {
+  function updateField(field: PageFieldName, value: string) {
     setFields((current) => ({ ...current, [field]: value }));
   }
 
-  return (
-    <div className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-slug`}>Slug</Label>
-          <Input
-            id={`${idPrefix}-slug`}
-            name="slug"
-            value={fields.slug}
-            onChange={(event) => updateField("slug", event.target.value)}
-            required
-            disabled={disabled}
-            maxLength={160}
-            autoCapitalize="none"
-            spellCheck={false}
-          />
+  function renderField(field: PageFieldName) {
+    const idSuffix =
+      field === "seoTitle" ? "seo-title" : field === "seoDescription" ? "seo-description" : field;
+    const id = `${idPrefix}-${idSuffix}`;
+    const maximum =
+      field === "seoDescription" ? 300 : field === "seoTitle" || field === "title" ? 200 : 160;
+    const required = field === "slug" || field === "title";
+    const error = cmsPageFieldError(field, fields[field], tokens);
+    const visibleError = showErrors || touched[field] ? error : undefined;
+    const hintId = `${id}-hint`;
+    const counterId = `${id}-counter`;
+    const errorId = `${id}-error`;
+    return (
+      <div className="min-w-0 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Label htmlFor={id}>{pageFieldLabels[field]}</Label>
+          <CharacterCounter id={counterId} value={fields[field]} maximum={maximum} />
         </div>
-        <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-title`}>Título</Label>
-          <Input
-            id={`${idPrefix}-title`}
-            name="title"
-            value={fields.title}
-            onChange={(event) => updateField("title", event.target.value)}
-            required
-            disabled={disabled}
-            maxLength={200}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-seo-title`}>Título SEO</Label>
-          <Input
-            id={`${idPrefix}-seo-title`}
-            name="seoTitle"
-            value={fields.seoTitle}
-            onChange={(event) => updateField("seoTitle", event.target.value)}
-            disabled={disabled}
-            maxLength={200}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-seo-description`}>Descripción SEO</Label>
-          <Input
-            id={`${idPrefix}-seo-description`}
-            name="seoDescription"
-            value={fields.seoDescription}
-            onChange={(event) => updateField("seoDescription", event.target.value)}
-            disabled={disabled}
-            maxLength={300}
-          />
-        </div>
+        <Input
+          id={id}
+          name={field}
+          value={fields[field]}
+          onChange={(event) => updateField(field, event.target.value)}
+          onBlur={() => {
+            updateField(
+              field,
+              field === "slug" ? fields[field].trim().toLowerCase() : fields[field].trim(),
+            );
+            setTouched((current) => ({ ...current, [field]: true }));
+          }}
+          required={required}
+          disabled={disabled}
+          maxLength={maximum}
+          autoCapitalize={field === "slug" ? "none" : undefined}
+          spellCheck={field === "slug" ? false : undefined}
+          data-invalid={error ? "true" : undefined}
+          aria-invalid={visibleError ? true : undefined}
+          aria-describedby={`${hintId} ${counterId}${visibleError ? ` ${errorId}` : ""}`}
+        />
+        <p id={hintId} className="text-xs text-muted-foreground">
+          {field === "slug"
+            ? "Forma la ruta pública /pagina/…; usa minúsculas y guiones."
+            : field === "title"
+              ? "Nombre editorial visible y base del título para buscadores."
+              : field === "seoTitle"
+                ? "Sobrescribe el título en buscadores; si queda vacío, se usa el título editorial."
+                : "Resume la página para buscadores y tarjetas sociales."}
+        </p>
+        {visibleError ? (
+          <p id={errorId} role="alert" className="text-sm text-destructive">
+            {visibleError}
+          </p>
+        ) : null}
       </div>
-      <CmsSeoPreview values={fields} image={openGraphImage ?? null} />
+    );
+  }
+
+  return (
+    <div className="min-w-0 space-y-5">
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+        {renderField("slug")}
+        {renderField("title")}
+        {renderField("seoTitle")}
+        {renderField("seoDescription")}
+      </div>
+      <CmsSeoPreview values={fields} image={openGraphImage ?? null} tokens={tokens} />
     </div>
   );
 }
@@ -256,11 +316,15 @@ function PageFields({
 function BlockFields({
   values,
   idPrefix,
+  tokens,
   disabled = false,
+  showErrors = false,
 }: {
   values?: Record<string, string> | undefined;
   idPrefix: string;
+  tokens: CmsTokens;
   disabled?: boolean;
+  showErrors?: boolean;
 }) {
   const initialType = cmsBlockTypes.includes(values?.blockType as CmsBlockType)
     ? (values?.blockType as CmsBlockType)
@@ -276,21 +340,17 @@ function BlockFields({
     if (values?.blockType && cmsBlockTypes.includes(values.blockType as CmsBlockType)) {
       setSelectedType(values.blockType as CmsBlockType);
     }
-    if (values?.content !== undefined) {
-      setDraftJson(values.content);
-    }
+    if (values?.content !== undefined) setDraftJson(values.content);
   }
 
   function handleTypeChange(nextType: CmsBlockType) {
     setSelectedType(nextType);
-    if (!draftJson.trim() || templateSet.has(draftJson)) {
-      setDraftJson(blockTemplates[nextType]);
-    }
+    if (!draftJson.trim() || templateSet.has(draftJson)) setDraftJson(blockTemplates[nextType]);
   }
 
   return (
-    <div className="grid gap-4 sm:grid-cols-[260px_1fr]">
-      <div className="space-y-2">
+    <div className="min-w-0 space-y-5">
+      <div className="max-w-md space-y-2">
         <Label htmlFor={`${idPrefix}-type`}>Tipo de bloque</Label>
         <Select
           id={`${idPrefix}-type`}
@@ -309,53 +369,31 @@ function BlockFields({
           type="button"
           variant="ghost"
           size="sm"
-          disabled={disabled}
-          onClick={() => setDraftJson(blockTemplates[selectedType])}
+          disabled={disabled || draftJson === blockTemplates[selectedType]}
+          onClick={() => {
+            if (
+              !draftJson.trim() ||
+              templateSet.has(draftJson) ||
+              window.confirm(
+                "La plantilla reemplazará el contenido actual de este bloque. ¿Quieres continuar?",
+              )
+            ) {
+              setDraftJson(blockTemplates[selectedType]);
+            }
+          }}
         >
-          Cargar plantilla del tipo
+          Restaurar plantilla del tipo
         </Button>
       </div>
-      <div className="space-y-2">
-        <Label htmlFor={`${idPrefix}-content`}>Contenido JSON validado</Label>
-        <textarea
-          id={`${idPrefix}-content`}
-          name="content"
-          value={draftJson}
-          onChange={(event) => setDraftJson(event.target.value)}
-          required
-          disabled={disabled}
-          rows={8}
-          className={`${inputClass} font-mono`}
-        />
-        <p className="text-xs text-muted-foreground">
-          Se valida con esquema estricto según el tipo. Tokens vivos disponibles:{" "}
-          <code className="font-mono">{"{{razon_social}}"}</code>,{" "}
-          <code className="font-mono">{"{{dominio}}"}</code>,{" "}
-          <code className="font-mono">{"{{correo}}"}</code>,{" "}
-          <code className="font-mono">{"{{whatsapp}}"}</code>,{" "}
-          <code className="font-mono">{"{{horario}}"}</code>,{" "}
-          <code className="font-mono">{"{{garantia}}"}</code>,{" "}
-          <code className="font-mono">{"{{promesa_entrega}}"}</code>,{" "}
-          <code className="font-mono">{"{{store.name}}"}</code> y{" "}
-          <code className="font-mono">{"{{store.domain}}"}</code>; se bloquea cualquier HTML o
-          enlace inseguro.
-        </p>
-        {selectedType === "HERO" || selectedType === "IMAGE" ? (
-          <p className="text-xs text-muted-foreground">
-            Consulta o sube imágenes y copia su <code className="font-mono">mediaId</code> en la{" "}
-            <a
-              href="/admin/contenido/medios"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium text-primary underline underline-offset-4"
-            >
-              Mediateca
-              <span className="sr-only"> (se abre en una nueva pestaña)</span>
-            </a>
-            .
-          </p>
-        ) : null}
-      </div>
+      <CmsContentEditor
+        idPrefix={idPrefix}
+        blockType={selectedType}
+        value={draftJson}
+        tokens={tokens}
+        disabled={disabled}
+        showErrors={showErrors}
+        onChange={setDraftJson}
+      />
     </div>
   );
 }
@@ -364,6 +402,7 @@ export function CmsPageForm({
   page,
   openGraphImage,
   liveEdit = false,
+  tokens = {},
 }: {
   page?: {
     id: string;
@@ -374,6 +413,7 @@ export function CmsPageForm({
   };
   openGraphImage?: CmsSeoImage | null;
   liveEdit?: boolean;
+  tokens?: CmsTokens;
 }) {
   const action = page ? updateCmsPageAction : createCmsPageAction;
   const idPrefix = page ? `cms-page-${page.id}` : "cms-page-new";
@@ -381,9 +421,9 @@ export function CmsPageForm({
     <StatefulForm
       action={action}
       submitLabel={page ? "Guardar página" : "Crear página"}
-      className="space-y-5 rounded-xl border border-border bg-card p-5"
+      className="min-w-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-5"
     >
-      {(values, pending) => (
+      {(values, pending, showErrors) => (
         <>
           {page ? <input type="hidden" name="pageId" value={page.id} /> : null}
           {page && liveEdit ? <input type="hidden" name="liveEdit" value="1" /> : null}
@@ -392,10 +432,18 @@ export function CmsPageForm({
             values={values}
             idPrefix={idPrefix}
             openGraphImage={openGraphImage}
+            tokens={tokens}
             disabled={pending}
+            showErrors={showErrors}
           />
           {!page ? (
-            <BlockFields values={values} idPrefix="initial-block" disabled={pending} />
+            <BlockFields
+              values={values}
+              idPrefix="initial-block"
+              tokens={tokens}
+              disabled={pending}
+              showErrors={showErrors}
+            />
           ) : null}
         </>
       )}
@@ -403,17 +451,23 @@ export function CmsPageForm({
   );
 }
 
-export function CmsAddBlockForm({ pageId }: { pageId: string }) {
+export function CmsAddBlockForm({ pageId, tokens = {} }: { pageId: string; tokens?: CmsTokens }) {
   return (
     <StatefulForm
       action={addCmsBlockAction}
       submitLabel="Añadir bloque en borrador"
       className="space-y-4"
     >
-      {(values, pending) => (
+      {(values, pending, showErrors) => (
         <>
           <input type="hidden" name="pageId" value={pageId} />
-          <BlockFields values={values} idPrefix="new-block" disabled={pending} />
+          <BlockFields
+            values={values}
+            idPrefix="new-block"
+            tokens={tokens}
+            disabled={pending}
+            showErrors={showErrors}
+          />
         </>
       )}
     </StatefulForm>
@@ -422,41 +476,73 @@ export function CmsAddBlockForm({ pageId }: { pageId: string }) {
 
 export function CmsNewVersionForm({
   blockId,
+  blockType,
   content,
   srSuffix,
+  tokens = {},
 }: {
   blockId: string;
+  blockType: CmsBlockType;
   content: string;
   srSuffix?: string;
+  tokens?: CmsTokens;
 }) {
   return (
     <StatefulForm
       action={createCmsVersionAction}
       submitLabel="Crear nueva versión"
       srSuffix={srSuffix}
-      className="space-y-3"
+      className="min-w-0 space-y-3"
     >
-      {(values, pending) => {
-        const currentContent = values?.content ?? content;
-        return (
-          <>
-            <input type="hidden" name="blockId" value={blockId} />
-            <div className="space-y-2">
-              <Label htmlFor={`version-${blockId}`}>Contenido de la nueva versión</Label>
-              <textarea
-                id={`version-${blockId}`}
-                name="content"
-                defaultValue={currentContent}
-                required
-                disabled={pending}
-                rows={7}
-                className={`${inputClass} font-mono`}
-              />
-            </div>
-          </>
-        );
-      }}
+      {(values, pending, showErrors) => (
+        <>
+          <input type="hidden" name="blockId" value={blockId} />
+          <VersionContent
+            id={`version-${blockId}`}
+            blockType={blockType}
+            initialContent={values?.content ?? content}
+            tokens={tokens}
+            disabled={pending}
+            showErrors={showErrors}
+          />
+        </>
+      )}
     </StatefulForm>
+  );
+}
+
+function VersionContent({
+  id,
+  blockType,
+  initialContent,
+  tokens,
+  disabled,
+  showErrors,
+}: {
+  id: string;
+  blockType: CmsBlockType;
+  initialContent: string;
+  tokens: CmsTokens;
+  disabled: boolean;
+  showErrors: boolean;
+}) {
+  const [value, setValue] = useState(initialContent);
+  const [lastInitial, setLastInitial] = useState(initialContent);
+  if (initialContent !== lastInitial) {
+    setLastInitial(initialContent);
+    setValue(initialContent);
+  }
+  return (
+    <CmsContentEditor
+      idPrefix={id}
+      blockType={blockType}
+      value={value}
+      tokens={tokens}
+      disabled={disabled}
+      showErrors={showErrors}
+      label="Contenido de la nueva versión"
+      onChange={setValue}
+    />
   );
 }
 
@@ -474,6 +560,58 @@ export function CmsPublishVersionForm({
   );
 }
 
+function FutureDateTimeField({
+  id,
+  name,
+  initialValue,
+  disabled,
+  showErrors,
+}: {
+  id: string;
+  name: "effectiveAt" | "scheduledFor";
+  initialValue: string;
+  disabled: boolean;
+  showErrors: boolean;
+}) {
+  const [value, setValue] = useState(initialValue);
+  const [lastInitial, setLastInitial] = useState(initialValue);
+  const [touched, setTouched] = useState(false);
+  if (initialValue !== lastInitial) {
+    setLastInitial(initialValue);
+    setValue(initialValue);
+  }
+  const error = futureBogotaDateTimeError(value);
+  const visibleError = showErrors || touched ? error : undefined;
+  const hintId = `${id}-hint`;
+  const errorId = `${id}-error`;
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>Fecha y hora (Colombia)</Label>
+      <Input
+        id={id}
+        name={name}
+        type="datetime-local"
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onBlur={() => setTouched(true)}
+        disabled={disabled}
+        required
+        data-invalid={error ? "true" : undefined}
+        aria-invalid={visibleError ? true : undefined}
+        aria-describedby={`${hintId}${visibleError ? ` ${errorId}` : ""}`}
+      />
+      <p id={hintId} className="text-xs text-muted-foreground">
+        Debe ser una fecha futura. La tienda la interpreta en hora de Colombia.
+      </p>
+      {visibleError ? (
+        <p id={errorId} role="alert" className="text-sm text-destructive">
+          {visibleError}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function CmsScheduleVersionForm({
   versionId,
   srSuffix,
@@ -487,25 +625,18 @@ export function CmsScheduleVersionForm({
       submitLabel="Programar versión"
       srSuffix={srSuffix}
     >
-      {(values, pending) => {
-        const effectiveAtDefault = values?.effectiveAt ?? "";
-        return (
-          <>
-            <input type="hidden" name="versionId" value={versionId} />
-            <div className="space-y-2">
-              <Label htmlFor={`schedule-${versionId}`}>Fecha y hora (Colombia)</Label>
-              <Input
-                id={`schedule-${versionId}`}
-                name="effectiveAt"
-                type="datetime-local"
-                defaultValue={effectiveAtDefault}
-                disabled={pending}
-                required
-              />
-            </div>
-          </>
-        );
-      }}
+      {(values, pending, showErrors) => (
+        <>
+          <input type="hidden" name="versionId" value={versionId} />
+          <FutureDateTimeField
+            id={`schedule-${versionId}`}
+            name="effectiveAt"
+            initialValue={values?.effectiveAt ?? ""}
+            disabled={pending}
+            showErrors={showErrors}
+          />
+        </>
+      )}
     </StatefulForm>
   );
 }
@@ -521,25 +652,18 @@ export function CmsPublishPageForm({ pageId }: { pageId: string }) {
 export function CmsSchedulePageForm({ pageId }: { pageId: string }) {
   return (
     <StatefulForm action={scheduleCmsPageAction} submitLabel="Programar página">
-      {(values, pending) => {
-        const scheduledForDefault = values?.scheduledFor ?? "";
-        return (
-          <>
-            <input type="hidden" name="pageId" value={pageId} />
-            <div className="space-y-2">
-              <Label htmlFor={`schedule-page-${pageId}`}>Fecha y hora (Colombia)</Label>
-              <Input
-                id={`schedule-page-${pageId}`}
-                name="scheduledFor"
-                type="datetime-local"
-                defaultValue={scheduledForDefault}
-                disabled={pending}
-                required
-              />
-            </div>
-          </>
-        );
-      }}
+      {(values, pending, showErrors) => (
+        <>
+          <input type="hidden" name="pageId" value={pageId} />
+          <FutureDateTimeField
+            id={`schedule-page-${pageId}`}
+            name="scheduledFor"
+            initialValue={values?.scheduledFor ?? ""}
+            disabled={pending}
+            showErrors={showErrors}
+          />
+        </>
+      )}
     </StatefulForm>
   );
 }
@@ -602,7 +726,12 @@ export function CmsVisibilityForm({
 
 export function CmsMediaUploadForm() {
   const router = useRouter();
+  const hydrated = useHydrated();
   const submitting = useRef(false);
+  const [altText, setAltText] = useState("");
+  const [altTouched, setAltTouched] = useState(false);
+  const [fileSelected, setFileSelected] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const [status, setStatus] = useState<{
     phase: "idle" | "uploading" | "success" | "error";
     message: string;
@@ -610,12 +739,27 @@ export function CmsMediaUploadForm() {
     progress: number | null;
   }>({ phase: "idle", message: "", code: "", progress: null });
   const pending = status.phase === "uploading";
+  const altError = mediaAltTextError(altText);
+  const visibleAltError = submitted || altTouched ? altError : undefined;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current) return;
-    submitting.current = true;
+    if (!hydrated || submitting.current) return;
     const form = event.currentTarget;
+    setSubmitted(true);
+    if (!fileSelected || altError) {
+      setStatus({
+        phase: "error",
+        message: "Selecciona una imagen y completa el texto alternativo antes de subirla.",
+        code: "validation",
+        progress: null,
+      });
+      window.requestAnimationFrame(() => {
+        form.querySelector<HTMLElement>('[data-invalid="true"]')?.focus();
+      });
+      return;
+    }
+    submitting.current = true;
     setStatus({ phase: "uploading", message: "", code: "", progress: 0 });
     try {
       const result = await uploadAdminMedia({
@@ -627,6 +771,10 @@ export function CmsMediaUploadForm() {
           ),
       });
       form.reset();
+      setAltText("");
+      setAltTouched(false);
+      setFileSelected(false);
+      setSubmitted(false);
       setStatus({
         phase: "success",
         message: result.reused
@@ -651,10 +799,12 @@ export function CmsMediaUploadForm() {
 
   return (
     <form
+      method="post"
       onSubmit={submit}
+      noValidate
       aria-label="Subir medio CMS"
       aria-busy={pending}
-      className="space-y-4 rounded-xl border border-border bg-card p-5"
+      className="min-w-0 space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5"
     >
       <div className="space-y-2">
         <Label htmlFor="media-file">Imagen JPEG, PNG, WebP, HEIC o AVIF</Label>
@@ -665,20 +815,48 @@ export function CmsMediaUploadForm() {
           accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif"
           required
           disabled={pending}
+          onChange={(event) => setFileSelected(Boolean(event.target.files?.length))}
+          data-invalid={!fileSelected ? "true" : undefined}
+          aria-invalid={submitted && !fileSelected ? true : undefined}
+          aria-describedby={submitted && !fileSelected ? "media-file-error" : undefined}
         />
+        {submitted && !fileSelected ? (
+          <p id="media-file-error" role="alert" className="text-sm text-destructive">
+            Selecciona una imagen compatible.
+          </p>
+        ) : null}
       </div>
       <div className="space-y-2">
-        <Label htmlFor="media-alt">Texto alternativo</Label>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Label htmlFor="media-alt">Texto alternativo</Label>
+          <CharacterCounter id="media-alt-counter" value={altText} maximum={250} />
+        </div>
         <Input
           id="media-alt"
           name="altText"
-          defaultValue=""
+          value={altText}
+          onChange={(event) => setAltText(event.target.value)}
+          onBlur={() => {
+            setAltText((current) => current.trim());
+            setAltTouched(true);
+          }}
           required
           maxLength={250}
           disabled={pending}
+          data-invalid={altError ? "true" : undefined}
+          aria-invalid={visibleAltError ? true : undefined}
+          aria-describedby={`media-alt-hint media-alt-counter${visibleAltError ? " media-alt-error" : ""}`}
         />
+        <p id="media-alt-hint" className="text-xs text-muted-foreground">
+          Describe el contenido y propósito de la imagen para quienes no pueden verla.
+        </p>
+        {visibleAltError ? (
+          <p id="media-alt-error" role="alert" className="text-sm text-destructive">
+            {visibleAltError}
+          </p>
+        ) : null}
       </div>
-      <Button type="submit" variant="outline" size="sm" disabled={pending}>
+      <Button type="submit" variant="outline" size="sm" disabled={!hydrated || pending}>
         {pending ? "Procesando y subiendo…" : "Procesar y subir imagen"}
       </Button>
       {pending ? (
@@ -729,6 +907,57 @@ export function CmsMediaUploadForm() {
   );
 }
 
+function MediaAltField({
+  id,
+  initialValue,
+  disabled,
+  showErrors,
+}: {
+  id: string;
+  initialValue: string;
+  disabled: boolean;
+  showErrors: boolean;
+}) {
+  const [value, setValue] = useState(initialValue);
+  const [lastInitial, setLastInitial] = useState(initialValue);
+  const [touched, setTouched] = useState(false);
+  if (initialValue !== lastInitial) {
+    setLastInitial(initialValue);
+    setValue(initialValue);
+  }
+  const error = mediaAltTextError(value);
+  const visibleError = showErrors || touched ? error : undefined;
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Label htmlFor={id}>Texto alternativo</Label>
+        <CharacterCounter id={`${id}-counter`} value={value} maximum={250} />
+      </div>
+      <Input
+        id={id}
+        name="altText"
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onBlur={() => {
+          setValue((current) => current.trim());
+          setTouched(true);
+        }}
+        required
+        disabled={disabled}
+        maxLength={250}
+        data-invalid={error ? "true" : undefined}
+        aria-invalid={visibleError ? true : undefined}
+        aria-describedby={`${id}-counter${visibleError ? ` ${id}-error` : ""}`}
+      />
+      {visibleError ? (
+        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+          {visibleError}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function CmsMediaEditForm({
   mediaId,
   altText,
@@ -746,25 +975,17 @@ export function CmsMediaEditForm({
         submitLabel="Guardar texto alternativo"
         srSuffix={srSuffix}
       >
-        {(values, pending) => {
-          const currentAlt = values?.altText ?? altText;
-          return (
-            <>
-              <input type="hidden" name="mediaId" value={mediaId} />
-              <div className="space-y-2">
-                <Label htmlFor={`alt-${mediaId}`}>Texto alternativo</Label>
-                <Input
-                  id={`alt-${mediaId}`}
-                  name="altText"
-                  defaultValue={currentAlt}
-                  required
-                  disabled={pending}
-                  maxLength={250}
-                />
-              </div>
-            </>
-          );
-        }}
+        {(values, pending, showErrors) => (
+          <>
+            <input type="hidden" name="mediaId" value={mediaId} />
+            <MediaAltField
+              id={`alt-${mediaId}`}
+              initialValue={values?.altText ?? altText}
+              disabled={pending}
+              showErrors={showErrors}
+            />
+          </>
+        )}
       </StatefulForm>
       <StatefulForm
         action={archiveCmsMediaAction}

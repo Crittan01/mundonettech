@@ -9,6 +9,7 @@ import * as cmsPackage from "../../packages/cms/dist/index.js";
 import * as dbPackage from "../../packages/db/dist/index.js";
 import * as integrations from "../../packages/integrations/dist/index.js";
 import * as numericUtils from "../../apps/web/components/forms/numeric-utils";
+import * as crmB2bValidation from "../../apps/web/lib/crm-b2b-validation";
 import * as legalCo from "../../packages/legal-co/dist/index.js";
 import * as media from "../../packages/media/dist/index.js";
 import {
@@ -233,6 +234,7 @@ beforeAll(async () => {
     "@mundonettech/integrations": integrations,
     "next/cache": { revalidatePath: vi.fn(), updateTag: vi.fn() },
     "@/components/forms/numeric-utils": numericUtils,
+    "@/lib/crm-b2b-validation": crmB2bValidation,
     "@/lib/action-state": {
       actionError,
       actionSuccess,
@@ -423,7 +425,7 @@ describe("A2 — regresiones de acciones administrativas con persistencia real",
     const form = new FormData();
     form.set("legalName", "Comercializadora CRM E2E");
     form.set("commercialName", "");
-    form.set("taxId", "901.888.777-6");
+    form.set("taxId", "901.888.777-3");
     const result = await required(adminCrm, "createCrmOrganizationAction")(idle, form);
     expect(result.status, diagnostics(result)).toBe("success");
     expect(

@@ -26,6 +26,11 @@ import {
   crmRetentionService,
   crmService,
 } from "@/lib/crm";
+import {
+  contactChannelsError,
+  crmDocumentFieldError,
+  optionalNitError,
+} from "@/lib/crm-b2b-validation";
 import { getDatabase } from "@/lib/db";
 import { AdminAuthorizationError, getAdminSession } from "@/lib/security/admin-auth";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
@@ -195,16 +200,22 @@ function dateInput(formData: FormData, key: string): Date {
   return date;
 }
 
+function optionalNit(formData: FormData): string | null {
+  const value = optionalText(formData, "taxId", 30);
+  if (value && optionalNitError(value)) throw new TypeError("Invalid Colombian NIT.");
+  return value;
+}
+
 function organizationInput(formData: FormData) {
   return {
     legalName: text(formData, "legalName", 2, 200),
     commercialName: optionalText(formData, "commercialName", 200),
-    taxId: optionalText(formData, "taxId", 30),
+    taxId: optionalNit(formData),
   };
 }
 
 function organizationUpdateInput(formData: FormData) {
-  const enteredTaxId = optionalText(formData, "taxId", 30);
+  const enteredTaxId = optionalNit(formData);
   const clearTaxId = z.enum(["", "1"]).parse(formString(formData, "clearTaxId")) === "1";
   return {
     legalName: text(formData, "legalName", 2, 200),
@@ -214,12 +225,17 @@ function organizationUpdateInput(formData: FormData) {
 }
 
 function contactUpdateInput(formData: FormData) {
+  const email = optionalText(formData, "email", 320);
+  const phoneE164 = optionalText(formData, "phoneE164", 16);
+  if (contactChannelsError(email ?? "", phoneE164 ?? "")) {
+    throw new TypeError("Invalid Colombian contact channels.");
+  }
   return {
     organizationId: optionalUuid(formData, "organizationId"),
     givenName: text(formData, "givenName", 1, 100),
     familyName: text(formData, "familyName", 1, 100),
-    email: optionalText(formData, "email", 320),
-    phoneE164: optionalText(formData, "phoneE164", 16),
+    email,
+    phoneE164,
   };
 }
 
@@ -322,15 +338,17 @@ export async function verifyCrmContactAction(_previous: ActionState, formData: F
         .enum(["SINGLE_CHANNEL_VERIFIED", "DUAL_CHANNEL_VERIFIED", "IDENTITY_VERIFIED"])
         .parse(formString(formData, "level"));
       const channelValue = formString(formData, "channel");
+      const trimmedDocument = formString(formData, "document").trim();
+      if (trimmedDocument && crmDocumentFieldError(trimmedDocument, true)) {
+        throw new TypeError("Invalid contact document.");
+      }
       await crmService(getDatabase()).verifyContact(
         {
           contactId,
           expectedVersion: version(formData),
           level,
           ...(channelValue ? { channel: z.enum(["EMAIL", "PHONE"]).parse(channelValue) } : {}),
-          ...(formString(formData, "document")
-            ? { document: text(formData, "document", 5, 30) }
-            : {}),
+          ...(trimmedDocument ? { document: trimmedDocument.toUpperCase() } : {}),
         },
         auditContext,
       );

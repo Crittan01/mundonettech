@@ -12,6 +12,7 @@ import {
   WompiCredentialWizard,
   type IntegrationCredentialView,
 } from "@/components/admin/integration-credential-forms";
+import { IntegrationProviderGuide } from "@/components/admin/integration-provider-guide";
 import { MetaCapiDashboard } from "@/components/admin/meta-capi-dashboard";
 import { MetaCatalogRefreshButton } from "@/components/admin/meta-catalog-refresh-button";
 import { OperationalCredentialForm } from "@/components/admin/operational-credential-form";
@@ -22,11 +23,13 @@ import {
   AdminKpiCard,
   AdminPageHeader,
   AdminStatusBadge,
+  AdminTabs,
 } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { integrationProviderLabels } from "@/lib/admin-presenters";
+import { integrationProviderLabels, roleLabels } from "@/lib/admin-presenters";
 import { single } from "@/lib/admin-search-params";
+import { getDatabase } from "@/lib/db";
 import {
   getIntegrationCredentialVault,
   getIntegrationEnvironment,
@@ -84,12 +87,16 @@ function parsePositivePage(value: string | undefined, maxPage = 10_000): number 
   return Math.max(1, Math.min(maxPage, parsed));
 }
 
+type IntegrationTab = "conexiones" | "meta" | "credenciales";
+
 function integrationsHref(options: {
   cursor?: string;
   capiEstado: MetaCapiEventStatus | "ALL";
   capiPagina: number;
+  tab?: IntegrationTab;
 }): string {
   const params = new URLSearchParams();
+  if (options.tab) params.set("tab", options.tab);
   if (options.cursor) params.set("cursor", options.cursor);
   if (options.capiEstado !== "ALL") params.set("capiEstado", options.capiEstado);
   if (options.capiPagina > 1) params.set("capiPagina", String(options.capiPagina));
@@ -104,6 +111,7 @@ export default async function IntegrationsPage({
     cursor?: string | string[];
     capiEstado?: string | string[];
     capiPagina?: string | string[];
+    tab?: string | string[];
   }>;
 } = {}) {
   const session = await requireAdminPage("integrations:read");
@@ -203,16 +211,49 @@ export default async function IntegrationsPage({
       throw error;
     }
   };
-  const [{ credentials, cursor, invalidCursor }, feed, metaEventsPage] = await Promise.all([
-    loadCredentials(),
-    getMetaCatalogFeed(),
-    metaCapiService().listEventsPage(recentSession.profile.id, {
-      ...(capiEstado !== "ALL" ? { status: capiEstado } : {}),
-      page: requestedCapiPage,
-      pageSize: 20,
-    }),
-  ]);
   const canWrite = hasAdminPermission(recentSession.profile.role, "integrations:write");
+  const [{ credentials, cursor, invalidCursor }, feed, metaEventsPage, daneDirectory] =
+    await Promise.all([
+      loadCredentials(),
+      getMetaCatalogFeed(),
+      metaCapiService().listEventsPage(recentSession.profile.id, {
+        ...(capiEstado !== "ALL" ? { status: capiEstado } : {}),
+        page: requestedCapiPage,
+        pageSize: 20,
+      }),
+      canWrite
+        ? getDatabase().daneDepartment.findMany({
+            select: {
+              code: true,
+              name: true,
+              municipalities: {
+                select: { code: true, name: true, locationType: true },
+                orderBy: { name: "asc" },
+              },
+            },
+            orderBy: { name: "asc" },
+          })
+        : Promise.resolve([]),
+    ]);
+  const daneOptions = daneDirectory.flatMap((department) =>
+    department.municipalities.map((municipality) => ({
+      code: municipality.code,
+      name: municipality.name,
+      departmentCode: department.code,
+      departmentName: department.name,
+      locationType: municipality.locationType,
+    })),
+  );
+  const rawTab = single(params.tab);
+  const requestedTab: IntegrationTab | undefined =
+    rawTab === "conexiones" || rawTab === "meta" || rawTab === "credenciales" ? rawTab : undefined;
+  const defaultIntegrationTab: IntegrationTab =
+    requestedTab ??
+    (single(params.capiEstado) !== undefined || single(params.capiPagina) !== undefined
+      ? "meta"
+      : rawCursor !== undefined
+        ? "credenciales"
+        : "conexiones");
   const items: IntegrationCredentialView[] = credentials.items.map((credential) => ({
     id: credential.id,
     provider: credential.provider,
@@ -276,326 +317,393 @@ export default async function IntegrationsPage({
         description="El llavero se carga exclusivamente de las variables de este ambiente. Toda mutación exige MFA reciente."
       >
         <p className="text-xs text-muted-foreground">
-          Lectura protegida por sesión con MFA reciente ({recentSession.profile.role}).
+          Lectura protegida por sesión con MFA reciente ({roleLabels[recentSession.profile.role]}).
         </p>
       </AdminCard>
 
       {canWrite ? <CmsStepUp session={session} /> : null}
 
-      {canWrite ? (
-        <div className="grid gap-6 xl:grid-cols-2">
-          <AdminCard
-            headingId="wompi-setup"
-            title="Conectar una cuenta Wompi"
-            description="Usa Web Checkout firmado en servidor; los datos de tarjeta se ingresan únicamente en la página segura de Wompi."
-          >
-            <WompiCredentialWizard environment={environment} />
-          </AdminCard>
-          <AdminCard
-            headingId="operational-setup"
-            title="Conectar logística, correo, facturación, Gemini o Meta"
-            description="Cada contrato se valida antes de cifrar. El proveedor DIAN debe firmar y transmitir el XML; las credenciales nunca se muestran en descriptores ni registros."
-          >
-            <OperationalCredentialForm environment={environment} />
-          </AdminCard>
-        </div>
-      ) : (
-        <AdminCard title="Vista de solo lectura">
-          <p className="text-sm text-muted-foreground">
-            Vista de solo lectura: tu rol puede consultar descriptores, pero no modificar
-            credenciales.
-          </p>
-        </AdminCard>
-      )}
-
-      <AdminCard
-        id="meta-feed"
-        headingId="meta-feed-title"
-        title="Catálogo de Meta"
-        description="CSV por variante con precio COP, inventario, enlaces e identificadores reales. Las variantes sin imagen pública no se anuncian; nunca se fabrican datos para completarlas."
-        actions={
-          <div className="flex flex-wrap items-center gap-3">
-            <a
-              href="/api/feeds/meta-catalog"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-sm font-medium text-primary underline underline-offset-4"
-            >
-              Abrir feed CSV
-              <span className="sr-only"> (se abre en una nueva pestaña)</span>
-            </a>
-            {canWrite ? <MetaCatalogRefreshButton /> : null}
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          <p role="status" className="text-sm font-medium text-foreground">
-            {feed.accepted} variantes elegibles · {feed.issues.length} observaciones de validación
-          </p>
-          {feed.issues.length > 0 ? (
-            <details className="rounded-xl border border-border bg-secondary/40 p-4 text-sm">
-              <summary className="cursor-pointer font-medium text-foreground">
-                Revisar observaciones del catálogo
-              </summary>
-              <ul className="mt-3 space-y-2">
-                {feed.issues.map((issue, index) => (
-                  <li key={`${issue.id}-${issue.code}-${index}`} className="break-all">
-                    <span className="font-mono text-xs">{issue.id}</span> ·{" "}
-                    {feedIssueLabels[issue.code] ?? issue.code}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Todas las variantes activas superan la validación.
-            </p>
-          )}
-        </div>
-      </AdminCard>
-
-      <AdminCard
-        id="meta-capi"
-        headingId="meta-capi-title"
-        title={`Eventos Meta Conversions API (${numberFormatter.format(metaEventsPage.total)})`}
-        description="El evento de compra se deriva del pago real y usa un identificador único por orden. La revocación cancela envíos pendientes; los resultados inciertos solo continúan tras conciliación con MFA."
-      >
-        <div className="space-y-4">
-          <AdminFilterBar
-            action="/admin/integraciones"
-            formKey={`${capiEstado}|${cursor ?? ""}`}
-            clearHref={
-              capiEstado !== "ALL"
-                ? integrationsHref({
-                    ...(cursor ? { cursor } : {}),
-                    capiEstado: "ALL",
-                    capiPagina: 1,
-                  })
-                : undefined
-            }
-            clearLabel="Limpiar"
-          >
-            {cursor ? <input type="hidden" name="cursor" value={cursor} /> : null}
-            <Select
-              name="capiEstado"
-              defaultValue={capiEstado}
-              aria-label="Filtrar eventos Meta CAPI por estado"
-              fullWidth={false}
-            >
-              <option value="ALL">Todos los estados</option>
-              {capiStatusOptions.map(([status, label]) => (
-                <option key={status} value={status}>
-                  {label}
-                </option>
-              ))}
-            </Select>
-            <Button type="submit" variant="outline">
-              Filtrar
-            </Button>
-          </AdminFilterBar>
-
-          <MetaCapiDashboard events={metaEventsPage.items} canWrite={canWrite} />
-
-          {metaEventsPage.total > 0 ? (
-            <nav
-              aria-label="Paginación de eventos Meta CAPI"
-              className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-4"
-            >
-              <span className="text-sm text-muted-foreground">
-                Página {metaEventsPage.page} de {metaEventsPage.totalPages} ·{" "}
-                {numberFormatter.format(metaEventsPage.total)}{" "}
-                {metaEventsPage.total === 1 ? "evento" : "eventos"}
-              </span>
-              <div className="flex gap-2">
-                {metaEventsPage.page > 1 ? (
-                  <Button asChild variant="outline" size="sm">
-                    <Link
-                      href={integrationsHref({
-                        ...(cursor ? { cursor } : {}),
-                        capiEstado,
-                        capiPagina: metaEventsPage.page - 1,
-                      })}
+      <AdminTabs
+        key={defaultIntegrationTab}
+        ariaLabel="Áreas de integraciones y bóveda"
+        defaultTabId={defaultIntegrationTab}
+        tabs={[
+          {
+            id: "conexiones",
+            label: "Conexiones y guías",
+            content: (
+              <div className="min-w-0 space-y-6">
+                {canWrite ? (
+                  <div className="grid min-w-0 gap-6 xl:grid-cols-2">
+                    <AdminCard
+                      headingId="wompi-setup"
+                      title="Conectar una cuenta Wompi"
+                      description="Usa Web Checkout firmado en servidor; los datos de tarjeta se ingresan únicamente en la página segura de Wompi."
                     >
-                      Anterior
-                    </Link>
-                  </Button>
-                ) : null}
-                {metaEventsPage.page < metaEventsPage.totalPages ? (
-                  <Button asChild variant="outline" size="sm">
-                    <Link
-                      href={integrationsHref({
-                        ...(cursor ? { cursor } : {}),
-                        capiEstado,
-                        capiPagina: metaEventsPage.page + 1,
-                      })}
+                      <WompiCredentialWizard environment={environment} />
+                    </AdminCard>
+                    <AdminCard
+                      headingId="operational-setup"
+                      title="Conectar logística, correo, facturación, Gemini o Meta"
+                      description="Cada contrato se valida antes de cifrar. El proveedor DIAN debe firmar y transmitir el XML; las credenciales nunca se muestran en descriptores ni registros."
                     >
-                      Siguiente
-                    </Link>
-                  </Button>
-                ) : null}
-              </div>
-            </nav>
-          ) : null}
-        </div>
-      </AdminCard>
-
-      <AdminCard
-        headingId="credential-list"
-        title="Credenciales registradas"
-        description={
-          <span role="status">
-            Mostrando {numberFormatter.format(items.length)}{" "}
-            {items.length === 1 ? "registro" : "registros"} en esta página
-          </span>
-        }
-      >
-        <div className="space-y-4">
-          {invalidCursor ? (
-            <p
-              role="alert"
-              className="rounded-xl border border-destructive bg-card p-3 text-sm text-destructive"
-            >
-              El cursor de paginación ya no es válido; mostramos la primera página.
-            </p>
-          ) : null}
-
-          {items.length === 0 ? (
-            <AdminEmptyState
-              title={`No hay credenciales en ${environment}`}
-              description="Wompi no estará disponible en checkout hasta que un administrador autorizado complete el asistente de configuración."
-            />
-          ) : (
-            <ul className="space-y-4">
-              {items.map((credential) => {
-                const providerLabel =
-                  integrationProviderLabels[credential.provider] ?? credential.provider;
-                return (
-                  <li
-                    key={credential.id}
-                    className="rounded-xl border border-border bg-secondary/25 p-5"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-4">
-                      <div className="min-w-0">
-                        <h3 className="text-lg font-semibold break-all text-foreground">
-                          Credencial {credential.id}
-                        </h3>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                          {providerLabel} · {credential.provider} · {credential.environment} ·
-                          versión de clave {credential.keyVersion}
-                        </p>
-                      </div>
-                      <AdminStatusBadge
-                        status={credential.revokedAt ? "REVOKED" : "ACTIVE"}
-                        label={credential.revokedAt ? "Revocada" : "Activa"}
-                        dot
+                      <OperationalCredentialForm
+                        environment={environment}
+                        daneOptions={daneOptions}
                       />
+                    </AdminCard>
+                  </div>
+                ) : (
+                  <AdminCard title="Vista de solo lectura">
+                    <p className="text-sm text-muted-foreground">
+                      Vista de solo lectura: tu rol puede consultar descriptores, pero no modificar
+                      credenciales.
+                    </p>
+                  </AdminCard>
+                )}
+                <AdminCard
+                  headingId="mercado-libre-guide"
+                  title="Mercado Libre · OAuth oficial"
+                  description="La autorización con PKCE S256, reconexión y desvinculación se administran exclusivamente en Canales de venta."
+                  actions={
+                    <Button asChild variant="outline" size="sm">
+                      <Link href="/admin/canales">Ir a canales de venta</Link>
+                    </Button>
+                  }
+                >
+                  <IntegrationProviderGuide provider="mercado-libre" environment={environment} />
+                </AdminCard>
+              </div>
+            ),
+          },
+          {
+            id: "meta",
+            label: "Meta y eventos",
+            content: (
+              <div className="min-w-0 space-y-6">
+                <AdminCard
+                  id="meta-feed"
+                  headingId="meta-feed-title"
+                  title="Catálogo de Meta"
+                  description="CSV por variante con precio COP, inventario, enlaces e identificadores reales. Las variantes sin imagen pública no se anuncian; nunca se fabrican datos para completarlas."
+                  actions={
+                    <div className="flex flex-wrap items-center gap-3">
+                      <a
+                        href="/api/feeds/meta-catalog"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-sm font-medium text-primary underline underline-offset-4"
+                      >
+                        Abrir feed CSV
+                        <span className="sr-only"> (se abre en una nueva pestaña)</span>
+                      </a>
+                      {canWrite ? <MetaCatalogRefreshButton /> : null}
                     </div>
-                    <dl className="mt-4 grid gap-3 text-xs text-muted-foreground sm:grid-cols-2">
-                      <div>
-                        <dt className="font-medium text-foreground">Creada</dt>
-                        <dd className="mt-1">
-                          {dateFormatter.format(new Date(credential.createdAt))}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="font-medium text-foreground">
-                          {credential.revokedAt ? "Revocada" : "Actualizada"}
-                        </dt>
-                        <dd className="mt-1">
-                          {dateFormatter.format(
-                            new Date(credential.revokedAt ?? credential.updatedAt),
-                          )}
-                        </dd>
-                      </div>
-                    </dl>
-                    {canWrite && !credential.revokedAt ? (
-                      <div className="mt-5 space-y-4 border-t border-border pt-4">
-                        <div className="flex flex-wrap gap-3">
-                          <ReencryptCredentialForm credentialId={credential.id} />
-                        </div>
-                        <details>
-                          <summary className="cursor-pointer text-sm font-medium text-foreground">
-                            Rotar secretos de {providerLabel}
-                          </summary>
-                          <div className="mt-4">
-                            {credential.provider === "wompi" ? (
-                              <CredentialRotationForm credential={credential} />
-                            ) : credential.provider === "aveonline" ||
-                              credential.provider === "resend" ||
-                              credential.provider === "dian" ||
-                              credential.provider === "gemini" ||
-                              credential.provider === "meta" ? (
-                              <OperationalCredentialForm
-                                environment={environment}
-                                credential={{ id: credential.id, provider: credential.provider }}
-                              />
-                            ) : (
-                              <p className="text-sm text-muted-foreground">
-                                Este proveedor usa un contrato de rotación administrado por su
-                                integración.
-                              </p>
-                            )}
-                          </div>
-                        </details>
-                        {credential.provider === "mercado-libre" ? (
-                          <p className="text-sm text-muted-foreground">
-                            Para desvincular o reconectar Mercado Libre de forma segura, administra
-                            la cuenta en{" "}
-                            <Link className="underline" href="/admin/canales">
-                              Canales de venta
-                            </Link>
-                            .
-                          </p>
-                        ) : (
-                          <details>
-                            <summary className="cursor-pointer text-sm font-medium text-destructive">
-                              Revocar acceso
-                            </summary>
-                            <div className="mt-4 max-w-sm">
-                              <RevokeCredentialForm credentialId={credential.id} />
-                            </div>
-                          </details>
-                        )}
-                      </div>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+                  }
+                >
+                  <div className="space-y-4">
+                    <p role="status" className="text-sm font-medium text-foreground">
+                      {feed.accepted} variantes elegibles · {feed.issues.length} observaciones de
+                      validación
+                    </p>
+                    {feed.issues.length > 0 ? (
+                      <details className="rounded-xl border border-border bg-secondary/40 p-4 text-sm">
+                        <summary className="cursor-pointer font-medium text-foreground">
+                          Revisar observaciones del catálogo
+                        </summary>
+                        <ul className="mt-3 space-y-2">
+                          {feed.issues.map((issue, index) => (
+                            <li key={`${issue.id}-${issue.code}-${index}`} className="break-all">
+                              <span className="font-mono text-xs">{issue.id}</span> ·{" "}
+                              {feedIssueLabels[issue.code] ?? issue.code}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        Todas las variantes activas superan la validación.
+                      </p>
+                    )}
+                  </div>
+                </AdminCard>
 
-          {cursor || credentials.nextCursor ? (
-            <nav
-              aria-label="Paginación de credenciales"
-              className="flex flex-wrap gap-3 border-t border-border/80 pt-4"
-            >
-              {cursor ? (
-                <Link
-                  className="text-sm font-medium text-primary underline underline-offset-4"
-                  href={integrationsHref({
-                    capiEstado,
-                    capiPagina: metaEventsPage.page,
-                  })}
+                <AdminCard
+                  id="meta-capi"
+                  headingId="meta-capi-title"
+                  title={`Eventos Meta Conversions API (${numberFormatter.format(metaEventsPage.total)})`}
+                  description="El evento de compra se deriva del pago real y usa un identificador único por orden. La revocación cancela envíos pendientes; los resultados inciertos solo continúan tras conciliación con MFA."
                 >
-                  Primera página
-                </Link>
-              ) : null}
-              {credentials.nextCursor ? (
-                <Link
-                  className="text-sm font-medium text-primary underline underline-offset-4"
-                  href={integrationsHref({
-                    cursor: credentials.nextCursor,
-                    capiEstado,
-                    capiPagina: metaEventsPage.page,
-                  })}
+                  <div className="space-y-4">
+                    <AdminFilterBar
+                      action="/admin/integraciones"
+                      formKey={`${capiEstado}|${cursor ?? ""}`}
+                      clearHref={
+                        capiEstado !== "ALL"
+                          ? integrationsHref({
+                              ...(cursor ? { cursor } : {}),
+                              capiEstado: "ALL",
+                              capiPagina: 1,
+                              tab: "meta",
+                            })
+                          : undefined
+                      }
+                      clearLabel="Limpiar"
+                    >
+                      <input type="hidden" name="tab" value="meta" />
+                      {cursor ? <input type="hidden" name="cursor" value={cursor} /> : null}
+                      <Select
+                        name="capiEstado"
+                        defaultValue={capiEstado}
+                        aria-label="Filtrar eventos Meta CAPI por estado"
+                        fullWidth={false}
+                      >
+                        <option value="ALL">Todos los estados</option>
+                        {capiStatusOptions.map(([status, label]) => (
+                          <option key={status} value={status}>
+                            {label}
+                          </option>
+                        ))}
+                      </Select>
+                      <Button type="submit" variant="outline">
+                        Filtrar
+                      </Button>
+                    </AdminFilterBar>
+
+                    <MetaCapiDashboard events={metaEventsPage.items} canWrite={canWrite} />
+
+                    {metaEventsPage.total > 0 ? (
+                      <nav
+                        aria-label="Paginación de eventos Meta CAPI"
+                        className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-4"
+                      >
+                        <span className="text-sm text-muted-foreground">
+                          Página {metaEventsPage.page} de {metaEventsPage.totalPages} ·{" "}
+                          {numberFormatter.format(metaEventsPage.total)}{" "}
+                          {metaEventsPage.total === 1 ? "evento" : "eventos"}
+                        </span>
+                        <div className="flex gap-2">
+                          {metaEventsPage.page > 1 ? (
+                            <Button asChild variant="outline" size="sm">
+                              <Link
+                                href={integrationsHref({
+                                  ...(cursor ? { cursor } : {}),
+                                  capiEstado,
+                                  tab: "meta",
+                                  capiPagina: metaEventsPage.page - 1,
+                                })}
+                              >
+                                Anterior
+                              </Link>
+                            </Button>
+                          ) : null}
+                          {metaEventsPage.page < metaEventsPage.totalPages ? (
+                            <Button asChild variant="outline" size="sm">
+                              <Link
+                                href={integrationsHref({
+                                  ...(cursor ? { cursor } : {}),
+                                  capiEstado,
+                                  tab: "meta",
+                                  capiPagina: metaEventsPage.page + 1,
+                                })}
+                              >
+                                Siguiente
+                              </Link>
+                            </Button>
+                          ) : null}
+                        </div>
+                      </nav>
+                    ) : null}
+                  </div>
+                </AdminCard>
+              </div>
+            ),
+          },
+          {
+            id: "credenciales",
+            label: "Credenciales registradas",
+            content: (
+              <div className="min-w-0 space-y-6">
+                <AdminCard
+                  headingId="credential-list"
+                  title="Credenciales registradas"
+                  description={
+                    <span role="status">
+                      Mostrando {numberFormatter.format(items.length)}{" "}
+                      {items.length === 1 ? "registro" : "registros"} en esta página
+                    </span>
+                  }
                 >
-                  Siguiente página
-                </Link>
-              ) : null}
-            </nav>
-          ) : null}
-        </div>
-      </AdminCard>
+                  <div className="space-y-4">
+                    {invalidCursor ? (
+                      <p
+                        role="alert"
+                        className="rounded-xl border border-destructive bg-card p-3 text-sm text-destructive"
+                      >
+                        El cursor de paginación ya no es válido; mostramos la primera página.
+                      </p>
+                    ) : null}
+
+                    {items.length === 0 ? (
+                      <AdminEmptyState
+                        title={`No hay credenciales en ${environment}`}
+                        description="Wompi no estará disponible en checkout hasta que un administrador autorizado complete el asistente de configuración."
+                      />
+                    ) : (
+                      <ul className="space-y-4">
+                        {items.map((credential) => {
+                          const providerLabel =
+                            integrationProviderLabels[credential.provider] ?? credential.provider;
+                          return (
+                            <li
+                              key={credential.id}
+                              className="rounded-xl border border-border bg-secondary/25 p-5"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-4">
+                                <div className="min-w-0">
+                                  <h3 className="text-lg font-semibold break-all text-foreground">
+                                    Credencial {credential.id}
+                                  </h3>
+                                  <p className="mt-1 text-sm text-muted-foreground">
+                                    {providerLabel} · {credential.provider} ·{" "}
+                                    {credential.environment} · versión de clave{" "}
+                                    {credential.keyVersion}
+                                  </p>
+                                </div>
+                                <AdminStatusBadge
+                                  status={credential.revokedAt ? "REVOKED" : "ACTIVE"}
+                                  label={credential.revokedAt ? "Revocada" : "Activa"}
+                                  dot
+                                />
+                              </div>
+                              <dl className="mt-4 grid gap-3 text-xs text-muted-foreground sm:grid-cols-2">
+                                <div>
+                                  <dt className="font-medium text-foreground">Creada</dt>
+                                  <dd className="mt-1">
+                                    {dateFormatter.format(new Date(credential.createdAt))}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt className="font-medium text-foreground">
+                                    {credential.revokedAt ? "Revocada" : "Actualizada"}
+                                  </dt>
+                                  <dd className="mt-1">
+                                    {dateFormatter.format(
+                                      new Date(credential.revokedAt ?? credential.updatedAt),
+                                    )}
+                                  </dd>
+                                </div>
+                              </dl>
+                              {canWrite && !credential.revokedAt ? (
+                                <div className="mt-5 space-y-4 border-t border-border pt-4">
+                                  <div className="flex flex-wrap gap-3">
+                                    <ReencryptCredentialForm credentialId={credential.id} />
+                                  </div>
+                                  <details>
+                                    <summary className="cursor-pointer text-sm font-medium text-foreground">
+                                      {credential.provider === "mercado-libre"
+                                        ? `Guía de conexión de ${providerLabel}`
+                                        : `Rotar secretos de ${providerLabel}`}
+                                    </summary>
+                                    <div className="mt-4">
+                                      {credential.provider === "wompi" ? (
+                                        <CredentialRotationForm credential={credential} />
+                                      ) : credential.provider === "aveonline" ||
+                                        credential.provider === "resend" ||
+                                        credential.provider === "dian" ||
+                                        credential.provider === "gemini" ||
+                                        credential.provider === "meta" ? (
+                                        <OperationalCredentialForm
+                                          environment={environment}
+                                          credential={{
+                                            id: credential.id,
+                                            provider: credential.provider,
+                                          }}
+                                          daneOptions={
+                                            credential.provider === "dian" ? daneOptions : []
+                                          }
+                                        />
+                                      ) : credential.provider === "mercado-libre" ? (
+                                        <IntegrationProviderGuide
+                                          provider="mercado-libre"
+                                          environment={environment}
+                                          compact
+                                          headingLevel="h4"
+                                        />
+                                      ) : (
+                                        <p className="text-sm text-muted-foreground">
+                                          Este proveedor usa un contrato de rotación administrado
+                                          por su integración.
+                                        </p>
+                                      )}
+                                    </div>
+                                  </details>
+                                  {credential.provider === "mercado-libre" ? (
+                                    <p className="text-sm text-muted-foreground">
+                                      Para desvincular o reconectar Mercado Libre de forma segura,
+                                      administra la cuenta en{" "}
+                                      <Link className="underline" href="/admin/canales">
+                                        Canales de venta
+                                      </Link>
+                                      .
+                                    </p>
+                                  ) : (
+                                    <details>
+                                      <summary className="cursor-pointer text-sm font-medium text-destructive">
+                                        Revocar acceso
+                                      </summary>
+                                      <div className="mt-4 max-w-sm">
+                                        <RevokeCredentialForm credentialId={credential.id} />
+                                      </div>
+                                    </details>
+                                  )}
+                                </div>
+                              ) : null}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+
+                    {cursor || credentials.nextCursor ? (
+                      <nav
+                        aria-label="Paginación de credenciales"
+                        className="flex flex-wrap gap-3 border-t border-border/80 pt-4"
+                      >
+                        {cursor ? (
+                          <Link
+                            className="text-sm font-medium text-primary underline underline-offset-4"
+                            href={integrationsHref({
+                              capiEstado,
+                              tab: "credenciales",
+                              capiPagina: metaEventsPage.page,
+                            })}
+                          >
+                            Primera página
+                          </Link>
+                        ) : null}
+                        {credentials.nextCursor ? (
+                          <Link
+                            className="text-sm font-medium text-primary underline underline-offset-4"
+                            href={integrationsHref({
+                              cursor: credentials.nextCursor,
+                              capiEstado,
+                              tab: "credenciales",
+                              capiPagina: metaEventsPage.page,
+                            })}
+                          >
+                            Siguiente página
+                          </Link>
+                        ) : null}
+                      </nav>
+                    ) : null}
+                  </div>
+                </AdminCard>
+              </div>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }
