@@ -10,7 +10,7 @@ import {
   hasAdminPermission,
   opportunityStatusLabels,
 } from "@mundonettech/core";
-import { CrmError } from "@mundonettech/db";
+import { CrmError, type ContactVerificationLevel } from "@mundonettech/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
@@ -28,8 +28,8 @@ import {
   AdminCard,
   AdminEmptyState,
   AdminKpiCard,
-  AdminLinkTabs,
   AdminPageHeader,
+  AdminTabs,
   AdminStatusBadge,
 } from "@/components/admin/ui";
 import {
@@ -57,10 +57,16 @@ const customerStatusLabels: Record<string, string> = {
   ANONYMIZED: "Anonimizada",
 };
 
-function verificationTone(level: string): "success" | "info" | "warning" {
-  if (level === "FULLY_VERIFIED") return "success";
-  if (level === "EMAIL_VERIFIED" || level === "PHONE_VERIFIED") return "info";
-  return "warning";
+function verificationTone(level: ContactVerificationLevel): "success" | "info" | "warning" {
+  switch (level) {
+    case "IDENTITY_VERIFIED":
+    case "DUAL_CHANNEL_VERIFIED":
+      return "success";
+    case "SINGLE_CHANNEL_VERIFIED":
+      return "info";
+    case "UNVERIFIED":
+      return "warning";
+  }
 }
 
 function taskPriorityTone(priority: string): "destructive" | "warning" | "info" | "neutral" {
@@ -92,15 +98,6 @@ export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[
     (contact.customer?.returnRequests.length ?? 0) +
     (contact.customer?.warrantyClaims.length ?? 0) +
     (contact.customer?.supportTickets.length ?? 0);
-
-  const sectionLinks = [
-    { href: "#identidades", label: "Identidades" },
-    ...(active && canWrite ? [{ href: "#edicion", label: "Edición" }] : []),
-    { href: "#timeline", label: "Línea de tiempo" },
-    { href: "#tareas", label: "Tareas" },
-    { href: "#comercial", label: "Comercial y B2B" },
-    ...(active && canSuppress ? [{ href: "#retencion", label: "Retención" }] : []),
-  ];
 
   return (
     <div className="space-y-8">
@@ -171,8 +168,6 @@ export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[
         }
       />
 
-      <AdminLinkTabs ariaLabel="Secciones de la ficha CRM" items={sectionLinks} />
-
       <section
         aria-label="Resumen 360 del contacto"
         className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
@@ -215,312 +210,389 @@ export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[
         </AdminCard>
       ) : null}
 
-      <AdminCard id="identidades" headingId="contact-identities" title="Identidades verificables">
-        {contact.identities.length === 0 ? (
-          <AdminEmptyState
-            title="Sin identidades activas"
-            description="No quedan identidades activas asociadas a este contacto."
-          />
-        ) : (
-          <ul className="grid gap-3 sm:grid-cols-2">
-            {contact.identities.map((identity) => (
-              <li
-                key={identity.id}
-                className="rounded-xl border border-border bg-secondary/30 p-3.5 text-sm break-all"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-foreground">
-                    {crmIdentityKindLabels[identity.kind]}
-                  </span>
-                  <AdminStatusBadge
-                    tone={
-                      identity.retiredAt ? "neutral" : identity.verifiedAt ? "success" : "warning"
-                    }
-                    label={
-                      identity.retiredAt
-                        ? "Retirada"
-                        : identity.verifiedAt
-                          ? "Verificada"
-                          : "Sin verificar"
-                    }
-                    dot
-                  />
-                </div>
-                <p className="mt-1 font-mono text-xs text-foreground">{identity.normalizedValue}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {identity.verifiedAt
-                    ? `Verificada ${dateFormatter.format(identity.verifiedAt)}`
-                    : "Pendiente de verificación"}
-                  {identity.retiredAt ? " · retirada" : ""}
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </AdminCard>
+      <AdminTabs
+        ariaLabel="Secciones de la ficha CRM"
+        tabs={[
+          {
+            id: "identidad",
+            label: "Identidad y edición",
+            content: (
+              <div className="space-y-6">
+                <AdminCard
+                  id="identidades"
+                  headingId="contact-identities"
+                  title="Identidades verificables"
+                >
+                  {contact.identities.length === 0 ? (
+                    <AdminEmptyState
+                      title="Sin identidades activas"
+                      description="No quedan identidades activas asociadas a este contacto."
+                    />
+                  ) : (
+                    <ul className="grid gap-3 sm:grid-cols-2">
+                      {contact.identities.map((identity) => (
+                        <li
+                          key={identity.id}
+                          className="rounded-xl border border-border bg-secondary/30 p-3.5 text-sm break-all"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-foreground">
+                              {crmIdentityKindLabels[identity.kind]}
+                            </span>
+                            <AdminStatusBadge
+                              tone={
+                                identity.retiredAt
+                                  ? "neutral"
+                                  : identity.verifiedAt
+                                    ? "success"
+                                    : "warning"
+                              }
+                              label={
+                                identity.retiredAt
+                                  ? "Retirada"
+                                  : identity.verifiedAt
+                                    ? "Verificada"
+                                    : "Sin verificar"
+                              }
+                              dot
+                            />
+                          </div>
+                          <p className="mt-1 font-mono text-xs text-foreground">
+                            {identity.normalizedValue}
+                          </p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {identity.verifiedAt
+                              ? `Verificada ${dateFormatter.format(identity.verifiedAt)}`
+                              : "Pendiente de verificación"}
+                            {identity.retiredAt ? " · retirada" : ""}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </AdminCard>
 
-      {active && canWrite ? (
-        <div id="edicion" className="space-y-6">
-          <AdminCard
-            headingId="contact-edit"
-            title="Edición y verificación"
-            actions={<CrmDetectDuplicatesForm contactId={contact.id} />}
-          >
-            <div className="space-y-4">
-              <details className="rounded-xl border border-border bg-secondary/35 p-4">
-                <summary className="cursor-pointer font-semibold">
-                  Editar datos sin revelar PII
-                </summary>
-                <div className="mt-4">
-                  <CrmContactForm
-                    organizations={organizations}
-                    contact={{
-                      id: contact.id,
-                      version: contact.version,
-                      organizationId: contact.organizationId,
-                    }}
-                  />
-                </div>
-              </details>
-              <div className="rounded-xl border border-border bg-card p-4">
-                <CrmVerificationForm contactId={contact.id} version={contact.version} />
-              </div>
-            </div>
-          </AdminCard>
+                {active && canWrite ? (
+                  <div id="edicion" className="space-y-6">
+                    <AdminCard
+                      headingId="contact-edit"
+                      title="Edición y verificación"
+                      actions={<CrmDetectDuplicatesForm contactId={contact.id} />}
+                    >
+                      <div className="space-y-4">
+                        <details className="rounded-xl border border-border bg-secondary/35 p-4">
+                          <summary className="cursor-pointer font-semibold">
+                            Editar datos sin revelar PII
+                          </summary>
+                          <div className="mt-4">
+                            <CrmContactForm
+                              organizations={organizations}
+                              contact={{
+                                id: contact.id,
+                                version: contact.version,
+                                organizationId: contact.organizationId,
+                              }}
+                            />
+                          </div>
+                        </details>
+                        <div className="rounded-xl border border-border bg-card p-4">
+                          <CrmVerificationForm contactId={contact.id} version={contact.version} />
+                        </div>
+                      </div>
+                    </AdminCard>
 
-          <AdminCard headingId="contact-activity-form" title="Registrar actividad">
-            <CrmActivityForm contactId={contact.id} />
-          </AdminCard>
-        </div>
-      ) : null}
-
-      <AdminCard id="timeline" headingId="contact-timeline" title="Línea de tiempo">
-        {contact.activities.length === 0 ? (
-          <AdminEmptyState
-            title="Sin actividades"
-            description="No hay actividades registradas en este contacto."
-          />
-        ) : (
-          <ol className="space-y-3">
-            {contact.activities.map((activity) => (
-              <li key={activity.id} className="rounded-xl border border-border bg-secondary/25 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-semibold">
-                    {crmActivityKindLabels[activity.kind]} · {activity.subject ?? "Sin asunto"}
-                  </h3>
-                  <AdminStatusBadge
-                    tone={activity.redactedAt ? "warning" : "neutral"}
-                    label={activity.redactedAt ? "Redactada" : crmActivityKindLabels[activity.kind]}
-                  />
-                </div>
-                <p className="mt-2 text-sm break-words whitespace-pre-wrap">{activity.body}</p>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {activity.createdBy.displayName} · {dateFormatter.format(activity.occurredAt)}
-                  {activity.redactedAt ? " · redactada" : ""}
-                </p>
-              </li>
-            ))}
-          </ol>
-        )}
-      </AdminCard>
-
-      <AdminCard id="tareas" headingId="contact-tasks" title="Tareas">
-        <div className="space-y-4">
-          {contact.tasks.length === 0 ? (
-            <AdminEmptyState
-              title="Sin tareas asignadas"
-              description="No hay tareas registradas para este contacto."
-            />
-          ) : (
-            <div className="space-y-3">
-              {contact.tasks.map((task) => (
-                <article key={task.id} className="rounded-xl border border-border bg-card p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <h3 className="font-semibold">
-                      {task.title} · {crmTaskStatusLabels[task.status]} ·{" "}
-                      {crmTaskPriorityLabels[task.priority]}
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <AdminStatusBadge
-                        status={task.status}
-                        label={crmTaskStatusLabels[task.status]}
-                      />
-                      <AdminStatusBadge
-                        tone={taskPriorityTone(task.priority)}
-                        label={crmTaskPriorityLabels[task.priority]}
-                      />
-                    </div>
+                    <AdminCard headingId="contact-activity-form" title="Registrar actividad">
+                      <CrmActivityForm contactId={contact.id} />
+                    </AdminCard>
                   </div>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Vence {dateFormatter.format(task.dueAt)} ·{" "}
-                    {task.assignedTo?.displayName ?? "Sin asignar"} · versión {task.version}
-                  </p>
-                  {task.description ? (
-                    <p className="mt-2 text-sm break-words whitespace-pre-wrap">
-                      {task.description}
-                    </p>
-                  ) : null}
-                  {canWrite && active && !["COMPLETED", "CANCELLED"].includes(task.status) ? (
-                    <details className="mt-3 border-t border-border pt-3">
-                      <summary className="cursor-pointer text-sm font-medium">
-                        Gestionar tarea
-                      </summary>
-                      <div className="mt-3">
-                        <CrmTaskForm
-                          contactId={contact.id}
-                          assignees={assignees}
-                          task={{
-                            id: task.id,
-                            version: task.version,
-                            title: task.title,
-                            description: task.description,
-                            status: task.status,
-                            priority: task.priority,
-                            dueAt: bogotaInputValue(task.dueAt),
-                            assignedToAdminUserId: task.assignedToAdminUserId,
-                          }}
-                        />
+                ) : null}
+              </div>
+            ),
+          },
+          {
+            id: "actividades",
+            label: "Línea de tiempo",
+            badge: contact.activities.length,
+            content: (
+              <AdminCard id="timeline" headingId="contact-timeline" title="Línea de tiempo">
+                {contact.activities.length === 0 ? (
+                  <AdminEmptyState
+                    title="Sin actividades"
+                    description="No hay actividades registradas en este contacto."
+                  />
+                ) : (
+                  <ol className="space-y-3">
+                    {contact.activities.map((activity) => (
+                      <li
+                        key={activity.id}
+                        className="rounded-xl border border-border bg-secondary/25 p-4"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="font-semibold">
+                            {crmActivityKindLabels[activity.kind]} ·{" "}
+                            {activity.subject ?? "Sin asunto"}
+                          </h3>
+                          <AdminStatusBadge
+                            tone={activity.redactedAt ? "warning" : "neutral"}
+                            label={
+                              activity.redactedAt
+                                ? "Redactada"
+                                : crmActivityKindLabels[activity.kind]
+                            }
+                          />
+                        </div>
+                        <p className="mt-2 text-sm break-words whitespace-pre-wrap">
+                          {activity.body}
+                        </p>
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          {activity.createdBy.displayName} ·{" "}
+                          {dateFormatter.format(activity.occurredAt)}
+                          {activity.redactedAt ? " · redactada" : ""}
+                        </p>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </AdminCard>
+            ),
+          },
+          {
+            id: "tareas",
+            label: "Tareas",
+            badge: contact.tasks.length,
+            content: (
+              <AdminCard id="tareas" headingId="contact-tasks" title="Tareas">
+                <div className="space-y-4">
+                  {contact.tasks.length === 0 ? (
+                    <AdminEmptyState
+                      title="Sin tareas asignadas"
+                      description="No hay tareas registradas para este contacto."
+                    />
+                  ) : (
+                    <div className="space-y-3">
+                      {contact.tasks.map((task) => (
+                        <article
+                          key={task.id}
+                          className="rounded-xl border border-border bg-card p-4"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <h3 className="font-semibold">
+                              {task.title} · {crmTaskStatusLabels[task.status]} ·{" "}
+                              {crmTaskPriorityLabels[task.priority]}
+                            </h3>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <AdminStatusBadge
+                                status={task.status}
+                                label={crmTaskStatusLabels[task.status]}
+                              />
+                              <AdminStatusBadge
+                                tone={taskPriorityTone(task.priority)}
+                                label={crmTaskPriorityLabels[task.priority]}
+                              />
+                            </div>
+                          </div>
+                          <p className="mt-1 text-sm text-muted-foreground">
+                            Vence {dateFormatter.format(task.dueAt)} ·{" "}
+                            {task.assignedTo?.displayName ?? "Sin asignar"} · versión {task.version}
+                          </p>
+                          {task.description ? (
+                            <p className="mt-2 text-sm break-words whitespace-pre-wrap">
+                              {task.description}
+                            </p>
+                          ) : null}
+                          {canWrite &&
+                          active &&
+                          !["COMPLETED", "CANCELLED"].includes(task.status) ? (
+                            <details className="mt-3 border-t border-border pt-3">
+                              <summary className="cursor-pointer text-sm font-medium">
+                                Gestionar tarea
+                              </summary>
+                              <div className="mt-3">
+                                <CrmTaskForm
+                                  contactId={contact.id}
+                                  assignees={assignees}
+                                  task={{
+                                    id: task.id,
+                                    version: task.version,
+                                    title: task.title,
+                                    description: task.description,
+                                    status: task.status,
+                                    priority: task.priority,
+                                    dueAt: bogotaInputValue(task.dueAt),
+                                    assignedToAdminUserId: task.assignedToAdminUserId,
+                                  }}
+                                />
+                              </div>
+                            </details>
+                          ) : null}
+                        </article>
+                      ))}
+                    </div>
+                  )}
+
+                  {canWrite && active ? (
+                    <details className="rounded-xl border border-border bg-secondary/35 p-4">
+                      <summary className="cursor-pointer font-semibold">Crear tarea</summary>
+                      <div className="mt-4">
+                        <CrmTaskForm contactId={contact.id} assignees={assignees} />
                       </div>
                     </details>
                   ) : null}
-                </article>
-              ))}
-            </div>
-          )}
-
-          {canWrite && active ? (
-            <details className="rounded-xl border border-border bg-secondary/35 p-4">
-              <summary className="cursor-pointer font-semibold">Crear tarea</summary>
-              <div className="mt-4">
-                <CrmTaskForm contactId={contact.id} assignees={assignees} />
-              </div>
-            </details>
-          ) : null}
-        </div>
-      </AdminCard>
-
-      <AdminCard id="comercial" headingId="contact-commerce" title="Visión comercial y posventa">
-        <div className="space-y-5">
-          {contact.opportunities.length > 0 ? (
-            <div className="space-y-2.5">
-              <h3 className="text-base font-semibold">
-                Oportunidades B2B ({contact.opportunities.length})
-              </h3>
-              <ul className="space-y-2">
-                {contact.opportunities.map((opportunity) => (
-                  <li
-                    key={opportunity.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/25 p-3.5 text-sm"
-                  >
-                    <div>
-                      {canReadB2b ? (
-                        <Link
-                          className="font-medium text-primary underline underline-offset-4"
-                          href={`/admin/b2b/${opportunity.id}`}
-                        >
-                          Oportunidad B2B
-                        </Link>
-                      ) : (
-                        <span className="font-medium">Oportunidad B2B</span>
-                      )}{" "}
-                      · versión comercial {opportunity.currentVersion} ·{" "}
-                      {dateFormatter.format(opportunity.createdAt)}
-                    </div>
-                    <AdminStatusBadge
-                      status={opportunity.status}
-                      label={opportunityStatusLabels[opportunity.status]}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          {!contact.customer ? (
-            <AdminEmptyState
-              title="Sin cuenta de comprador"
-              description="Contacto sin cuenta de comprador vinculada."
-            />
-          ) : (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span>
-                  Comprador <span className="font-mono break-all">{contact.customer.id}</span>
-                </span>
-                <AdminStatusBadge
-                  status={contact.customer.status}
-                  label={customerStatusLabels[contact.customer.status] ?? contact.customer.status}
-                />
-                <span className="text-muted-foreground">
-                  {contact.customer.orders.length} pedidos recientes ·{" "}
-                  {contact.customer.returnRequests.length} devoluciones ·{" "}
-                  {contact.customer.warrantyClaims.length} garantías ·{" "}
-                  {contact.customer.supportTickets.length} PQR
-                </span>
-              </div>
-              {contact.customer.orders.length === 0 ? (
-                <AdminEmptyState
-                  title="Sin pedidos vinculados"
-                  description="No hay pedidos vinculados a esta cuenta de comprador."
-                />
-              ) : (
-                <ul className="space-y-2">
-                  {contact.customer.orders.map((order) => (
-                    <li
-                      key={order.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/25 p-3.5 text-sm"
-                    >
-                      <div>
-                        {canReadOrders ? (
-                          <Link
-                            className="font-mono font-medium text-primary underline underline-offset-4"
-                            href={`/admin/pedidos/${order.id}`}
+                </div>
+              </AdminCard>
+            ),
+          },
+          {
+            id: "comercial",
+            label: "Comercial y posventa",
+            badge: contact.opportunities.length + postSaleCount,
+            content: (
+              <AdminCard
+                id="comercial"
+                headingId="contact-commerce"
+                title="Visión comercial y posventa"
+              >
+                <div className="space-y-5">
+                  {contact.opportunities.length > 0 ? (
+                    <div className="space-y-2.5">
+                      <h3 className="text-base font-semibold">
+                        Oportunidades B2B ({contact.opportunities.length})
+                      </h3>
+                      <ul className="space-y-2">
+                        {contact.opportunities.map((opportunity) => (
+                          <li
+                            key={opportunity.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/25 p-3.5 text-sm"
                           >
-                            {order.orderNumber}
-                          </Link>
-                        ) : (
-                          <span className="font-mono font-medium">{order.orderNumber}</span>
-                        )}{" "}
-                        ·{" "}
-                        <span className="font-mono font-semibold tabular-nums">
-                          {formatCopCents(order.totalCents)}
-                        </span>{" "}
-                        ·{" "}
-                        <span className="text-muted-foreground">
-                          {dateFormatter.format(order.createdAt)}
+                            <div>
+                              {canReadB2b ? (
+                                <Link
+                                  className="font-medium text-primary underline underline-offset-4"
+                                  href={`/admin/b2b/${opportunity.id}`}
+                                >
+                                  Oportunidad B2B
+                                </Link>
+                              ) : (
+                                <span className="font-medium">Oportunidad B2B</span>
+                              )}{" "}
+                              · versión comercial {opportunity.currentVersion} ·{" "}
+                              {dateFormatter.format(opportunity.createdAt)}
+                            </div>
+                            <AdminStatusBadge
+                              status={opportunity.status}
+                              label={opportunityStatusLabels[opportunity.status]}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+
+                  {!contact.customer ? (
+                    <AdminEmptyState
+                      title="Sin cuenta de comprador"
+                      description="Contacto sin cuenta de comprador vinculada."
+                    />
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <span>
+                          Comprador{" "}
+                          <span className="font-mono break-all">{contact.customer.id}</span>
                         </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
                         <AdminStatusBadge
-                          status={order.orderStatus}
-                          label={orderStatusLabels[order.orderStatus] ?? order.orderStatus}
-                        />
-                        <AdminStatusBadge
-                          status={order.paymentStatus}
-                          label={paymentStatusLabels[order.paymentStatus] ?? order.paymentStatus}
-                        />
-                        <AdminStatusBadge
-                          status={order.fulfillmentStatus}
+                          status={contact.customer.status}
                           label={
-                            fulfillmentStatusLabels[order.fulfillmentStatus] ??
-                            order.fulfillmentStatus
+                            customerStatusLabels[contact.customer.status] ?? contact.customer.status
                           }
                         />
+                        <span className="text-muted-foreground">
+                          {contact.customer.orders.length} pedidos recientes ·{" "}
+                          {contact.customer.returnRequests.length} devoluciones ·{" "}
+                          {contact.customer.warrantyClaims.length} garantías ·{" "}
+                          {contact.customer.supportTickets.length} PQR
+                        </span>
                       </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-        </div>
-      </AdminCard>
-
-      {active && canSuppress ? (
-        <AdminCard id="retencion" headingId="contact-retention" title="Retención y supresión">
-          <CrmSuppressionForm contactId={contact.id} version={contact.version} />
-        </AdminCard>
-      ) : null}
+                      {contact.customer.orders.length === 0 ? (
+                        <AdminEmptyState
+                          title="Sin pedidos vinculados"
+                          description="No hay pedidos vinculados a esta cuenta de comprador."
+                        />
+                      ) : (
+                        <ul className="space-y-2">
+                          {contact.customer.orders.map((order) => (
+                            <li
+                              key={order.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/25 p-3.5 text-sm"
+                            >
+                              <div>
+                                {canReadOrders ? (
+                                  <Link
+                                    className="font-mono font-medium text-primary underline underline-offset-4"
+                                    href={`/admin/pedidos/${order.id}`}
+                                  >
+                                    {order.orderNumber}
+                                  </Link>
+                                ) : (
+                                  <span className="font-mono font-medium">{order.orderNumber}</span>
+                                )}{" "}
+                                ·{" "}
+                                <span className="font-mono font-semibold tabular-nums">
+                                  {formatCopCents(order.totalCents)}
+                                </span>{" "}
+                                ·{" "}
+                                <span className="text-muted-foreground">
+                                  {dateFormatter.format(order.createdAt)}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <AdminStatusBadge
+                                  status={order.orderStatus}
+                                  label={orderStatusLabels[order.orderStatus] ?? order.orderStatus}
+                                />
+                                <AdminStatusBadge
+                                  status={order.paymentStatus}
+                                  label={
+                                    paymentStatusLabels[order.paymentStatus] ?? order.paymentStatus
+                                  }
+                                />
+                                <AdminStatusBadge
+                                  status={order.fulfillmentStatus}
+                                  label={
+                                    fulfillmentStatusLabels[order.fulfillmentStatus] ??
+                                    order.fulfillmentStatus
+                                  }
+                                />
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </AdminCard>
+            ),
+          },
+          ...(active && canSuppress
+            ? [
+                {
+                  id: "retencion",
+                  label: "Retención y supresión",
+                  content: (
+                    <AdminCard
+                      id="retencion"
+                      headingId="contact-retention"
+                      title="Retención y supresión"
+                    >
+                      <CrmSuppressionForm contactId={contact.id} version={contact.version} />
+                    </AdminCard>
+                  ),
+                },
+              ]
+            : []),
+        ]}
+      />
     </div>
   );
 }

@@ -121,7 +121,7 @@ export default async function CmsMediaPage({ searchParams }: PageProps<"/admin/c
   const origin = getPublicMediaOrigin();
 
   return (
-    <div className="space-y-8">
+    <div className="min-w-0 space-y-8">
       <AdminPageHeader
         backHref="/admin/contenido"
         backLabel="Volver al contenido"
@@ -188,7 +188,7 @@ export default async function CmsMediaPage({ searchParams }: PageProps<"/admin/c
             return (
               <article
                 key={media.id}
-                className="space-y-4 rounded-2xl border border-border bg-card p-4 shadow-xs"
+                className="min-w-0 space-y-4 rounded-2xl border border-border bg-card p-4 shadow-xs"
               >
                 <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-secondary">
                   {src ? (

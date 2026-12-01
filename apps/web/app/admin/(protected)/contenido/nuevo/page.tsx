@@ -2,13 +2,17 @@ import { CmsPageForm } from "@/components/admin/cms-forms";
 import { CmsStepUp } from "@/components/admin/cms-step-up";
 import { AdminCard, AdminPageHeader } from "@/components/admin/ui";
 import { requireAdminPage } from "@/lib/security/admin-auth";
+import { getCanonicalStorefrontTokens } from "@/lib/storefront-tokens";
 
 export const metadata = { title: "Crear página editorial" };
 
 export default async function NewCmsPage() {
-  const session = await requireAdminPage("content:write");
+  const [session, tokens] = await Promise.all([
+    requireAdminPage("content:write"),
+    getCanonicalStorefrontTokens(),
+  ]);
   return (
-    <div className="space-y-8">
+    <div className="min-w-0 space-y-8">
       <AdminPageHeader
         backHref="/admin/contenido"
         backLabel="Volver al contenido"
@@ -18,7 +22,7 @@ export default async function NewCmsPage() {
       />
       <CmsStepUp session={session} />
       <AdminCard headingId="cms-new-page" title="Metadatos y bloque inicial">
-        <CmsPageForm />
+        <CmsPageForm tokens={tokens} />
       </AdminCard>
     </div>
   );

@@ -166,6 +166,7 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
 
   await authenticateAdmin(page, 900);
   await page.goto(`/admin/b2b/${opportunity.id}`);
+  await page.getByRole("tab", { name: /^Copiloto 0-PII/ }).click();
   await expect(
     page.getByText("Confirma tu autenticador para habilitar el Copiloto 0-PII", { exact: false }),
   ).toBeVisible();
@@ -173,14 +174,16 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
 
   await authenticateAdmin(page);
   await page.goto(`/admin/b2b/${opportunity.id}`);
+  await page.getByRole("tab", { name: /^Copiloto 0-PII/ }).click();
   await expect(page.getByLabel("Credencial Gemini")).toBeVisible();
 
   await authenticateAdmin(page, 900);
   await page.goto("/admin/b2b");
+  await page.getByRole("tab", { name: /^Listas de precios/ }).click();
   const createSection = page.locator("details").filter({ hasText: "Crear lista de precios" });
   await createSection.locator("summary").click();
-  await createSection.getByLabel("Código", { exact: true }).fill(`STALE-${runSuffix}`);
-  await createSection.getByLabel("Nombre", { exact: true }).fill("Intento MFA vencido");
+  await page.locator("#price-code-new").fill(`STALE-${runSuffix}`);
+  await page.locator("#price-name-new").fill("Intento MFA vencido");
   await createSection.getByRole("button", { name: "Crear lista en borrador" }).click();
   await expect(
     page.getByText("Confirma tu autenticador antes de ejecutar esta operación B2B."),
@@ -190,9 +193,10 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
   await page.goto("/admin/b2b");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Canal B2B");
   await expectAccessible(page);
+  await page.getByRole("tab", { name: /^Listas de precios/ }).click();
   await createSection.locator("summary").click();
-  await createSection.getByLabel("Código", { exact: true }).fill(listCode);
-  await createSection.getByLabel("Nombre", { exact: true }).fill("Lista E2E");
+  await page.locator("#price-code-new").fill(listCode);
+  await page.locator("#price-name-new").fill("Lista E2E");
   await createSection.getByRole("button", { name: "Crear lista en borrador" }).click();
   await expect(page.getByText(`Lista ${listCode} creada como borrador.`)).toBeVisible();
   await page
@@ -235,9 +239,10 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
   expect(variant).toBeDefined();
   if (!variant)
     throw new Error("No sellable variant with effective stock is available for B2B E2E.");
-  const unitPrice = Math.max(1, Math.floor((Number(variant.priceCents) * 0.9) / 100));
-  await page.getByLabel("SKU activo").fill(variant.sku);
-  await page.getByLabel("Precio unitario COP (pesos enteros)").fill(String(unitPrice));
+  const discountedUnitPriceCents = ((variant.priceCents * 90n) / 10_000n) * 100n;
+  const unitPriceCents = discountedUnitPriceCents > 0n ? discountedUnitPriceCents : 100n;
+  await page.locator('input[id^="item-sku-"]').fill(variant.sku);
+  await page.locator('input[id^="item-price-"]').fill((unitPriceCents / 100n).toString());
   await page.getByRole("button", { name: "Guardar precio" }).click();
   await expect(
     page.getByText("Precio de variante guardado y versión de la lista incrementada."),
@@ -245,6 +250,7 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
   await page.getByRole("button", { name: "Activar lista" }).click();
   await expect(page.getByText("Activa · control de versión 2")).toBeVisible();
 
+  await page.getByRole("tab", { name: /^Asignación a organizaciones/ }).click();
   const assignment = page.locator("form").filter({ hasText: legalName }).last();
   await assignment.getByLabel("Lista asignada").selectOption({ label: `${listCode} · Lista E2E` });
   await assignment.getByRole("button", { name: "Asignar" }).click();
@@ -256,13 +262,15 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
   await page.goto("/admin/b2b");
   await page.getByRole("link", { name: legalName }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(legalName);
-  await page.getByLabel("SKU 1", { exact: true }).fill(variant.sku);
-  await page.getByLabel("Cantidad", { exact: true }).fill("1");
+  await page.getByRole("tab", { name: "Nueva propuesta", exact: true }).click();
+  await page.locator('input[id^="proposal-sku-"]').fill(variant.sku);
+  await page.locator('input[id^="proposal-quantity-"]').fill("1");
   await page
     .getByLabel("Condiciones comerciales (opcional)")
     .fill("Pago pendiente y entrega validada durante la conversión E2E.");
   await page.getByRole("button", { name: "Crear nueva versión en borrador" }).click();
   await expect(page.getByText("Borrador 1 creado con impuestos y totales sellados.")).toBeVisible();
+  await page.getByRole("tab", { name: /^Versiones de propuesta/ }).click();
   const proposalCard = page.locator("article").filter({ hasText: "Versión 1" }).first();
   await proposalCard.getByRole("button", { name: "Emitir y generar enlace" }).click();
   const proposalUrl = await page.getByLabel("Enlace privado emitido").inputValue();

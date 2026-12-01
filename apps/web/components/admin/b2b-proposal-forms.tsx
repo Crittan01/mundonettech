@@ -1,14 +1,19 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useId, useRef, useState } from "react";
 
+import {
+  InlineField,
+  InlineTextarea,
+  submitValidatedForm,
+} from "@/components/admin/crm-b2b-fields";
 import { AdminConfirmDialog } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
+import { CopCurrencyInput, StrictIntegerInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import {
   cancelB2bProposalAction,
   closeB2bOpportunityAction,
@@ -18,6 +23,7 @@ import {
   type B2bIssueActionState,
 } from "@/lib/actions/admin-b2b";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { proposalExpiryError, skuFieldError } from "@/lib/crm-b2b-validation";
 import { useHydrated } from "@/lib/use-hydrated";
 
 export function B2bProposalBuilder({
@@ -29,11 +35,13 @@ export function B2bProposalBuilder({
   readonly expectedVersion: number;
   readonly defaultExpiry: string;
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(createB2bProposalAction, initialActionState);
   const formRef = useRef<HTMLFormElement>(null);
   const handledSuccess = useRef<ActionState | null>(null);
+  const initialRowId = useId();
   const [rows, setRows] = useState(() => [
-    { id: crypto.randomUUID(), sku: "", quantity: "1", unitPrice: "" },
+    { id: initialRowId, sku: "", quantity: "1", unitPrice: "" },
   ]);
   useEffect(() => {
     if (state.status === "success" && handledSuccess.current !== state) {
@@ -48,19 +56,16 @@ export function B2bProposalBuilder({
   return (
     <form
       ref={formRef}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
-      }}
-      className="space-y-5"
+      method="post"
+      noValidate
+      onSubmit={(event) => submitValidatedForm(event, action, pending, undefined, hydrated)}
+      className="min-w-0 space-y-5"
       aria-busy={pending}
     >
       <input type="hidden" name="opportunityId" value={opportunityId} />
       <input type="hidden" name="expectedVersion" value={expectedVersion} />
-      <div className="space-y-3">
-        <div className="hidden gap-3 text-sm font-medium sm:grid sm:grid-cols-[1fr_100px_180px_auto]">
+      <div className="space-y-4">
+        <div className="hidden gap-3 text-sm font-medium lg:grid lg:grid-cols-[minmax(0,1fr)_9.5rem_12rem_auto]">
           <span>SKU</span>
           <span>Cantidad</span>
           <span>Precio unitario COP</span>
@@ -69,52 +74,47 @@ export function B2bProposalBuilder({
         {rows.map((row, index) => (
           <div
             key={row.id}
-            className="grid items-end gap-3 rounded-lg border border-border p-3 sm:grid-cols-[1fr_100px_180px_auto]"
+            className="grid min-w-0 items-start gap-4 rounded-lg border border-border p-4 lg:grid-cols-[minmax(0,1fr)_9.5rem_12rem_auto]"
           >
-            <div className="space-y-2">
-              <Label htmlFor={`proposal-sku-${row.id}`}>SKU {index + 1}</Label>
-              <Input
-                id={`proposal-sku-${row.id}`}
-                name="sku"
-                value={row.sku}
-                onChange={(event) => update(row.id, "sku", event.target.value)}
-                maxLength={64}
-                disabled={pending}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={`proposal-quantity-${row.id}`}>Cantidad</Label>
-              <Input
-                id={`proposal-quantity-${row.id}`}
-                name="quantity"
-                type="number"
-                min={1}
-                max={100000}
-                step={1}
-                value={row.quantity}
-                onChange={(event) => update(row.id, "quantity", event.target.value)}
-                disabled={pending}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={`proposal-price-${row.id}`}>Precio (opcional)</Label>
-              <Input
-                id={`proposal-price-${row.id}`}
-                name="unitPrice"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                placeholder="Lista o catálogo"
-                value={row.unitPrice}
-                onChange={(event) => update(row.id, "unitPrice", event.target.value)}
-                disabled={pending}
-              />
-            </div>
+            <InlineField
+              id={`proposal-sku-${row.id}`}
+              name="sku"
+              label={`SKU ${index + 1}`}
+              defaultValue={row.sku}
+              onValueChange={(value) => update(row.id, "sku", value)}
+              maxLength={64}
+              disabled={pending}
+              required
+              validator={skuFieldError}
+              normalizeOnBlur={(value) => value.trim().toUpperCase()}
+            />
+            <StrictIntegerInput
+              id={`proposal-quantity-${row.id}`}
+              name="quantity"
+              label="Cantidad"
+              defaultValue={row.quantity}
+              onValueChange={(value) => update(row.id, "quantity", value)}
+              min={1}
+              max={100000}
+              suffix="unidades"
+              disabled={pending}
+              required
+            />
+            <CopCurrencyInput
+              id={`proposal-price-${row.id}`}
+              name="unitPrice"
+              label="Precio unitario (COP, opcional)"
+              defaultValue={row.unitPrice}
+              onValueChange={(value) => update(row.id, "unitPrice", value)}
+              description="Déjalo vacío para usar la lista asignada o el catálogo."
+              optional
+              disabled={pending}
+            />
             <Button
               type="button"
               variant="outline"
               size="sm"
+              className="w-full lg:mt-6 lg:w-auto"
               aria-label={`Eliminar fila ${index + 1}`}
               onClick={() =>
                 setRows((current) => current.filter((candidate) => candidate.id !== row.id))
@@ -139,37 +139,36 @@ export function B2bProposalBuilder({
       >
         Añadir otra variante
       </Button>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="proposal-expiry">Vigencia hasta (hora de Colombia)</Label>
-          <Input
-            id="proposal-expiry"
-            name="expiresAt"
-            type="datetime-local"
-            defaultValue={state.values?.expiresAt ?? defaultExpiry}
-            disabled={pending}
-            required
-          />
-        </div>
-        <div className="space-y-2 sm:col-span-2">
-          <Label htmlFor="proposal-commercial-notes">Condiciones comerciales (opcional)</Label>
-          <Textarea
-            id="proposal-commercial-notes"
-            name="commercialNotes"
-            defaultValue={state.values?.commercialNotes}
-            maxLength={2000}
-            rows={3}
-            placeholder="Forma de pago, entrega u otras condiciones revisadas."
-            disabled={pending}
-          />
-        </div>
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+        <InlineField
+          id="proposal-expiry"
+          name="expiresAt"
+          label="Vigencia hasta (hora de Colombia)"
+          type="datetime-local"
+          defaultValue={state.values?.expiresAt ?? defaultExpiry}
+          description="Debe ser más de una hora y máximo 30 días posterior al momento actual."
+          disabled={pending}
+          required
+          validator={(value) => proposalExpiryError(value)}
+          className="sm:col-span-2"
+        />
+        <InlineTextarea
+          id="proposal-commercial-notes"
+          name="commercialNotes"
+          label="Condiciones comerciales (opcional)"
+          defaultValue={state.values?.commercialNotes}
+          description="Incluye forma de pago, entrega u otras condiciones revisadas."
+          maxLength={2000}
+          rows={3}
+          disabled={pending}
+          className="sm:col-span-2"
+        />
       </div>
       <p className="text-xs text-muted-foreground">
-        Cada guardado crea una versión inmutable. El precio en blanco usa la lista asignada a la
-        organización o el precio de catálogo.
+        Cada guardado crea una versión inmutable con precios, impuestos y totales sellados.
       </p>
       <FormMessage state={state} />
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={!hydrated || pending}>
         {pending ? "Sellando versión…" : "Crear nueva versión en borrador"}
       </Button>
     </form>
@@ -187,6 +186,7 @@ export function B2bProposalLifecycleForms({
   readonly status: "DRAFT" | "SENT" | "CONVERTED" | "SUPERSEDED" | "CANCELLED" | "EXPIRED";
   readonly expectedOpportunityVersion: number;
 }) {
+  const hydrated = useHydrated();
   const initialIssueState: B2bIssueActionState = { status: "idle", message: "" };
   const [issueState, issueAction, issuing] = useActionState(
     issueB2bProposalAction,
@@ -201,12 +201,11 @@ export function B2bProposalLifecycleForms({
       <div className="flex flex-wrap gap-3">
         {status === "DRAFT" ? (
           <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (issuing) return;
-              const formData = new FormData(event.currentTarget);
-              startTransition(() => issueAction(formData));
-            }}
+            method="post"
+            noValidate
+            onSubmit={(event) =>
+              submitValidatedForm(event, issueAction, issuing, undefined, hydrated)
+            }
             aria-busy={issuing}
           >
             <input type="hidden" name="opportunityId" value={opportunityId} />
@@ -216,19 +215,18 @@ export function B2bProposalLifecycleForms({
               name="expectedOpportunityVersion"
               value={expectedOpportunityVersion}
             />
-            <Button type="submit" disabled={issuing}>
+            <Button type="submit" disabled={!hydrated || issuing}>
               {issuing ? "Emitiendo…" : "Emitir y generar enlace"}
             </Button>
           </form>
         ) : null}
         {["DRAFT", "SENT", "EXPIRED"].includes(status) ? (
           <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (cancelling) return;
-              const formData = new FormData(event.currentTarget);
-              startTransition(() => cancelAction(formData));
-            }}
+            method="post"
+            noValidate
+            onSubmit={(event) =>
+              submitValidatedForm(event, cancelAction, cancelling, undefined, hydrated)
+            }
             aria-busy={cancelling}
           >
             <input type="hidden" name="opportunityId" value={opportunityId} />
@@ -238,7 +236,7 @@ export function B2bProposalLifecycleForms({
               name="expectedOpportunityVersion"
               value={expectedOpportunityVersion}
             />
-            <Button type="submit" variant="outline" disabled={cancelling}>
+            <Button type="submit" variant="outline" disabled={!hydrated || cancelling}>
               {cancelling ? "Cancelando…" : "Cancelar versión"}
             </Button>
           </form>
@@ -293,6 +291,7 @@ export function B2bCloseOpportunityForm({
     <form
       ref={formRef}
       method="post"
+      noValidate
       onSubmit={(event) => event.preventDefault()}
       className="flex flex-wrap items-end gap-3"
       aria-busy={pending}
@@ -348,15 +347,13 @@ export function B2bCopilotForm({
   readonly requestId: string;
   readonly credentials: readonly { id: string; accountName: string }[];
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(runB2bCopilotAction, initialActionState);
   return (
     <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
-      }}
+      method="post"
+      noValidate
+      onSubmit={(event) => submitValidatedForm(event, action, pending, undefined, hydrated)}
       className="flex flex-wrap items-end gap-3"
       aria-busy={pending}
     >
@@ -379,7 +376,7 @@ export function B2bCopilotForm({
           ))}
         </Select>
       </div>
-      <Button type="submit" disabled={pending || credentials.length === 0}>
+      <Button type="submit" disabled={!hydrated || pending || credentials.length === 0}>
         {pending ? "Clasificando sin PII…" : "Analizar con Copiloto 0-PII"}
       </Button>
       <FormMessage state={state} />

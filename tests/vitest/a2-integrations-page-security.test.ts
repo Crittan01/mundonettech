@@ -99,7 +99,9 @@ function componentMocks() {
       AdminKpiCard: component,
       AdminPageHeader: component,
       AdminStatusBadge: component,
+      AdminTabs: component,
     },
+    "@/components/admin/integration-provider-guide": { IntegrationProviderGuide: component },
     "@/components/admin/meta-capi-dashboard": { MetaCapiDashboard: component },
     "@/components/admin/meta-catalog-refresh-button": { MetaCatalogRefreshButton: component },
     "@/components/admin/operational-credential-form": { OperationalCredentialForm: component },
@@ -111,6 +113,9 @@ function componentMocks() {
     },
     "@/components/ui/button": { Button: component },
     "@/components/ui/select": { Select: component },
+    "@/lib/db": {
+      getDatabase: () => ({ daneDepartment: { findMany: vi.fn(async () => []) } }),
+    },
     "next/link": { __esModule: true, default: component },
     "next/navigation": { redirect: vi.fn() },
   };
@@ -257,7 +262,7 @@ describe("A2 — integrations page recent MFA and safe RSC", () => {
     });
     expect(serialized).toContain("Primera página");
     expect(serialized).toContain("Siguiente página");
-    expect(serialized).toContain(`/admin/integraciones?cursor=${nextCursor}`);
+    expect(serialized).toContain(`/admin/integraciones?tab=credenciales&cursor=${nextCursor}`);
     expect(serialized).not.toContain(accountName);
     expect(serialized).not.toContain("accountName");
   });

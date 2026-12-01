@@ -122,6 +122,9 @@ export function validatePassword(
   if (password.length > PASSWORD_MAX_LENGTH) {
     return failure("invalid", `Usa máximo ${PASSWORD_MAX_LENGTH} caracteres.`);
   }
+  if (/[\u0000-\u001f\u007f]/.test(password)) {
+    return failure("invalid", "No uses caracteres de control.");
+  }
   if (!strength.isStrong) {
     return failure("incomplete", "Completa todos los criterios de seguridad de la contraseña.");
   }

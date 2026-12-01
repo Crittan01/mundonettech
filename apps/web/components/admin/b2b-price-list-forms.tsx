@@ -1,14 +1,18 @@
 "use client";
 
 import { formatCopCents } from "@mundonettech/core";
-import { startTransition, useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 
+import {
+  InlineField,
+  InlineTextarea,
+  submitValidatedForm,
+} from "@/components/admin/crm-b2b-fields";
 import { FormMessage } from "@/components/auth/form-message";
+import { CopCurrencyInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import {
   activateB2bPriceListAction,
   archiveB2bPriceListAction,
@@ -19,6 +23,22 @@ import {
   upsertB2bPriceListItemAction,
 } from "@/lib/actions/admin-b2b";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import {
+  dateRangeError,
+  localDateTimeError,
+  priceListCodeError,
+  skuFieldError,
+} from "@/lib/crm-b2b-validation";
+import { useHydrated } from "@/lib/use-hydrated";
+
+function submitWithTransition(
+  event: React.FormEvent<HTMLFormElement>,
+  action: (formData: FormData) => void,
+  pending: boolean,
+  hydrated: boolean,
+) {
+  submitValidatedForm(event, action, pending, undefined, hydrated);
+}
 
 export interface B2bPriceListFormView {
   readonly id: string;
@@ -40,94 +60,93 @@ function PriceListFields({
   values?: Record<string, string> | undefined;
   disabled?: boolean;
 }) {
+  const suffix = record?.id ?? "new";
+  const [validFrom, setValidFrom] = useState(values?.validFrom ?? record?.validFromInput ?? "");
+  const [validTo, setValidTo] = useState(values?.validTo ?? record?.validToInput ?? "");
+  const rangeError = dateRangeError(validFrom, validTo);
   return (
     <>
-      <div className="space-y-2">
-        <Label htmlFor={`price-code-${record?.id ?? "new"}`}>Código</Label>
-        <Input
-          id={`price-code-${record?.id ?? "new"}`}
-          name="code"
-          defaultValue={values?.code ?? record?.code}
-          minLength={3}
-          maxLength={40}
-          disabled={disabled}
-          required
-        />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor={`price-name-${record?.id ?? "new"}`}>Nombre</Label>
-        <Input
-          id={`price-name-${record?.id ?? "new"}`}
-          name="name"
-          defaultValue={values?.name ?? record?.name}
-          minLength={2}
-          maxLength={160}
-          disabled={disabled}
-          required
-        />
-      </div>
-      <div className="space-y-2 sm:col-span-2">
-        <Label htmlFor={`price-description-${record?.id ?? "new"}`}>Descripción (opcional)</Label>
-        <Textarea
-          id={`price-description-${record?.id ?? "new"}`}
-          name="description"
-          defaultValue={values?.description ?? record?.description ?? ""}
-          maxLength={500}
-          rows={2}
-          disabled={disabled}
-        />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor={`price-from-${record?.id ?? "new"}`}>Vigente desde (opcional)</Label>
-        <Input
-          id={`price-from-${record?.id ?? "new"}`}
-          name="validFrom"
-          type="datetime-local"
-          defaultValue={values?.validFrom ?? record?.validFromInput}
-          disabled={disabled}
-        />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor={`price-to-${record?.id ?? "new"}`}>Vigente hasta (opcional)</Label>
-        <Input
-          id={`price-to-${record?.id ?? "new"}`}
-          name="validTo"
-          type="datetime-local"
-          defaultValue={values?.validTo ?? record?.validToInput}
-          disabled={disabled}
-        />
-      </div>
+      <InlineField
+        id={`price-code-${suffix}`}
+        name="code"
+        label="Código"
+        defaultValue={values?.code ?? record?.code}
+        description="Se normaliza a mayúsculas y distingue esta lista en asignaciones y propuestas."
+        maxLength={40}
+        disabled={disabled}
+        required
+        validator={priceListCodeError}
+        normalizeOnBlur={(value) => value.trim().toUpperCase()}
+      />
+      <InlineField
+        id={`price-name-${suffix}`}
+        name="name"
+        label="Nombre"
+        defaultValue={values?.name ?? record?.name}
+        minLength={2}
+        maxLength={160}
+        disabled={disabled}
+        required
+      />
+      <InlineTextarea
+        id={`price-description-${suffix}`}
+        name="description"
+        label="Descripción (opcional)"
+        defaultValue={values?.description ?? record?.description ?? ""}
+        maxLength={500}
+        rows={2}
+        disabled={disabled}
+        className="sm:col-span-2"
+      />
+      <InlineField
+        id={`price-from-${suffix}`}
+        name="validFrom"
+        label="Vigente desde (opcional)"
+        type="datetime-local"
+        defaultValue={validFrom}
+        disabled={disabled}
+        onValueChange={setValidFrom}
+        validator={(value) => localDateTimeError(value, "el inicio de vigencia", false)}
+      />
+      <InlineField
+        id={`price-to-${suffix}`}
+        name="validTo"
+        label="Vigente hasta (opcional)"
+        type="datetime-local"
+        defaultValue={validTo}
+        disabled={disabled}
+        error={rangeError}
+        onValueChange={setValidTo}
+        validator={(value) => localDateTimeError(value, "el fin de vigencia", false)}
+      />
     </>
   );
 }
 
 export function B2bPriceListCreateForm() {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(createB2bPriceListAction, initialActionState);
-  const formRef = useRef<HTMLFormElement>(null);
+  const [resetKey, setResetKey] = useState(0);
   const handledSuccess = useRef<ActionState | null>(null);
   useEffect(() => {
     if (state.status === "success" && handledSuccess.current !== state) {
       handledSuccess.current = state;
-      formRef.current?.reset();
+      setResetKey((current) => current + 1);
     }
   }, [state]);
   return (
     <form
-      ref={formRef}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
-      }}
-      className="grid gap-4 sm:grid-cols-2"
+      method="post"
+      noValidate
+      onSubmit={(event) => submitWithTransition(event, action, pending, hydrated)}
+      className="grid min-w-0 gap-4 sm:grid-cols-2"
       aria-busy={pending}
     >
-      <PriceListFields values={state.values} disabled={pending} />
+      <PriceListFields key={resetKey} values={state.values} disabled={pending} />
       <div className="sm:col-span-2">
         <FormMessage state={state} />
       </div>
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={!hydrated || pending}>
         {pending ? "Creando…" : "Crear lista en borrador"}
       </Button>
     </form>
@@ -135,16 +154,14 @@ export function B2bPriceListCreateForm() {
 }
 
 export function B2bPriceListEditForm({ record }: { readonly record: B2bPriceListFormView }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(updateB2bPriceListAction, initialActionState);
   return (
     <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
-      }}
-      className="grid gap-4 sm:grid-cols-2"
+      method="post"
+      noValidate
+      onSubmit={(event) => submitWithTransition(event, action, pending, hydrated)}
+      className="grid min-w-0 gap-4 sm:grid-cols-2"
       aria-busy={pending}
     >
       <input type="hidden" name="priceListId" value={record.id} />
@@ -153,7 +170,7 @@ export function B2bPriceListEditForm({ record }: { readonly record: B2bPriceList
       <div className="sm:col-span-2">
         <FormMessage state={state} />
       </div>
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={!hydrated || pending}>
         {pending ? "Guardando…" : "Guardar datos del borrador"}
       </Button>
     </form>
@@ -161,6 +178,7 @@ export function B2bPriceListEditForm({ record }: { readonly record: B2bPriceList
 }
 
 export function B2bPriceListStatusForms({ record }: { readonly record: B2bPriceListFormView }) {
+  const hydrated = useHydrated();
   const [activateState, activateAction, activating] = useActionState(
     activateB2bPriceListAction,
     initialActionState,
@@ -173,17 +191,14 @@ export function B2bPriceListStatusForms({ record }: { readonly record: B2bPriceL
     <div className="space-y-3">
       {record.status === "DRAFT" ? (
         <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (activating) return;
-            const formData = new FormData(event.currentTarget);
-            startTransition(() => activateAction(formData));
-          }}
+          method="post"
+          noValidate
+          onSubmit={(event) => submitWithTransition(event, activateAction, activating, hydrated)}
           aria-busy={activating}
         >
           <input type="hidden" name="priceListId" value={record.id} />
           <input type="hidden" name="expectedVersion" value={record.version} />
-          <Button type="submit" disabled={activating}>
+          <Button type="submit" disabled={!hydrated || activating}>
             {activating ? "Activando…" : "Activar lista"}
           </Button>
           <FormMessage state={activateState} />
@@ -191,17 +206,14 @@ export function B2bPriceListStatusForms({ record }: { readonly record: B2bPriceL
       ) : null}
       {record.status !== "ARCHIVED" ? (
         <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (archiving) return;
-            const formData = new FormData(event.currentTarget);
-            startTransition(() => archiveAction(formData));
-          }}
+          method="post"
+          noValidate
+          onSubmit={(event) => submitWithTransition(event, archiveAction, archiving, hydrated)}
           aria-busy={archiving}
         >
           <input type="hidden" name="priceListId" value={record.id} />
           <input type="hidden" name="expectedVersion" value={record.version} />
-          <Button type="submit" variant="outline" disabled={archiving}>
+          <Button type="submit" variant="outline" disabled={!hydrated || archiving}>
             {archiving ? "Archivando…" : "Archivar si no tiene organizaciones"}
           </Button>
           <FormMessage state={archiveState} />
@@ -218,6 +230,7 @@ export function B2bPriceListItemForm({
   readonly priceListId: string;
   readonly expectedVersion: number;
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(upsertB2bPriceListItemAction, initialActionState);
   const formRef = useRef<HTMLFormElement>(null);
   const handledSuccess = useRef<ActionState | null>(null);
@@ -230,41 +243,35 @@ export function B2bPriceListItemForm({
   return (
     <form
       ref={formRef}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
-      }}
-      className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]"
+      method="post"
+      noValidate
+      onSubmit={(event) => submitWithTransition(event, action, pending, hydrated)}
+      className="grid min-w-0 items-start gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
       aria-busy={pending}
     >
       <input type="hidden" name="priceListId" value={priceListId} />
       <input type="hidden" name="expectedVersion" value={expectedVersion} />
-      <div className="space-y-2">
-        <Label htmlFor={`item-sku-${priceListId}`}>SKU activo</Label>
-        <Input
-          id={`item-sku-${priceListId}`}
-          name="sku"
-          defaultValue={state.values?.sku}
-          maxLength={64}
-          disabled={pending}
-          required
-        />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor={`item-price-${priceListId}`}>Precio unitario COP (pesos enteros)</Label>
-        <Input
-          id={`item-price-${priceListId}`}
-          name="unitPrice"
-          defaultValue={state.values?.unitPrice}
-          inputMode="numeric"
-          pattern="[0-9]+"
-          disabled={pending}
-          required
-        />
-      </div>
-      <Button type="submit" disabled={pending}>
+      <InlineField
+        id={`item-sku-${priceListId}`}
+        name="sku"
+        label="SKU activo"
+        defaultValue={state.values?.sku}
+        maxLength={64}
+        disabled={pending}
+        required
+        validator={skuFieldError}
+        normalizeOnBlur={(value) => value.trim().toUpperCase()}
+      />
+      <CopCurrencyInput
+        id={`item-price-${priceListId}`}
+        name="unitPrice"
+        label="Precio unitario (COP)"
+        defaultValue={state.values?.unitPrice}
+        description="Valor por unidad para esta lista. No puede superar el precio de catálogo."
+        disabled={pending}
+        required
+      />
+      <Button type="submit" disabled={!hydrated || pending} className="w-full sm:mt-6 sm:w-auto">
         {pending ? "Guardando…" : "Guardar precio"}
       </Button>
       <div className="sm:col-span-3">
@@ -287,6 +294,7 @@ export function B2bRemovePriceListItemForm({
   readonly sku: string;
   readonly priceCents: string;
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(removeB2bPriceListItemAction, initialActionState);
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3">
@@ -294,18 +302,15 @@ export function B2bRemovePriceListItemForm({
         <span className="font-mono">{sku}</span> · {formatCopCents(priceCents)}
       </p>
       <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (pending) return;
-          const formData = new FormData(event.currentTarget);
-          startTransition(() => action(formData));
-        }}
+        method="post"
+        noValidate
+        onSubmit={(event) => submitWithTransition(event, action, pending, hydrated)}
         aria-busy={pending}
       >
         <input type="hidden" name="priceListId" value={priceListId} />
         <input type="hidden" name="itemId" value={itemId} />
         <input type="hidden" name="expectedVersion" value={expectedVersion} />
-        <Button type="submit" size="sm" variant="outline" disabled={pending}>
+        <Button type="submit" size="sm" variant="outline" disabled={!hydrated || pending}>
           {pending ? "Retirando…" : "Retirar"}
         </Button>
       </form>
@@ -328,6 +333,7 @@ export function B2bOrganizationAssignmentForm({
   };
   readonly activeLists: readonly B2bPriceListFormView[];
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(
     assignB2bOrganizationPriceListAction,
     initialActionState,
@@ -336,13 +342,10 @@ export function B2bOrganizationAssignmentForm({
   const selected = activeLists.find((list) => list.id === selectedId);
   return (
     <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
-      }}
-      className="grid items-end gap-3 rounded-lg border border-border p-4 sm:grid-cols-[1fr_1fr_auto]"
+      method="post"
+      noValidate
+      onSubmit={(event) => submitWithTransition(event, action, pending, hydrated)}
+      className="grid min-w-0 items-end gap-4 rounded-lg border border-border p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
       aria-busy={pending}
     >
       <input type="hidden" name="organizationId" value={organization.id} />
@@ -366,7 +369,7 @@ export function B2bOrganizationAssignmentForm({
           ))}
         </Select>
       </div>
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={!hydrated || pending}>
         {pending ? "Guardando…" : "Asignar"}
       </Button>
       <div className="sm:col-span-3">

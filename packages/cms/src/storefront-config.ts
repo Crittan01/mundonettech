@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+if (typeof globalThis !== "undefined" && "document" in globalThis) {
+  z.config({ jitless: true });
+}
+
 const controlCharsPattern = /[\u0000-\u001f\u007f]/;
 const htmlTagOrCommentPattern = /<(?:[a-zA-Z!/])/;
 const e164Pattern = /^\+[1-9][0-9]{7,14}$/;

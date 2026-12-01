@@ -142,9 +142,10 @@ test("operational vault, communications and fiscal views stay accessible with MF
     .getByLabel(/Secreto HMAC de baja/)
     .fill(Buffer.from("unsubscribe-secret-e2e-with-32bytes").toString("base64"));
   await submitCredential.click();
-  await expect(
-    page.getByRole("alert").filter({ hasText: "Los campos no cumplen el contrato del proveedor" }),
-  ).toContainText("Los campos no cumplen el contrato del proveedor");
+  await expect(credentialRegion.locator("#resend-apiKey-new-error")).toContainText(
+    "al menos 20 caracteres",
+  );
+  await expect(credentialRegion.getByLabel("Llave API de Resend")).toBeFocused();
   await provider.selectOption("gemini");
   await expect(credentialRegion.getByLabel("Base oficial de modelos")).toHaveValue(
     "https://generativelanguage.googleapis.com/v1beta/models",
@@ -265,7 +266,7 @@ test("DIAN wizard encrypts the trust anchor and accepts only cryptographically v
     bearerToken: "e2e-secure-provider-token",
     providerUrl: "https://fiscal.example.test",
     issuerNit: "9010000001",
-    issuerDv: "1",
+    issuerDv: "2",
     issuerLegalName: "Emisor E2E",
     issuerEmail: "fiscal@example.test",
     issuerAddress: "Carrera 7 # 71-21",
@@ -294,6 +295,16 @@ test("DIAN wizard encrypts the trust anchor and accepts only cryptographically v
   });
   await region.getByLabel("Proveedor", { exact: true }).selectOption("dian");
   await region.getByLabel("Nombre operativo de la integración").fill(accountName);
+  const dane = region.getByLabel("Municipio y departamento DANE del emisor");
+  await dane.fill("bogota");
+  await dane.press("ArrowDown");
+  await dane.press("Enter");
+  await expect(region.locator('input[name="issuerMunicipalityCode"]')).toHaveValue(
+    values.issuerMunicipalityCode,
+  );
+  await expect(region.locator('input[name="issuerDepartmentCode"]')).toHaveValue(
+    values.issuerDepartmentCode,
+  );
   const fields: readonly (readonly [string, string])[] = [
     ["Bearer del proveedor DIAN", values.bearerToken],
     ["URL base del proveedor autorizado", values.providerUrl],
@@ -301,12 +312,8 @@ test("DIAN wizard encrypts the trust anchor and accepts only cryptographically v
     ["Dígito de verificación", values.issuerDv],
     ["Razón social", values.issuerLegalName],
     ["Correo tributario", values.issuerEmail],
-    ["Teléfono E.164", values.issuerPhoneE164],
+    ["Teléfono del emisor", values.issuerPhoneE164],
     ["Dirección registrada", values.issuerAddress],
-    ["Código DANE de departamento", values.issuerDepartmentCode],
-    ["Nombre de departamento", values.issuerDepartmentName],
-    ["Código DANE de municipio", values.issuerMunicipalityCode],
-    ["Nombre de municipio", values.issuerMunicipalityName],
     ["Código postal", values.issuerPostalCode],
     ["ID de software DIAN", values.softwareId],
     ["PIN de software", values.softwarePin],
@@ -321,7 +328,12 @@ test("DIAN wizard encrypts the trust anchor and accepts only cryptographically v
     ["Prefijo de nota crédito", values.creditNotePrefix],
   ];
   for (const [label, value] of fields) {
-    await region.getByLabel(label, { exact: true }).fill(value);
+    if (label === "Teléfono del emisor") {
+      await region.locator("#dian-issuerPhoneE164-new").fill(value);
+      continue;
+    }
+    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    await region.getByLabel(new RegExp(`^${escaped}(?:\\s*\\*)?$`)).fill(value);
   }
   await region.getByRole("button", { name: "Cifrar y guardar credencial" }).click();
   await expect(page.getByText(/Credencial cifrada y registrada en LOCAL/)).toBeVisible();

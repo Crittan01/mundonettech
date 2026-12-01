@@ -117,7 +117,7 @@ export default async function AdminContentPage({ searchParams }: PageProps<"/adm
   });
 
   return (
-    <div className="space-y-8">
+    <div className="min-w-0 space-y-8">
       <AdminPageHeader
         eyebrow="CMS editorial"
         title="Contenido"
@@ -150,8 +150,8 @@ export default async function AdminContentPage({ searchParams }: PageProps<"/adm
       <AdminCard padding="compact" data-testid="cms-privacy-version-notice">
         <p className="text-sm text-foreground">
           <strong className="font-semibold">Cumplimiento Ley 1581:</strong> si modificas avisos de
-          privacidad, cookies o tratamiento de datos, recuerda incrementar{" "}
-          <code className="font-mono text-xs">privacyPolicyVersion</code>{" "}
+          privacidad, cookies o tratamiento de datos, recuerda actualizar la versión de la política
+          de privacidad{" "}
           {hasAdminPermission(session.profile.role, "settings:read") ? (
             <>
               en{" "}

@@ -379,11 +379,12 @@ test("assisted admin emits a one-time link and the customer accepts it exactly o
   const cartId = page.url().match(/venta-asistida\/([0-9a-f-]+)\?/)?.[1];
   if (!cartId) throw new Error("Assisted cart id was not present in the detail URL.");
 
-  await page.getByLabel("SKU", { exact: true }).fill(sku);
+  await page.locator("#assisted-sku").fill(sku);
   await page.locator("#assisted-variant-quantity").fill("2");
   await page.getByRole("button", { name: "Añadir variante" }).click();
   await expect(page.getByText(/Venta actualizada, auditada/)).toBeVisible();
-  await page.getByLabel("Vigencia del enlace (horas)").fill("2");
+  await page.getByRole("tab", { name: "Resumen, cupón y enlace", exact: true }).click();
+  await page.locator("#issue-expiration").fill("2");
   await page.getByRole("button", { name: "Emitir enlace de venta" }).click();
   const paymentInput = page.getByLabel("Enlace visible solo esta vez");
   await expect(paymentInput).toBeVisible();

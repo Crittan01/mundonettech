@@ -122,7 +122,7 @@ export default async function AssistedSalesPage({
           status: effectiveLabel,
           validity: effectiveExpiresAt.getTime(),
           items: cart.itemCount,
-          total: Number(cart.totalCents),
+          total: BigInt(cart.totalCents),
         },
         mobileTitle: (
           <Link
@@ -256,7 +256,7 @@ export default async function AssistedSalesPage({
       {result.totalPages > 1 ? (
         <nav
           aria-label="Paginación de ventas"
-          className="flex items-center justify-between border-t border-border/80 pt-4"
+          className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-4"
         >
           <span className="text-sm text-muted-foreground">
             Página {result.page} de {result.totalPages}

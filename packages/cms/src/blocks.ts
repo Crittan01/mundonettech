@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+if (typeof globalThis !== "undefined" && "document" in globalThis) {
+  z.config({ jitless: true });
+}
+
 export const cmsBlockTypes = ["HERO", "RICH_TEXT", "IMAGE", "CTA", "PRODUCT_GRID", "FAQ"] as const;
 export type CmsBlockType = (typeof cmsBlockTypes)[number];
 

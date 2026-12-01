@@ -1,8 +1,10 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 
+import { InlineField, submitValidatedForm } from "@/components/admin/crm-b2b-fields";
 import { FormMessage } from "@/components/auth/form-message";
+import { StrictIntegerInput, ValidatedEmailInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,64 +16,50 @@ import {
   mutateAssistedCartAction,
   type AssistedLinkState,
 } from "@/lib/actions/admin-assisted";
+import {
+  bundleSlugFieldError,
+  couponCodeFieldError,
+  skuFieldError,
+} from "@/lib/crm-b2b-validation";
+import { useHydrated } from "@/lib/use-hydrated";
 
 export function AssistedSaleCreateForm() {
-  const [customerEmail, setCustomerEmail] = useState("");
-  const [expirationHours, setExpirationHours] = useState("72");
-  const [state, action, pending] = useActionState(async (prev: ActionState, formData: FormData) => {
-    const result = await createAssistedSaleAction(prev, formData);
-    if (result.status === "success") {
-      setCustomerEmail("");
-      setExpirationHours("72");
-    }
-    return result;
-  }, initialActionState);
+  const hydrated = useHydrated();
+  const [state, action, pending] = useActionState(createAssistedSaleAction, initialActionState);
   return (
     <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
-      }}
+      method="post"
+      noValidate
+      onSubmit={(event) => submitValidatedForm(event, action, pending, undefined, hydrated)}
       aria-busy={pending}
       className="space-y-4 rounded-xl border border-border bg-card p-5"
     >
-      <div className="grid gap-4 sm:grid-cols-[1fr_180px]">
-        <div className="space-y-2">
-          <Label htmlFor="assisted-customer">Correo exacto del cliente (opcional)</Label>
-          <Input
-            id="assisted-customer"
-            name="customerEmail"
-            type="email"
-            value={customerEmail}
-            onChange={(event) => setCustomerEmail(event.target.value)}
-            maxLength={320}
-            disabled={pending}
-            placeholder="cliente@dominio.co"
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="assisted-hours">Vigencia (horas)</Label>
-          <Input
-            id="assisted-hours"
-            name="expirationHours"
-            type="number"
-            min="1"
-            max="720"
-            step="1"
-            value={expirationHours}
-            onChange={(event) => setExpirationHours(event.target.value)}
-            disabled={pending}
-            required
-          />
-        </div>
+      <div className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+        <ValidatedEmailInput
+          id="assisted-customer"
+          name="customerEmail"
+          label="Correo exacto del cliente (opcional)"
+          description="Debe corresponder a un cliente registrado. Se normaliza a minúsculas antes de buscarlo."
+          optional
+          disabled={pending}
+        />
+        <StrictIntegerInput
+          id="assisted-hours"
+          name="expirationHours"
+          label="Vigencia de la venta"
+          defaultValue={state.values?.expirationHours ?? "72"}
+          min={1}
+          max={720}
+          suffix="horas"
+          disabled={pending}
+          required
+        />
       </div>
       <p className="text-sm text-muted-foreground">
         Sin correo, la venta queda como invitado. Podrás añadir productos antes de emitir el enlace
         de una sola entrega.
       </p>
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={!hydrated || pending}>
         {pending ? "Creando…" : "Crear venta asistida"}
       </Button>
       <FormMessage state={state} />
@@ -100,6 +88,7 @@ function MutationForm({
   resetOnSuccess?: boolean;
   className?: string;
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(mutateAssistedCartAction, initialActionState);
   const formRef = useRef<HTMLFormElement>(null);
   const handledSuccess = useRef<ActionState | null>(null);
@@ -112,19 +101,20 @@ function MutationForm({
   return (
     <form
       ref={formRef}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
-      }}
+      method="post"
+      noValidate
+      onSubmit={(event) => submitValidatedForm(event, action, pending, undefined, hydrated)}
       aria-busy={pending}
       className={`space-y-3 ${className}`}
     >
       <input type="hidden" name="cartId" value={cartId} />
       <input type="hidden" name="operation" value={operation} />
       {typeof children === "function" ? children({ state, pending }) : children}
-      <Button type="submit" variant={destructive ? "destructive" : "outline"} disabled={pending}>
+      <Button
+        type="submit"
+        variant={destructive ? "destructive" : "outline"}
+        disabled={!hydrated || pending}
+      >
         {pending ? "Procesando…" : submit}
         {srSuffix ? <span className="sr-only"> ({srSuffix})</span> : null}
       </Button>
@@ -136,32 +126,30 @@ function MutationForm({
 export function AssistedAddVariantForm({ cartId }: { cartId: string }) {
   return (
     <MutationForm cartId={cartId} operation="add_variant" submit="Añadir variante" resetOnSuccess>
-      {({ pending }) => (
-        <div className="grid gap-3 sm:grid-cols-[1fr_120px]">
-          <div className="space-y-2">
-            <Label htmlFor="assisted-sku">SKU</Label>
-            <Input
-              id="assisted-sku"
-              name="sku"
-              defaultValue=""
-              maxLength={64}
-              disabled={pending}
-              required
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="assisted-variant-quantity">Cantidad</Label>
-            <Input
-              id="assisted-variant-quantity"
-              name="quantity"
-              type="number"
-              min="1"
-              max="1000000"
-              defaultValue="1"
-              disabled={pending}
-              required
-            />
-          </div>
+      {({ state, pending }) => (
+        <div className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,1fr)_9rem]">
+          <InlineField
+            id="assisted-sku"
+            name="sku"
+            label="SKU"
+            defaultValue={state.values?.sku ?? ""}
+            maxLength={64}
+            disabled={pending}
+            required
+            validator={skuFieldError}
+            normalizeOnBlur={(value) => value.trim().toUpperCase()}
+          />
+          <StrictIntegerInput
+            id="assisted-variant-quantity"
+            name="quantity"
+            label="Cantidad"
+            defaultValue={state.values?.quantity ?? "1"}
+            min={1}
+            max={1000000}
+            suffix="unidades"
+            disabled={pending}
+            required
+          />
         </div>
       )}
     </MutationForm>
@@ -171,32 +159,30 @@ export function AssistedAddVariantForm({ cartId }: { cartId: string }) {
 export function AssistedAddBundleForm({ cartId }: { cartId: string }) {
   return (
     <MutationForm cartId={cartId} operation="add_bundle" submit="Añadir paquete" resetOnSuccess>
-      {({ pending }) => (
-        <div className="grid gap-3 sm:grid-cols-[1fr_120px]">
-          <div className="space-y-2">
-            <Label htmlFor="assisted-bundle-slug">Slug del paquete</Label>
-            <Input
-              id="assisted-bundle-slug"
-              name="slug"
-              defaultValue=""
-              maxLength={160}
-              disabled={pending}
-              required
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="assisted-bundle-quantity">Cantidad</Label>
-            <Input
-              id="assisted-bundle-quantity"
-              name="quantity"
-              type="number"
-              min="1"
-              max="1000000"
-              defaultValue="1"
-              disabled={pending}
-              required
-            />
-          </div>
+      {({ state, pending }) => (
+        <div className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,1fr)_9rem]">
+          <InlineField
+            id="assisted-bundle-slug"
+            name="slug"
+            label="Identificador del paquete"
+            defaultValue={state.values?.slug ?? ""}
+            maxLength={160}
+            disabled={pending}
+            required
+            validator={bundleSlugFieldError}
+            normalizeOnBlur={(value) => value.trim().toLowerCase()}
+          />
+          <StrictIntegerInput
+            id="assisted-bundle-quantity"
+            name="quantity"
+            label="Cantidad"
+            defaultValue={state.values?.quantity ?? "1"}
+            min={1}
+            max={1000000}
+            suffix="paquetes"
+            disabled={pending}
+            required
+          />
         </div>
       )}
     </MutationForm>
@@ -219,27 +205,21 @@ export function AssistedQuantityForm({
   const id = bundleId ?? itemId;
   return (
     <MutationForm cartId={cartId} operation="set_quantity" submit="Actualizar" srSuffix={itemLabel}>
-      {({ pending }) => (
+      {({ state, pending }) => (
         <>
           <input type="hidden" name="itemId" value={itemId} />
           <input type="hidden" name="bundleId" value={bundleId ?? ""} />
-          <div className="space-y-2">
-            <Label htmlFor={`assisted-quantity-${id}`}>
-              {bundleId ? "Paquetes" : "Cantidad"}
-              {itemLabel ? <span className="sr-only"> de {itemLabel}</span> : null}
-            </Label>
-            <Input
-              key={`${id}-${quantity}`}
-              id={`assisted-quantity-${id}`}
-              name="quantity"
-              type="number"
-              min="0"
-              max="1000000"
-              defaultValue={quantity}
-              disabled={pending}
-              required
-            />
-          </div>
+          <StrictIntegerInput
+            key={`${id}-${quantity}`}
+            id={`assisted-quantity-${id}`}
+            name="quantity"
+            label={`${bundleId ? "Paquetes" : "Cantidad"}${itemLabel ? ` de ${itemLabel}` : ""}`}
+            defaultValue={state.values?.quantity ?? String(quantity)}
+            min={0}
+            max={1000000}
+            disabled={pending}
+            required
+          />
         </>
       )}
     </MutationForm>
@@ -271,28 +251,28 @@ export function AssistedCouponForm({ cartId, code }: { cartId: string; code: str
     return <MutationForm cartId={cartId} operation="remove_coupon" submit={`Retirar ${code}`} />;
   return (
     <MutationForm cartId={cartId} operation="apply_coupon" submit="Aplicar cupón" resetOnSuccess>
-      {({ pending }) => (
-        <div className="space-y-2">
-          <Label htmlFor="assisted-coupon">Cupón</Label>
-          <Input
-            id="assisted-coupon"
-            name="code"
-            defaultValue=""
-            minLength={2}
-            maxLength={64}
-            disabled={pending}
-            required
-          />
-        </div>
+      {({ state, pending }) => (
+        <InlineField
+          id="assisted-coupon"
+          name="code"
+          label="Cupón"
+          defaultValue={state.values?.code ?? ""}
+          minLength={2}
+          maxLength={64}
+          disabled={pending}
+          required
+          validator={couponCodeFieldError}
+          normalizeOnBlur={(value) => value.trim().toUpperCase()}
+        />
       )}
     </MutationForm>
   );
 }
 
 export function AssistedIssueLinkForm({ cartId, hasLink }: { cartId: string; hasLink: boolean }) {
+  const hydrated = useHydrated();
   const initial: AssistedLinkState = initialActionState;
   const [copyMessage, setCopyMessage] = useState("");
-  const [expirationHours, setExpirationHours] = useState("72");
   const [state, action, pending] = useActionState(
     async (prev: AssistedLinkState, formData: FormData) => {
       setCopyMessage("");
@@ -310,31 +290,25 @@ export function AssistedIssueLinkForm({ cartId, hasLink }: { cartId: string; has
   }
   return (
     <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
-      }}
+      method="post"
+      noValidate
+      onSubmit={(event) => submitValidatedForm(event, action, pending, undefined, hydrated)}
       aria-busy={pending}
-      className="space-y-3 rounded-xl border border-border bg-card p-5"
+      className="space-y-4 rounded-xl border border-border bg-card p-5"
     >
       <input type="hidden" name="cartId" value={cartId} />
-      <div className="space-y-2">
-        <Label htmlFor="issue-expiration">Vigencia del enlace (horas)</Label>
-        <Input
-          id="issue-expiration"
-          name="expirationHours"
-          type="number"
-          min="1"
-          max="720"
-          value={expirationHours}
-          onChange={(event) => setExpirationHours(event.target.value)}
-          required
-          disabled={pending}
-        />
-      </div>
-      <Button type="submit" disabled={pending}>
+      <StrictIntegerInput
+        id="issue-expiration"
+        name="expirationHours"
+        label="Vigencia del enlace"
+        defaultValue={state.values?.expirationHours ?? "72"}
+        min={1}
+        max={720}
+        suffix="horas"
+        required
+        disabled={pending}
+      />
+      <Button type="submit" disabled={!hydrated || pending}>
         {pending
           ? "Emitiendo…"
           : hasLink
@@ -386,20 +360,18 @@ export function AssistedIssueLinkForm({ cartId, hasLink }: { cartId: string; has
 }
 
 export function AssistedCancelForm({ cartId }: { cartId: string }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(cancelAssistedSaleAction, initialActionState);
   return (
     <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
-      }}
+      method="post"
+      noValidate
+      onSubmit={(event) => submitValidatedForm(event, action, pending, undefined, hydrated)}
       aria-busy={pending}
       className="space-y-2"
     >
       <input type="hidden" name="cartId" value={cartId} />
-      <Button type="submit" variant="destructive" disabled={pending}>
+      <Button type="submit" variant="destructive" disabled={!hydrated || pending}>
         {pending ? "Cancelando…" : "Cancelar venta e invalidar enlace"}
       </Button>
       <FormMessage state={state} />

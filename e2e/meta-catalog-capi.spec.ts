@@ -337,6 +337,7 @@ test("Meta credential, catalog feed and Purchase dispatch work through the stand
   expect(JSON.stringify(createAudit.metadata)).not.toContain("Meta E2E");
   expect(JSON.stringify(createAudit.metadata)).not.toContain(accessToken);
   await page.reload();
+  await page.getByRole("tab", { name: "Credenciales registradas", exact: true }).click();
   const credentialItem = page.getByRole("listitem").filter({ hasText: credential.id });
   await expect(credentialItem).toContainText(`Credencial ${credential.id}`);
   await expect(credentialItem).toContainText("meta · LOCAL");
@@ -345,6 +346,7 @@ test("Meta credential, catalog feed and Purchase dispatch work through the stand
   expect(await page.content()).not.toContain(accessToken);
 
   const scenario = await enqueueScenario(seeded);
+  await page.getByRole("tab", { name: "Meta y eventos", exact: true }).click();
   await page.getByRole("button", { name: "Actualizar feed", exact: true }).click();
   await expect(
     page.getByText("Feed Meta actualizado con el catálogo e inventario vigentes."),
@@ -385,7 +387,7 @@ test("Meta credential, catalog feed and Purchase dispatch work through the stand
   expect(call?.rawBody).not.toContain("@example.test");
   expect(call?.rawBody).not.toContain("3001234567");
 
-  await page.goto(`/admin/integraciones?metaRefresh=${randomUUID()}#meta-capi`);
+  await page.goto(`/admin/integraciones?tab=meta&metaRefresh=${randomUUID()}#meta-capi`);
   const sentItem = page.getByRole("listitem").filter({
     has: page.getByRole("heading", { name: `Purchase · ${scenario.orderNumber}` }),
   });
@@ -416,7 +418,7 @@ test("an uncertain Meta result requires audited MFA reconciliation before an ide
   expect(fixture.calls).toHaveLength(1);
 
   await authenticateAdmin(page, 30, analyst);
-  await page.goto("/admin/integraciones#meta-capi");
+  await page.goto("/admin/integraciones?tab=meta#meta-capi");
   await expect(
     page.getByRole("heading", { name: `Purchase · ${scenario.orderNumber}` }),
   ).toBeVisible();
@@ -424,7 +426,7 @@ test("an uncertain Meta result requires audited MFA reconciliation before an ide
   await expect(page.getByRole("button", { name: "Conciliar con MFA" })).toHaveCount(0);
 
   await authenticateAdmin(page);
-  await page.goto(`/admin/integraciones?metaRefresh=${randomUUID()}#meta-capi`);
+  await page.goto(`/admin/integraciones?tab=meta&metaRefresh=${randomUUID()}#meta-capi`);
   await expect(
     page.getByRole("heading", { name: `Purchase · ${scenario.orderNumber}` }),
   ).toBeVisible();
@@ -442,7 +444,7 @@ test("an uncertain Meta result requires audited MFA reconciliation before an ide
     )
     .toBe(1);
   await runWorker(page, scenario.metaEventId, "SENT");
-  await page.goto(`/admin/integraciones?metaRefresh=${randomUUID()}#meta-capi`);
+  await page.goto(`/admin/integraciones?tab=meta&metaRefresh=${randomUUID()}#meta-capi`);
   await expect(eventItem.getByText("Recibido por Meta", { exact: true })).toBeVisible();
   expect(fixture.calls).toHaveLength(2);
   expect(fixture.calls[0]?.body.data[0]?.event_id).toBe(fixture.calls[1]?.body.data[0]?.event_id);

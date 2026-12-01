@@ -46,7 +46,9 @@ async function attachSecurityCollectors(page: Page) {
   await page.addInitScript(() => {
     window.__cmsCspViolations = [];
     window.addEventListener("securitypolicyviolation", (event) => {
-      window.__cmsCspViolations?.push(`${event.violatedDirective}:${event.blockedURI}`);
+      window.__cmsCspViolations?.push(
+        `${event.violatedDirective}:${event.blockedURI}:${event.sourceFile}:${event.lineNumber}:${event.columnNumber}`,
+      );
     });
   });
   page.on("pageerror", (error) => browserErrors.push(error.message));
@@ -537,7 +539,9 @@ test("authenticated CMS editor enforces step-up MFA, previews, edits tokens/SEO,
     .analyze();
   expect(accessibility.violations).toEqual([]);
 
-  const initialBlock = page.locator("article").filter({ hasText: "HERO · posición 1 · v1" });
+  const initialBlock = page
+    .locator("article")
+    .filter({ hasText: "Portada principal · posición 1 · v1" });
   const pendingPayload = JSON.stringify(
     {
       heading: "{{store.name}}: edición autenticada",
@@ -565,7 +569,9 @@ test("authenticated CMS editor enforces step-up MFA, previews, edits tokens/SEO,
 
   await initialBlock.getByRole("button", { name: "Crear nueva versión" }).click();
   await expect(page.getByText("Versión 2 creada en borrador.")).toBeVisible();
-  const secondBlock = page.locator("article").filter({ hasText: "HERO · posición 1 · v2" });
+  const secondBlock = page
+    .locator("article")
+    .filter({ hasText: "Portada principal · posición 1 · v2" });
   await expect(secondBlock.getByLabel("Contenido de la nueva versión")).toHaveValue(
     /\{\{store\.name\}\}/,
   );
@@ -578,7 +584,9 @@ test("authenticated CMS editor enforces step-up MFA, previews, edits tokens/SEO,
   await page.getByRole("button", { name: "Añadir bloque en borrador" }).click();
   await expect(page.getByText("Bloque añadido con su primera versión en borrador.")).toBeVisible();
 
-  const addedRichText = page.locator("article").filter({ hasText: "RICH_TEXT · posición 2 · v1" });
+  const addedRichText = page
+    .locator("article")
+    .filter({ hasText: "Texto editorial · posición 2 · v1" });
   await expect(addedRichText).toBeVisible();
   await addedRichText.getByRole("button", { name: "Ocultar bloque" }).click();
   await expect(page.getByText("Oculto en el sitio público")).toBeVisible();
@@ -630,8 +638,10 @@ test("authenticated CMS editor enforces step-up MFA, previews, edits tokens/SEO,
   await expect(
     page.getByText(/Para publicar la página necesitas al menos un bloque visible/),
   ).toBeVisible();
-  const publishableBlock = page.locator("article").filter({ hasText: "HERO · posición 1 · v2" });
-  await publishableBlock.getByRole("button", { name: "Publicar ahora", exact: true }).click();
+  const publishableBlock = page
+    .locator("article")
+    .filter({ hasText: "Portada principal · posición 1 · v2" });
+  await publishableBlock.getByRole("button", { name: /^Publicar ahora/ }).click();
   await expect(page.getByText("Bloque 1 · v2 · Publicada")).toBeVisible();
   await page.getByRole("button", { name: "Publicar página", exact: true }).click();
   await expect(page.getByText(/Publicada · Las versiones más recientes/)).toBeVisible();
@@ -691,6 +701,7 @@ test("CMS editor enforces RBAC, step-up MFA, reserved-route guards, immediate re
   await expect(page.getByRole("heading", { name: /step-up MFA/i })).toBeVisible();
 
   const accessibility = await new AxeBuilder({ page })
+    .setLegacyMode(true)
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(accessibility.violations).toEqual([]);

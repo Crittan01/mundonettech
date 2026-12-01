@@ -24,6 +24,7 @@ import {
   getAdminSession,
   type AdminSession,
 } from "@/lib/security/admin-auth";
+import { getCanonicalStorefrontTokens } from "@/lib/storefront-tokens";
 
 const pageStatusLabels = {
   DRAFT: "Borrador",
@@ -34,10 +35,10 @@ const pageStatusLabels = {
 
 const blockTypeLabels: Record<CmsBlockView["type"], string> = {
   HERO: "Portada principal",
-  RICH_TEXT: "Texto enriquecido",
-  IMAGE: "Imagen editorial",
+  RICH_TEXT: "Texto editorial",
+  IMAGE: "Imagen destacada",
   CTA: "Llamado a la acción",
-  PRODUCT_GRID: "Cuadrícula de productos",
+  PRODUCT_GRID: "Grilla de productos",
   FAQ: "Preguntas frecuentes",
 };
 
@@ -65,16 +66,17 @@ export async function CmsLiveEditor({
     notFound();
   }
   const image = getCmsOpenGraphImage(page, getPublicMediaOrigin());
+  const tokens = await getCanonicalStorefrontTokens();
   const blockIds = page.blocks.map((block) => block.id);
   const canReadSettings = hasAdminPermission(session.profile.role, "settings:read");
 
   return (
-    <div className="space-y-10" data-live-edit="true">
-      <header className="space-y-5 rounded-2xl border border-border bg-card p-6">
+    <div className="min-w-0 space-y-10" data-live-edit="true">
+      <header className="space-y-5 rounded-2xl border border-border bg-card p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <p className="text-sm font-semibold text-primary">Edición en vivo</p>
-            <h1 className="mt-1 text-3xl font-bold">{page.title}</h1>
+            <h1 className="mt-1 text-3xl font-bold break-words">{page.title}</h1>
             <p className="mt-2 text-sm text-muted-foreground">
               {pageStatusLabels[page.status]} · Las versiones más recientes, incluidos borradores y
               bloques ocultos, solo son visibles en esta sesión editorial.
@@ -97,7 +99,7 @@ export async function CmsLiveEditor({
         </div>
         <p className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-2.5 text-xs text-foreground">
           <strong>Recordatorio Ley 1581:</strong> si editas textos de privacidad o cookies, recuerda
-          incrementar <code className="font-mono">privacyPolicyVersion</code>{" "}
+          actualizar la versión de la política de privacidad{" "}
           {canReadSettings ? (
             <>
               en{" "}
@@ -134,9 +136,10 @@ export async function CmsLiveEditor({
         }}
         openGraphImage={image}
         liveEdit
+        tokens={tokens}
       />
 
-      <section aria-labelledby="live-blocks-title" className="space-y-5">
+      <section aria-labelledby="live-blocks-title" className="min-w-0 space-y-5">
         <div>
           <h2 id="live-blocks-title" className="text-2xl font-bold">
             Edición de bloques
@@ -146,53 +149,68 @@ export async function CmsLiveEditor({
             los cambios nunca modifican el historial.
           </p>
         </div>
-        {page.blocks.map((block, index) => (
-          <article key={block.id} className="space-y-4 rounded-xl border border-border bg-card p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="font-semibold">
-                {blockTypeLabels[block.type]} ({block.type} · posición {block.position + 1} · v
-                {block.version})
-              </h3>
-              <div className="flex flex-wrap items-end gap-3">
-                {index > 0 ? (
-                  <CmsReorderForm
-                    pageId={page.id}
-                    blockIds={[
-                      ...blockIds.slice(0, index - 1),
-                      blockIds[index]!,
-                      blockIds[index - 1]!,
-                      ...blockIds.slice(index + 1),
-                    ]}
-                    label="Subir"
+        {page.blocks.map((block, index) => {
+          const blockLabel = blockTypeLabels[block.type];
+          const blockSuffix = ` (${blockLabel}, posición ${block.position + 1})`;
+          return (
+            <article
+              key={block.id}
+              className="min-w-0 space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-semibold">
+                  {blockLabel} · posición {block.position + 1} · v{block.version}
+                </h3>
+                <div className="flex flex-wrap items-end gap-3">
+                  {index > 0 ? (
+                    <CmsReorderForm
+                      pageId={page.id}
+                      blockIds={[
+                        ...blockIds.slice(0, index - 1),
+                        blockIds[index]!,
+                        blockIds[index - 1]!,
+                        ...blockIds.slice(index + 1),
+                      ]}
+                      label="Subir"
+                      srSuffix={blockSuffix}
+                    />
+                  ) : null}
+                  {index < blockIds.length - 1 ? (
+                    <CmsReorderForm
+                      pageId={page.id}
+                      blockIds={[
+                        ...blockIds.slice(0, index),
+                        blockIds[index + 1]!,
+                        blockIds[index]!,
+                        ...blockIds.slice(index + 2),
+                      ]}
+                      label="Bajar"
+                      srSuffix={blockSuffix}
+                    />
+                  ) : null}
+                  <CmsVisibilityForm
+                    blockId={block.id}
+                    isVisible={block.isVisible}
+                    srSuffix={blockSuffix}
                   />
-                ) : null}
-                {index < blockIds.length - 1 ? (
-                  <CmsReorderForm
-                    pageId={page.id}
-                    blockIds={[
-                      ...blockIds.slice(0, index),
-                      blockIds[index + 1]!,
-                      blockIds[index]!,
-                      ...blockIds.slice(index + 2),
-                    ]}
-                    label="Bajar"
-                  />
-                ) : null}
-                <CmsVisibilityForm blockId={block.id} isVisible={block.isVisible} />
-                {block.versionStatus !== "PUBLISHED" ? (
-                  <>
-                    <CmsPublishVersionForm versionId={block.versionId} />
-                    <CmsScheduleVersionForm versionId={block.versionId} />
-                  </>
-                ) : null}
+                  {block.versionStatus !== "PUBLISHED" ? (
+                    <>
+                      <CmsPublishVersionForm versionId={block.versionId} srSuffix={blockSuffix} />
+                      <CmsScheduleVersionForm versionId={block.versionId} srSuffix={blockSuffix} />
+                    </>
+                  ) : null}
+                </div>
               </div>
-            </div>
-            <CmsNewVersionForm
-              blockId={block.id}
-              content={JSON.stringify(block.sourceContent ?? block.content, null, 2)}
-            />
-          </article>
-        ))}
+              <CmsNewVersionForm
+                blockId={block.id}
+                blockType={block.type}
+                content={JSON.stringify(block.sourceContent ?? block.content, null, 2)}
+                srSuffix={blockSuffix}
+                tokens={tokens}
+              />
+            </article>
+          );
+        })}
         {page.blocks.length === 0 ? (
           <p className="rounded-xl border border-border p-5 text-muted-foreground">
             No hay bloques versionados todavía. Añade el primer bloque a continuación.
@@ -203,14 +221,14 @@ export async function CmsLiveEditor({
             Añadir bloque
           </summary>
           <div className="p-4 pt-0">
-            <CmsAddBlockForm pageId={page.id} />
+            <CmsAddBlockForm pageId={page.id} tokens={tokens} />
           </div>
         </details>
       </section>
 
       <section
         aria-labelledby="live-preview-title"
-        className="space-y-6 border-t border-border pt-10"
+        className="min-w-0 space-y-6 border-t border-border pt-10"
       >
         <div>
           <h2 id="live-preview-title" className="text-2xl font-bold">

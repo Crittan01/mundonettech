@@ -1,21 +1,46 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useRef, useState } from "react";
 
 import type { LifecycleStepInput } from "@mundonettech/core";
 
+import {
+  focusFirstGrowthError,
+  GrowthTextArea,
+  GrowthTextField,
+} from "@/components/admin/growth-form-controls";
+import { GrowthTokenInserter } from "@/components/admin/growth-token-inserter";
+import {
+  growthDescriptionError,
+  growthLifecycleDurationExternalError,
+  growthLifecycleStepErrors,
+  growthNameError,
+  hasGrowthLifecycleStepErrors,
+  serializeGrowthLifecycleSteps,
+  type GrowthLifecycleStepErrors,
+} from "@/components/admin/growth-validation";
 import { FormMessage } from "@/components/auth/form-message";
+import { DurationInput, FieldHelpHint } from "@/components/forms";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import { initialActionState } from "@/lib/action-state";
 import {
   createJourneyAction,
   transitionJourneyAction,
   updateJourneyAction,
 } from "@/lib/actions/admin-lifecycle";
+import { useHydrated } from "@/lib/use-hydrated";
+
+interface JourneyStepDraft {
+  readonly key: string;
+  readonly step: LifecycleStepInput;
+  readonly touched: {
+    readonly subject: boolean;
+    readonly htmlBody: boolean;
+    readonly textBody: boolean;
+  };
+}
 
 const firstStep: LifecycleStepInput = {
   position: 0,
@@ -27,22 +52,6 @@ const firstStep: LifecycleStepInput = {
     "Hola {{customerFirstName}}. Queremos ayudarte a encontrar tu próxima tecnología en {{storeName}}. Cuenta: {{accountUrl}}. Baja: {{unsubscribeUrl}}",
   variables: ["accountUrl", "customerFirstName", "storeName", "unsubscribeUrl"],
 };
-
-function variables(step: Pick<LifecycleStepInput, "subject" | "htmlBody" | "textBody">): string[] {
-  return [
-    ...new Set(
-      [step.subject, step.htmlBody, step.textBody].flatMap((body) =>
-        [...body.matchAll(/\{\{([a-zA-Z][a-zA-Z0-9]{0,59})\}\}/g)].map((match) => match[1]!),
-      ),
-    ),
-  ].sort();
-}
-
-function serialized(steps: readonly LifecycleStepInput[]): string {
-  return JSON.stringify(
-    steps.map((step, position) => ({ ...step, position, variables: variables(step) })),
-  );
-}
 
 export function JourneyEditorForm({
   journey,
@@ -58,30 +67,122 @@ export function JourneyEditorForm({
   };
   segments: Array<{ id: string; name: string; status: string }>;
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(
     journey ? updateJourneyAction : createJourneyAction,
     initialActionState,
   );
-  const [steps, setSteps] = useState<LifecycleStepInput[]>(journey?.steps ?? [firstStep]);
+  const [stepDrafts, setStepDrafts] = useState<JourneyStepDraft[]>(() =>
+    (journey?.steps ?? [firstStep]).map((step, index) => ({
+      key: `initial-${index}`,
+      step,
+      touched: { subject: false, htmlBody: false, textBody: false },
+    })),
+  );
+  const nextStepKey = useRef(stepDrafts.length);
+  const [name, setName] = useState(journey?.name ?? "");
+  const [description, setDescription] = useState(journey?.description ?? "");
+  const [segmentId, setSegmentId] = useState(journey?.segmentId ?? "");
+  const [attemptedSubmit, setAttemptedSubmit] = useState(false);
+  const [touched, setTouched] = useState({ name: false, description: false, segment: false });
+  const steps = stepDrafts.map((draft) => draft.step);
   const prefix = journey ? `journey-${journey.id}` : "journey-new";
   const selectableSegments = segments.filter(
     (segment) => segment.status !== "ARCHIVED" || segment.id === journey?.segmentId,
   );
-  const update = (index: number, patch: Partial<LifecycleStepInput>) => {
-    setSteps((current) =>
-      current.map((step, candidate) => (candidate === index ? { ...step, ...patch } : step)),
+  const nameError = growthNameError(name);
+  const descriptionError = growthDescriptionError(description);
+  const segmentError = segmentId ? undefined : "Selecciona un segmento de entrada.";
+  const stepErrors = steps.map((step, index) =>
+    growthLifecycleStepErrors(step, index > 0 ? steps[index - 1]?.offsetMinutes : undefined),
+  );
+  const serializedSteps = serializeGrowthLifecycleSteps(steps);
+  const lastStep = steps[steps.length - 1];
+  const hasAvailableSegment = selectableSegments.some((segment) => segment.status !== "ARCHIVED");
+
+  function update(index: number, patch: Partial<LifecycleStepInput>): void {
+    setStepDrafts((current) =>
+      current.map((draft, candidate) =>
+        candidate === index ? { ...draft, step: { ...draft.step, ...patch } } : draft,
+      ),
     );
-  };
+  }
+
+  function markStepTouched(index: number, field: keyof JourneyStepDraft["touched"]): void {
+    setStepDrafts((current) =>
+      current.map((draft, candidate) =>
+        candidate === index ? { ...draft, touched: { ...draft.touched, [field]: true } } : draft,
+      ),
+    );
+  }
+
+  function addStep(): void {
+    const previous = stepDrafts[stepDrafts.length - 1]?.step;
+    if (
+      stepDrafts.length >= 20 ||
+      !previous ||
+      previous.offsetMinutes < 0 ||
+      previous.offsetMinutes >= 525_600
+    ) {
+      return;
+    }
+    const newIndex = stepDrafts.length;
+    const newKey = `added-${nextStepKey.current++}`;
+    setStepDrafts((current) => {
+      const last = current[current.length - 1]?.step;
+      if (
+        current.length >= 20 ||
+        !last ||
+        last.offsetMinutes < 0 ||
+        last.offsetMinutes >= 525_600
+      ) {
+        return current;
+      }
+      return [
+        ...current,
+        {
+          key: newKey,
+          step: {
+            ...firstStep,
+            position: current.length,
+            offsetMinutes: Math.min(525_600, last.offsetMinutes + 1440),
+          },
+          touched: { subject: false, htmlBody: false, textBody: false },
+        },
+      ];
+    });
+    window.requestAnimationFrame(() => {
+      document.getElementById(`${prefix}-step-${newIndex}-offset`)?.focus();
+    });
+  }
+
   return (
     <form
+      method="post"
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
-        const formData = new FormData(event.currentTarget);
+        if (!hydrated || pending) return;
+        const form = event.currentTarget;
+        setAttemptedSubmit(true);
+        const hasStepError = stepErrors.some(hasGrowthLifecycleStepErrors);
+        if (
+          nameError ||
+          descriptionError ||
+          segmentError ||
+          hasStepError ||
+          !serializedSteps ||
+          !form.checkValidity()
+        ) {
+          focusFirstGrowthError(form);
+          return;
+        }
+        const formData = new FormData(form);
+        formData.delete("offsetMinutesDraft");
         startTransition(() => action(formData));
       }}
       aria-busy={pending}
-      className="space-y-5"
+      className="min-w-0 space-y-5"
     >
       {journey ? (
         <>
@@ -89,28 +190,45 @@ export function JourneyEditorForm({
           <input type="hidden" name="expectedVersion" value={journey.version} />
         </>
       ) : null}
-      <input type="hidden" name="stepsJson" value={serialized(steps)} readOnly />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor={`${prefix}-name`}>Nombre</Label>
-          <Input
-            id={`${prefix}-name`}
-            name="name"
-            required
-            minLength={2}
-            maxLength={120}
-            defaultValue={state.values?.name ?? journey?.name ?? ""}
-            disabled={pending}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`${prefix}-segment`}>Segmento de entrada</Label>
+      <input type="hidden" name="stepsJson" value={serializedSteps} readOnly />
+      <div className="grid min-w-0 gap-5 sm:grid-cols-2">
+        <GrowthTextField
+          id={`${prefix}-name`}
+          name="name"
+          label="Nombre"
+          value={name}
+          onChange={setName}
+          onBlur={() => setName((current) => current.trim())}
+          onTouched={() => setTouched((current) => ({ ...current, name: true }))}
+          touched={attemptedSubmit || touched.name}
+          error={nameError}
+          required
+          minLength={2}
+          maxLength={120}
+          showCounter
+          disabled={pending}
+          description="Distingue el objetivo del recorrido sin incluir datos de destinatarios."
+          impact="Operación, auditoría y control de versiones."
+        />
+        <div className="min-w-0 space-y-2">
+          <Label htmlFor={`${prefix}-segment`}>
+            Segmento de entrada{" "}
+            <span className="text-destructive" aria-hidden="true">
+              *
+            </span>
+          </Label>
           <Select
             id={`${prefix}-segment`}
             name="segmentId"
             required
-            defaultValue={state.values?.segmentId ?? journey?.segmentId ?? ""}
+            value={segmentId}
             disabled={pending}
+            aria-invalid={segmentError && (attemptedSubmit || touched.segment) ? true : undefined}
+            aria-describedby={`${prefix}-segment-hint${
+              segmentError && (attemptedSubmit || touched.segment) ? ` ${prefix}-segment-error` : ""
+            }`}
+            onChange={(event) => setSegmentId(event.currentTarget.value)}
+            onBlur={() => setTouched((current) => ({ ...current, segment: true }))}
           >
             <option value="" disabled>
               Selecciona un segmento
@@ -121,108 +239,186 @@ export function JourneyEditorForm({
                 {segment.status === "ACTIVE"
                   ? ""
                   : segment.status === "DRAFT"
-                    ? " (borrador; actívalo antes del recorrido)"
+                    ? " (borrador; actívalo antes de activar el recorrido)"
                     : " (archivado; selecciona un segmento activo)"}
               </option>
             ))}
           </Select>
+          <FieldHelpHint
+            id={`${prefix}-segment-hint`}
+            description="Puedes preparar el borrador con un segmento en borrador. Ambos deben estar activos para iniciar envíos."
+            impact="Membresía, consentimiento, supresión e inscripción única."
+          />
+          {segmentError && (attemptedSubmit || touched.segment) ? (
+            <p
+              id={`${prefix}-segment-error`}
+              role="alert"
+              className="text-xs font-medium text-destructive"
+            >
+              {segmentError}
+            </p>
+          ) : null}
+          {!hasAvailableSegment ? (
+            <p role="alert" className="text-xs font-medium text-destructive">
+              No hay segmentos disponibles. Crea uno antes de guardar el recorrido.
+            </p>
+          ) : null}
         </div>
       </div>
-      <div className="space-y-2">
-        <Label htmlFor={`${prefix}-description`}>Objetivo del journey</Label>
-        <Textarea
-          id={`${prefix}-description`}
-          name="description"
-          maxLength={500}
-          defaultValue={state.values?.description ?? journey?.description ?? ""}
-          disabled={pending}
-        />
-      </div>
-      <div className="space-y-4">
-        <div>
+      <GrowthTextArea
+        id={`${prefix}-description`}
+        name="description"
+        label="Objetivo del journey"
+        value={description}
+        onChange={setDescription}
+        onBlur={() => setDescription((current) => current.trim())}
+        onTouched={() => setTouched((current) => ({ ...current, description: true }))}
+        touched={attemptedSubmit || touched.description}
+        error={descriptionError}
+        maxLength={500}
+        disabled={pending}
+        description="Explica qué espera lograr la secuencia y qué comunicación recibirá la audiencia."
+        impact="Revisión de finalidad, consentimiento y medición del recorrido."
+      />
+      <div className="min-w-0 space-y-4">
+        <div className="space-y-1">
           <h3 className="font-semibold">Pasos y contenido</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Variables permitidas: <code>{"{{storeName}}"}</code>,{" "}
-            <code>{"{{customerFirstName}}"}</code>, <code>{"{{accountUrl}}"}</code> y{" "}
-            <code>{"{{unsubscribeUrl}}"}</code>. El enlace de baja es obligatorio.
+          <p className="text-sm text-muted-foreground">
+            Usa el catálogo guiado para insertar tokens canónicos. Cada paso debe incluir la baja y
+            tener una espera mayor que el anterior. Al activar, definición y pasos quedan sellados.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {steps.length} de 20 pasos · Impacta en: programación, contenido del correo y
+            cancelación segura de envíos.
           </p>
         </div>
-        {steps.map((step, index) => {
+        {stepDrafts.map((draft, index) => {
+          const { step, touched: stepTouched } = draft;
           const id = `${prefix}-step-${index}`;
+          const errors: GrowthLifecycleStepErrors = stepErrors[index] ?? {};
+          const htmlError = errors.htmlBody ?? errors.unsubscribe;
+          const durationExternalError = growthLifecycleDurationExternalError(
+            step.offsetMinutes,
+            index > 0 ? steps[index - 1]?.offsetMinutes : undefined,
+            attemptedSubmit,
+          );
           return (
-            <fieldset key={id} className="space-y-4 rounded-xl border border-border p-4">
+            <fieldset
+              key={draft.key}
+              className="min-w-0 space-y-5 rounded-xl border border-border p-4"
+            >
               <legend className="px-1 font-medium">Paso {index + 1}</legend>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor={`${id}-offset`}>Minutos desde la inscripción</Label>
-                  <Input
-                    id={`${id}-offset`}
-                    type="number"
-                    min={index === 0 ? 0 : 1}
-                    max={525600}
-                    step={1}
-                    required
-                    disabled={pending}
-                    value={step.offsetMinutes}
-                    onChange={(event) => {
-                      const raw = event.currentTarget.value;
-                      const parsedOffset = raw === "" ? 0 : Number(raw);
-                      if (Number.isFinite(parsedOffset)) {
-                        update(index, { offsetMinutes: Math.trunc(parsedOffset) });
-                      }
-                    }}
-                  />
-                </div>
-                <div className="flex items-end justify-end">
+              <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_auto]">
+                <DurationInput
+                  id={`${id}-offset`}
+                  name="offsetMinutesDraft"
+                  label="Espera desde la inscripción"
+                  defaultValue={step.offsetMinutes < 0 ? "" : String(step.offsetMinutes)}
+                  minMinutes={index === 0 ? 0 : 1}
+                  maxMinutes={525_600}
+                  required
+                  disabled={pending}
+                  error={durationExternalError}
+                  onValueChange={(value) =>
+                    update(index, { offsetMinutes: value ? Number(value) : -1 })
+                  }
+                  description={
+                    index === 0
+                      ? "El primer paso puede enviarse de inmediato o después de una espera."
+                      : "Debe programarse después del paso anterior; el máximo es 365 días."
+                  }
+                  impact="Fecha de cada mensaje e idempotencia del despacho."
+                />
+                <div className="flex items-end lg:justify-end">
                   {steps.length > 1 ? (
                     <Button
                       type="button"
                       variant="outline"
                       disabled={pending}
-                      onClick={() =>
-                        setSteps((current) =>
-                          current.filter((_step, candidate) => candidate !== index),
-                        )
-                      }
+                      onClick={() => {
+                        setStepDrafts((current) =>
+                          current.filter((_draft, candidate) => candidate !== index),
+                        );
+                      }}
                     >
                       Eliminar paso
+                      <span className="sr-only"> {index + 1}</span>
                     </Button>
                   ) : null}
                 </div>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor={`${id}-subject`}>Asunto</Label>
-                <Input
+              <div className="space-y-3">
+                <GrowthTextField
                   id={`${id}-subject`}
+                  label="Asunto"
+                  value={step.subject}
+                  onChange={(value) => update(index, { subject: value })}
+                  onTouched={() => markStepTouched(index, "subject")}
+                  error={errors.subject}
+                  touched={attemptedSubmit || stepTouched.subject}
                   required
                   maxLength={200}
+                  showCounter
                   disabled={pending}
+                  description="Escribe un asunto claro y usa solo tokens del catálogo."
+                  impact="Entrega y reconocimiento del correo."
+                />
+                <GrowthTokenInserter
+                  editorId={`${id}-subject`}
+                  context="subject"
                   value={step.subject}
-                  onChange={(event) => update(index, { subject: event.currentTarget.value })}
+                  onChange={(value) => update(index, { subject: value })}
+                  disabled={pending}
                 />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor={`${id}-html`}>Cuerpo HTML</Label>
-                <Textarea
+              <div className="space-y-3">
+                <GrowthTextArea
                   id={`${id}-html`}
+                  label="Cuerpo HTML"
+                  value={step.htmlBody}
+                  onChange={(value) => update(index, { htmlBody: value })}
+                  onTouched={() => markStepTouched(index, "htmlBody")}
+                  error={htmlError}
+                  touched={attemptedSubmit || stepTouched.htmlBody}
                   required
                   rows={7}
-                  maxLength={50000}
+                  maxLength={50_000}
+                  mono
+                  spellCheck={false}
                   disabled={pending}
+                  description="No incluyas scripts, formularios, iframes ni URLs activas inseguras. Para enlaces, ubica el cursor dentro de href."
+                  impact="Seguridad del correo, accesibilidad y baja duradera."
+                />
+                <GrowthTokenInserter
+                  editorId={`${id}-html`}
+                  context="html"
                   value={step.htmlBody}
-                  onChange={(event) => update(index, { htmlBody: event.currentTarget.value })}
+                  onChange={(value) => update(index, { htmlBody: value })}
+                  disabled={pending}
                 />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor={`${id}-text`}>Versión de texto</Label>
-                <Textarea
+              <div className="space-y-3">
+                <GrowthTextArea
                   id={`${id}-text`}
+                  label="Versión de texto"
+                  value={step.textBody}
+                  onChange={(value) => update(index, { textBody: value })}
+                  onTouched={() => markStepTouched(index, "textBody")}
+                  error={errors.textBody}
+                  touched={attemptedSubmit || stepTouched.textBody}
                   required
                   rows={5}
-                  maxLength={20000}
+                  maxLength={20_000}
                   disabled={pending}
+                  description="Conserva una alternativa completa para clientes que no muestran HTML."
+                  impact="Legibilidad, entrega y acceso a la baja sin depender del HTML."
+                />
+                <GrowthTokenInserter
+                  editorId={`${id}-text`}
+                  context="text"
                   value={step.textBody}
-                  onChange={(event) => update(index, { textBody: event.currentTarget.value })}
+                  onChange={(value) => update(index, { textBody: value })}
+                  disabled={pending}
                 />
               </div>
             </fieldset>
@@ -232,28 +428,18 @@ export function JourneyEditorForm({
           type="button"
           variant="outline"
           disabled={
-            pending || steps.length >= 20 || steps[steps.length - 1]!.offsetMinutes >= 525600
+            pending ||
+            steps.length >= 20 ||
+            !lastStep ||
+            lastStep.offsetMinutes < 0 ||
+            lastStep.offsetMinutes >= 525_600
           }
-          onClick={() =>
-            setSteps((current) => [
-              ...current,
-              {
-                ...firstStep,
-                position: current.length,
-                offsetMinutes: Math.min(525600, current[current.length - 1]!.offsetMinutes + 1440),
-              },
-            ])
-          }
+          onClick={addStep}
         >
           Añadir paso
         </Button>
       </div>
-      <Button
-        type="submit"
-        disabled={
-          pending || selectableSegments.filter((item) => item.status !== "ARCHIVED").length === 0
-        }
-      >
+      <Button type="submit" disabled={!hydrated || pending || !hasAvailableSegment}>
         {pending ? "Guardando…" : journey ? "Actualizar borrador" : "Crear journey"}
       </Button>
       <FormMessage state={state} />
@@ -270,6 +456,7 @@ export function JourneyStateButtons({
     status: "DRAFT" | "ACTIVE" | "PAUSED" | "ARCHIVED";
   };
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(transitionJourneyAction, initialActionState);
   const actions =
     journey.status === "DRAFT"
@@ -283,9 +470,10 @@ export function JourneyStateButtons({
     <div className="space-y-3">
       {journey.status !== "ARCHIVED" ? (
         <form
+          method="post"
           onSubmit={(event) => {
             event.preventDefault();
-            if (pending) return;
+            if (!hydrated || pending) return;
             const submitter = (event.nativeEvent as SubmitEvent).submitter;
             const formData = new FormData(event.currentTarget);
             if (
@@ -307,12 +495,18 @@ export function JourneyStateButtons({
               type="submit"
               name="action"
               value={item.action}
-              disabled={pending}
+              disabled={!hydrated || pending}
             >
               {item.label}
             </Button>
           ))}
-          <Button type="submit" name="action" value="ARCHIVE" variant="outline" disabled={pending}>
+          <Button
+            type="submit"
+            name="action"
+            value="ARCHIVE"
+            variant="outline"
+            disabled={!hydrated || pending}
+          >
             Archivar recorrido
           </Button>
         </form>

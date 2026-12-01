@@ -3,17 +3,15 @@ import Link from "next/link";
 
 import { AdministratorEditor, InviteAdministratorForm } from "@/components/admin/admin-user-forms";
 import { CmsStepUp } from "@/components/admin/cms-step-up";
+import { UserFilterForm } from "@/components/admin/governance-filter-forms";
+import { hasFilterErrors, validateUserFilters } from "@/components/admin/governance-validation";
 import {
   AdminCard,
   AdminEmptyState,
-  AdminFilterBar,
   AdminPageHeader,
   AdminStatusBadge,
 } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
 import { roleLabels } from "@/lib/admin-presenters";
 import { single } from "@/lib/admin-search-params";
 import { getDatabase } from "@/lib/db";
@@ -33,13 +31,27 @@ function pageHref(params: Record<string, string>, page: number): string {
 export default async function AdministratorsPage({ searchParams }: PageProps<"/admin/usuarios">) {
   const session = await requireAdminPage("users:read");
   const params = await searchParams;
-  const q = (single(params.q) ?? "").trim().slice(0, 100);
-  const rawRole = single(params.role) ?? "";
-  const role = rawRole && isAdminRole(rawRole) ? rawRole : undefined;
-  const rawStatus = single(params.status) ?? "";
-  const status = ["INVITED", "ACTIVE", "SUSPENDED"].includes(rawStatus)
-    ? (rawStatus as "INVITED" | "ACTIVE" | "SUSPENDED")
-    : undefined;
+  const initialFilters = {
+    q: (single(params.q) ?? "").trim(),
+    role: (single(params.role) ?? "").trim(),
+    status: (single(params.status) ?? "").trim(),
+  };
+  const roles = Object.entries(roleLabels).map(([value, label]) => ({ value, label }));
+  const filterErrors = validateUserFilters(
+    initialFilters,
+    roles.map((role) => role.value),
+  );
+  const invalidQuery = hasFilterErrors(filterErrors);
+  const q = filterErrors.q ? "" : initialFilters.q;
+  const role =
+    !filterErrors.role && initialFilters.role && isAdminRole(initialFilters.role)
+      ? initialFilters.role
+      : undefined;
+  const status = (
+    !filterErrors.status && ["INVITED", "ACTIVE", "SUSPENDED"].includes(initialFilters.status)
+      ? initialFilters.status
+      : undefined
+  ) as "INVITED" | "ACTIVE" | "SUSPENDED" | undefined;
   const rawPage = single(params.page)?.trim() ?? "";
   const parsedPage = /^[1-9]\d*$/.test(rawPage) ? Number.parseInt(rawPage, 10) : 1;
   const requestedPage = Math.max(
@@ -60,18 +72,20 @@ export default async function AdministratorsPage({ searchParams }: PageProps<"/a
       : {}),
   };
   const db = getDatabase();
-  const total = await db.adminUser.count({ where });
+  const total = invalidQuery ? 0 : await db.adminUser.count({ where });
   const totalPages = Math.max(1, Math.min(maxPage, Math.ceil(total / pageSize)));
   const page = Math.min(requestedPage, totalPages);
-  const users = await db.adminUser.findMany({
-    where,
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    skip: (page - 1) * pageSize,
-    take: pageSize,
-  });
+  const users = invalidQuery
+    ? []
+    : await db.adminUser.findMany({
+        where,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      });
   const suspendedWithoutActivityIds = users
-    .filter((u) => u.status === "SUSPENDED" && !u.mfaEnrolledAt && !u.lastSignInAt)
-    .map((u) => u.id);
+    .filter((user) => user.status === "SUSPENDED" && !user.mfaEnrolledAt && !user.lastSignInAt)
+    .map((user) => user.id);
   const priorAcceptedLogs =
     suspendedWithoutActivityIds.length > 0
       ? await db.adminActionLog.findMany({
@@ -91,7 +105,6 @@ export default async function AdministratorsPage({ searchParams }: PageProps<"/a
     ...(role ? { role } : {}),
     ...(status ? { status } : {}),
   };
-  const hasFilters = Boolean(q || role || status);
   const canWrite = hasAdminPermission(session.profile.role, "users:write");
   const canReadOwnSecurity = hasAdminPermission(session.profile.role, "security:read_own");
   const canReadAudit = hasAdminPermission(session.profile.role, "audit:read");
@@ -157,45 +170,17 @@ export default async function AdministratorsPage({ searchParams }: PageProps<"/a
           </p>
         </AdminCard>
       )}
-      <AdminFilterBar
-        action="/admin/usuarios"
-        formKey={`${q}|${role ?? ""}|${status ?? ""}`}
-        clearHref={hasFilters ? "/admin/usuarios" : undefined}
-      >
-        <div className="w-full space-y-2 sm:w-auto">
-          <Label htmlFor="user-search">Buscar</Label>
-          <Input
-            id="user-search"
-            name="q"
-            defaultValue={q}
-            maxLength={100}
-            placeholder="Buscar por correo o nombre"
-            className="w-full min-w-0 sm:w-64"
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="user-role">Filtrar por rol</Label>
-          <Select id="user-role" name="role" fullWidth={false} defaultValue={role ?? ""}>
-            <option value="">Todos los roles</option>
-            {Object.entries(roleLabels).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="user-status">Filtrar por estado</Label>
-          <Select id="user-status" name="status" fullWidth={false} defaultValue={status ?? ""}>
-            <option value="">Todos los estados</option>
-            <option value="ACTIVE">Activos</option>
-            <option value="INVITED">Invitados</option>
-            <option value="SUSPENDED">Suspendidos</option>
-          </Select>
-        </div>
-        <Button type="submit">Filtrar</Button>
-      </AdminFilterBar>
-      {users.length ? (
+      <UserFilterForm
+        key={`${initialFilters.q}|${initialFilters.role}|${initialFilters.status}`}
+        initialValues={initialFilters}
+        roles={roles}
+      />
+      {invalidQuery ? (
+        <AdminEmptyState
+          title="Revisa los filtros"
+          description="Corrige los campos señalados para consultar usuarios administrativos."
+        />
+      ) : users.length ? (
         <div className="space-y-4">
           {users.map((user) => {
             const statusLabel =
@@ -257,27 +242,29 @@ export default async function AdministratorsPage({ searchParams }: PageProps<"/a
           description="Cambia los filtros o invita al primer administrador autorizado."
         />
       )}
-      <nav
-        className="flex flex-wrap items-center justify-between gap-3"
-        aria-label="Paginación de usuarios administrativos"
-      >
-        <span className="text-sm text-muted-foreground">
-          Página {page} de {totalPages} · {numberFormatter.format(total)}{" "}
-          {total === 1 ? "registro" : "registros"}
-        </span>
-        <div className="flex gap-2">
-          {page > 1 ? (
-            <Button asChild variant="outline" size="sm">
-              <Link href={pageHref(filters, page - 1)}>Anterior</Link>
-            </Button>
-          ) : null}
-          {page < totalPages ? (
-            <Button asChild variant="outline" size="sm">
-              <Link href={pageHref(filters, page + 1)}>Siguiente</Link>
-            </Button>
-          ) : null}
-        </div>
-      </nav>
+      {!invalidQuery ? (
+        <nav
+          className="flex flex-wrap items-center justify-between gap-3"
+          aria-label="Paginación de usuarios administrativos"
+        >
+          <span className="text-sm text-muted-foreground">
+            Página {page} de {totalPages} · {numberFormatter.format(total)}{" "}
+            {total === 1 ? "registro" : "registros"}
+          </span>
+          <div className="flex gap-2">
+            {page > 1 ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href={pageHref(filters, page - 1)}>Anterior</Link>
+              </Button>
+            ) : null}
+            {page < totalPages ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href={pageHref(filters, page + 1)}>Siguiente</Link>
+              </Button>
+            ) : null}
+          </div>
+        </nav>
+      ) : null}
     </div>
   );
 }

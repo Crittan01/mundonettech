@@ -2,7 +2,14 @@
 
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
+import { AdminCharacterCount } from "@/components/admin/admin-character-count";
+import { IntegrationProviderGuide } from "@/components/admin/integration-provider-guide";
+import {
+  credentialFormValues,
+  validateWompiCredentialValues,
+} from "@/components/admin/integration-credential-validation";
 import { FormMessage } from "@/components/auth/form-message";
+import { FieldHelpHint } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,59 +33,188 @@ export interface IntegrationCredentialView {
 
 const wizardSteps = ["Cuenta", "Secretos", "Revisión"] as const;
 
-function SecretField({
+function nativeFieldError(
+  control: HTMLInputElement,
+  label: string,
+  patternMessage?: string,
+): string | undefined {
+  const validity = control.validity;
+  if (validity.valid) return undefined;
+  if (validity.valueMissing) return "Completa este campo.";
+  if (validity.tooShort)
+    return `El valor es demasiado corto para ${label.toLocaleLowerCase("es-CO")}.`;
+  if (validity.tooLong) return "El valor supera la longitud permitida.";
+  if (validity.patternMismatch) return patternMessage ?? `${label} no tiene el formato esperado.`;
+  return `${label} no es válido.`;
+}
+
+function CredentialField({
   id,
   name,
   label,
+  description,
+  defaultValue = "",
   required = true,
   disabled = false,
+  secret = false,
+  minLength,
+  maxLength,
+  pattern,
+  patternMessage,
+  error: externalError,
+  showCounter = false,
+  onEdit,
 }: {
-  id: string;
-  name: string;
-  label: string;
-  required?: boolean;
-  disabled?: boolean;
+  readonly id: string;
+  readonly name: string;
+  readonly label: string;
+  readonly description?: string | undefined;
+  readonly defaultValue?: string;
+  readonly required?: boolean;
+  readonly disabled?: boolean;
+  readonly secret?: boolean;
+  readonly minLength?: number | undefined;
+  readonly maxLength?: number | undefined;
+  readonly pattern?: string | undefined;
+  readonly patternMessage?: string | undefined;
+  readonly error?: string | undefined;
+  readonly showCounter?: boolean;
+  readonly onEdit?: (() => void) | undefined;
 }) {
+  const [nativeError, setNativeError] = useState<string>();
+  const [length, setLength] = useState(defaultValue.length);
+  const error = externalError ?? nativeError;
+  const describedBy =
+    [
+      description ? `${id}-hint` : null,
+      showCounter ? `${id}-count` : null,
+      error ? `${id}-error` : null,
+    ]
+      .filter((value): value is string => Boolean(value))
+      .join(" ") || undefined;
+
   return (
-    <div className="space-y-2">
+    <div className="min-w-0 space-y-2">
       <Label htmlFor={id}>{label}</Label>
       <Input
         id={id}
         name={name}
-        type="password"
-        autoComplete="new-password"
+        type={secret ? "password" : "text"}
+        autoComplete={secret ? "new-password" : "off"}
         spellCheck={false}
-        minLength={20}
-        maxLength={255}
+        defaultValue={defaultValue}
+        minLength={minLength}
+        maxLength={maxLength}
+        pattern={pattern}
         required={required}
         disabled={disabled}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        onInvalid={(event) => {
+          setNativeError(nativeFieldError(event.currentTarget, label, patternMessage));
+        }}
+        onBlur={(event) => {
+          const control = event.currentTarget;
+          if (!control.checkValidity()) {
+            window.requestAnimationFrame(() => {
+              if (control.isConnected) {
+                setNativeError(nativeFieldError(control, label, patternMessage));
+              }
+            });
+          }
+        }}
+        onChange={(event) => {
+          if (showCounter) setLength(event.currentTarget.value.length);
+          if (nativeError) {
+            setNativeError(nativeFieldError(event.currentTarget, label, patternMessage));
+          }
+          onEdit?.();
+        }}
       />
+      <FieldHelpHint id={`${id}-hint`} description={description} />
+      {showCounter && maxLength !== undefined ? (
+        <AdminCharacterCount id={`${id}-count`} length={length} maximum={maxLength} />
+      ) : null}
+      {error ? (
+        <p id={`${id}-error`} role="alert" className="text-xs font-medium text-destructive">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
+}
+
+function focusFirstInvalid(form: HTMLFormElement): void {
+  window.requestAnimationFrame(() => {
+    const target = Array.from(
+      form.querySelectorAll<HTMLElement>(
+        'input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"], input:invalid, select:invalid, textarea:invalid',
+      ),
+    ).find((element) => !element.matches(":disabled") && element.getClientRects().length > 0);
+    target?.focus();
+  });
 }
 
 export function WompiCredentialWizard({ environment }: { environment: string }) {
   const [state, action, pending] = useActionState(createWompiCredentialAction, initialActionState);
   const [step, setStep] = useState(1);
   const [dismissedState, setDismissedState] = useState<ActionState | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [confirmError, setConfirmError] = useState<string>();
   const sections = useRef<Record<number, HTMLFieldSetElement | null>>({});
   const form = useRef<HTMLFormElement>(null);
   const values = state.values;
+  const clearError = (field: string) => {
+    setFieldErrors((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+  };
 
   function continueForward() {
     const section = sections.current[step];
-    if (!section) return;
+    const currentForm = form.current;
+    if (!section || !currentForm) return;
+    let firstInvalid: HTMLInputElement | undefined;
+    const nativelyInvalidFields = new Set<string>();
     for (const control of section.querySelectorAll<HTMLInputElement>("input")) {
       if (!control.checkValidity()) {
-        control.reportValidity();
-        return;
+        firstInvalid ??= control;
+        if (control.name) nativelyInvalidFields.add(control.name);
       }
     }
-    setStep((current) => Math.min(3, current + 1));
-  }
-
-  function encrypt(currentForm: HTMLFormElement) {
-    startTransition(() => action(new FormData(currentForm)));
+    const stepFields =
+      step === 1
+        ? (["accountName", "publicKey"] as const)
+        : (["privateKey", "integritySecret", "eventsSecret"] as const);
+    const domainErrors = validateWompiCredentialValues(
+      credentialFormValues(new FormData(currentForm)),
+      environment,
+    );
+    const stepErrors: Record<string, string> = {};
+    for (const field of stepFields) {
+      if (!nativelyInvalidFields.has(field) && domainErrors[field]) {
+        stepErrors[field] = domainErrors[field];
+      }
+    }
+    if (Object.keys(stepErrors).length > 0) {
+      setFieldErrors((current) => ({ ...current, ...stepErrors }));
+    }
+    if (firstInvalid || Object.keys(stepErrors).length > 0) {
+      if (Object.keys(stepErrors).length === 0 && firstInvalid) {
+        firstInvalid.focus();
+      } else {
+        focusFirstInvalid(currentForm);
+      }
+      return;
+    }
+    const nextStep = Math.min(3, step + 1);
+    setStep(nextStep);
+    window.requestAnimationFrame(() => {
+      sections.current[nextStep]?.querySelector<HTMLInputElement>("input")?.focus();
+    });
   }
 
   function advanceOrEncrypt() {
@@ -88,8 +224,22 @@ export function WompiCredentialWizard({ environment }: { environment: string }) 
       return;
     }
     const currentForm = form.current;
-    if (!currentForm?.reportValidity()) return;
-    encrypt(currentForm);
+    if (!currentForm) return;
+    if (!currentForm.checkValidity()) {
+      focusFirstInvalid(currentForm);
+      return;
+    }
+    const formData = new FormData(currentForm);
+    const errors = validateWompiCredentialValues(credentialFormValues(formData), environment);
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      setStep(errors.accountName || errors.publicKey ? 1 : 2);
+      focusFirstInvalid(currentForm);
+      return;
+    }
+    setFieldErrors({});
+    setConfirmError(undefined);
+    startTransition(() => action(formData));
   }
 
   if (!pending && state.status === "success" && dismissedState !== state) {
@@ -105,6 +255,8 @@ export function WompiCredentialWizard({ environment }: { environment: string }) 
           variant="outline"
           onClick={() => {
             setDismissedState(state);
+            setFieldErrors({});
+            setConfirmError(undefined);
             setStep(1);
           }}
         >
@@ -121,7 +273,7 @@ export function WompiCredentialWizard({ environment }: { environment: string }) 
         event.preventDefault();
         advanceOrEncrypt();
       }}
-      className="space-y-5"
+      className="min-w-0 space-y-5"
       aria-busy={pending}
       noValidate
     >
@@ -144,37 +296,37 @@ export function WompiCredentialWizard({ environment }: { environment: string }) 
           sections.current[1] = node;
         }}
         hidden={step !== 1}
-        className="space-y-4"
+        className="min-w-0 space-y-4"
       >
         <legend className="mb-3 font-semibold">Identidad de la cuenta</legend>
-        <div className="space-y-2">
-          <Label htmlFor="wompi-account">Nombre operativo de la cuenta</Label>
-          <Input
-            id="wompi-account"
-            name="accountName"
-            defaultValue={values?.accountName ?? ""}
-            maxLength={120}
-            disabled={pending}
-            required
-          />
-          <p className="text-xs text-muted-foreground">
-            Identifica esta cuenta sin incluir correos, NIT, nombres de personas ni secretos.
-          </p>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="wompi-public-key">Llave pública Wompi</Label>
-          <Input
-            id="wompi-public-key"
-            name="publicKey"
-            defaultValue={values?.publicKey ?? ""}
-            autoComplete="off"
-            spellCheck={false}
-            minLength={20}
-            maxLength={255}
-            disabled={pending}
-            required
-          />
-        </div>
+        <IntegrationProviderGuide provider="wompi" environment={environment} compact />
+        <CredentialField
+          id="wompi-account"
+          name="accountName"
+          label="Nombre operativo de la cuenta"
+          description="Identifica esta cuenta sin incluir correos, NIT, nombres de personas ni secretos."
+          defaultValue={values?.accountName ?? ""}
+          minLength={1}
+          maxLength={120}
+          showCounter
+          disabled={pending}
+          error={fieldErrors.accountName}
+          onEdit={() => clearError("accountName")}
+        />
+        <CredentialField
+          id="wompi-public-key"
+          name="publicKey"
+          label="Llave pública Wompi"
+          description="Comienza con pub_test_ o pub_prod_. Debe coincidir con el ambiente y con las demás llaves."
+          defaultValue={values?.publicKey ?? ""}
+          minLength={20}
+          maxLength={255}
+          pattern="pub_(test|prod)_[A-Za-z0-9]+"
+          patternMessage="Usa una llave pública Wompi con prefijo pub_test_ o pub_prod_."
+          disabled={pending}
+          error={fieldErrors.publicKey}
+          onEdit={() => clearError("publicKey")}
+        />
         <p className="rounded-lg bg-secondary/50 p-3 text-sm text-muted-foreground">
           Ambiente aislado: <strong>{environment}</strong>. Las llaves de prueba no se aceptan en
           PRD y las llaves productivas no se aceptan en LOCAL o STG.
@@ -185,26 +337,50 @@ export function WompiCredentialWizard({ environment }: { environment: string }) 
           sections.current[2] = node;
         }}
         hidden={step !== 2}
-        className="space-y-4"
+        className="min-w-0 space-y-4"
       >
         <legend className="mb-3 font-semibold">Material secreto</legend>
-        <SecretField
+        <CredentialField
           id="wompi-private-key"
           name="privateKey"
           label="Llave privada Wompi"
+          description="Comienza con prv_test_ o prv_prod_ y debe usar el mismo modo que la llave pública."
+          secret
+          minLength={20}
+          maxLength={255}
+          pattern="prv_(test|prod)_[A-Za-z0-9]+"
+          patternMessage="Usa una llave privada Wompi con prefijo prv_test_ o prv_prod_."
           disabled={pending}
+          error={fieldErrors.privateKey}
+          onEdit={() => clearError("privateKey")}
         />
-        <SecretField
+        <CredentialField
           id="wompi-integrity"
           name="integritySecret"
           label="Secreto de integridad"
+          description="Comienza con test_integrity_ o prod_integrity_, según el ambiente."
+          secret
+          minLength={20}
+          maxLength={255}
+          pattern="(test|prod)_integrity_[A-Za-z0-9]+"
+          patternMessage="Usa el secreto de integridad emitido por Wompi para este modo."
           disabled={pending}
+          error={fieldErrors.integritySecret}
+          onEdit={() => clearError("integritySecret")}
         />
-        <SecretField
+        <CredentialField
           id="wompi-events"
           name="eventsSecret"
           label="Secreto de eventos"
+          description="Comienza con test_events_ o prod_events_, según el ambiente."
+          secret
+          minLength={20}
+          maxLength={255}
+          pattern="(test|prod)_events_[A-Za-z0-9]+"
+          patternMessage="Usa el secreto de eventos emitido por Wompi para este modo."
           disabled={pending}
+          error={fieldErrors.eventsSecret}
+          onEdit={() => clearError("eventsSecret")}
         />
         <p className="text-xs text-muted-foreground">
           Estos tres valores se cifran con AES-256-GCM antes de persistirse. Nunca se muestran de
@@ -216,7 +392,7 @@ export function WompiCredentialWizard({ environment }: { environment: string }) 
           sections.current[3] = node;
         }}
         hidden={step !== 3}
-        className="space-y-4"
+        className="min-w-0 space-y-4"
       >
         <legend className="mb-3 font-semibold">Revisión y cifrado</legend>
         <dl className="grid gap-3 rounded-lg bg-secondary/40 p-4 text-sm sm:grid-cols-2">
@@ -237,15 +413,37 @@ export function WompiCredentialWizard({ environment }: { environment: string }) 
             <dd className="font-medium">AES-256-GCM · nonce único · AAD por cuenta y ambiente</dd>
           </div>
         </dl>
-        <label className="flex items-start gap-3 text-sm">
-          <input
-            type="checkbox"
-            required
-            disabled={pending}
-            className="mt-1 size-4 accent-primary"
-          />
-          <span>Confirmo que las llaves pertenecen a la cuenta y al ambiente seleccionados.</span>
-        </label>
+        <div className="space-y-2">
+          <label className="flex items-start gap-3 text-sm">
+            <input
+              id="wompi-confirm"
+              type="checkbox"
+              required
+              disabled={pending}
+              aria-invalid={confirmError ? true : undefined}
+              aria-describedby={confirmError ? "wompi-confirm-error" : undefined}
+              onInvalid={() =>
+                setConfirmError(
+                  "Confirma que las llaves pertenecen a la cuenta y al ambiente seleccionados antes de guardar.",
+                )
+              }
+              onChange={(event) => {
+                if (event.currentTarget.checked) setConfirmError(undefined);
+              }}
+              className="mt-1 size-4 accent-primary"
+            />
+            <span>Confirmo que las llaves pertenecen a la cuenta y al ambiente seleccionados.</span>
+          </label>
+          {confirmError ? (
+            <p
+              id="wompi-confirm-error"
+              role="alert"
+              className="text-xs font-medium text-destructive"
+            >
+              {confirmError}
+            </p>
+          ) : null}
+        </div>
       </fieldset>
       <FormMessage state={state} />
       <div className="flex flex-wrap justify-between gap-3">
@@ -257,7 +455,12 @@ export function WompiCredentialWizard({ environment }: { environment: string }) 
         >
           Anterior
         </Button>
-        <Button type="submit" disabled={pending}>
+        <Button
+          type="button"
+          disabled={pending}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={advanceOrEncrypt}
+        >
           {step < 3 ? "Continuar" : pending ? "Cifrando…" : "Cifrar y guardar credencial"}
         </Button>
       </div>
@@ -269,56 +472,111 @@ export function CredentialRotationForm({ credential }: { credential: Integration
   const [state, action, pending] = useActionState(rotateWompiCredentialAction, initialActionState);
   const formRef = useRef<HTMLFormElement>(null);
   const handledSuccess = useRef<ActionState | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const values = state.values;
+  const clearError = (field: string) => {
+    setFieldErrors((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+  };
   useEffect(() => {
     if (state.status === "success" && handledSuccess.current !== state) {
       handledSuccess.current = state;
       formRef.current?.reset();
+      setFieldErrors({});
     }
   }, [state]);
   return (
     <form
       ref={formRef}
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
         if (pending) return;
-        const formData = new FormData(event.currentTarget);
+        const form = event.currentTarget;
+        if (!form.checkValidity()) {
+          focusFirstInvalid(form);
+          return;
+        }
+        const formData = new FormData(form);
+        const errors = validateWompiCredentialValues(
+          credentialFormValues(formData),
+          credential.environment,
+          false,
+        );
+        if (Object.keys(errors).length > 0) {
+          setFieldErrors(errors);
+          focusFirstInvalid(form);
+          return;
+        }
+        setFieldErrors({});
         startTransition(() => action(formData));
       }}
-      className="space-y-4"
+      className="min-w-0 space-y-4"
       aria-busy={pending}
     >
       <input type="hidden" name="credentialId" value={credential.id} />
-      <div className="space-y-2">
-        <Label htmlFor={`public-${credential.id}`}>Nueva llave pública</Label>
-        <Input
-          id={`public-${credential.id}`}
-          name="publicKey"
-          defaultValue={values?.publicKey ?? ""}
-          minLength={20}
-          maxLength={255}
-          disabled={pending}
-          required
-        />
-      </div>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <SecretField
+      <IntegrationProviderGuide
+        provider="wompi"
+        environment={credential.environment}
+        compact
+        headingLevel="h4"
+      />
+      <CredentialField
+        id={`public-${credential.id}`}
+        name="publicKey"
+        label="Nueva llave pública"
+        defaultValue={values?.publicKey ?? ""}
+        minLength={20}
+        maxLength={255}
+        pattern="pub_(test|prod)_[A-Za-z0-9]+"
+        patternMessage="Usa una llave pública Wompi con prefijo pub_test_ o pub_prod_."
+        disabled={pending}
+        error={fieldErrors.publicKey}
+        onEdit={() => clearError("publicKey")}
+      />
+      <div className="grid min-w-0 gap-4 sm:grid-cols-3">
+        <CredentialField
           id={`private-${credential.id}`}
           name="privateKey"
           label="Nueva llave privada"
+          secret
+          minLength={20}
+          maxLength={255}
+          pattern="prv_(test|prod)_[A-Za-z0-9]+"
+          patternMessage="Usa una llave privada Wompi con prefijo prv_test_ o prv_prod_."
           disabled={pending}
+          error={fieldErrors.privateKey}
+          onEdit={() => clearError("privateKey")}
         />
-        <SecretField
+        <CredentialField
           id={`integrity-${credential.id}`}
           name="integritySecret"
           label="Nuevo secreto de integridad"
+          secret
+          minLength={20}
+          maxLength={255}
+          pattern="(test|prod)_integrity_[A-Za-z0-9]+"
+          patternMessage="Usa un secreto de integridad con prefijo test_integrity_ o prod_integrity_."
           disabled={pending}
+          error={fieldErrors.integritySecret}
+          onEdit={() => clearError("integritySecret")}
         />
-        <SecretField
+        <CredentialField
           id={`events-${credential.id}`}
           name="eventsSecret"
           label="Nuevo secreto de eventos"
+          secret
+          minLength={20}
+          maxLength={255}
+          pattern="(test|prod)_events_[A-Za-z0-9]+"
+          patternMessage="Usa un secreto de eventos con prefijo test_events_ o prod_events_."
           disabled={pending}
+          error={fieldErrors.eventsSecret}
+          onEdit={() => clearError("eventsSecret")}
         />
       </div>
       <Button type="submit" variant="outline" disabled={pending}>
@@ -364,27 +622,33 @@ export function RevokeCredentialForm({ credentialId }: { credentialId: string })
   return (
     <form
       ref={formRef}
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
         if (pending) return;
-        const formData = new FormData(event.currentTarget);
+        const form = event.currentTarget;
+        if (!form.checkValidity()) {
+          focusFirstInvalid(form);
+          return;
+        }
+        const formData = new FormData(form);
         startTransition(() => action(formData));
       }}
       className="space-y-3"
       aria-busy={pending}
     >
       <input type="hidden" name="credentialId" value={credentialId} />
-      <div className="space-y-2">
-        <Label htmlFor={`confirmation-${credentialId}`}>Confirmación irreversible</Label>
-        <Input
-          id={`confirmation-${credentialId}`}
-          name="confirmation"
-          placeholder="Escribe REVOCAR"
-          maxLength={7}
-          required
-          disabled={pending}
-        />
-      </div>
+      <CredentialField
+        id={`confirmation-${credentialId}`}
+        name="confirmation"
+        label="Confirmación irreversible"
+        description="Escribe REVOCAR en mayúsculas. La revocación impide nuevas operaciones con esta credencial."
+        minLength={7}
+        maxLength={7}
+        pattern="REVOCAR"
+        patternMessage="Escribe REVOCAR en mayúsculas para confirmar."
+        disabled={pending}
+      />
       <Button type="submit" variant="destructive" size="sm" disabled={pending}>
         {pending ? "Revocando…" : "Revocar credencial"}
       </Button>

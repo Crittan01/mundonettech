@@ -6,17 +6,21 @@ import {
 } from "@mundonettech/core";
 import Link from "next/link";
 
+import { AuditFilterForm } from "@/components/admin/governance-filter-forms";
+import {
+  auditActionLabels,
+  auditTargetTypeLabels,
+  bogotaFilterDate,
+  hasFilterErrors,
+  validateAuditFilters,
+} from "@/components/admin/governance-validation";
 import {
   AdminCard,
   AdminEmptyState,
-  AdminFilterBar,
   AdminPageHeader,
   AdminStatusBadge,
 } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
 import { single } from "@/lib/admin-search-params";
 import { getDatabase } from "@/lib/db";
 import { requireAdminPage } from "@/lib/security/admin-auth";
@@ -31,31 +35,6 @@ const formatter = new Intl.DateTimeFormat("es-CO", {
   timeStyle: "medium",
 });
 
-function parseCalendarDate(
-  value: unknown,
-  endOfDay = false,
-): { date: Date | undefined; raw: string; invalid: boolean } {
-  const raw = typeof value === "string" ? value.trim() : "";
-  if (!raw) return { date: undefined, raw: "", invalid: false };
-  const match = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(raw);
-  if (!match) return { date: undefined, raw, invalid: true };
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const probe = new Date(Date.UTC(year, month - 1, day));
-  if (
-    Number.isNaN(probe.getTime()) ||
-    probe.getUTCFullYear() !== year ||
-    probe.getUTCMonth() !== month - 1 ||
-    probe.getUTCDate() !== day
-  ) {
-    return { date: undefined, raw, invalid: true };
-  }
-  const date = new Date(`${raw}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}-05:00`);
-  if (Number.isNaN(date.getTime())) return { date: undefined, raw, invalid: true };
-  return { date, raw, invalid: false };
-}
-
 function href(filters: Record<string, string>, page: number): string {
   const query = new URLSearchParams(filters);
   query.set("page", String(page));
@@ -67,34 +46,27 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
   const canReadUsers = hasAdminPermission(session.profile.role, "users:read");
   const canReadOwnSecurity = hasAdminPermission(session.profile.role, "security:read_own");
   const params = await searchParams;
-  const actor = (single(params.actor) ?? "").trim().slice(0, 100);
-  const rawAction = (single(params.action) ?? "").trim().toUpperCase().slice(0, 100);
-  const invalidAction = rawAction.length > 0 && !/^[A-Z0-9_]{1,100}$/.test(rawAction);
-  const action = !invalidAction ? rawAction : "";
-  const rawTargetType = (single(params.targetType) ?? "").trim().slice(0, 100);
-  const invalidTargetType =
-    rawTargetType.length > 0 && !/^[A-Za-z0-9_]{1,100}$/.test(rawTargetType);
-  const targetType = !invalidTargetType ? rawTargetType : "";
-  const rawSelfDealing = single(params.selfDealing);
+  const initialFilters = {
+    actor: (single(params.actor) ?? "").trim(),
+    action: (single(params.action) ?? "").trim().toUpperCase(),
+    targetType: (single(params.targetType) ?? "").trim(),
+    selfDealing: (single(params.selfDealing) ?? "").trim(),
+    from: (single(params.from) ?? "").trim(),
+    to: (single(params.to) ?? "").trim(),
+  };
+  const filterErrors = validateAuditFilters(initialFilters);
+  const invalidQuery = hasFilterErrors(filterErrors);
+  const actor = filterErrors.actor ? "" : initialFilters.actor;
+  const action = filterErrors.action ? "" : initialFilters.action;
+  const targetType = filterErrors.targetType ? "" : initialFilters.targetType;
   const selfDealing =
-    rawSelfDealing === "true" ? true : rawSelfDealing === "false" ? false : undefined;
-  const parsedFrom = parseCalendarDate(single(params.from));
-  const parsedTo = parseCalendarDate(single(params.to), true);
-  const from = parsedFrom.date;
-  const to = parsedTo.date;
-  const invalidDate = parsedFrom.invalid || parsedTo.invalid;
-  const invalidRange = from !== undefined && to !== undefined && from > to;
-  const validationErrors = [
-    invalidAction
-      ? "El código de acción solo admite letras, números y guion bajo (por ejemplo, ADMIN_USER_UPDATED)."
-      : null,
-    invalidTargetType
-      ? "El tipo de entidad solo admite letras, números y guion bajo (por ejemplo, AdminUser)."
-      : null,
-    invalidDate ? "Ingresa fechas de calendario válidas en formato AAAA-MM-DD." : null,
-    invalidRange ? "La fecha inicial no puede ser posterior a la final." : null,
-  ].filter((message): message is string => message !== null);
-  const invalidQuery = validationErrors.length > 0;
+    !filterErrors.selfDealing && initialFilters.selfDealing === "true"
+      ? true
+      : !filterErrors.selfDealing && initialFilters.selfDealing === "false"
+        ? false
+        : undefined;
+  const from = filterErrors.from ? undefined : bogotaFilterDate(initialFilters.from);
+  const to = filterErrors.to ? undefined : bogotaFilterDate(initialFilters.to, true);
   const rawPage = single(params.page)?.trim() ?? "";
   const parsedPage = /^[1-9]\d*$/.test(rawPage) ? Number.parseInt(rawPage, 10) : 1;
   const requestedPage = Math.max(
@@ -150,18 +122,9 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
     ...(action ? { action } : {}),
     ...(targetType ? { targetType } : {}),
     ...(selfDealing !== undefined ? { selfDealing: String(selfDealing) } : {}),
-    ...(from ? { from: parsedFrom.raw } : {}),
-    ...(to ? { to: parsedTo.raw } : {}),
+    ...(from ? { from: initialFilters.from } : {}),
+    ...(to ? { to: initialFilters.to } : {}),
   };
-  const hasFilters = Boolean(
-    actor ||
-    rawAction ||
-    rawTargetType ||
-    selfDealing !== undefined ||
-    parsedFrom.raw ||
-    parsedTo.raw ||
-    invalidQuery,
-  );
   return (
     <div className="space-y-8">
       <AdminPageHeader
@@ -195,153 +158,95 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
           </>
         }
       />
-      <AdminFilterBar
-        action="/admin/auditoria"
-        formKey={`${actor}|${rawAction}|${rawTargetType}|${parsedFrom.raw}|${parsedTo.raw}|${selfDealing === undefined ? "" : String(selfDealing)}`}
-        gridClassName="grid gap-3 sm:grid-cols-2 lg:grid-cols-6"
-      >
-        <div className="space-y-2">
-          <Label htmlFor="audit-actor">Actor</Label>
-          <Input
-            id="audit-actor"
-            name="actor"
-            defaultValue={actor}
-            maxLength={100}
-            placeholder={canReadUsers ? "Nombre o correo" : "Nombre"}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="audit-action">Acción</Label>
-          <Input
-            id="audit-action"
-            name="action"
-            defaultValue={rawAction}
-            maxLength={100}
-            placeholder="ADMIN_USER_UPDATED"
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="audit-target-type">Entidad</Label>
-          <Input
-            id="audit-target-type"
-            name="targetType"
-            defaultValue={rawTargetType}
-            maxLength={100}
-            placeholder="AdminUser"
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="audit-from">Desde</Label>
-          <Input
-            id="audit-from"
-            type="date"
-            name="from"
-            defaultValue={from ? parsedFrom.raw : ""}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="audit-to">Hasta</Label>
-          <Input id="audit-to" type="date" name="to" defaultValue={to ? parsedTo.raw : ""} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="audit-self-dealing">Autogestión</Label>
-          <Select
-            id="audit-self-dealing"
-            name="selfDealing"
-            defaultValue={selfDealing === undefined ? "" : String(selfDealing)}
-          >
-            <option value="">Todos</option>
-            <option value="true">Sí</option>
-            <option value="false">No</option>
-          </Select>
-        </div>
-        <div className="flex flex-wrap items-center gap-3 sm:col-span-2 lg:col-span-6">
-          <Button type="submit">Aplicar filtros</Button>
-          {hasFilters ? (
-            <Link
-              href="/admin/auditoria"
-              className="inline-flex min-h-11 items-center text-sm text-primary underline"
-            >
-              Limpiar filtros
-            </Link>
-          ) : null}
-        </div>
-      </AdminFilterBar>
-      {validationErrors.length > 0 ? (
-        <div
-          role="alert"
-          className="space-y-1 rounded-2xl border border-destructive bg-card p-4 text-sm text-destructive"
-        >
-          {validationErrors.map((message) => (
-            <p key={message}>{message}</p>
-          ))}
-        </div>
+      <AuditFilterForm
+        key={JSON.stringify(initialFilters)}
+        initialValues={initialFilters}
+        canReadUsers={canReadUsers}
+      />
+      {invalidQuery ? (
+        <AdminEmptyState
+          title="Revisa los filtros de auditoría"
+          description="Corrige los campos señalados. No se ejecutó una consulta con valores inválidos."
+        />
       ) : null}
       {!invalidQuery && logs.length ? (
         <div className="space-y-4">
-          {logs.map((log, index) => (
-            <AdminCard
-              key={log.id}
-              headingLevel="h2"
-              title={
-                <span className="font-mono text-sm font-semibold break-all">{log.action}</span>
-              }
-              description={
-                <span className="break-all">
-                  {log.actor.displayName} · {maskEmail(log.actor.email)}
-                </span>
-              }
-              badge={
-                <AdminStatusBadge
-                  tone={log.selfDealing ? "warning" : "neutral"}
-                  label={log.selfDealing ? "Autogestión detectada" : "Operación estándar"}
-                />
-              }
-              actions={
-                <time
-                  className="text-sm text-muted-foreground"
-                  dateTime={log.createdAt.toISOString()}
-                >
-                  {formatter.format(log.createdAt)}
-                </time>
-              }
-            >
-              <dl className="grid gap-3 text-sm sm:grid-cols-3">
-                <div>
-                  <dt className="text-muted-foreground">Objetivo</dt>
-                  <dd className="break-all">
-                    {log.targetType}
-                    {log.target
-                      ? `: ${log.target.displayName} (${maskEmail(log.target.email)})`
-                      : log.targetId
-                        ? ` · ${maskIdentifier(log.targetId)}`
-                        : ""}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Solicitud</dt>
-                  <dd className="font-mono break-all">{maskIdentifier(log.requestId)}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Autogestión</dt>
-                  <dd>{log.selfDealing ? "Detectada" : "No"}</dd>
-                </div>
-              </dl>
-              <details className="mt-4">
-                <summary className="cursor-pointer text-sm font-medium">
-                  Metadatos redactados
-                </summary>
-                <pre
-                  tabIndex={0}
-                  role="region"
-                  aria-label={`Detalle del registro ${index + 1}: ${log.action}`}
-                  className="mt-2 max-h-72 overflow-auto rounded-md bg-secondary p-3 text-xs whitespace-pre-wrap outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {JSON.stringify(sanitizeAuditValue(log.metadata), null, 2)}
-                </pre>
-              </details>
-            </AdminCard>
-          ))}
+          {logs.map((log, index) => {
+            const actionLabel = auditActionLabels[log.action];
+            const targetTypeLabel = auditTargetTypeLabels[log.targetType];
+            return (
+              <AdminCard
+                key={log.id}
+                headingLevel="h2"
+                title={
+                  actionLabel ? (
+                    <span className="inline-flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      <span>{actionLabel}</span>
+                      <span className="font-mono text-xs font-normal break-all text-muted-foreground">
+                        ({log.action})
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="font-mono text-sm font-semibold break-all">{log.action}</span>
+                  )
+                }
+                description={
+                  <span className="break-all">
+                    {log.actor.displayName} · {maskEmail(log.actor.email)}
+                  </span>
+                }
+                badge={
+                  <AdminStatusBadge
+                    tone={log.selfDealing ? "warning" : "neutral"}
+                    label={log.selfDealing ? "Autogestión detectada" : "Operación estándar"}
+                  />
+                }
+                actions={
+                  <time
+                    className="text-sm text-muted-foreground"
+                    dateTime={log.createdAt.toISOString()}
+                  >
+                    {formatter.format(log.createdAt)}
+                  </time>
+                }
+              >
+                <dl className="grid gap-3 text-sm sm:grid-cols-3">
+                  <div>
+                    <dt className="text-muted-foreground">Objetivo</dt>
+                    <dd className="break-all">
+                      {targetTypeLabel ? `${targetTypeLabel} (${log.targetType})` : log.targetType}
+                      {log.target
+                        ? `: ${log.target.displayName} (${maskEmail(log.target.email)})`
+                        : log.targetId
+                          ? ` · ${maskIdentifier(log.targetId)}`
+                          : ""}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">Solicitud</dt>
+                    <dd className="font-mono break-all">{maskIdentifier(log.requestId)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">Autogestión</dt>
+                    <dd>{log.selfDealing ? "Detectada" : "No"}</dd>
+                  </div>
+                </dl>
+                <details className="mt-4">
+                  <summary className="cursor-pointer text-sm font-medium">
+                    Metadatos redactados
+                  </summary>
+                  <pre
+                    tabIndex={0}
+                    role="region"
+                    aria-label={`Detalle del registro ${index + 1}: ${log.action}`}
+                    className="mt-2 max-h-72 overflow-auto rounded-md bg-secondary p-3 text-xs whitespace-pre-wrap outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {JSON.stringify(sanitizeAuditValue(log.metadata), null, 2)}
+                  </pre>
+                </details>
+              </AdminCard>
+            );
+          })}
         </div>
       ) : null}
       {!invalidQuery && logs.length === 0 ? (

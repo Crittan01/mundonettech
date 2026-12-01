@@ -21,20 +21,32 @@ export function AdminTabs({
   ariaLabel,
   tabs,
   defaultTabId,
+  activeTabId,
+  onTabChange,
 }: {
   readonly ariaLabel: string;
   readonly tabs: readonly AdminTabItem[];
   readonly defaultTabId?: string | undefined;
+  readonly activeTabId?: string | undefined;
+  readonly onTabChange?: ((tabId: string) => void) | undefined;
 }) {
   const baseId = useId();
-  const [selectedId, setSelectedId] = useState(() => defaultTabId ?? tabs[0]?.id ?? "");
+  const [uncontrolledId, setUncontrolledId] = useState(() => defaultTabId ?? tabs[0]?.id ?? "");
+  const selectedId = activeTabId ?? uncontrolledId;
   const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const activeTab = tabs.find((tab) => tab.id === selectedId) ?? tabs[0];
+
+  function selectTab(tabId: string) {
+    if (activeTabId === undefined) {
+      setUncontrolledId(tabId);
+    }
+    onTabChange?.(tabId);
+  }
 
   function focusAndSelect(index: number) {
     const target = tabs[index];
     if (!target) return;
-    setSelectedId(target.id);
+    selectTab(target.id);
     buttonRefs.current[index]?.focus();
   }
 
@@ -59,7 +71,7 @@ export function AdminTabs({
               aria-selected={active}
               aria-controls={`${baseId}-panel-${tab.id}`}
               tabIndex={active ? 0 : -1}
-              onClick={() => setSelectedId(tab.id)}
+              onClick={() => selectTab(tab.id)}
               onKeyDown={(event) => {
                 if (tabs.length === 0) return;
                 if (event.key === "ArrowRight") {

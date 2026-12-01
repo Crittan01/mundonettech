@@ -187,6 +187,7 @@ test("integration wizard seals Wompi credentials and keeps an accessible MFA vau
   expect(serialized).not.toContain(credentials.integritySecret);
   expect(serialized).not.toContain(credentials.eventsSecret);
   expect(page.url()).not.toContain(credentials.privateKey);
+  await page.getByRole("tab", { name: "Credenciales registradas", exact: true }).click();
   await expect(page.getByText(`Credencial ${credentialId}`, { exact: true }).first()).toBeVisible();
   await page.goto("/admin/pagos");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Operación de pagos");

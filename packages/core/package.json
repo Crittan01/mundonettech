@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./url-redirect": {
+      "types": "./dist/url-redirect.d.ts",
+      "import": "./dist/url-redirect.js"
     }
   },
   "scripts": {

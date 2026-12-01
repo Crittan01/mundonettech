@@ -3,6 +3,7 @@ import { hasAdminPermission, maskEmail, maskName } from "@mundonettech/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { CmsDetailTabs } from "@/components/admin/cms-detail-tabs";
 import {
   CmsAddBlockForm,
   CmsArchivePageForm,
@@ -30,6 +31,7 @@ import { getCmsOpenGraphImage } from "@/lib/cms-media";
 import { getDatabase } from "@/lib/db";
 import { getPublicMediaOrigin } from "@/lib/env";
 import { requireAdminPage } from "@/lib/security/admin-auth";
+import { getCanonicalStorefrontTokens } from "@/lib/storefront-tokens";
 
 export const metadata = { title: "Editar contenido" };
 
@@ -47,12 +49,12 @@ const versionStatusLabels = {
 } as const;
 
 const blockTypeLabels: Record<CmsBlockType, string> = {
-  HERO: "Portada principal (HERO)",
-  RICH_TEXT: "Texto editorial (RICH_TEXT)",
-  IMAGE: "Imagen (IMAGE)",
-  CTA: "Llamado a la acción (CTA)",
-  PRODUCT_GRID: "Grilla de productos (PRODUCT_GRID)",
-  FAQ: "Preguntas frecuentes (FAQ)",
+  HERO: "Portada principal",
+  RICH_TEXT: "Texto editorial",
+  IMAGE: "Imagen destacada",
+  CTA: "Llamado a la acción",
+  PRODUCT_GRID: "Grilla de productos",
+  FAQ: "Preguntas frecuentes",
 };
 
 const bogotaFormatter = new Intl.DateTimeFormat("es-CO", {
@@ -80,95 +82,16 @@ export default async function CmsPageDetail({
   const canWrite = hasAdminPermission(session.profile.role, "content:write");
   const ids = page.blocks.map((block) => block.id);
   const justCreated = query.created === "1";
-  const previewPage = await getPreviewCmsPage(page.slug);
+  const [previewPage, tokens] = await Promise.all([
+    getPreviewCmsPage(page.slug),
+    getCanonicalStorefrontTokens(),
+  ]);
   const openGraphImage = previewPage
     ? getCmsOpenGraphImage(previewPage, getPublicMediaOrigin())
     : null;
 
-  return (
-    <div className="space-y-8">
-      <AdminPageHeader
-        backHref="/admin/contenido"
-        backLabel="Volver al contenido"
-        eyebrow="Edición editorial"
-        title={page.title}
-        badge={
-          <StorefrontVisibilityChip
-            state={cmsVisibilityState(page.status)}
-            publicHref={page.status === "PUBLISHED" ? `/pagina/${page.slug}` : undefined}
-          />
-        }
-        meta={
-          <>
-            <span className="font-mono">/pagina/{page.slug}</span> · {pageStatusLabels[page.status]}
-            {page.publishedAt
-              ? ` · publicada ${bogotaFormatter.format(page.publishedAt)}`
-              : page.scheduledFor
-                ? ` · programada ${bogotaFormatter.format(page.scheduledFor)}`
-                : ""}
-          </>
-        }
-        actions={
-          <>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/contenido/medios">Mediateca</Link>
-            </Button>
-            {canWrite ? (
-              <>
-                {page.status === "PUBLISHED" ? (
-                  <form method="post" action="/api/admin/live-edit/enable">
-                    <input type="hidden" name="returnTo" value={`/pagina/${page.slug}`} />
-                    <Button type="submit" variant="outline" size="sm">
-                      Editar en tienda
-                    </Button>
-                  </form>
-                ) : null}
-                <Button asChild size="sm">
-                  <Link href={`/pagina/${page.slug}?liveEdit=1`}>Abrir edición en vivo</Link>
-                </Button>
-              </>
-            ) : null}
-          </>
-        }
-      />
-
-      {justCreated ? (
-        <AdminCard padding="compact">
-          <p role="status" className="text-sm font-medium text-foreground">
-            Página creada en borrador con su primer bloque versionado y cambio registrado en
-            auditoría.
-          </p>
-        </AdminCard>
-      ) : null}
-
-      <AdminCard padding="compact" data-testid="cms-privacy-version-notice">
-        <p className="text-sm text-foreground">
-          <strong className="font-semibold">
-            {/(privacidad|cookies|datos|legal)/i.test(`${page.slug} ${page.title}`)
-              ? "Atención · página de privacidad/legal:"
-              : "Recordatorio Ley 1581:"}
-          </strong>{" "}
-          si actualizas textos vinculados al aviso de privacidad o uso de cookies, incrementa{" "}
-          <code className="font-mono text-xs">privacyPolicyVersion</code>{" "}
-          {hasAdminPermission(session.profile.role, "settings:read") ? (
-            <>
-              en{" "}
-              <Link
-                href="/admin/configuracion#privacyPolicyVersion"
-                className="font-semibold text-primary underline underline-offset-4"
-              >
-                Configuración de tienda
-              </Link>
-              .
-            </>
-          ) : (
-            "coordinando con un rol autorizado en Configuración de tienda."
-          )}
-        </p>
-      </AdminCard>
-
-      {canWrite ? <CmsStepUp session={session} /> : null}
-
+  const pagePanel = (
+    <div className="min-w-0 space-y-6">
       {canWrite ? (
         <AdminCard headingId="cms-page-form" title="Metadatos y SEO">
           <CmsPageForm
@@ -180,6 +103,7 @@ export default async function CmsPageDetail({
               seoDescription: page.seoDescription,
             }}
             openGraphImage={openGraphImage}
+            tokens={tokens}
           />
         </AdminCard>
       ) : (
@@ -189,7 +113,6 @@ export default async function CmsPageDetail({
           </p>
         </AdminCard>
       )}
-
       {canWrite ? (
         <AdminCard headingId="cms-page-actions" title="Publicación y estado">
           <div className="flex flex-wrap gap-4">
@@ -201,7 +124,11 @@ export default async function CmsPageDetail({
           </div>
         </AdminCard>
       ) : null}
+    </div>
+  );
 
+  const blocksPanel = (
+    <div className="min-w-0 space-y-6">
       <AdminCard headingId="blocks-title" title="Bloques y versiones">
         <div className="space-y-5">
           {page.blocks.map((block, index) => {
@@ -213,7 +140,7 @@ export default async function CmsPageDetail({
               <article
                 key={block.id}
                 id={`block-${block.id}`}
-                className="scroll-mt-24 space-y-5 rounded-xl border border-border bg-secondary/20 p-5"
+                className="min-w-0 scroll-mt-24 space-y-5 rounded-xl border border-border bg-secondary/20 p-4 sm:p-5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-1">
@@ -280,7 +207,7 @@ export default async function CmsPageDetail({
                   </p>
                 ) : null}
                 {latest ? (
-                  <div className="space-y-4">
+                  <div className="min-w-0 space-y-4">
                     <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
                       <span>Versión {latest.version}</span>
                       <AdminStatusBadge
@@ -306,8 +233,10 @@ export default async function CmsPageDetail({
                       <>
                         <CmsNewVersionForm
                           blockId={block.id}
+                          blockType={block.blockType as CmsBlockType}
                           content={JSON.stringify(latest.content, null, 2)}
                           srSuffix={blockSuffix}
+                          tokens={tokens}
                         />
                         {latest.status !== "PUBLISHED" ? (
                           <div className="flex flex-wrap items-end gap-4">
@@ -352,17 +281,108 @@ export default async function CmsPageDetail({
           ) : null}
         </div>
       </AdminCard>
-
       {canWrite ? (
         <AdminCard padding="none">
           <details>
             <summary className="cursor-pointer p-5 font-semibold">Añadir bloque</summary>
             <div className="p-5 pt-0">
-              <CmsAddBlockForm pageId={page.id} />
+              <CmsAddBlockForm pageId={page.id} tokens={tokens} />
             </div>
           </details>
         </AdminCard>
       ) : null}
+    </div>
+  );
+
+  return (
+    <div className="min-w-0 space-y-8">
+      <AdminPageHeader
+        backHref="/admin/contenido"
+        backLabel="Volver al contenido"
+        eyebrow="Edición editorial"
+        title={page.title}
+        badge={
+          <StorefrontVisibilityChip
+            state={cmsVisibilityState(page.status)}
+            publicHref={page.status === "PUBLISHED" ? `/pagina/${page.slug}` : undefined}
+          />
+        }
+        meta={
+          <>
+            <span className="font-mono break-all">/pagina/{page.slug}</span> ·{" "}
+            {pageStatusLabels[page.status]}
+            {page.publishedAt
+              ? ` · publicada ${bogotaFormatter.format(page.publishedAt)}`
+              : page.scheduledFor
+                ? ` · programada ${bogotaFormatter.format(page.scheduledFor)}`
+                : ""}
+          </>
+        }
+        actions={
+          <>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/contenido/medios">Mediateca</Link>
+            </Button>
+            {canWrite ? (
+              <>
+                {page.status === "PUBLISHED" ? (
+                  <form method="post" action="/api/admin/live-edit/enable">
+                    <input type="hidden" name="returnTo" value={`/pagina/${page.slug}`} />
+                    <Button type="submit" variant="outline" size="sm">
+                      Editar en tienda
+                    </Button>
+                  </form>
+                ) : null}
+                <Button asChild size="sm">
+                  <Link href={`/pagina/${page.slug}?liveEdit=1`}>Abrir edición en vivo</Link>
+                </Button>
+              </>
+            ) : null}
+          </>
+        }
+      />
+
+      {justCreated ? (
+        <AdminCard padding="compact">
+          <p role="status" className="text-sm font-medium text-foreground">
+            Página creada en borrador con su primer bloque versionado y cambio registrado en
+            auditoría.
+          </p>
+        </AdminCard>
+      ) : null}
+
+      <AdminCard padding="compact" data-testid="cms-privacy-version-notice">
+        <p className="text-sm text-foreground">
+          <strong className="font-semibold">
+            {/(privacidad|cookies|datos|legal)/i.test(`${page.slug} ${page.title}`)
+              ? "Atención · página de privacidad/legal:"
+              : "Recordatorio Ley 1581:"}
+          </strong>{" "}
+          si actualizas textos vinculados al aviso de privacidad o uso de cookies, actualiza la
+          versión de la política de privacidad{" "}
+          {hasAdminPermission(session.profile.role, "settings:read") ? (
+            <>
+              en{" "}
+              <Link
+                href="/admin/configuracion#privacyPolicyVersion"
+                className="font-semibold text-primary underline underline-offset-4"
+              >
+                Configuración de tienda
+              </Link>
+              .
+            </>
+          ) : (
+            "coordinando con un rol autorizado en Configuración de tienda."
+          )}
+        </p>
+      </AdminCard>
+
+      {canWrite ? <CmsStepUp session={session} /> : null}
+      <CmsDetailTabs
+        pageContent={pagePanel}
+        blocksContent={blocksPanel}
+        blockCount={page.blocks.length}
+      />
     </div>
   );
 }

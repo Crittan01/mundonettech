@@ -5,7 +5,6 @@ import { randomUUID } from "node:crypto";
 import {
   copilotActionLabels,
   copilotPriorityLabels,
-  parseWholeCopToCents,
   type AdminPermission,
 } from "@mundonettech/core";
 import {
@@ -25,6 +24,11 @@ import {
   type ActionState,
 } from "@/lib/action-state";
 import { b2bService } from "@/lib/b2b";
+import {
+  assertClosedForm,
+  formatPercentageBps,
+  parseSerializedCopCents,
+} from "@/lib/crm-b2b-validation";
 import { getDatabase } from "@/lib/db";
 import { b2bCopilotService, getPublicSiteUrl } from "@/lib/integrations";
 import { AdminAuthorizationError, getAdminSession } from "@/lib/security/admin-auth";
@@ -111,6 +115,12 @@ function optionalText(formData: FormData, key: string, maximum: number): string 
   return value ? z.string().max(maximum).parse(value) : null;
 }
 
+function serializedCopCents(value: string): string {
+  const cents = parseSerializedCopCents(value);
+  if (cents === null) throw new RangeError("COP amount must be a non-negative INT8 value.");
+  return cents.toString();
+}
+
 const bogotaMinuteFormatter = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Bogota",
   year: "numeric",
@@ -190,13 +200,16 @@ function b2bSnapshot(formData: FormData): Record<string, string> {
 
 async function execute(
   formData: FormData,
+  allowedFields: readonly string[],
   operation: (
     auditContext: B2bAuditContext,
   ) => Promise<{ message: string; opportunityId?: string }>,
+  repeatableFields: readonly string[] = [],
 ): Promise<ActionState> {
   const values = b2bSnapshot(formData);
   try {
     const auditContext = await audit();
+    assertClosedForm(formData, allowedFields, repeatableFields);
     const result = await operation(auditContext);
     revalidate(result.opportunityId);
     return actionSuccess(result.message);
@@ -208,8 +221,10 @@ async function execute(
   }
 }
 
+const priceListFields = ["code", "name", "description", "validFrom", "validTo"] as const;
+
 export async function createB2bPriceListAction(_previous: ActionState, formData: FormData) {
-  return execute(formData, async (auditContext) => {
+  return execute(formData, priceListFields, async (auditContext) => {
     const record = await b2bService(getDatabase()).createPriceList(
       priceListInput(formData),
       auditContext,
@@ -219,19 +234,23 @@ export async function createB2bPriceListAction(_previous: ActionState, formData:
 }
 
 export async function updateB2bPriceListAction(_previous: ActionState, formData: FormData) {
-  return execute(formData, async (auditContext) => {
-    const record = await b2bService(getDatabase()).updatePriceList(
-      id(formData, "priceListId"),
-      version(formData),
-      priceListInput(formData),
-      auditContext,
-    );
-    return { message: `Lista ${record.code} actualizada.` };
-  });
+  return execute(
+    formData,
+    ["priceListId", "expectedVersion", ...priceListFields],
+    async (auditContext) => {
+      const record = await b2bService(getDatabase()).updatePriceList(
+        id(formData, "priceListId"),
+        version(formData),
+        priceListInput(formData),
+        auditContext,
+      );
+      return { message: `Lista ${record.code} actualizada.` };
+    },
+  );
 }
 
 export async function activateB2bPriceListAction(_previous: ActionState, formData: FormData) {
-  return execute(formData, async (auditContext) => {
+  return execute(formData, ["priceListId", "expectedVersion"], async (auditContext) => {
     const record = await b2bService(getDatabase()).activatePriceList(
       id(formData, "priceListId"),
       version(formData),
@@ -244,7 +263,7 @@ export async function activateB2bPriceListAction(_previous: ActionState, formDat
 }
 
 export async function archiveB2bPriceListAction(_previous: ActionState, formData: FormData) {
-  return execute(formData, async (auditContext) => {
+  return execute(formData, ["priceListId", "expectedVersion"], async (auditContext) => {
     const record = await b2bService(getDatabase()).archivePriceList(
       id(formData, "priceListId"),
       version(formData),
@@ -255,22 +274,26 @@ export async function archiveB2bPriceListAction(_previous: ActionState, formData
 }
 
 export async function upsertB2bPriceListItemAction(_previous: ActionState, formData: FormData) {
-  return execute(formData, async (auditContext) => {
-    await b2bService(getDatabase()).upsertPriceListItem(
-      id(formData, "priceListId"),
-      version(formData),
-      {
-        sku: text(formData, "sku", 1, 64),
-        unitPriceCents: parseWholeCopToCents(text(formData, "unitPrice", 1, 30)),
-      },
-      auditContext,
-    );
-    return { message: "Precio de variante guardado y versión de la lista incrementada." };
-  });
+  return execute(
+    formData,
+    ["priceListId", "expectedVersion", "sku", "unitPrice"],
+    async (auditContext) => {
+      await b2bService(getDatabase()).upsertPriceListItem(
+        id(formData, "priceListId"),
+        version(formData),
+        {
+          sku: text(formData, "sku", 1, 64),
+          unitPriceCents: serializedCopCents(text(formData, "unitPrice", 1, 30)),
+        },
+        auditContext,
+      );
+      return { message: "Precio de variante guardado y versión de la lista incrementada." };
+    },
+  );
 }
 
 export async function removeB2bPriceListItemAction(_previous: ActionState, formData: FormData) {
-  return execute(formData, async (auditContext) => {
+  return execute(formData, ["priceListId", "itemId", "expectedVersion"], async (auditContext) => {
     await b2bService(getDatabase()).removePriceListItem(
       id(formData, "priceListId"),
       id(formData, "itemId"),
@@ -285,67 +308,86 @@ export async function assignB2bOrganizationPriceListAction(
   _previous: ActionState,
   formData: FormData,
 ) {
-  return execute(formData, async (auditContext) => {
-    const priceListId = formString(formData, "priceListId");
-    const expectedPriceListVersion = priceListId
-      ? version(formData, "expectedPriceListVersion")
-      : null;
-    await b2bService(getDatabase()).assignOrganizationPriceList(
-      id(formData, "organizationId"),
-      version(formData, "expectedOrganizationVersion"),
-      priceListId ? z.string().uuid().parse(priceListId) : null,
-      expectedPriceListVersion,
-      auditContext,
-    );
-    return {
-      message: priceListId ? "Lista asignada a la organización." : "Asignación de lista retirada.",
-    };
-  });
+  return execute(
+    formData,
+    ["organizationId", "expectedOrganizationVersion", "expectedPriceListVersion", "priceListId"],
+    async (auditContext) => {
+      const priceListId = formString(formData, "priceListId");
+      const expectedPriceListVersion = priceListId
+        ? version(formData, "expectedPriceListVersion")
+        : null;
+      await b2bService(getDatabase()).assignOrganizationPriceList(
+        id(formData, "organizationId"),
+        version(formData, "expectedOrganizationVersion"),
+        priceListId ? z.string().uuid().parse(priceListId) : null,
+        expectedPriceListVersion,
+        auditContext,
+      );
+      return {
+        message: priceListId
+          ? "Lista asignada a la organización."
+          : "Asignación de lista retirada.",
+      };
+    },
+  );
 }
 
 export async function createB2bProposalAction(_previous: ActionState, formData: FormData) {
-  return execute(formData, async (auditContext) => {
-    const skus = z
-      .array(z.string().trim().min(1).max(64))
-      .min(1)
-      .max(100)
-      .parse(formData.getAll("sku"));
-    const quantities = z
-      .array(
-        z
-          .string()
-          .regex(/^[0-9]+$/)
-          .transform(Number)
-          .pipe(z.number().int().min(1).max(100_000)),
-      )
-      .min(1)
-      .max(100)
-      .parse(formData.getAll("quantity"));
-    const prices = z
-      .array(z.string().trim().max(30))
-      .min(1)
-      .max(100)
-      .parse(formData.getAll("unitPrice"));
-    if (skus.length !== quantities.length || skus.length !== prices.length)
-      throw new TypeError("Invalid proposal rows.");
-    const opportunityId = id(formData, "opportunityId");
-    const proposal = await b2bService(getDatabase()).createProposal({
-      opportunityId,
-      expectedVersion: version(formData),
-      expiresAt: dateInput(formData, "expiresAt")!,
-      commercialNotes: optionalText(formData, "commercialNotes", 2000),
-      items: skus.map((sku, index) => ({
-        sku,
-        quantity: quantities[index]!,
-        ...(prices[index] ? { unitPriceCents: parseWholeCopToCents(prices[index]) } : {}),
-      })),
-      audit: auditContext,
-    });
-    return {
-      message: `Borrador ${proposal.version} creado con impuestos y totales sellados.`,
-      opportunityId,
-    };
-  });
+  return execute(
+    formData,
+    [
+      "opportunityId",
+      "expectedVersion",
+      "expiresAt",
+      "commercialNotes",
+      "sku",
+      "quantity",
+      "unitPrice",
+    ],
+    async (auditContext) => {
+      const skus = z
+        .array(z.string().trim().min(1).max(64))
+        .min(1)
+        .max(100)
+        .parse(formData.getAll("sku"));
+      const quantities = z
+        .array(
+          z
+            .string()
+            .regex(/^[0-9]+$/)
+            .transform(Number)
+            .pipe(z.number().int().min(1).max(100_000)),
+        )
+        .min(1)
+        .max(100)
+        .parse(formData.getAll("quantity"));
+      const prices = z
+        .array(z.string().trim().max(30))
+        .min(1)
+        .max(100)
+        .parse(formData.getAll("unitPrice"));
+      if (skus.length !== quantities.length || skus.length !== prices.length)
+        throw new TypeError("Invalid proposal rows.");
+      const opportunityId = id(formData, "opportunityId");
+      const proposal = await b2bService(getDatabase()).createProposal({
+        opportunityId,
+        expectedVersion: version(formData),
+        expiresAt: dateInput(formData, "expiresAt")!,
+        commercialNotes: optionalText(formData, "commercialNotes", 2000),
+        items: skus.map((sku, index) => ({
+          sku,
+          quantity: quantities[index]!,
+          ...(prices[index] ? { unitPriceCents: serializedCopCents(prices[index]) } : {}),
+        })),
+        audit: auditContext,
+      });
+      return {
+        message: `Borrador ${proposal.version} creado con impuestos y totales sellados.`,
+        opportunityId,
+      };
+    },
+    ["sku", "quantity", "unitPrice"],
+  );
 }
 
 export async function issueB2bProposalAction(
@@ -355,6 +397,7 @@ export async function issueB2bProposalAction(
   const values = b2bSnapshot(formData);
   try {
     const auditContext = await audit();
+    assertClosedForm(formData, ["opportunityId", "proposalId", "expectedOpportunityVersion"]);
     const issued = await b2bService(getDatabase()).issueProposal(
       id(formData, "proposalId"),
       version(formData, "expectedOpportunityVersion"),
@@ -376,19 +419,23 @@ export async function issueB2bProposalAction(
 }
 
 export async function cancelB2bProposalAction(_previous: ActionState, formData: FormData) {
-  return execute(formData, async (auditContext) => {
-    const opportunityId = id(formData, "opportunityId");
-    await b2bService(getDatabase()).cancelProposal(
-      id(formData, "proposalId"),
-      version(formData, "expectedOpportunityVersion"),
-      auditContext,
-    );
-    return { message: "Propuesta cancelada y carrito B2B invalidado.", opportunityId };
-  });
+  return execute(
+    formData,
+    ["opportunityId", "proposalId", "expectedOpportunityVersion"],
+    async (auditContext) => {
+      const opportunityId = id(formData, "opportunityId");
+      await b2bService(getDatabase()).cancelProposal(
+        id(formData, "proposalId"),
+        version(formData, "expectedOpportunityVersion"),
+        auditContext,
+      );
+      return { message: "Propuesta cancelada y carrito B2B invalidado.", opportunityId };
+    },
+  );
 }
 
 export async function closeB2bOpportunityAction(_previous: ActionState, formData: FormData) {
-  return execute(formData, async (auditContext) => {
+  return execute(formData, ["opportunityId", "expectedVersion", "status"], async (auditContext) => {
     const opportunityId = id(formData, "opportunityId");
     const status = z.enum(["LOST", "CANCELLED"]).parse(formString(formData, "status"));
     await b2bService(getDatabase()).closeOpportunity(
@@ -408,6 +455,7 @@ export async function runB2bCopilotAction(_previous: ActionState, formData: Form
   const values = b2bSnapshot(formData);
   try {
     const auditContext = await audit();
+    assertClosedForm(formData, ["opportunityId", "requestId", "credentialId"]);
     const db = getDatabase();
     await consumeAdminOperationRateLimit(db, {
       operation: "b2b.copilot.run",
@@ -426,7 +474,7 @@ export async function runB2bCopilotAction(_previous: ActionState, formData: Form
     });
     revalidate(opportunityId);
     return actionSuccess(
-      `${result.replayed ? "Resultado recuperado" : "Clasificación completada"}: prioridad ${copilotPriorityLabels[result.suggestion.priority].toLowerCase()}, ${copilotActionLabels[result.suggestion.nextAction]} (${result.suggestion.confidenceBps / 100}% de confianza).`,
+      `${result.replayed ? "Resultado recuperado" : "Clasificación completada"}: prioridad ${copilotPriorityLabels[result.suggestion.priority].toLowerCase()}, ${copilotActionLabels[result.suggestion.nextAction]} (${formatPercentageBps(BigInt(result.suggestion.confidenceBps))} de confianza).`,
     );
   } catch (error) {
     return failure(

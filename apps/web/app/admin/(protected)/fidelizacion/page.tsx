@@ -13,14 +13,14 @@ import {
   AdminDataTable,
   AdminEmptyState,
   AdminKpiCard,
-  AdminLinkTabs,
   AdminPageHeader,
   AdminStatusBadge,
+  AdminTabs,
   type AdminDataTableColumn,
   type AdminDataTableRow,
-  type AdminLinkTabItem,
   type AdminStatusTone,
 } from "@/components/admin/ui";
+import { FieldHelpHint } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { single } from "@/lib/admin-search-params";
 import { growthService } from "@/lib/growth";
@@ -70,17 +70,31 @@ const cartColumns: readonly AdminDataTableColumn[] = [
   { key: "reminderCount", header: "Recordatorios", align: "right", mono: true, sortable: true },
 ];
 
-function referralTone(status: string): AdminStatusTone {
-  if (status === "REWARDED") return "success";
-  if (status === "REJECTED" || status === "EXPIRED") return "destructive";
-  if (status === "QUALIFIED") return "info";
-  return "warning";
+type ReferralStatusKey = keyof typeof referralStatusLabels;
+type AbandonedStatusKey = keyof typeof abandonedStatusLabels;
+
+function referralTone(status: ReferralStatusKey): AdminStatusTone {
+  switch (status) {
+    case "QUALIFIED":
+      return "success";
+    case "REJECTED":
+      return "destructive";
+    case "REVERSED":
+      return "warning";
+    case "ATTRIBUTED":
+      return "info";
+  }
 }
 
-function abandonedTone(status: string): AdminStatusTone {
-  if (status === "RECOVERED") return "success";
-  if (status === "EXPIRED") return "destructive";
-  return "warning";
+function abandonedTone(status: AbandonedStatusKey): AdminStatusTone {
+  switch (status) {
+    case "RECOVERED":
+      return "success";
+    case "EXPIRED":
+      return "destructive";
+    case "DETECTED":
+      return "warning";
+  }
 }
 
 function parsePositivePage(value: string | undefined, maxPage = 10_000): number {
@@ -99,6 +113,44 @@ function growthHref(seccion: GrowthSection, pagina: number): string {
   return qs ? `/admin/fidelizacion?${qs}` : "/admin/fidelizacion";
 }
 
+function GrowthPagination({
+  section,
+  label,
+  page,
+  totalPages,
+  total,
+}: {
+  readonly section: Exclude<GrowthSection, "ALL">;
+  readonly label: string;
+  readonly page: number;
+  readonly totalPages: number;
+  readonly total: number;
+}) {
+  if (total === 0) return null;
+  return (
+    <nav
+      aria-label={`Paginación de ${label}`}
+      className="flex flex-wrap items-center justify-between gap-3"
+    >
+      <span className="text-sm text-muted-foreground">
+        Página {page} de {totalPages}
+      </span>
+      <div className="flex flex-wrap gap-2">
+        {page > 1 ? (
+          <Button asChild variant="outline" size="sm">
+            <Link href={growthHref(section, page - 1)}>Anterior</Link>
+          </Button>
+        ) : null}
+        {page < totalPages ? (
+          <Button asChild variant="outline" size="sm">
+            <Link href={growthHref(section, page + 1)}>Siguiente</Link>
+          </Button>
+        ) : null}
+      </div>
+    </nav>
+  );
+}
+
 export default async function GrowthAdminPage({ searchParams }: PageProps<"/admin/fidelizacion">) {
   const session = await requireAdminPage("crm:read");
   const raw = await searchParams;
@@ -108,40 +160,46 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
     : "ALL";
   const requestedPage = parsePositivePage(single(raw.pagina));
   const canReadFinance = hasAdminPermission(session.profile.role, "finance:read");
-  const overview = await growthService().getAdminOverview(session.profile.id, {
-    tab: seccion,
+  const service = growthService();
+  const useSingleAllQuery = seccion === "ALL" || requestedPage === 1;
+  const overview = await service.getAdminOverview(session.profile.id, {
+    tab: useSingleAllQuery ? "ALL" : seccion,
     page: requestedPage,
     pageSize: 20,
   });
+  const missingTabs: Array<Exclude<GrowthSection, "ALL">> = useSingleAllQuery
+    ? []
+    : (["LOYALTY", "REFERRALS", "CARTS"] as const).filter((candidate) => {
+        if (candidate === seccion) return false;
+        if (candidate === "LOYALTY") return overview.totals.loyaltyTxns > 0;
+        if (candidate === "REFERRALS") return overview.totals.totalReferrals > 0;
+        return overview.totals.abandonedCarts > 0;
+      });
+  const [singleMissingTab] = missingTabs;
+  const supplemental =
+    missingTabs.length === 0
+      ? null
+      : await service.getAdminOverview(session.profile.id, {
+          tab: missingTabs.length === 1 && singleMissingTab ? singleMissingTab : "ALL",
+          page: 1,
+          pageSize: 20,
+        });
   const { pagination } = overview;
-  const showLoyalty = seccion === "ALL" || seccion === "LOYALTY";
-  const showReferrals = seccion === "ALL" || seccion === "REFERRALS";
-  const showCarts = seccion === "ALL" || seccion === "CARTS";
+  const loyaltyTotalPages = Math.max(1, Math.ceil(overview.totals.loyaltyTxns / 20));
+  const referralTotalPages = Math.max(1, Math.ceil(overview.totals.totalReferrals / 20));
+  const cartTotalPages = Math.max(1, Math.ceil(overview.totals.abandonedCarts / 20));
+  const ledger =
+    useSingleAllQuery || seccion === "LOYALTY" ? overview.ledger : (supplemental?.ledger ?? []);
+  const referrals =
+    useSingleAllQuery || seccion === "REFERRALS"
+      ? overview.referrals
+      : (supplemental?.referrals ?? []);
+  const abandonedCarts =
+    useSingleAllQuery || seccion === "CARTS"
+      ? overview.abandonedCarts
+      : (supplemental?.abandonedCarts ?? []);
 
-  const sectionTabItems: AdminLinkTabItem[] = [
-    {
-      href: growthHref("ALL", 1),
-      label: "Todas las secciones",
-      active: seccion === "ALL",
-    },
-    {
-      href: growthHref("LOYALTY", 1),
-      label: `Movimientos (${numberFormatter.format(overview.totals.loyaltyTxns)})`,
-      active: seccion === "LOYALTY",
-    },
-    {
-      href: growthHref("REFERRALS", 1),
-      label: `Referidos (${numberFormatter.format(overview.totals.totalReferrals)})`,
-      active: seccion === "REFERRALS",
-    },
-    {
-      href: growthHref("CARTS", 1),
-      label: `Carritos (${numberFormatter.format(overview.totals.abandonedCarts)})`,
-      active: seccion === "CARTS",
-    },
-  ];
-
-  const loyaltyRows: AdminDataTableRow[] = overview.ledger.map((entry) => ({
+  const loyaltyRows: AdminDataTableRow[] = ledger.map((entry) => ({
     id: entry.id,
     sortValues: {
       createdAt: entry.createdAt.getTime(),
@@ -171,7 +229,7 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
     },
   }));
 
-  const referralRows: AdminDataTableRow[] = overview.referrals.map((referral) => {
+  const referralRows: AdminDataTableRow[] = referrals.map((referral) => {
     const statusLabel = `${referralStatusLabels[referral.status]}${
       referral.rejectionReason
         ? ` · ${referralRejectionReasonLabels[referral.rejectionReason]}`
@@ -195,7 +253,7 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
     };
   });
 
-  const cartRows: AdminDataTableRow[] = overview.abandonedCarts.map((abandoned) => {
+  const cartRows: AdminDataTableRow[] = abandonedCarts.map((abandoned) => {
     const badge = (
       <AdminStatusBadge
         tone={abandonedTone(abandoned.status)}
@@ -234,7 +292,7 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
       <AdminPageHeader
         eyebrow="Retención y crecimiento"
         title="Fidelización y recuperación"
-        description="Libro de puntos, referidos verificados y recuperación de carritos. Vista protegida por MFA y permisos CRM; los correos permanecen enmascarados en el DTO de servidor."
+        description="Libro de puntos, referidos verificados y recuperación de carritos. Vista protegida por MFA y permisos CRM; los correos permanecen enmascarados en el servidor."
         links={
           <>
             <Button asChild variant="outline" size="sm">
@@ -273,120 +331,180 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
         />
       </div>
 
-      <AdminLinkTabs ariaLabel="Filtrar secciones de fidelización" items={sectionTabItems} />
-
-      {showLoyalty ? (
-        <AdminCard
-          headingId="admin-ledger"
-          title={`Movimientos recientes (${numberFormatter.format(overview.totals.loyaltyTxns)})`}
-          description={
-            overview.totals.loyaltyTxns > 0
-              ? `Mostrando ${numberFormatter.format(overview.ledger.length)} de ${numberFormatter.format(overview.totals.loyaltyTxns)}`
-              : undefined
-          }
-        >
-          {overview.ledger.length === 0 ? (
-            <AdminEmptyState
-              description={
-                overview.totals.loyaltyTxns > 0
-                  ? `No hay más movimientos de lealtad en la página ${pagination.page} (${numberFormatter.format(overview.totals.loyaltyTxns)} en total).`
-                  : "No hay movimientos de lealtad registrados todavía."
-              }
-            />
-          ) : (
-            <AdminDataTable
-              caption="Últimos movimientos del libro de lealtad"
-              ariaLabel="Tabla de movimientos recientes de lealtad"
-              columns={loyaltyColumns}
-              rows={loyaltyRows}
-              minWidthClass="min-w-[58rem]"
-            />
-          )}
-        </AdminCard>
-      ) : null}
-
-      {showReferrals ? (
-        <AdminCard
-          headingId="admin-referrals"
-          title={`Referidos verificables (${numberFormatter.format(overview.totals.totalReferrals)})`}
-          description={
-            overview.totals.totalReferrals > 0
-              ? `Mostrando ${numberFormatter.format(overview.referrals.length)} de ${numberFormatter.format(overview.totals.totalReferrals)}`
-              : undefined
-          }
-        >
-          {overview.referrals.length === 0 ? (
-            <AdminEmptyState
-              description={
-                overview.totals.totalReferrals > 0
-                  ? `No hay más referidos en la página ${pagination.page} (${numberFormatter.format(overview.totals.totalReferrals)} en total).`
-                  : "No hay atribuciones de referidos registradas."
-              }
-            />
-          ) : (
-            <AdminDataTable
-              caption="Atribuciones y recompensas del programa de referidos"
-              ariaLabel="Tabla de referidos verificables"
-              columns={referralColumns}
-              rows={referralRows}
-              minWidthClass="min-w-[58rem]"
-            />
-          )}
-        </AdminCard>
-      ) : null}
-
-      {showCarts ? (
-        <AdminCard
-          headingId="admin-abandoned"
-          title={`Carritos y recordatorios (${numberFormatter.format(overview.totals.abandonedCarts)})`}
-          description={
-            overview.totals.abandonedCarts > 0
-              ? `Mostrando ${numberFormatter.format(overview.abandonedCarts.length)} de ${numberFormatter.format(overview.totals.abandonedCarts)}`
-              : undefined
-          }
-        >
-          {overview.abandonedCarts.length === 0 ? (
-            <AdminEmptyState
-              description={
-                overview.totals.abandonedCarts > 0
-                  ? `No hay más carritos en la página ${pagination.page} (${numberFormatter.format(overview.totals.abandonedCarts)} en total).`
-                  : "No hay carritos abandonados o recuperados registrados."
-              }
-            />
-          ) : (
-            <AdminDataTable
-              caption="Estado de carritos y recuperación por correo"
-              ariaLabel="Tabla de carritos y recordatorios"
-              columns={cartColumns}
-              rows={cartRows}
-              minWidthClass="min-w-[62rem]"
-            />
-          )}
-        </AdminCard>
-      ) : null}
-
-      {pagination.total > 0 ? (
-        <nav
-          aria-label="Paginación de fidelización"
-          className="flex flex-wrap items-center justify-between gap-3"
-        >
-          <span className="text-sm text-muted-foreground">
-            Página {pagination.page} de {pagination.totalPages}
-          </span>
-          <div className="flex gap-2">
-            {pagination.page > 1 ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={growthHref(seccion, pagination.page - 1)}>Anterior</Link>
-              </Button>
-            ) : null}
-            {pagination.page < pagination.totalPages ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={growthHref(seccion, pagination.page + 1)}>Siguiente</Link>
-              </Button>
-            ) : null}
-          </div>
-        </nav>
-      ) : null}
+      <AdminTabs
+        key={seccion}
+        ariaLabel="Secciones de fidelización"
+        defaultTabId={
+          seccion === "REFERRALS" ? "referrals" : seccion === "CARTS" ? "carts" : "loyalty"
+        }
+        tabs={[
+          {
+            id: "loyalty",
+            label: "Movimientos",
+            badge: numberFormatter.format(overview.totals.loyaltyTxns),
+            content: (
+              <AdminCard
+                headingId="admin-ledger"
+                title={`Movimientos recientes (${numberFormatter.format(overview.totals.loyaltyTxns)})`}
+                description={
+                  overview.totals.loyaltyTxns > 0
+                    ? `Mostrando ${numberFormatter.format(loyaltyRows.length)} de ${numberFormatter.format(overview.totals.loyaltyTxns)}`
+                    : undefined
+                }
+              >
+                <div className="space-y-4">
+                  <FieldHelpHint
+                    id="loyalty-impact"
+                    description="El registro es inmutable y solo agrega nuevos movimientos: las capturas otorgan puntos y las anulaciones o devoluciones completadas los revierten con trazabilidad."
+                    impact="Saldo del cliente, beneficios y conciliación financiera."
+                  />
+                  {loyaltyRows.length === 0 ? (
+                    <AdminEmptyState
+                      title="Sin movimientos de lealtad"
+                      description={
+                        overview.totals.loyaltyTxns > 0
+                          ? `No hay más movimientos de lealtad en la página ${pagination.page} (${numberFormatter.format(overview.totals.loyaltyTxns)} en total).`
+                          : "No hay movimientos de lealtad registrados todavía."
+                      }
+                    />
+                  ) : (
+                    <AdminDataTable
+                      caption="Últimos movimientos del libro de lealtad"
+                      ariaLabel="Tabla de movimientos recientes de lealtad"
+                      columns={loyaltyColumns}
+                      rows={loyaltyRows}
+                      minWidthClass="min-w-[58rem]"
+                    />
+                  )}
+                  <GrowthPagination
+                    section="LOYALTY"
+                    label="movimientos de lealtad"
+                    page={
+                      seccion === "LOYALTY"
+                        ? pagination.page
+                        : seccion === "ALL"
+                          ? Math.min(pagination.page, loyaltyTotalPages)
+                          : 1
+                    }
+                    totalPages={loyaltyTotalPages}
+                    total={overview.totals.loyaltyTxns}
+                  />
+                </div>
+              </AdminCard>
+            ),
+          },
+          {
+            id: "referrals",
+            label: "Referidos",
+            badge: numberFormatter.format(overview.totals.totalReferrals),
+            content: (
+              <AdminCard
+                headingId="admin-referrals"
+                title={`Referidos verificables (${numberFormatter.format(overview.totals.totalReferrals)})`}
+                description={
+                  overview.totals.totalReferrals > 0
+                    ? `Mostrando ${numberFormatter.format(referralRows.length)} de ${numberFormatter.format(overview.totals.totalReferrals)}`
+                    : undefined
+                }
+              >
+                <div className="space-y-4">
+                  <FieldHelpHint
+                    id="referrals-impact"
+                    description="Solo califica la primera compra pagada elegible de una cuenta activa; autorreferidos y segundas compras quedan rechazados."
+                    impact="Recompensas, atribución y prevención de fraude."
+                  />
+                  {referralRows.length === 0 ? (
+                    <AdminEmptyState
+                      title="Sin referidos"
+                      description={
+                        overview.totals.totalReferrals > 0
+                          ? `No hay más referidos en la página ${pagination.page} (${numberFormatter.format(overview.totals.totalReferrals)} en total).`
+                          : "No hay atribuciones de referidos registradas."
+                      }
+                    />
+                  ) : (
+                    <AdminDataTable
+                      caption="Atribuciones y recompensas del programa de referidos"
+                      ariaLabel="Tabla de referidos verificables"
+                      columns={referralColumns}
+                      rows={referralRows}
+                      minWidthClass="min-w-[58rem]"
+                    />
+                  )}
+                  <GrowthPagination
+                    section="REFERRALS"
+                    label="referidos"
+                    page={
+                      seccion === "REFERRALS"
+                        ? pagination.page
+                        : seccion === "ALL"
+                          ? Math.min(pagination.page, referralTotalPages)
+                          : 1
+                    }
+                    totalPages={referralTotalPages}
+                    total={overview.totals.totalReferrals}
+                  />
+                </div>
+              </AdminCard>
+            ),
+          },
+          {
+            id: "carts",
+            label: "Carritos",
+            badge: numberFormatter.format(overview.totals.abandonedCarts),
+            content: (
+              <AdminCard
+                headingId="admin-abandoned"
+                title={`Carritos y recordatorios (${numberFormatter.format(overview.totals.abandonedCarts)})`}
+                description={
+                  overview.totals.abandonedCarts > 0
+                    ? `Mostrando ${numberFormatter.format(cartRows.length)} de ${numberFormatter.format(overview.totals.abandonedCarts)}`
+                    : undefined
+                }
+              >
+                <div className="space-y-4">
+                  <FieldHelpHint
+                    id="carts-impact"
+                    description="Cada recordatorio vuelve a validar actividad, consentimiento y supresión antes de encolar y antes de entregar al proveedor."
+                    impact="Recuperación consentida y cancelación de comunicaciones."
+                  />
+                  {cartRows.length === 0 ? (
+                    <AdminEmptyState
+                      title="Sin carritos para recuperar"
+                      description={
+                        overview.totals.abandonedCarts > 0
+                          ? `No hay más carritos en la página ${pagination.page} (${numberFormatter.format(overview.totals.abandonedCarts)} en total).`
+                          : "No hay carritos abandonados o recuperados registrados."
+                      }
+                    />
+                  ) : (
+                    <AdminDataTable
+                      caption="Estado de carritos y recuperación por correo"
+                      ariaLabel="Tabla de carritos y recordatorios"
+                      columns={cartColumns}
+                      rows={cartRows}
+                      minWidthClass="min-w-[62rem]"
+                    />
+                  )}
+                  <GrowthPagination
+                    section="CARTS"
+                    label="carritos y recordatorios"
+                    page={
+                      seccion === "CARTS"
+                        ? pagination.page
+                        : seccion === "ALL"
+                          ? Math.min(pagination.page, cartTotalPages)
+                          : 1
+                    }
+                    totalPages={cartTotalPages}
+                    total={overview.totals.abandonedCarts}
+                  />
+                </div>
+              </AdminCard>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

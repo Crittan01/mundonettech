@@ -68,6 +68,9 @@ vi.mock("@/lib/action-state", async () => {
 vi.mock("@/lib/admin-pricing-presenters", async () => {
   return import("../../apps/web/lib/admin-pricing-presenters");
 });
+vi.mock("@/lib/crm-b2b-validation", async () => {
+  return import("../../apps/web/lib/crm-b2b-validation");
+});
 vi.mock("@/lib/cart-errors", () => ({
   cartMutationMessage: vi.fn((error: unknown) =>
     error instanceof Error ? error.message : "Unknown cart error.",
