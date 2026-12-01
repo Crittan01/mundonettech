@@ -39,7 +39,7 @@ export interface AdminDataTableColumn {
 export interface AdminDataTableRow {
   readonly id: string;
   readonly cells: Readonly<Record<string, ReactNode>>;
-  readonly sortValues?: Readonly<Record<string, string | number>> | undefined;
+  readonly sortValues?: Readonly<Record<string, string | number | bigint>> | undefined;
   readonly mobileTitle: ReactNode;
   readonly mobileSubtitle?: ReactNode | undefined;
   readonly mobileBadge?: ReactNode | undefined;
@@ -55,14 +55,17 @@ export interface AdminTableSortState {
 }
 
 function compareSortValues(
-  left: string | number | undefined,
-  right: string | number | undefined,
+  left: string | number | bigint | undefined,
+  right: string | number | bigint | undefined,
 ): number {
   if (left === undefined && right === undefined) return 0;
   if (left === undefined) return 1;
   if (right === undefined) return -1;
   if (typeof left === "number" && typeof right === "number") {
     return left - right;
+  }
+  if (typeof left === "bigint" && typeof right === "bigint") {
+    return left < right ? -1 : left > right ? 1 : 0;
   }
   return String(left).localeCompare(String(right), "es-CO", {
     numeric: true,

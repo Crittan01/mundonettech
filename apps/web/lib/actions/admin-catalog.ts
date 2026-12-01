@@ -59,6 +59,13 @@ const baseSchema = z.object({
   seoDescription: z.string().max(300),
 });
 
+function hasGs1Syntax(value: string, allowedLengths: readonly number[]): boolean {
+  const normalized = value.trim().replace(/[\s-]/g, "");
+  return (
+    normalized === "" || (allowedLengths.includes(normalized.length) && /^[0-9]+$/.test(normalized))
+  );
+}
+
 const variantSchema = z.object({
   sku: z.string().trim().min(2).max(64),
   priceCents: z
@@ -70,8 +77,14 @@ const variantSchema = z.object({
     .regex(/^[0-9]+$/)
     .max(19),
   compareAtPriceCents: z.string().max(19),
-  gtin: z.string().max(18),
-  ean: z.string().max(13),
+  gtin: z
+    .string()
+    .max(18)
+    .refine((value) => hasGs1Syntax(value, [8, 12, 13, 14, 18])),
+  ean: z
+    .string()
+    .max(13)
+    .refine((value) => hasGs1Syntax(value, [8, 13])),
   mpn: z.string().max(64),
   weightGrams: z
     .string()
@@ -279,7 +292,7 @@ function mutationMessage(error: unknown, values: Record<string, string>): Action
         );
       case "INVALID_MONEY":
         return actionError(
-          "Revisa los montos en centavos COP: deben ser enteros no negativos y el precio anterior no puede ser menor al precio vigente.",
+          "Revisa los montos en pesos colombianos: deben ser valores no negativos con máximo dos decimales y el precio anterior no puede ser menor que el precio vigente.",
           values,
         );
       case "INVALID_SLUG":

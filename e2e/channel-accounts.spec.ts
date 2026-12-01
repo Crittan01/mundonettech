@@ -83,6 +83,14 @@ async function authenticateAdmin(
   ]);
 }
 
+type ChannelTab = "Cuentas y conexión" | "Publicaciones y precios" | "Pedidos y conciliación";
+
+async function selectChannelTab(page: Page, label: ChannelTab) {
+  const tab = page.getByRole("tab", { name: new RegExp(`^${label}(?: \\d+)?$`) });
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+}
+
 async function interceptAuthorization(page: Page) {
   await page.unroute("https://auth.mercadolibre.com.co/authorization**").catch(() => undefined);
   await page.route("https://auth.mercadolibre.com.co/authorization**", async (route) => {
@@ -274,14 +282,30 @@ test("Mercado Libre OAuth, encrypted refresh, scheduler, reconnection and revoca
   ).not.toBeNull();
 
   await page.goto("/admin/canales");
+  await selectChannelTab(page, "Publicaciones y precios");
   await page.getByText("Preparar una publicación", { exact: true }).click();
   await page.getByLabel("Cuenta vendedora").selectOption(accountId);
   await page.getByLabel("Variante del catálogo").selectOption(catalog.variantId);
   await page.getByLabel("Categoría MCO de Mercado Libre").fill("MCO12345");
-  await page.getByLabel("Neto objetivo por unidad (COP)").fill("1000");
-  await page.getByLabel("Comisión (puntos básicos)").fill("1000");
-  await page.getByLabel("Cargo fijo bajo $60.000 (COP)").fill("500");
-  await page.getByLabel("Flete asumido desde $60.000 (COP)").fill("9000");
+  await page.getByLabel("Neto objetivo por unidad").fill("1000");
+  const commissionInput = page.getByLabel("Comisión de Mercado Libre");
+  await commissionInput.fill("50,01");
+  await expect(
+    page.getByText("La comisión no puede superar 50 %.", { exact: true }).first(),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Preparar publicación", exact: true }),
+  ).toBeDisabled();
+  await commissionInput.fill("10");
+  await page.getByLabel("Cargo fijo para precios menores a $60.000").fill("500");
+  await page.getByLabel("Flete asumido para precios desde $60.000").fill("9000");
+  await expect(
+    page.getByRole("heading", { name: "Vista previa del precio en Mercado Libre" }),
+  ).toBeVisible();
+  await expect(page.getByText("$ 1.000,30", { exact: true }).first()).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Preparar publicación", exact: true }),
+  ).toBeEnabled();
   await page.getByRole("button", { name: "Preparar publicación", exact: true }).click();
   await expect(page.getByText(/El job quedó persistido/)).toBeVisible();
   const draft = await db.channelListing.findFirstOrThrow({
@@ -321,7 +345,7 @@ test("Mercado Libre OAuth, encrypted refresh, scheduler, reconnection and revoca
 
   const editOfferRegion = page.locator("details").filter({ hasText: "Editar precio y tarifas" });
   await editOfferRegion.locator("summary").click();
-  await editOfferRegion.getByLabel("Neto objetivo por unidad (COP)").fill("54000");
+  await editOfferRegion.getByLabel("Neto objetivo por unidad").fill("54000");
   await editOfferRegion.getByRole("button", { name: "Guardar y programar precio" }).click();
   await expect(page.getByText(/Precio y condiciones actualizados/)).toBeVisible();
   await page.getByRole("button", { name: "Procesar trabajos pendientes" }).click();
@@ -589,6 +613,7 @@ test("Mercado Libre OAuth, encrypted refresh, scheduler, reconnection and revoca
   expect(JSON.stringify(await db.domainOutbox.findMany())).not.toContain("e2e-buyer-pii");
 
   await page.goto("/admin/canales");
+  await selectChannelTab(page, "Pedidos y conciliación");
   await expect(
     page.getByRole("heading", { name: `Pedido ${channelOrderExternalId}`, exact: true }),
   ).toBeVisible();
@@ -698,6 +723,7 @@ test("Mercado Libre OAuth, encrypted refresh, scheduler, reconnection and revoca
   });
   await expectChannelAvailability(5);
   await page.goto("/admin/canales");
+  await selectChannelTab(page, "Pedidos y conciliación");
   const retryCard = page
     .locator("li")
     .filter({ hasText: `Pedido ${retryExternalId}` })
@@ -737,6 +763,7 @@ test("Mercado Libre OAuth, encrypted refresh, scheduler, reconnection and revoca
   });
   await expectChannelAvailability(4);
   await page.goto("/admin/canales");
+  await selectChannelTab(page, "Pedidos y conciliación");
   const assignCard = page
     .locator("li")
     .filter({ hasText: `Pedido ${assignExternalId}` })
@@ -755,6 +782,7 @@ test("Mercado Libre OAuth, encrypted refresh, scheduler, reconnection and revoca
   await expect(assignCard).toContainText("Reservado");
   await expectChannelAvailability(3);
 
+  await selectChannelTab(page, "Cuentas y conexión");
   await page.getByText(`Desvincular ${accountLabel}`, { exact: true }).click();
   await page.getByLabel("Escribe DESVINCULAR para confirmar").fill("DESVINCULAR");
   await page.getByRole("button", { name: "Desvincular cuenta", exact: true }).click();
@@ -786,9 +814,11 @@ test("finance role can inspect channel descriptors without mutation controls", a
   ).toBeVisible();
   expect(persistedAccount.status).toBe("DISCONNECTED");
   await expect(page.getByText("Desvinculada", { exact: true })).toBeVisible();
+  await selectChannelTab(page, "Publicaciones y precios");
   await expect(page.getByText("Audífonos TÁCTILES Pro", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Preparar una publicación", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Editar precio y tarifas", { exact: true })).toHaveCount(0);
+  await selectChannelTab(page, "Pedidos y conciliación");
   await expect(
     page.getByRole("heading", { name: `Pedido ${channelOrderExternalId}`, exact: true }),
   ).toBeVisible();
@@ -867,14 +897,19 @@ test("channel offer editor preserves exact cents on an unchanged save", async ({
   const { familyName, offerId } = await createChannelOfferFixture("FORMULA");
   await authenticateAdmin(page, admin);
   await page.goto("/admin/canales");
+  await selectChannelTab(page, "Publicaciones y precios");
   const card = page
     .locator("li")
     .filter({ has: page.getByRole("heading", { name: familyName, exact: true }) });
   const editor = card.locator("details").filter({ hasText: "Editar precio y tarifas" });
-  await editor.locator("summary").click();
-  await expect(editor.getByLabel("Neto objetivo por unidad (COP)")).toHaveValue("123.45");
-  await expect(editor.getByLabel("Cargo fijo bajo $60.000 (COP)")).toHaveValue("123.45");
-  await expect(editor.getByLabel("Flete asumido desde $60.000 (COP)")).toHaveValue("123.45");
+  if ((await editor.getAttribute("open")) === null) {
+    await editor.locator("summary").click();
+  }
+  await expect(editor.getByLabel("Neto objetivo por unidad")).toHaveValue("123,45");
+  await expect(editor.getByLabel("Cargo fijo para precios menores a $60.000")).toHaveValue(
+    "123,45",
+  );
+  await expect(editor.getByLabel("Flete asumido para precios desde $60.000")).toHaveValue("123,45");
   await editor.getByRole("button", { name: "Guardar y programar precio" }).click();
   await expect(page.getByText(/Precio y condiciones actualizados/)).toBeVisible();
 
@@ -887,9 +922,15 @@ test("channel offer editor preserves exact cents on an unchanged save", async ({
   expect(saved.shippingCostCents).not.toBe(12300n);
 
   await page.reload();
-  await expect(editor.getByLabel("Neto objetivo por unidad (COP)")).toHaveValue("123.45");
-  await expect(editor.getByLabel("Cargo fijo bajo $60.000 (COP)")).toHaveValue("123.45");
-  await expect(editor.getByLabel("Flete asumido desde $60.000 (COP)")).toHaveValue("123.45");
+  await selectChannelTab(page, "Publicaciones y precios");
+  if ((await editor.getAttribute("open")) === null) {
+    await editor.locator("summary").click();
+  }
+  await expect(editor.getByLabel("Neto objetivo por unidad")).toHaveValue("123,45");
+  await expect(editor.getByLabel("Cargo fijo para precios menores a $60.000")).toHaveValue(
+    "123,45",
+  );
+  await expect(editor.getByLabel("Flete asumido para precios desde $60.000")).toHaveValue("123,45");
 });
 
 test("manual channel price accepts whole COP and rejects decimals without mutation", async ({
@@ -898,15 +939,17 @@ test("manual channel price accepts whole COP and rejects decimals without mutati
   const { familyName, offerId } = await createChannelOfferFixture("MANUAL");
   await authenticateAdmin(page, admin);
   await page.goto("/admin/canales");
+  await selectChannelTab(page, "Publicaciones y precios");
   const card = page
     .locator("li")
     .filter({ has: page.getByRole("heading", { name: familyName, exact: true }) });
   const editor = card.locator("details").filter({ hasText: "Editar precio y tarifas" });
-  await editor.locator("summary").click();
-  const priceInput = editor.getByLabel("Precio de venta (COP, pesos enteros)", { exact: true });
-  await expect(priceInput).toHaveAttribute("type", "number");
-  await expect(priceInput).toHaveAttribute("inputmode", "numeric");
-  await expect(priceInput).toHaveAttribute("step", "1");
+  if ((await editor.getAttribute("open")) === null) {
+    await editor.locator("summary").click();
+  }
+  const priceInput = editor.getByLabel("Precio de venta en Mercado Libre");
+  await expect(priceInput).toHaveAttribute("type", "text");
+  await expect(priceInput).toHaveAttribute("inputmode", "decimal");
   await expect(priceInput).toHaveValue("123");
   await editor.getByRole("button", { name: "Guardar y programar precio" }).click();
   await expect(page.getByText(/Precio y condiciones actualizados/)).toBeVisible();
@@ -915,14 +958,20 @@ test("manual channel price accepts whole COP and rejects decimals without mutati
   expect(saved.priceCents).toBe(12300n);
 
   await page.reload();
-  await editor.locator("summary").click();
-  await priceInput.fill("123.45");
-  await editor.locator("form").evaluate((form: HTMLFormElement) => {
-    form.noValidate = true;
-  });
-  await editor.getByRole("button", { name: "Guardar y programar precio" }).click();
-  await expect(editor.getByRole("alert")).toContainText("Revisa categoría, precios");
-  await expect(priceInput).toHaveValue("123.45");
+  await selectChannelTab(page, "Publicaciones y precios");
+  if ((await editor.getAttribute("open")) === null) {
+    await editor.locator("summary").click();
+  }
+  await priceInput.fill("123,45");
+  await expect(
+    editor
+      .getByText("El precio de venta debe estar en pesos enteros, sin decimales.", {
+        exact: true,
+      })
+      .first(),
+  ).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Guardar y programar precio" })).toBeDisabled();
+  await expect(priceInput).toHaveValue("123,45");
   const rejected = await db.channelOffer.findUniqueOrThrow({ where: { id: offerId } });
   expect(rejected.manualPriceCents).toBe(12300n);
   expect(rejected.priceCents).toBe(12300n);

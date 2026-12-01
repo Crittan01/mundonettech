@@ -290,7 +290,8 @@ test("pricing admin writes BigInt tiers, refreshes existing carts and preserves 
   await page.getByLabel("Alcance").selectOption("PRODUCT");
   await page.getByLabel("SKU o slug; vacío para global").fill(productSlug);
   await page.getByLabel("Cantidad mínima por producto").fill("3");
-  await page.getByLabel("Precio unitario (centavos COP)").fill("125000000");
+  await page.getByLabel("Precio unitario").fill("1250000");
+  await expect(page.locator('input[name="unitPriceCents"]')).toHaveValue("125000000");
   await page.getByRole("button", { name: "Crear escala" }).click();
   await expect(page).toHaveURL(/\/admin\/precios\/mayoristas\/[0-9a-f-]+\?creado=1/);
   await expect(page.getByText(/Registro creado con persistencia/)).toBeVisible();
@@ -322,7 +323,8 @@ test("pricing admin writes BigInt tiers, refreshes existing carts and preserves 
   expect(snapshot.items[0]?.quantity).toBe(3);
 
   await page.goto(`/admin/precios/mayoristas/${saved.id}`);
-  await page.getByLabel("Precio unitario (centavos COP)").fill("120000000");
+  await page.getByLabel("Precio unitario").fill("1200000");
+  await expect(page.locator('input[name="unitPriceCents"]')).toHaveValue("120000000");
   await page.getByRole("button", { name: "Guardar escala" }).click();
   await expect(
     page.getByText("Escala mayorista actualizada y auditoría registrada."),
@@ -359,8 +361,10 @@ test("pricing admin writes BigInt tiers, refreshes existing carts and preserves 
   await page.getByLabel("Código").fill(fixedCode);
   await page.getByLabel("Nombre interno").fill("Cupón monto fijo E2E");
   await page.getByLabel("Tipo de descuento").selectOption("FIXED_AMOUNT");
-  await expect(page.getByLabel("Porcentaje en puntos básicos (1000 = 10 %)")).toBeDisabled();
-  await page.getByLabel("Monto fijo (centavos COP)").fill("500000");
+  await expect(page.getByLabel("Porcentaje de descuento")).toHaveCount(0);
+  await expect(page.locator('input[name="percentageBps"]')).toHaveCount(0);
+  await page.getByLabel("Monto fijo del cupón").fill("5000");
+  await expect(page.locator('input[name="amountCents"]')).toHaveValue("500000");
   await page.getByRole("button", { name: "Crear cupón" }).click();
   await expect(page).toHaveURL(/\/admin\/precios\/cupones\/[0-9a-f-]+\?creado=1/);
 });

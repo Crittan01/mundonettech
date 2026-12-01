@@ -3,6 +3,7 @@ import { PricingService, type Prisma } from "@mundonettech/db";
 import Link from "next/link";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
+import { formatPercentageBps } from "@/components/forms/numeric-utils";
 import {
   AdminDataTable,
   AdminEmptyState,
@@ -249,7 +250,7 @@ export default async function AdminPricingPage({ searchParams }: PageProps<"/adm
         target,
         scope: `${scopeLabel} ${tier.minimumQuantity}`,
         status: tier.active ? "Activa" : "Inactiva",
-        price: Number(tier.unitPriceCents),
+        price: tier.unitPriceCents,
       },
       mobileTitle: <span className="break-all">{target}</span>,
       mobileSubtitle: `${scopeLabel} · desde ${tier.minimumQuantity} unidades`,
@@ -277,7 +278,7 @@ export default async function AdminPricingPage({ searchParams }: PageProps<"/adm
     const statusBadge = <AdminStatusBadge status={coupon.status} label={statusLabel} dot />;
     const benefitText =
       coupon.discountType === "PERCENTAGE"
-        ? `${(coupon.percentageBps ?? 0) / 100} %`
+        ? formatPercentageBps(BigInt(coupon.percentageBps ?? 0))
         : formatCopCents(coupon.amountCents ?? 0n);
     const editLink = (
       <Link
@@ -295,8 +296,8 @@ export default async function AdminPricingPage({ searchParams }: PageProps<"/adm
         coupon: coupon.code,
         discount:
           coupon.discountType === "PERCENTAGE"
-            ? (coupon.percentageBps ?? 0)
-            : Number(coupon.amountCents ?? 0n),
+            ? BigInt(coupon.percentageBps ?? 0)
+            : (coupon.amountCents ?? 0n),
         status: statusLabel,
       },
       mobileTitle: <span className="font-mono break-all">{coupon.code}</span>,
@@ -358,7 +359,7 @@ export default async function AdminPricingPage({ searchParams }: PageProps<"/adm
       sortValues: {
         bundle: bundle.name,
         status: statusLabel,
-        price: invalidPrice ? -1 : Number(effective),
+        price: invalidPrice ? -1n : effective,
       },
       mobileTitle: bundle.name,
       mobileSubtitle: <span className="font-mono">{bundle.slug}</span>,

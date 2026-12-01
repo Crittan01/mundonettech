@@ -405,6 +405,7 @@ test("P7 Cross-Surface Certification Matrix: WCAG 2.1 AA, zero horizontal overfl
   const adminRoutes = [
     "/admin/hoy",
     "/admin/catalogo",
+    "/admin/inventario",
     "/admin/pedidos",
     "/admin/configuracion",
     "/admin/ayuda",

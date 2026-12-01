@@ -50,6 +50,12 @@ const itemMetadataByHref: Readonly<Record<string, AdminNavMetadata>> = {
     description: "Productos, variantes, medios R2, atributos y compatibilidad.",
     keywords: ["productos", "sku", "variantes", "inventario", "stock"],
   },
+  "/admin/inventario": {
+    groupId: "comercial",
+    groupTitle: "Comercial y catálogo",
+    description: "Existencias, comprometidos, alertas y ajustes auditados por bodega.",
+    keywords: ["stock", "existencias", "bodega", "colchon", "comprometido", "alertas"],
+  },
   "/admin/precios": {
     groupId: "comercial",
     groupTitle: "Comercial y catálogo",

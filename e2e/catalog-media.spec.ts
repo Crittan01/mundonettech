@@ -192,6 +192,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     expect((await page.request.get("/api/feeds/google-merchant")).status()).toBe(200);
     expect((await page.request.get("/api/feeds/meta-catalog")).status()).toBe(200);
     await page.goto(`/admin/catalogo/${product.id}`);
+    await page.getByRole("tab", { name: /^Medios/ }).click();
     await expect(page.getByRole("heading", { name: "Medios del producto" })).toBeVisible();
     await uploadForm.getByLabel("Texto alternativo", { exact: true }).fill(imageAlt);
     await uploadForm.getByLabel("Imagen JPEG, PNG, WebP, HEIC o AVIF").setInputFiles({
@@ -223,6 +224,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
 
     const objectCountBeforeRetry = objects.size;
     await page.goto(`/admin/catalogo/${product.id}`);
+    await page.getByRole("tab", { name: /^Medios/ }).click();
     await uploadForm.getByLabel("Texto alternativo", { exact: true }).fill(imageAlt);
     await uploadForm.getByLabel("Imagen JPEG, PNG, WebP, HEIC o AVIF").setInputFiles({
       name: "front-retry.png",
@@ -239,6 +241,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     expect(objects.size).toBe(objectCountBeforeRetry);
 
     await page.goto(`/admin/catalogo/${product.id}`);
+    await page.getByRole("tab", { name: /^Medios/ }).click();
     await uploadForm.getByLabel("Tipo de medio").selectOption("SPIN_360");
     await uploadForm.getByLabel("Texto alternativo", { exact: true }).fill(spinAlt);
     await uploadForm.getByLabel("Fotogramas ordenados de la secuencia").setInputFiles([
@@ -265,6 +268,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     await expect(spin).toHaveAttribute("aria-valuenow", "2");
 
     await page.goto(`/admin/catalogo/${product.id}`);
+    await page.getByRole("tab", { name: /^Medios/ }).click();
     await uploadForm.getByLabel("Tipo de medio").selectOption("MODEL_3D");
     await uploadForm.getByLabel("Texto alternativo", { exact: true }).fill(modelAlt);
     await uploadForm.getByLabel("Modelo GLB 2.0 autocontenido").setInputFiles({
@@ -314,6 +318,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     await page.unroute(modelRoute);
 
     await page.goto(`/admin/catalogo/${product.id}`);
+    await page.getByRole("tab", { name: /^Medios/ }).click();
     const imageCard = page.getByRole("listitem").filter({ hasText: imageAlt });
     await imageCard.getByLabel("Texto alternativo").fill(updatedAlt);
     await imageCard.getByLabel("Posición", { exact: true }).fill("2");
@@ -333,6 +338,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     await expect(page.getByRole("img", { name: updatedAlt, exact: true })).toBeVisible();
 
     await page.goto(`/admin/catalogo/${product.id}`);
+    await page.getByRole("tab", { name: /^Medios/ }).click();
     const updatedCard = page.getByRole("listitem").filter({ hasText: updatedAlt });
     await updatedCard.getByRole("button", { name: "Archivar medio" }).click();
     await expect(page.getByText(/Medio archivado/)).toBeVisible();
@@ -369,6 +375,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
   }) => {
     await authenticateAdmin(page, reader);
     await page.goto(`/admin/catalogo/${product.id}`);
+    await page.getByRole("tab", { name: /^Medios/ }).click();
     await expect(page.getByText(/Puedes consultar y previsualizar los medios/)).toBeVisible();
     await expect(page.getByText("Archivado", { exact: false }).first()).toBeVisible();
     await expect(page.getByRole("slider").first()).toBeVisible();
@@ -383,6 +390,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
 
     await authenticateAdmin(page, writer);
     await page.goto(`/admin/catalogo/${product.id}`);
+    await page.getByRole("tab", { name: /^Medios/ }).click();
     const svgUploadForm = page.getByRole("form", { name: "Añadir medio del producto" });
     await svgUploadForm
       .getByLabel("Texto alternativo", { exact: true })
@@ -406,6 +414,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
 
     await authenticateAdmin(page, writer, 900);
     await page.goto(`/admin/catalogo/${product.id}`);
+    await page.getByRole("tab", { name: /^Medios/ }).click();
     const spinCard = page.getByRole("listitem", { name: new RegExp(sharedSpinAlt) });
     const spinAlt = await spinCard.getByLabel("Texto alternativo").inputValue();
     await spinCard.getByLabel("Texto alternativo").fill(`${spinAlt} bloqueado`);

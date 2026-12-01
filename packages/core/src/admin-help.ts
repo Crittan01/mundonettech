@@ -282,6 +282,22 @@ export const adminContextualHelpByPrefix: readonly AdminContextualHelpEntry[] = 
     relatedGuideId: "playbook-operacion-diaria",
   },
   {
+    routePrefix: "/admin/inventario",
+    area: "comercial",
+    title: "Inventario y alertas de stock",
+    purpose:
+      "Consulta disponibilidad por variante y bodega, y ajusta existencias y colchones de seguridad.",
+    requiresStepUpMfa: true,
+    requiredPermission: "catalog:read",
+    checklist: [
+      "Compara stock físico, comprometido, colchón y disponible antes de ajustar.",
+      "Registra un motivo operativo claro y confirma el disponible proyectado antes de guardar.",
+    ],
+    securityTip:
+      "Los ajustes exigen catalog:write, MFA reciente e idempotencia; las variantes serializadas se gestionan desde Logística.",
+    relatedGuideId: "playbook-catalogo-stock-wac",
+  },
+  {
     routePrefix: "/admin/catalogo/nuevo",
     area: "comercial",
     title: "Crear nuevo producto",

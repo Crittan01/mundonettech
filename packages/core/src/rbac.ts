@@ -286,6 +286,7 @@ export function adminNavigation(role: AdminRoleValue): readonly {
     | "/admin/resenas"
     | "/admin/finanzas"
     | "/admin/catalogo"
+    | "/admin/inventario"
     | "/admin/precios"
     | "/admin/venta-asistida"
     | "/admin/integraciones"
@@ -337,7 +338,10 @@ export function adminNavigation(role: AdminRoleValue): readonly {
         ]
       : []),
     ...(hasAdminPermission(role, "catalog:read")
-      ? [{ href: "/admin/catalogo" as const, label: "Catálogo" }]
+      ? [
+          { href: "/admin/catalogo" as const, label: "Catálogo" },
+          { href: "/admin/inventario" as const, label: "Inventario" },
+        ]
       : []),
     ...(hasAdminPermission(role, "pricing:read")
       ? [{ href: "/admin/precios" as const, label: "Precios" }]

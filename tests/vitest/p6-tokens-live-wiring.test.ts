@@ -339,8 +339,8 @@ describe("P6 canonical tokens, StoreSettings policies, legal resolution and admi
     );
   });
 
-  it("covers all 32 admin routes in contextual help and builds the 8-role x 3-ring RBAC matrix", () => {
-    expect(adminContextualHelpByPrefix.length).toBeGreaterThanOrEqual(32);
+  it("covers all 33 admin routes in contextual help and builds the 8-role x 3-ring RBAC matrix", () => {
+    expect(adminContextualHelpByPrefix.length).toBeGreaterThanOrEqual(33);
     for (const item of adminNavigation("SUPERADMIN")) {
       const resolved = resolveAdminContextualHelp(item.href);
       expect(resolved.title.length).toBeGreaterThan(3);

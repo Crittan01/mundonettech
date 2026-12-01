@@ -318,7 +318,13 @@ test("P5 AdminDataTable sorts on desktop and converts to accessible mobile cards
   test.setTimeout(90_000);
   await authenticateAdmin(page, adminProfile);
 
-  const tableRoutes = ["/admin/catalogo", "/admin/pedidos", "/admin/newsletter", "/admin/finanzas"];
+  const tableRoutes = [
+    "/admin/catalogo",
+    "/admin/inventario",
+    "/admin/pedidos",
+    "/admin/newsletter",
+    "/admin/finanzas",
+  ];
   for (const route of tableRoutes) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(route, { waitUntil: "domcontentloaded" });
@@ -364,10 +370,11 @@ test("P5 Dedicated detail views, StorefrontVisibilityChip, AdminTabs, and Compac
     await expectAccessibleAndNoOverflow(page, `Mobile detail ${route}`);
   }
 
-  // Test StorefrontVisibilityChip, AdminTabs keyboard navigation, and CompactStockEditor on /admin/catalogo/[id]
+  // Test StorefrontVisibilityChip, section tabs, keyboard navigation and stock persistence.
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/admin/catalogo/${seededProduct.id}`, { waitUntil: "domcontentloaded" });
   await expect(page.getByText("Visible en tienda").first()).toBeVisible();
+  await page.getByRole("tab", { name: /^Variantes/ }).click();
 
   const stockForm = page.locator("form").filter({
     has: page.getByRole("button", { name: "Guardar stock", exact: true }),
@@ -381,16 +388,25 @@ test("P5 Dedicated detail views, StorefrontVisibilityChip, AdminTabs, and Compac
   ).toBeVisible();
 
   await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByRole("tab", { name: /^Variantes/ }).click();
   await expect(stockForm.getByLabel("Físico")).toHaveValue("14");
   await expect(stockForm.getByLabel("Colchón")).toHaveValue("3");
 
-  // Switch AdminTabs via keyboard ArrowRight
-  const editorTab = page.getByRole("tab", { name: /Editor completo/i });
-  await editorTab.focus();
-  await editorTab.press("ArrowRight");
+  const generalTab = page.getByRole("tab", { name: "General", exact: true });
+  await generalTab.click();
+  await generalTab.focus();
+  await generalTab.press("ArrowRight");
+  const variantsTab = page.getByRole("tab", { name: /^Variantes/ });
+  await expect(variantsTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText(seededProduct.sku).first()).toBeVisible();
+  await variantsTab.press("End");
   const summaryTab = page.getByRole("tab", { name: /Resumen de variantes/i });
   await expect(summaryTab).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByText(seededProduct.sku).first()).toBeVisible();
+  await expect(
+    page.getByRole("table", {
+      name: "Variantes del producto con precio, estado y stock disponible",
+    }),
+  ).toBeVisible();
 });
 
 test("P5 AdminMfaReauth preserves unsaved input via inline modal and AdminConfirmDialog supports Escape/focus restore", async ({

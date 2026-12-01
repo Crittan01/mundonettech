@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { startTransition, useActionState, useId, useState } from "react";
 
-import { AdminStatusBadge } from "@/components/admin/ui/admin-status-badge";
 import { FormMessage } from "@/components/auth/form-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +10,10 @@ import { Label } from "@/components/ui/label";
 import { initialActionState, type ActionState } from "@/lib/action-state";
 import { adjustCatalogVariantStockAction } from "@/lib/actions/admin-catalog";
 import { useHydrated } from "@/lib/use-hydrated";
+
+import { StrictIntegerInput } from "../../forms";
+import { AdminStatusBadge } from "./admin-status-badge";
+import { MAX_STOCK_QUANTITY, parseStockAdjustmentDraft } from "./stock-adjustment";
 
 export function CompactStockEditor({
   productId,
@@ -56,23 +59,15 @@ export function CompactStockEditor({
     return result;
   }, initialActionState);
 
-  const validIntPattern = /^\d+$/;
-  const previewAvailable =
-    validIntPattern.test(draftOnHand.trim()) && validIntPattern.test(draftSafety.trim())
-      ? Math.max(
-          0,
-          Number.parseInt(draftOnHand.trim(), 10) -
-            committed -
-            Number.parseInt(draftSafety.trim(), 10),
-        )
-      : Math.max(0, onHand - committed - safetyStock);
+  const draft = parseStockAdjustmentDraft(draftOnHand, draftSafety, committed);
+  const previewAvailable = draft?.available ?? null;
 
   if (trackSerial) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/50 p-3.5 text-xs">
-        <div className="space-y-1">
+        <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono font-semibold text-foreground">{sku}</span>
+            <span className="font-mono font-semibold break-all text-foreground">{sku}</span>
             <AdminStatusBadge label="Control por serial/IMEI" tone="info" />
           </div>
           <p className="text-muted-foreground">
@@ -97,8 +92,8 @@ export function CompactStockEditor({
   if (!canWrite || !locationId) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/50 p-3.5 text-xs">
-        <div className="space-y-1">
-          <span className="font-mono font-semibold text-foreground">{sku}</span>
+        <div className="min-w-0 space-y-1">
+          <span className="font-mono font-semibold break-all text-foreground">{sku}</span>
           <p className="text-muted-foreground">
             {locationName ?? "Sin bodega activa"} · Físico {onHand} · Reservado {committed} ·
             Colchón {safetyStock} ·{" "}
@@ -116,68 +111,72 @@ export function CompactStockEditor({
       method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!hydrated || pending) return;
+        if (!hydrated || pending || !draft) return;
         const formData = new FormData(event.currentTarget);
+        formData.set("onHand", String(draft.onHand));
+        formData.set("safetyStock", String(draft.safetyStock));
         startTransition(() => action(formData));
       }}
       aria-busy={pending}
-      className="space-y-3 rounded-xl border border-border bg-secondary/45 p-4"
+      className="min-w-0 space-y-4 rounded-xl border border-border bg-secondary/45 p-4"
     >
       <input type="hidden" name="productId" value={productId} />
       <input type="hidden" name="variantId" value={variantId} />
       <input type="hidden" name="locationId" value={locationId} />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="space-y-0.5">
+        <div className="min-w-0 space-y-0.5">
           <p className="text-xs font-semibold text-foreground">
-            Ajuste rápido de inventario · <span className="font-mono">{sku}</span>
+            Ajuste rápido de inventario · <span className="font-mono break-all">{sku}</span>
           </p>
           <p className="text-xs text-muted-foreground">
             {locationName} · Comprometido {committed} · Disponible proyectado:{" "}
-            <strong className="font-mono text-foreground tabular-nums">{previewAvailable}</strong>
+            <strong className="font-mono text-foreground tabular-nums">
+              {previewAvailable ?? "—"}
+            </strong>
           </p>
         </div>
         <AdminStatusBadge
-          label={previewAvailable > 0 ? `${previewAvailable} disp.` : "Sin disponible"}
-          tone={previewAvailable > 0 ? "success" : "warning"}
+          label={
+            previewAvailable === null
+              ? "Revisa las cantidades"
+              : previewAvailable > 0
+                ? `${previewAvailable} disp.`
+                : "Sin disponible"
+          }
+          tone={previewAvailable === null || previewAvailable === 0 ? "warning" : "success"}
           dot
         />
       </div>
-      <div className="grid gap-3 sm:grid-cols-[120px_120px_1fr_auto] sm:items-end">
-        <div className="space-y-1.5">
-          <Label htmlFor={onHandId}>Físico</Label>
-          <Input
-            id={onHandId}
-            name="onHand"
-            type="number"
-            inputMode="numeric"
-            min={committed}
-            max={1_000_000}
-            step={1}
-            required
-            disabled={pending}
-            value={draftOnHand}
-            onChange={(event) => setDraftOnHand(event.target.value)}
-            className="font-mono tabular-nums"
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor={safetyId}>Colchón</Label>
-          <Input
-            id={safetyId}
-            name="safetyStock"
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={1_000_000}
-            step={1}
-            required
-            disabled={pending}
-            value={draftSafety}
-            onChange={(event) => setDraftSafety(event.target.value)}
-            className="font-mono tabular-nums"
-          />
-        </div>
-        <div className="space-y-1.5">
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(150px,0.8fr)_minmax(170px,0.9fr)_minmax(220px,1.5fr)_auto] xl:items-end">
+        <StrictIntegerInput
+          key={`on-hand-${syncedServer.onHand}-${syncedServer.safetyStock}`}
+          id={onHandId}
+          name="onHand"
+          label="Físico"
+          defaultValue={draftOnHand}
+          description={`Existencias en bodega. No puedes bajar de ${committed} unidades comprometidas.`}
+          required
+          disabled={pending}
+          min={committed}
+          max={MAX_STOCK_QUANTITY}
+          suffix="unidades"
+          onValueChange={setDraftOnHand}
+        />
+        <StrictIntegerInput
+          key={`safety-${syncedServer.onHand}-${syncedServer.safetyStock}`}
+          id={safetyId}
+          name="safetyStock"
+          label="Colchón"
+          defaultValue={draftSafety}
+          description="Unidades de alerta y protección que se restan del disponible para vender."
+          required
+          disabled={pending}
+          min={0}
+          max={MAX_STOCK_QUANTITY}
+          suffix="unidades"
+          onValueChange={setDraftSafety}
+        />
+        <div className="min-w-0 space-y-2 sm:col-span-2 xl:col-span-1">
           <Label htmlFor={noteId}>Motivo (opcional)</Label>
           <Input
             id={noteId}
@@ -189,7 +188,12 @@ export function CompactStockEditor({
             placeholder="Conteo físico o reposición"
           />
         </div>
-        <Button type="submit" size="sm" disabled={!hydrated || pending}>
+        <Button
+          type="submit"
+          size="sm"
+          disabled={!hydrated || pending || !draft}
+          className="w-full sm:col-span-2 xl:col-span-1 xl:w-auto"
+        >
           {pending ? "Guardando…" : "Guardar stock"}
         </Button>
       </div>

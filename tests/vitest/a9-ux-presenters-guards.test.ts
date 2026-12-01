@@ -156,6 +156,7 @@ const expectedAdminNavigationPermissions: ReadonlyArray<readonly [string, AdminP
     ["/admin/finanzas", "finance:read"],
     ["/admin/analitica-rfm", "finance:read"],
     ["/admin/catalogo", "catalog:read"],
+    ["/admin/inventario", "catalog:read"],
     ["/admin/precios", "pricing:read"],
     ["/admin/venta-asistida", "sales:read"],
     ["/admin/integraciones", "integrations:read"],
@@ -377,13 +378,13 @@ describe("A9 UX, accessibility tokens, language guards and navigation contracts"
     expect(isReservedRedirectSource(normalizeRedirectPath("/comparar/"))).toBe(true);
   });
 
-  it("enforces full 32-route adminNavigation RBAC parity across all 8 roles with Spanish labels", () => {
-    expect(expectedAdminNavigationPermissions).toHaveLength(32);
+  it("enforces full 33-route adminNavigation RBAC parity across all 8 roles with Spanish labels", () => {
+    expect(expectedAdminNavigationPermissions).toHaveLength(33);
     expect(adminRoles).toHaveLength(8);
 
     const superAdminItems = adminNavigation("SUPERADMIN");
-    expect(superAdminItems).toHaveLength(32);
-    expect(new Set(superAdminItems.map((entry) => entry.href)).size).toBe(32);
+    expect(superAdminItems).toHaveLength(33);
+    expect(new Set(superAdminItems.map((entry) => entry.href)).size).toBe(33);
 
     for (const role of adminRoles) {
       const items = adminNavigation(role);

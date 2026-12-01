@@ -11,7 +11,7 @@ import { adminNavigation, adminRoles } from "../../packages/core/dist/index.js";
 import { findLanguageViolations } from "../../scripts/check-language.mjs";
 
 describe("M1 — Admin grouped sidebar, breadcrumb, RBAC filtering and search normalization", () => {
-  it("groups all 30 adminNavigation routes without losing items or leaking unauthorized routes across roles", () => {
+  it("groups every adminNavigation route without losing items or leaking unauthorized routes across roles", () => {
     for (const role of adminRoles) {
       const items = adminNavigation(role);
       const groups = groupAdminNavigation(items);
@@ -40,6 +40,7 @@ describe("M1 — Admin grouped sidebar, breadcrumb, RBAC filtering and search no
     expect(cmsGroups.map((group) => group.id)).not.toContain("clientes");
     expect(cmsGroups.find((group) => group.id === "comercial")?.items.map((i) => i.href)).toEqual([
       "/admin/catalogo",
+      "/admin/inventario",
     ]);
     expect(cmsGroups.map((group) => group.id)).toContain("finanzas");
 

@@ -1,8 +1,10 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useRef, useState } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
+import { CopCurrencyInput, PercentageBpsInput, StrictIntegerInput } from "@/components/forms";
+import { useNativeValidity } from "@/components/forms/use-native-validity";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,6 +16,7 @@ import {
   saveCouponAction,
   saveWholesaleTierAction,
 } from "@/lib/actions/admin-pricing";
+import { couponValidityError } from "@/lib/admin-pricing-validation";
 
 interface WholesaleDefaults {
   id?: string;
@@ -98,6 +101,64 @@ function Field({
   );
 }
 
+function CouponValidityFields({
+  startsAt,
+  endsAt,
+  disabled,
+  onStartsAtChange,
+  onEndsAtChange,
+}: {
+  readonly startsAt: string;
+  readonly endsAt: string;
+  readonly disabled: boolean;
+  readonly onStartsAtChange: (value: string) => void;
+  readonly onEndsAtChange: (value: string) => void;
+}) {
+  const endInputReference = useRef<HTMLInputElement>(null);
+  const validityError = couponValidityError(startsAt, endsAt);
+  useNativeValidity(endInputReference, validityError ?? undefined);
+
+  return (
+    <>
+      <div className="space-y-2">
+        <Label htmlFor="coupon-start">Inicio (hora de Colombia)</Label>
+        <Input
+          id="coupon-start"
+          name="startsAt"
+          type="datetime-local"
+          value={startsAt}
+          disabled={disabled}
+          onChange={(event) => onStartsAtChange(event.target.value)}
+        />
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="coupon-end">Fin (hora de Colombia)</Label>
+        <Input
+          ref={endInputReference}
+          id="coupon-end"
+          name="endsAt"
+          type="datetime-local"
+          value={endsAt}
+          min={startsAt || undefined}
+          disabled={disabled}
+          aria-invalid={validityError ? true : undefined}
+          aria-describedby={validityError ? "coupon-end-error" : "coupon-end-hint"}
+          onChange={(event) => onEndsAtChange(event.target.value)}
+        />
+        {validityError ? (
+          <p id="coupon-end-error" role="alert" className="text-xs font-medium text-destructive">
+            {validityError}
+          </p>
+        ) : (
+          <p id="coupon-end-hint" className="text-xs text-muted-foreground">
+            Déjalo vacío para que el cupón no tenga fecha de fin.
+          </p>
+        )}
+      </div>
+    </>
+  );
+}
+
 export function WholesaleTierForm({ defaults }: { defaults: WholesaleDefaults }) {
   const [scopeOverride, setScopeOverride] = useState<string | null>(null);
   const [state, action, pending] = useActionState(async (prev: ActionState, formData: FormData) => {
@@ -148,25 +209,28 @@ export function WholesaleTierForm({ defaults }: { defaults: WholesaleDefaults })
           disabled={pending || isGlobal}
           maxLength={160}
         />
-        <Field
+        <StrictIntegerInput
+          key={`wholesale-minimum-${values?.minimumQuantity ?? defaults.minimumQuantity}`}
           id="wholesale-minimum"
           name="minimumQuantity"
           label="Cantidad mínima por producto"
-          value={values?.minimumQuantity ?? defaults.minimumQuantity}
+          defaultValue={values?.minimumQuantity ?? defaults.minimumQuantity}
+          description="Cantidad entera de unidades del mismo producto necesaria para activar el precio."
           required
           disabled={pending}
-          type="number"
-          min="1"
+          min={1}
+          suffix="unidades"
         />
-        <Field
+        <CopCurrencyInput
+          key={`wholesale-price-${values?.unitPriceCents ?? defaults.unitPriceCents}`}
           id="wholesale-price"
           name="unitPriceCents"
-          label="Precio unitario (centavos COP)"
-          value={values?.unitPriceCents ?? defaults.unitPriceCents}
+          label="Precio unitario"
+          defaultValue={values?.unitPriceCents ?? defaults.unitPriceCents}
+          description="Valor por unidad en pesos colombianos al alcanzar la cantidad mínima."
+          impact="Precio mayorista en el catálogo, el carrito y el Checkout"
           required
           disabled={pending}
-          maxLength={19}
-          inputMode="numeric"
         />
       </div>
       <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
@@ -194,10 +258,20 @@ export function WholesaleTierForm({ defaults }: { defaults: WholesaleDefaults })
 
 export function CouponForm({ defaults }: { defaults: CouponDefaults }) {
   const [discountTypeOverride, setDiscountTypeOverride] = useState<string | null>(null);
+  const [discountValueOverrides, setDiscountValueOverrides] = useState<{
+    readonly percentageBps: string | null;
+    readonly amountCents: string | null;
+  }>({ percentageBps: null, amountCents: null });
+  const [validityOverride, setValidityOverride] = useState<{
+    readonly startsAt: string;
+    readonly endsAt: string;
+  } | null>(null);
   const [state, action, pending] = useActionState(async (prev: ActionState, formData: FormData) => {
     const result = await saveCouponAction(prev, formData);
     if (result.status === "success") {
       setDiscountTypeOverride(null);
+      setDiscountValueOverrides({ percentageBps: null, amountCents: null });
+      setValidityOverride(null);
     }
     return result;
   }, initialActionState);
@@ -206,11 +280,16 @@ export function CouponForm({ defaults }: { defaults: CouponDefaults }) {
   const discountType = discountTypeOverride ?? get("discountType");
   const status = get("status");
   const isPercentage = discountType === "PERCENTAGE";
+  const percentageBps = discountValueOverrides.percentageBps ?? get("percentageBps");
+  const amountCents = discountValueOverrides.amountCents ?? get("amountCents");
+  const startsAt = validityOverride?.startsAt ?? get("startsAt");
+  const endsAt = validityOverride?.endsAt ?? get("endsAt");
+  const validityError = couponValidityError(startsAt, endsAt);
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (pending || validityError) return;
         const formData = new FormData(event.currentTarget);
         startTransition(() => action(formData));
       }}
@@ -264,80 +343,106 @@ export function CouponForm({ defaults }: { defaults: CouponDefaults }) {
             <option value="ACTIVE">Activo</option>
           </Select>
         </div>
-        <Field
-          id="coupon-start"
-          name="startsAt"
-          label="Inicio (hora de Colombia)"
-          value={get("startsAt")}
+        <CouponValidityFields
+          startsAt={startsAt}
+          endsAt={endsAt}
           disabled={pending}
-          type="datetime-local"
-        />
-        <Field
-          id="coupon-end"
-          name="endsAt"
-          label="Fin (hora de Colombia)"
-          value={get("endsAt")}
-          disabled={pending}
-          type="datetime-local"
+          onStartsAtChange={(value) =>
+            setValidityOverride((current) => ({
+              startsAt: value,
+              endsAt: current?.endsAt ?? get("endsAt"),
+            }))
+          }
+          onEndsAtChange={(value) =>
+            setValidityOverride((current) => ({
+              startsAt: current?.startsAt ?? get("startsAt"),
+              endsAt: value,
+            }))
+          }
         />
       </fieldset>
       <fieldset className="grid gap-4 sm:grid-cols-2">
         <legend className="mb-2 font-semibold">Cálculo exacto y límites</legend>
-        <Field
-          id="coupon-percentage"
-          name="percentageBps"
-          label="Porcentaje en puntos básicos (1000 = 10 %)"
-          value={isPercentage ? get("percentageBps") : ""}
-          required={isPercentage}
-          disabled={pending || !isPercentage}
-          maxLength={5}
-          inputMode="numeric"
-        />
-        <Field
-          id="coupon-amount"
-          name="amountCents"
-          label="Monto fijo (centavos COP)"
-          value={isPercentage ? "" : get("amountCents")}
-          required={!isPercentage}
-          disabled={pending || isPercentage}
-          maxLength={19}
-          inputMode="numeric"
-        />
-        <Field
+        {isPercentage ? (
+          <PercentageBpsInput
+            key={`coupon-percentage-${state.status}`}
+            id="coupon-percentage"
+            name="percentageBps"
+            label="Porcentaje de descuento"
+            defaultValue={percentageBps}
+            description="Porcentaje que se aplica sobre el subtotal elegible."
+            impact="Descuento del cupón en el Checkout"
+            required
+            disabled={pending}
+            onValueChange={(value) =>
+              setDiscountValueOverrides((current) => ({ ...current, percentageBps: value }))
+            }
+          />
+        ) : (
+          <CopCurrencyInput
+            key={`coupon-amount-${state.status}`}
+            id="coupon-amount"
+            name="amountCents"
+            label="Monto fijo del cupón"
+            defaultValue={amountCents}
+            description="Valor en pesos colombianos que se descuenta del subtotal elegible."
+            impact="Descuento del cupón en el Checkout"
+            required
+            disabled={pending}
+            minCents={1n}
+            minCentsMessage="El monto fijo debe ser mayor que $ 0."
+            onValueChange={(value) =>
+              setDiscountValueOverrides((current) => ({ ...current, amountCents: value }))
+            }
+          />
+        )}
+        <CopCurrencyInput
+          key={`coupon-cap-${get("maximumDiscountCents")}`}
           id="coupon-cap"
           name="maximumDiscountCents"
-          label="Tope de descuento (centavos COP)"
-          value={get("maximumDiscountCents")}
+          label="Tope de descuento"
+          defaultValue={get("maximumDiscountCents")}
+          description="Valor máximo en pesos colombianos que puede descontar el cupón."
+          impact="Total del beneficio en el Checkout"
+          optional
           disabled={pending}
-          maxLength={19}
-          inputMode="numeric"
+          minCents={1n}
+          minCentsMessage="El tope debe ser mayor que $ 0 o quedar vacío."
         />
-        <Field
+        <CopCurrencyInput
+          key={`coupon-minimum-${get("minimumSubtotalCents")}`}
           id="coupon-minimum"
           name="minimumSubtotalCents"
-          label="Subtotal mínimo (centavos COP)"
-          value={get("minimumSubtotalCents")}
+          label="Subtotal mínimo"
+          defaultValue={get("minimumSubtotalCents")}
+          description="Compra mínima en pesos colombianos para habilitar el cupón."
+          impact="Elegibilidad del carrito en el Checkout"
+          optional
           disabled={pending}
-          maxLength={19}
-          inputMode="numeric"
         />
-        <Field
+        <StrictIntegerInput
+          key={`coupon-total-limit-${get("maximumUsages")}`}
           id="coupon-total-limit"
           name="maximumUsages"
           label="Límite total de usos"
-          value={get("maximumUsages")}
+          defaultValue={get("maximumUsages")}
+          description="Déjalo vacío para no limitar la cantidad total de redenciones."
+          optional
           disabled={pending}
-          type="number"
-          min="1"
+          min={1}
+          suffix="usos"
         />
-        <Field
+        <StrictIntegerInput
+          key={`coupon-customer-limit-${get("perCustomerUsages")}`}
           id="coupon-customer-limit"
           name="perCustomerUsages"
           label="Límite por cliente"
-          value={get("perCustomerUsages")}
+          defaultValue={get("perCustomerUsages")}
+          description="Déjalo vacío para no limitar las redenciones por cliente."
+          optional
           disabled={pending}
-          type="number"
-          min="1"
+          min={1}
+          suffix="usos"
         />
       </fieldset>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -430,23 +535,27 @@ export function BundleForm({ defaults }: { defaults: BundleDefaults }) {
             <option value="ACTIVE">Activo</option>
           </Select>
         </div>
-        <Field
+        <CopCurrencyInput
+          key={`bundle-price-${get("priceCents")}`}
           id="bundle-price"
           name="priceCents"
-          label="Precio base (centavos COP; vacío usa suma de componentes y descuento 0)"
-          value={get("priceCents")}
+          label="Precio base del paquete"
+          defaultValue={get("priceCents")}
+          description="Déjalo vacío para usar la suma de los componentes; en ese caso el descuento debe ser $ 0."
+          impact="Precio del paquete en el catálogo y el Checkout"
+          optional
           disabled={pending}
-          maxLength={19}
-          inputMode="numeric"
         />
-        <Field
+        <CopCurrencyInput
+          key={`bundle-discount-${get("discountCents")}`}
           id="bundle-discount"
           name="discountCents"
-          label="Descuento sobre el precio base (requiere definir precio base)"
-          value={get("discountCents")}
+          label="Descuento sobre el precio base"
+          defaultValue={get("discountCents")}
+          description="Valor en pesos colombianos que se descuenta; requiere un precio base y no puede superarlo."
+          impact="Precio final del paquete en el Checkout"
+          optional
           disabled={pending}
-          maxLength={19}
-          inputMode="numeric"
         />
       </div>
       <div className="space-y-2">
