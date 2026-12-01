@@ -86,6 +86,10 @@ export const publicApiEntrypoints = Object.freeze([
     specifier: "@mundonettech/config",
     reason: "The root config entrypoint intentionally exposes the complete store contract.",
   },
+  {
+    specifier: "@/components/forms",
+    reason: "The U1 contract intentionally exposes the complete reusable Poka-Yoke forms kit.",
+  },
 ]);
 
 export const publicPackageExports = Object.freeze([

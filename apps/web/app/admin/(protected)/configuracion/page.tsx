@@ -3,7 +3,7 @@ import { storeConfig } from "@mundonettech/config/store";
 import { formatCopCents, hasAdminPermission } from "@mundonettech/core";
 import Link from "next/link";
 
-import { StoreSettingsForm } from "@/components/admin/cms-forms";
+import { StoreSettingsForm } from "@/components/admin/store-settings-form";
 import { CmsStepUp } from "@/components/admin/cms-step-up";
 import {
   AdminCard,
@@ -11,6 +11,7 @@ import {
   AdminStatusBadge,
   StorefrontVisibilityChip,
 } from "@/components/admin/ui";
+import { getDatabaseClock } from "@/lib/database-clock";
 import { getDatabase } from "@/lib/db";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 import { storefrontFallback } from "@/lib/storefront";
@@ -30,7 +31,37 @@ const bogotaFormatter = new Intl.DateTimeFormat("es-CO", {
 
 export default async function StoreSettingsPage() {
   const session = await requireAdminPage("settings:read");
-  const stored = await new StoreSettingsService(getDatabase()).get();
+  const database = getDatabase();
+  const [stored, daneDirectory, now] = await Promise.all([
+    new StoreSettingsService(database).get(),
+    database.daneDepartment.findMany({
+      select: {
+        code: true,
+        name: true,
+        municipalities: {
+          select: { code: true, name: true, locationType: true },
+          orderBy: { name: "asc" },
+        },
+      },
+      orderBy: { name: "asc" },
+    }),
+    getDatabaseClock(database),
+  ]);
+  const referenceYear = Number(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Bogota",
+      year: "numeric",
+    }).format(now),
+  );
+  const daneOptions = daneDirectory.flatMap((department) =>
+    department.municipalities.map((municipality) => ({
+      code: municipality.code,
+      name: municipality.name,
+      departmentCode: department.code,
+      departmentName: department.name,
+      locationType: municipality.locationType,
+    })),
+  );
   const resolvedStorefront = resolveStorefrontConfig(
     stored?.storefrontConfig,
     storefrontFallback(),
@@ -187,7 +218,11 @@ export default async function StoreSettingsPage() {
       {canWrite ? (
         <>
           <CmsStepUp session={session} />
-          <StoreSettingsForm settings={settings} />
+          <StoreSettingsForm
+            settings={settings}
+            daneOptions={daneOptions}
+            referenceYear={referenceYear}
+          />
         </>
       ) : (
         <AdminCard
@@ -204,14 +239,16 @@ export default async function StoreSettingsPage() {
               "Zona horaria": settings.timeZone,
               "Prefijo de orden": settings.orderNumberPrefix,
               "Dígitos del consecutivo": String(settings.orderNumberPadding),
-              "UVT vigente": `${settings.uvtYear} · ${formatCopCents(settings.uvtValueCents)} (${settings.uvtValueCents} centavos)`,
-              "Envío estándar": `${formatCopCents(settings.standardShippingCents)} (${settings.standardShippingCents} centavos)`,
+              "UVT vigente": `${settings.uvtYear} · ${formatCopCents(settings.uvtValueCents)}`,
+              "Envío estándar": formatCopCents(settings.standardShippingCents),
               "Promesa de entrega": `${settings.deliveryPromiseDays} días calendario`,
               "Texto promesa de entrega": settings.storefrontConfig.policies.deliveryPromiseText,
               "Resumen de garantía": settings.storefrontConfig.policies.warrantySummary,
               "Reserva de inventario": `${settings.reservationMinutes} minutos`,
               "Recogida en sede": settings.clickAndCollectEnabled ? "Sí" : "No",
-              "Entrega local Flex": settings.localDeliveryEnabled ? "Sí" : "No",
+              "Entrega propia en Bogotá (zonas locales)": settings.localDeliveryEnabled
+                ? "Sí"
+                : "No",
               "Pago contraentrega (COD)": settings.codEnabled ? "Habilitado" : "Desactivado",
               "WhatsApp comercial": settings.whatsappE164 ?? "No configurado",
               "Botón flotante WhatsApp": settings.storefrontConfig.whatsapp.floatingEnabled
