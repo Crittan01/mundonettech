@@ -26,6 +26,12 @@ function decimalCop(cents: string): string {
   return `${value / 100n}.${String(value % 100n).padStart(2, "0")}`;
 }
 
+function copInputValue(cents: string): string {
+  const value = BigInt(cents);
+  const fraction = String(value % 100n).padStart(2, "0");
+  return fraction === "00" ? String(value / 100n) : `${value / 100n},${fraction}`;
+}
+
 let db: ReturnType<typeof createDatabaseClient>;
 let writer: { id: string; authUserId: string; email: string };
 let references: { brandId: string; categoryId: string; taxGroupId: string };
@@ -235,6 +241,7 @@ test("catalog admin routes retain authentication, RBAC and MFA shell protection"
 }) => {
   for (const route of [
     "/admin/catalogo",
+    "/admin/inventario",
     "/admin/catalogo/nuevo",
     "/admin/catalogo/00000000-0000-4000-8000-000000000000",
   ]) {
@@ -271,12 +278,17 @@ test("Admin product mutations refresh PLP, PDP, JSON-LD, feeds and sitemap acros
     .getByLabel("Descripción SEO", { exact: true })
     .fill("Descripción inicial indexable del producto espejo.");
   await variantFields.getByLabel("SKU", { exact: true }).fill(sku);
-  await variantFields.getByLabel("Precio (centavos COP)", { exact: true }).fill(initialPriceCents);
-  await variantFields.getByLabel("Costo (centavos COP)", { exact: true }).fill("70000000001");
-  await variantFields.getByLabel("Peso (g)", { exact: true }).fill("250");
-  await variantFields.getByLabel("Largo (mm)", { exact: true }).fill("200");
-  await variantFields.getByLabel("Ancho (mm)", { exact: true }).fill("180");
-  await variantFields.getByLabel("Alto (mm)", { exact: true }).fill("80");
+  await variantFields.getByLabel("Precio de venta (COP)").fill(copInputValue(initialPriceCents));
+  await variantFields.getByLabel("Costo unitario (COP)").fill(copInputValue("70000000001"));
+  await variantFields.getByLabel("Peso").fill("250");
+  await variantFields.locator("#initial-variant-length").fill("20");
+  await variantFields.locator("#initial-variant-width").fill("18");
+  await variantFields.locator("#initial-variant-height").fill("8");
+  await expect(variantFields.locator('input[name="priceCents"]')).toHaveValue(initialPriceCents);
+  await expect(variantFields.locator('input[name="costCents"]')).toHaveValue("70000000001");
+  await expect(variantFields.locator('input[name="lengthMillimeters"]')).toHaveValue("200");
+  await expect(variantFields.locator('input[name="widthMillimeters"]')).toHaveValue("180");
+  await expect(variantFields.locator('input[name="heightMillimeters"]')).toHaveValue("80");
   await variantFields.getByLabel("Estado", { exact: true }).selectOption("ACTIVE");
   await createForm.getByRole("button", { name: "Crear producto", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/catalogo\/[0-9a-f-]+\?created=1$/);
@@ -395,10 +407,12 @@ test("Admin product mutations refresh PLP, PDP, JSON-LD, feeds and sitemap acros
   });
 
   await page.goto(`/admin/catalogo/${productId}`);
+  await page.getByRole("tab", { name: /^Variantes/ }).click();
   const editVariant = page.locator("form").filter({
     has: page.getByRole("button", { name: "Guardar variante", exact: true }),
   });
-  await editVariant.getByLabel("Precio (centavos COP)", { exact: true }).fill(updatedPriceCents);
+  await editVariant.getByLabel("Precio de venta (COP)").fill(copInputValue(updatedPriceCents));
+  await expect(editVariant.locator('input[name="priceCents"]')).toHaveValue(updatedPriceCents);
   await editVariant.getByRole("button", { name: "Guardar variante", exact: true }).click();
   await expect(page.getByText("Variante guardada y cambio registrado en auditoría.")).toBeVisible();
   expect((await db.productVariant.findFirstOrThrow({ where: { sku } })).priceCents).toBe(

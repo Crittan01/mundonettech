@@ -27,7 +27,9 @@ const reasonSchema = z.enum([
   "PROVIDER_CORRECTION",
   "FINANCE_MANUAL_REVIEW",
 ]);
+const maxSignedBigInt = 9_223_372_036_854_775_807n;
 const amountSchema = z.string().regex(/^[0-9]{1,15}(?:[.,][0-9]{1,2})?$/);
+const amountCentsSchema = z.string().regex(/^[0-9]{1,19}$/);
 const versionSchema = z
   .string()
   .regex(/^[0-9]{1,10}$/)
@@ -37,6 +39,7 @@ const directionSchema = z.nativeEnum(ChannelLedgerDirection);
 const publicValueSchemas = {
   locationId: idSchema,
   amountCop: amountSchema,
+  amountCents: amountCentsSchema,
   direction: directionSchema,
   evidenceReference: evidenceSchema,
   reasonCode: reasonSchema,
@@ -225,6 +228,7 @@ export async function adjustChannelOrderLedgerAction(
         "version",
         "idempotencyKey",
         "amountCop",
+        "amountCents",
         "direction",
         "evidenceReference",
         "reasonCode",
@@ -234,7 +238,28 @@ export async function adjustChannelOrderLedgerAction(
     const orderId = idSchema.parse(formString(formData, "orderId"));
     const expectedVersion = versionSchema.parse(formString(formData, "version"));
     const idempotencyKey = idSchema.parse(formString(formData, "idempotencyKey"));
-    const amountCop = amountSchema.parse(formString(formData, "amountCop"));
+    const hasAmountCents = formData.has("amountCents");
+    const hasAmountCop = formData.has("amountCop");
+    if (hasAmountCents && hasAmountCop) {
+      throw new ChannelOrderError(
+        "INVALID_INPUT",
+        "Ledger adjustment monetary representations cannot be mixed.",
+      );
+    }
+    let amountCents: bigint;
+    if (hasAmountCents) {
+      const parsedCents = BigInt(amountCentsSchema.parse(formString(formData, "amountCents")));
+      if (parsedCents <= 0n || parsedCents > maxSignedBigInt) {
+        throw new ChannelOrderError(
+          "INVALID_INPUT",
+          "Ledger adjustment amount must be a positive INT8 value.",
+        );
+      }
+      amountCents = parsedCents;
+    } else {
+      const amountCop = amountSchema.parse(formString(formData, "amountCop"));
+      amountCents = BigInt(parseDecimalCopToCents(amountCop));
+    }
     const direction = directionSchema.parse(formString(formData, "direction"));
     const evidenceReference = evidenceSchema.parse(formString(formData, "evidenceReference"));
     const reasonCode = reasonSchema.parse(formString(formData, "reasonCode"));
@@ -242,7 +267,7 @@ export async function adjustChannelOrderLedgerAction(
       orderId,
       expectedVersion,
       idempotencyKey,
-      amountCents: BigInt(parseDecimalCopToCents(amountCop)),
+      amountCents,
       direction,
       evidenceReference,
       reasonCode,

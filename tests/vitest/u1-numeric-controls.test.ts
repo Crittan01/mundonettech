@@ -481,6 +481,16 @@ describe("StrictIntegerInput numeric utilities", () => {
   });
 
   it("supports negative integers only when enabled and included in bounds", () => {
+    expect(parseStrictInteger("-5", { allowNegative: true })).toEqual({
+      ok: true,
+      serializedValue: "-5",
+      integer: -5,
+    });
+    expect(parseStrictInteger("-1", { allowNegative: true, max: -1 })).toEqual({
+      ok: true,
+      serializedValue: "-1",
+      integer: -1,
+    });
     expect(parseStrictInteger("-5", { min: -10, max: 10, allowNegative: true })).toEqual({
       ok: true,
       serializedValue: "-5",

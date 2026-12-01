@@ -13,6 +13,7 @@ import * as media from "../../packages/media/dist/index.js";
 import {
   actionError,
   actionSuccess,
+  closedFormObject,
   formEntries,
   formSnapshot,
   formString,
@@ -230,7 +231,14 @@ beforeAll(async () => {
     "@mundonettech/db": dbPackage,
     "@mundonettech/integrations": integrations,
     "next/cache": { revalidatePath: vi.fn(), updateTag: vi.fn() },
-    "@/lib/action-state": { actionError, actionSuccess, formEntries, formSnapshot, formString },
+    "@/lib/action-state": {
+      actionError,
+      actionSuccess,
+      closedFormObject,
+      formEntries,
+      formSnapshot,
+      formString,
+    },
     "@/lib/db": { getDatabase: () => database },
     "@/lib/integrations": {},
     "@/lib/security/admin-auth": { getAdminSession, AdminAuthorizationError },

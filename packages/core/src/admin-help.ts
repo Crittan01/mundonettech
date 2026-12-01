@@ -98,7 +98,7 @@ export const adminHelpGuides: readonly AdminHelpGuide[] = [
     requiresStepUpMfa: true,
     steps: [
       "Filtra por estado o visibilidad en tienda desde /admin/catalogo y abre la ficha /admin/catalogo/[id].",
-      "Usa el editor compacto de stock por bodega en variantes no serializadas; cuando el stock llegue a 0 se normaliza el costo.",
+      "Usa /admin/inventario o el editor compacto por variante para ajustar existencias físicas y colchón de seguridad en productos no serializados; cuando el stock llegue a 0 se normaliza el costo.",
       "Para variantes con seguimiento por Serial o IMEI, registra ingresos mediante órdenes de compra o importación controlada.",
       "Confirma que el chip de visibilidad indique En tienda antes de lanzar campañas o enlaces desde el CMS.",
     ],
@@ -106,7 +106,18 @@ export const adminHelpGuides: readonly AdminHelpGuide[] = [
       "Toda mutación de catálogo o stock exige MFA TOTP reciente (máximo 10 minutos) y deja rastro antes/después.",
       "Los cambios de slug o estado invalidan de inmediato las etiquetas de caché en tienda y feeds.",
     ],
-    keywords: ["catalogo", "variante", "stock", "wac", "serial", "imei", "medios", "gtin"],
+    keywords: [
+      "catalogo",
+      "inventario",
+      "variante",
+      "stock",
+      "colchon",
+      "wac",
+      "serial",
+      "imei",
+      "medios",
+      "gtin",
+    ],
   },
   {
     id: "playbook-precios-venta-asistida",
@@ -280,6 +291,22 @@ export const adminContextualHelpByPrefix: readonly AdminContextualHelpEntry[] = 
     ],
     securityTip: "Los contadores son agregados diarios monotónicos sin rastreo individual.",
     relatedGuideId: "playbook-operacion-diaria",
+  },
+  {
+    routePrefix: "/admin/inventario",
+    area: "comercial",
+    title: "Inventario y alertas de stock",
+    purpose:
+      "Consulta disponibilidad por variante y bodega, y ajusta existencias y colchones de seguridad.",
+    requiresStepUpMfa: true,
+    requiredPermission: "catalog:read",
+    checklist: [
+      "Compara stock físico, comprometido, colchón y disponible antes de ajustar.",
+      "Registra un motivo operativo claro y confirma el disponible proyectado antes de guardar.",
+    ],
+    securityTip:
+      "Los ajustes exigen catalog:write, MFA reciente e idempotencia; las variantes serializadas se gestionan desde Logística.",
+    relatedGuideId: "playbook-catalogo-stock-wac",
   },
   {
     routePrefix: "/admin/catalogo/nuevo",

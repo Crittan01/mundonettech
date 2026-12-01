@@ -482,7 +482,7 @@ export function parseStrictInteger(
   input: string,
   options: StrictIntegerParseOptions = {},
 ): StrictIntegerParseResult {
-  const min = options.min ?? 0;
+  const min = options.min ?? (options.allowNegative === true ? Number.MIN_SAFE_INTEGER : 0);
   const max = options.max ?? Number.MAX_SAFE_INTEGER;
   assertSafeIntegerBounds(min, max);
   const value = input.trim();

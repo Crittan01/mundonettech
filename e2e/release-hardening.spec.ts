@@ -124,6 +124,7 @@ test("every administrative and customer surface redirects anonymous requests wit
     "/admin/b2b",
     "/admin/resenas",
     "/admin/catalogo",
+    "/admin/inventario",
     "/admin/precios",
     "/admin/venta-asistida",
     "/admin/contenido",

@@ -39,7 +39,7 @@ export interface AdminDataTableColumn {
 export interface AdminDataTableRow {
   readonly id: string;
   readonly cells: Readonly<Record<string, ReactNode>>;
-  readonly sortValues?: Readonly<Record<string, string | number>> | undefined;
+  readonly sortValues?: Readonly<Record<string, string | number | bigint>> | undefined;
   readonly mobileTitle: ReactNode;
   readonly mobileSubtitle?: ReactNode | undefined;
   readonly mobileBadge?: ReactNode | undefined;
@@ -54,15 +54,44 @@ export interface AdminTableSortState {
   readonly direction: AdminTableSortDirection;
 }
 
+function isMissingSortValue(
+  value: string | number | bigint | null | undefined,
+): value is null | undefined {
+  return (
+    value === undefined || value === null || (typeof value === "number" && Number.isNaN(value))
+  );
+}
+
+function compareNumberAndBigInt(num: number, big: bigint): number {
+  if (!Number.isFinite(num)) {
+    return num === Number.POSITIVE_INFINITY ? 1 : -1;
+  }
+  const truncated = Math.trunc(num);
+  const truncatedBig = BigInt(truncated);
+  if (truncatedBig < big) return -1;
+  if (truncatedBig > big) return 1;
+  const fraction = num - truncated;
+  if (fraction > 0) return 1;
+  if (fraction < 0) return -1;
+  return 0;
+}
+
 function compareSortValues(
-  left: string | number | undefined,
-  right: string | number | undefined,
+  left: string | number | bigint,
+  right: string | number | bigint,
 ): number {
-  if (left === undefined && right === undefined) return 0;
-  if (left === undefined) return 1;
-  if (right === undefined) return -1;
   if (typeof left === "number" && typeof right === "number") {
-    return left - right;
+    if (left === right) return 0;
+    return left < right ? -1 : 1;
+  }
+  if (typeof left === "bigint" && typeof right === "bigint") {
+    return left < right ? -1 : left > right ? 1 : 0;
+  }
+  if (typeof left === "number" && typeof right === "bigint") {
+    return compareNumberAndBigInt(left, right);
+  }
+  if (typeof left === "bigint" && typeof right === "number") {
+    return -compareNumberAndBigInt(right, left);
   }
   return String(left).localeCompare(String(right), "es-CO", {
     numeric: true,
@@ -79,10 +108,14 @@ export function sortAdminTableRows(
   return rows
     .map((row, index) => ({ row, index }))
     .sort((left, right) => {
-      const diff = compareSortValues(
-        left.row.sortValues?.[sort.key],
-        right.row.sortValues?.[sort.key],
-      );
+      const leftValue = left.row.sortValues?.[sort.key];
+      const rightValue = right.row.sortValues?.[sort.key];
+      if (isMissingSortValue(leftValue) && isMissingSortValue(rightValue)) {
+        return left.index - right.index;
+      }
+      if (isMissingSortValue(leftValue)) return 1;
+      if (isMissingSortValue(rightValue)) return -1;
+      const diff = compareSortValues(leftValue, rightValue);
       if (diff !== 0) return diff * factor;
       return left.index - right.index;
     })
@@ -241,7 +274,11 @@ export function AdminDataTable({
                   const key = event.target.value;
                   setSort(key ? { key, direction: sort?.direction ?? "asc" } : null);
                 }}
-                className={selectStyles({ compact: true, fullWidth: false, className: "flex-1" })}
+                className={selectStyles({
+                  compact: true,
+                  fullWidth: false,
+                  className: "min-w-0 flex-1",
+                })}
               >
                 <option value="">Orden predeterminado</option>
                 {sortableColumns.map((column) => (

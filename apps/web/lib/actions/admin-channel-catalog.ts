@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import { parseDecimalCopToCents, parseWholeCopToCents } from "@mundonettech/core";
+import { maxSignedBigInt, parseDecimalCopToCents, parseWholeCopToCents } from "@mundonettech/core";
 import { ChannelCatalogError, type ChannelOfferConfiguration } from "@mundonettech/integrations";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -34,16 +34,25 @@ const listingSchema = z.object({
 
 const copPattern = /^[0-9]+(?:[.,][0-9]{1,2})?$/;
 const wholeCopPattern = /^[0-9]+$/;
+const serializedCentsPattern = /^[0-9]+$/;
 
-const offerSchema = z.object({
+const commonOfferSchema = z.object({
   pricingMode: z.enum(["FORMULA", "MANUAL"]),
   listingTypeId: z.enum(["gold_special", "gold_pro"]),
   logisticType: z.enum(["CROSS_DOCKING", "FULFILLMENT"]),
   commissionBps: z.string().regex(/^[0-9]{1,4}$/),
+});
+const legacyOfferSchema = commonOfferSchema.extend({
   fixedFeeCop: z.string().max(22).regex(copPattern),
   shippingCostCop: z.string().max(22).regex(copPattern),
   targetNetCop: z.string().max(22),
   manualPriceCop: z.string().max(22),
+});
+const serializedOfferSchema = commonOfferSchema.extend({
+  fixedFeeCents: z.string().max(19).regex(serializedCentsPattern),
+  shippingCostCents: z.string().max(19).regex(serializedCentsPattern),
+  targetNetCents: z.string().max(19),
+  manualPriceCents: z.string().max(19),
 });
 const versionSchema = z
   .string()
@@ -51,6 +60,29 @@ const versionSchema = z
   .transform(Number)
   .pipe(z.number().int().nonnegative().max(2_147_483_647));
 
+const commonOfferFieldNames = [
+  "pricingMode",
+  "listingTypeId",
+  "logisticType",
+  "commissionBps",
+] as const;
+const legacyOfferFieldNames = [
+  "fixedFeeCop",
+  "shippingCostCop",
+  "targetNetCop",
+  "manualPriceCop",
+] as const;
+const serializedOfferFieldNames = [
+  "fixedFeeCents",
+  "shippingCostCents",
+  "targetNetCents",
+  "manualPriceCents",
+] as const;
+const offerFieldNames = [
+  ...commonOfferFieldNames,
+  ...legacyOfferFieldNames,
+  ...serializedOfferFieldNames,
+] as const;
 const publicValueKeys = [
   "accountId",
   "variantId",
@@ -58,19 +90,16 @@ const publicValueKeys = [
   "familyName",
   "sellerStoreId",
   "sellerNetworkNodeId",
-  "pricingMode",
-  "listingTypeId",
-  "logisticType",
-  "commissionBps",
-  "fixedFeeCop",
-  "shippingCostCop",
-  "targetNetCop",
-  "manualPriceCop",
+  ...offerFieldNames,
 ] as const;
 
 function publicValues(formData: FormData): Record<string, string> {
   const values: Record<string, string> = {};
-  for (const key of publicValueKeys) values[key] = formString(formData, key);
+  for (const key of publicValueKeys) {
+    if (formData.has(key)) {
+      values[key] = formString(formData, key);
+    }
+  }
   return values;
 }
 
@@ -90,12 +119,51 @@ function optionalWholeCents(value: string): bigint | null {
   return value ? wholeCents(value) : null;
 }
 
-function parseOffer(formData: FormData): ChannelOfferConfiguration {
-  const parsed = offerSchema.safeParse({
+function serializedCents(value: string): bigint {
+  const parsed = BigInt(value);
+  if (parsed > maxSignedBigInt) throw new RangeError("Channel monetary amount exceeds INT8.");
+  return parsed;
+}
+
+function commonOfferValues(formData: FormData) {
+  return {
     pricingMode: formString(formData, "pricingMode"),
     listingTypeId: formString(formData, "listingTypeId"),
     logisticType: formString(formData, "logisticType"),
     commissionBps: formString(formData, "commissionBps"),
+  };
+}
+
+function offerConfiguration(
+  data: z.infer<typeof commonOfferSchema>,
+  amounts: {
+    readonly fixedFeeCents: bigint;
+    readonly shippingCostCents: bigint;
+    readonly targetNetCents: bigint | null;
+    readonly manualPriceCents: bigint | null;
+  },
+): ChannelOfferConfiguration {
+  const commissionBps = Number(data.commissionBps);
+  if (commissionBps > 5_000) {
+    throw new ChannelCatalogError("INVALID_INPUT", "The commission cannot exceed 50 percent.");
+  }
+  return {
+    mode: data.pricingMode,
+    listingTypeId: data.listingTypeId,
+    fulfillment: data.logisticType === "FULFILLMENT",
+    commissionBps,
+    ...amounts,
+  };
+}
+
+function invalidOffer(error: unknown): never {
+  if (error instanceof ChannelCatalogError) throw error;
+  throw new ChannelCatalogError("INVALID_INPUT", "The channel offer monetary amounts are invalid.");
+}
+
+function parseLegacyOffer(formData: FormData): ChannelOfferConfiguration {
+  const parsed = legacyOfferSchema.safeParse({
+    ...commonOfferValues(formData),
     fixedFeeCop: formString(formData, "fixedFeeCop") || "0",
     shippingCostCop: formString(formData, "shippingCostCop") || "0",
     targetNetCop: formString(formData, "targetNetCop"),
@@ -105,10 +173,6 @@ function parseOffer(formData: FormData): ChannelOfferConfiguration {
     throw new ChannelCatalogError("INVALID_INPUT", "The channel offer fields are invalid.");
   }
   const data = parsed.data;
-  const commissionBps = Number(data.commissionBps);
-  if (commissionBps > 5_000) {
-    throw new ChannelCatalogError("INVALID_INPUT", "The commission cannot exceed 50 percent.");
-  }
   if (data.pricingMode === "FORMULA" && !copPattern.test(data.targetNetCop)) {
     throw new ChannelCatalogError("INVALID_INPUT", "A formula offer requires a target net amount.");
   }
@@ -116,36 +180,86 @@ function parseOffer(formData: FormData): ChannelOfferConfiguration {
     throw new ChannelCatalogError("INVALID_INPUT", "A manual offer requires a whole COP price.");
   }
   try {
-    return {
-      mode: data.pricingMode,
-      listingTypeId: data.listingTypeId,
-      fulfillment: data.logisticType === "FULFILLMENT",
-      commissionBps,
+    return offerConfiguration(data, {
       fixedFeeCents: cents(data.fixedFeeCop || "0"),
       shippingCostCents: cents(data.shippingCostCop || "0"),
       targetNetCents: data.pricingMode === "FORMULA" ? optionalCents(data.targetNetCop) : null,
       manualPriceCents:
         data.pricingMode === "MANUAL" ? optionalWholeCents(data.manualPriceCop) : null,
-    };
+    });
   } catch (error) {
-    if (error instanceof ChannelCatalogError) throw error;
-    throw new ChannelCatalogError(
-      "INVALID_INPUT",
-      "The channel offer monetary amounts are invalid.",
-    );
+    return invalidOffer(error);
   }
 }
 
-const offerFieldNames = [
-  "pricingMode",
-  "listingTypeId",
-  "logisticType",
-  "commissionBps",
-  "fixedFeeCop",
-  "shippingCostCop",
-  "targetNetCop",
-  "manualPriceCop",
-] as const;
+function parseSerializedOffer(formData: FormData): ChannelOfferConfiguration {
+  const parsed = serializedOfferSchema.safeParse({
+    ...commonOfferValues(formData),
+    fixedFeeCents: formString(formData, "fixedFeeCents"),
+    shippingCostCents: formString(formData, "shippingCostCents"),
+    targetNetCents: formString(formData, "targetNetCents"),
+    manualPriceCents: formString(formData, "manualPriceCents"),
+  });
+  if (!parsed.success) {
+    throw new ChannelCatalogError("INVALID_INPUT", "The channel offer fields are invalid.");
+  }
+  const data = parsed.data;
+  if (data.pricingMode === "FORMULA") {
+    if (!serializedCentsPattern.test(data.targetNetCents)) {
+      throw new ChannelCatalogError(
+        "INVALID_INPUT",
+        "A formula offer requires a target net amount.",
+      );
+    }
+    if (data.manualPriceCents !== "") {
+      throw new ChannelCatalogError(
+        "INVALID_INPUT",
+        "A formula offer cannot include a manual price.",
+      );
+    }
+  }
+  if (data.pricingMode === "MANUAL") {
+    if (!serializedCentsPattern.test(data.manualPriceCents)) {
+      throw new ChannelCatalogError("INVALID_INPUT", "A manual offer requires a whole COP price.");
+    }
+    if (data.targetNetCents !== "") {
+      throw new ChannelCatalogError(
+        "INVALID_INPUT",
+        "A manual offer cannot include a target net amount.",
+      );
+    }
+  }
+  try {
+    const manualPriceCents =
+      data.pricingMode === "MANUAL" ? serializedCents(data.manualPriceCents) : null;
+    if (manualPriceCents !== null && (manualPriceCents <= 0n || manualPriceCents % 100n !== 0n)) {
+      throw new ChannelCatalogError(
+        "INVALID_INPUT",
+        "A manual offer requires a positive whole COP price.",
+      );
+    }
+    return offerConfiguration(data, {
+      fixedFeeCents: serializedCents(data.fixedFeeCents),
+      shippingCostCents: serializedCents(data.shippingCostCents),
+      targetNetCents: data.pricingMode === "FORMULA" ? serializedCents(data.targetNetCents) : null,
+      manualPriceCents,
+    });
+  } catch (error) {
+    return invalidOffer(error);
+  }
+}
+
+function parseOffer(formData: FormData): ChannelOfferConfiguration {
+  const hasLegacyAmounts = legacyOfferFieldNames.some((key) => formData.has(key));
+  const hasSerializedAmounts = serializedOfferFieldNames.some((key) => formData.has(key));
+  if (hasLegacyAmounts && hasSerializedAmounts) {
+    throw new ChannelCatalogError(
+      "INVALID_INPUT",
+      "Channel offer monetary representations cannot be mixed.",
+    );
+  }
+  return hasSerializedAmounts ? parseSerializedOffer(formData) : parseLegacyOffer(formData);
+}
 
 const createListingFields = [
   "accountId",

@@ -1,0 +1,208 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  calculateChannelPricingPreview,
+  formatChannelCopCents,
+  formatChannelPercentage,
+  type ChannelPricingPreview,
+  type ChannelPricingPreviewInput,
+} from "../../apps/web/lib/channel-pricing-preview";
+
+function input(overrides: Partial<ChannelPricingPreviewInput> = {}): ChannelPricingPreviewInput {
+  return {
+    pricingMode: "FORMULA",
+    targetNetCents: "100000",
+    manualPriceCents: "",
+    commissionBps: "1000",
+    fixedFeeCents: "50000",
+    shippingCostCents: "900000",
+    ...overrides,
+  };
+}
+
+function success(
+  preview: ChannelPricingPreview,
+): Extract<ChannelPricingPreview, { status: "success" }> {
+  expect(preview.status).toBe("success");
+  if (preview.status !== "success") throw new Error("Expected a successful channel preview.");
+  return preview;
+}
+
+function error(
+  preview: ChannelPricingPreview,
+): Extract<ChannelPricingPreview, { status: "error" }> {
+  expect(preview.status).toBe("error");
+  if (preview.status !== "error") throw new Error("Expected a channel preview error.");
+  expect(preview.message).not.toMatch(/centavos|bps|puntos básicos/i);
+  return preview;
+}
+
+describe("U2 channel pricing preview", () => {
+  it("calculates a formula below the threshold with exact integer amounts", () => {
+    const preview = success(calculateChannelPricingPreview(input()));
+    expect(preview.result).toMatchObject({
+      priceCents: 166_700n,
+      commissionAmountCents: 16_670n,
+      fixedFeeAppliedCents: 50_000n,
+      shippingAppliedCents: 0n,
+      netProceedsCents: 100_030n,
+      deadZoneAdjustmentCents: 0n,
+    });
+    expect(preview.commissionPercentage).toBe("10 %");
+    expect(preview.targetNetCents).toBe(100_000n);
+  });
+
+  it("switches from the fixed fee to shipping at the existing threshold", () => {
+    const preview = success(calculateChannelPricingPreview(input({ targetNetCents: "5400000" })));
+    expect(preview.result).toMatchObject({
+      priceCents: 7_000_000n,
+      commissionAmountCents: 700_000n,
+      fixedFeeAppliedCents: 0n,
+      shippingAppliedCents: 900_000n,
+      netProceedsCents: 5_400_000n,
+    });
+  });
+
+  it("moves to the exact dead-zone boundary when the lower branch cannot preserve net", () => {
+    const preview = success(calculateChannelPricingPreview(input({ targetNetCents: "5349911" })));
+    expect(preview.result).toMatchObject({
+      priceCents: 6_944_400n,
+      commissionAmountCents: 694_440n,
+      fixedFeeAppliedCents: 0n,
+      shippingAppliedCents: 900_000n,
+      netProceedsCents: 5_349_960n,
+      deadZoneAdjustmentCents: 0n,
+    });
+    expect(preview.result.netProceedsCents).toBeGreaterThanOrEqual(5_349_911n);
+  });
+
+  it("uses exact human percentages with two decimals in manual mode", () => {
+    const preview = success(
+      calculateChannelPricingPreview(
+        input({
+          pricingMode: "MANUAL",
+          targetNetCents: "",
+          manualPriceCents: "100000",
+          commissionBps: "1550",
+          fixedFeeCents: "5000",
+        }),
+      ),
+    );
+    expect(preview.result).toMatchObject({
+      priceCents: 100_000n,
+      commissionAmountCents: 15_500n,
+      fixedFeeAppliedCents: 5_000n,
+      shippingAppliedCents: 0n,
+      netProceedsCents: 79_500n,
+    });
+    expect(preview.commissionPercentage).toBe("15,5 %");
+    expect(preview.targetNetCents).toBeNull();
+  });
+
+  it("accepts the 50 percent domain boundary without floating point arithmetic", () => {
+    const preview = success(
+      calculateChannelPricingPreview(
+        input({
+          targetNetCents: "100000",
+          commissionBps: "5000",
+          fixedFeeCents: "0",
+          shippingCostCents: "0",
+        }),
+      ),
+    );
+    expect(preview.result.priceCents).toBe(200_000n);
+    expect(preview.result.commissionAmountCents).toBe(100_000n);
+    expect(preview.result.netProceedsCents).toBe(100_000n);
+    expect(preview.commissionPercentage).toBe("50 %");
+  });
+
+  it("rejects a commission above 50 percent and malformed percentages inline", () => {
+    expect(error(calculateChannelPricingPreview(input({ commissionBps: "5001" })))).toMatchObject({
+      field: "commission",
+      message: "La comisión no puede superar 50 %.",
+    });
+    expect(error(calculateChannelPricingPreview(input({ commissionBps: "10.5" })))).toMatchObject({
+      field: "commission",
+    });
+  });
+
+  it("requires complete real form values before calculating", () => {
+    expect(calculateChannelPricingPreview(input({ commissionBps: "" }))).toEqual({
+      status: "incomplete",
+      message: "Completa los campos para ver el precio, las tarifas y el neto estimado.",
+    });
+    expect(calculateChannelPricingPreview(input({ targetNetCents: "" })).status).toBe("incomplete");
+  });
+
+  it.each(["12345", "0"])("rejects an invalid manual price: %s", (manualPriceCents) => {
+    const preview = error(
+      calculateChannelPricingPreview(
+        input({ pricingMode: "MANUAL", targetNetCents: "", manualPriceCents }),
+      ),
+    );
+    expect(preview.field).toBe("manualPrice");
+  });
+
+  it("rejects negative net and explains both sides of the manual dead zone", () => {
+    const negative = error(
+      calculateChannelPricingPreview(
+        input({ pricingMode: "MANUAL", targetNetCents: "", manualPriceCents: "10000" }),
+      ),
+    );
+    expect(negative).toMatchObject({
+      field: "manualPrice",
+      message: "El precio no cubre la comisión ni las tarifas. Auméntalo o reduce los cargos.",
+    });
+
+    const deadZone = error(
+      calculateChannelPricingPreview(
+        input({ pricingMode: "MANUAL", targetNetCents: "", manualPriceCents: "6000000" }),
+      ),
+    );
+    expect(deadZone.field).toBe("manualPrice");
+    expect(deadZone.message).toContain("$ 59.999");
+    expect(deadZone.message).toContain("$ 69.444");
+  });
+
+  it("rejects malformed fees and formula arithmetic overflow", () => {
+    expect(error(calculateChannelPricingPreview(input({ fixedFeeCents: "-1" }))).field).toBeNull();
+    expect(
+      error(
+        calculateChannelPricingPreview(
+          input({
+            targetNetCents: "9223372036854775807",
+            fixedFeeCents: "0",
+            shippingCostCents: "0",
+          }),
+        ),
+      ).message,
+    ).toBe("Los valores superan el máximo que se puede calcular. Reduce el neto o las tarifas.");
+  });
+
+  it("ignores malformed values belonging to the inactive pricing mode", () => {
+    const formulaOk = calculateChannelPricingPreview(
+      input({ pricingMode: "FORMULA", manualPriceCents: "not-a-number" }),
+    );
+    expect(formulaOk.status).toBe("success");
+
+    const manualOk = calculateChannelPricingPreview(
+      input({
+        pricingMode: "MANUAL",
+        targetNetCents: "not-a-number",
+        manualPriceCents: "1500000",
+      }),
+    );
+    expect(manualOk.status).toBe("success");
+  });
+
+  it("formats COP and percentages without losing exact decimal values", () => {
+    expect(formatChannelCopCents(123_456n)).toBe("$ 1.234,56");
+    expect(formatChannelCopCents(100_050n)).toBe("$ 1.000,50");
+    expect(formatChannelCopCents(100n)).toBe("$ 1");
+    expect(formatChannelPercentage(1)).toBe("0,01 %");
+    expect(formatChannelPercentage(1051n)).toBe("10,51 %");
+    expect(formatChannelPercentage(10_000)).toBe("100 %");
+    expect(() => formatChannelPercentage(0.5)).toThrow(RangeError);
+    expect(() => formatChannelCopCents(-1n)).toThrow(RangeError);
+  });
+});

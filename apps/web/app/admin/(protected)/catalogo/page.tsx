@@ -67,7 +67,8 @@ export default async function AdminCatalogPage({ searchParams }: PageProps<"/adm
   const status = ["DRAFT", "ACTIVE", "ARCHIVED"].includes(String(raw.status))
     ? (raw.status as "DRAFT" | "ACTIVE" | "ARCHIVED")
     : undefined;
-  const requestedPage = Number.parseInt(String(raw.page ?? "1"), 10) || 1;
+  const rawPage = typeof raw.page === "string" ? raw.page.trim() : "";
+  const requestedPage = /^[1-9][0-9]{0,4}$/.test(rawPage) ? Number.parseInt(rawPage, 10) : 1;
   const result = await new CatalogService(getDatabase()).adminList({
     ...(q ? { q } : {}),
     ...(status ? { status } : {}),
@@ -147,7 +148,7 @@ export default async function AdminCatalogPage({ searchParams }: PageProps<"/adm
   });
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <AdminPageHeader
         eyebrow="Catálogo"
         title="Catálogo"
@@ -193,7 +194,7 @@ export default async function AdminCatalogPage({ searchParams }: PageProps<"/adm
           </>
         }
       >
-        <div className="min-w-64 flex-1">
+        <div className="min-w-0 basis-full sm:min-w-64 sm:flex-1">
           <label htmlFor="admin-catalog-q" className="sr-only">
             Buscar en el catálogo
           </label>

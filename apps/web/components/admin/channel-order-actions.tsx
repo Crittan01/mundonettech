@@ -5,6 +5,7 @@ import { startTransition, useActionState, useState } from "react";
 import type { ChannelOrderView, ChannelStockLocationChoice } from "@mundonettech/integrations";
 
 import { FormMessage } from "@/components/auth/form-message";
+import { CopCurrencyInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,6 +18,7 @@ import {
   synchronizeChannelOrderAction,
 } from "@/lib/actions/admin-channel-orders";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { useHydrated } from "@/lib/use-hydrated";
 
 type OrderAction = (previous: ActionState, formData: FormData) => Promise<ActionState>;
 
@@ -121,19 +123,21 @@ function LedgerAdjustmentForm({
     adjustChannelOrderLedgerAction,
     initialActionState,
   );
+  const hydrated = useHydrated();
   const [adjustmentRequest] = useState(() => ({
     expectedVersion: order.version,
     idempotencyKey: adjustmentIdempotencyKey,
   }));
   const values = state.values;
-  const amountDefault = values?.amountCop ?? "";
+  const amountDefault = values?.amountCents ?? "";
   const directionDefault = values?.direction ?? "CREDIT";
 
   return (
     <form
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (!hydrated || pending) return;
         const formData = new FormData(event.currentTarget);
         startTransition(() => submit(formData));
       }}
@@ -144,20 +148,19 @@ function LedgerAdjustmentForm({
       <input type="hidden" name="version" value={adjustmentRequest.expectedVersion} />
       <input type="hidden" name="idempotencyKey" value={adjustmentRequest.idempotencyKey} />
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor={`amount-${order.id}`}>Valor (COP)</Label>
-          <Input
-            key={`amount-${order.id}-${amountDefault}`}
-            id={`amount-${order.id}`}
-            name="amountCop"
-            inputMode="decimal"
-            pattern="[0-9]{1,15}([.,][0-9]{1,2})?"
-            maxLength={18}
-            defaultValue={amountDefault}
-            disabled={pending}
-            required
-          />
-        </div>
+        <CopCurrencyInput
+          key={`amount-${order.id}-${amountDefault}`}
+          id={`amount-${order.id}`}
+          name="amountCents"
+          label="Valor (COP)"
+          defaultValue={amountDefault}
+          description="Monto exacto del ajuste contable en pesos colombianos."
+          impact="Libro financiero del pedido de canal"
+          minCents={1n}
+          minCentsMessage="El ajuste debe ser mayor que $ 0."
+          disabled={pending}
+          required
+        />
         <div className="space-y-2">
           <Label htmlFor={`direction-${order.id}`}>Dirección</Label>
           <Select
@@ -177,7 +180,7 @@ function LedgerAdjustmentForm({
       </div>
       <EvidenceFields suffix={`adjust-${order.id}`} values={values} disabled={pending} />
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="outline" disabled={pending}>
+        <Button type="submit" variant="outline" disabled={!hydrated || pending}>
           {pending ? "Agregando ajuste…" : "Agregar ajuste auditable"}
         </Button>
         {state.status === "success" ? (

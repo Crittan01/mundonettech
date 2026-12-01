@@ -988,6 +988,7 @@ test("all 43 admin routes pass WCAG 2.1 AA axe, RBAC/PII/filter contracts and ze
     `/admin/b2b/${fixtureIds.opportunityId}`,
     "/admin/finanzas",
     "/admin/catalogo",
+    "/admin/inventario",
     "/admin/catalogo/nuevo",
     `/admin/catalogo/${fixtureIds.productId}`,
     "/admin/precios",
@@ -1013,7 +1014,7 @@ test("all 43 admin routes pass WCAG 2.1 AA axe, RBAC/PII/filter contracts and ze
     "/admin/salud",
   ] as const;
 
-  expect(protectedAdminRoutes).toHaveLength(40);
+  expect(protectedAdminRoutes).toHaveLength(41);
 
   await page.setViewportSize(desktopViewport);
   for (const route of protectedAdminRoutes) {

@@ -3,12 +3,14 @@
 import { useRouter } from "next/navigation";
 import { type FormEvent, startTransition, useActionState, useRef, useState } from "react";
 
+import { AdminConfirmDialog } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
+import { StrictIntegerInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { initialActionState } from "@/lib/action-state";
+import { initialActionState, type ActionState } from "@/lib/action-state";
 import { archiveCatalogMediaAction, updateCatalogMediaAction } from "@/lib/actions/admin-catalog";
 import { requestAdminMfaReauth } from "@/lib/admin-mfa-reauth-event";
 import {
@@ -274,7 +276,7 @@ export function CatalogMediaEditForm({
         method="post"
         onSubmit={(event) => {
           event.preventDefault();
-          if (pending) return;
+          if (!hydrated || pending) return;
           const formData = new FormData(event.currentTarget);
           startTransition(() => action(formData));
         }}
@@ -283,10 +285,11 @@ export function CatalogMediaEditForm({
       >
         <input type="hidden" name="productId" value={productId} />
         <input type="hidden" name="mediaId" value={mediaId} />
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]">
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem]">
           <div className="space-y-2">
             <Label htmlFor={`media-alt-${mediaId}`}>Texto alternativo</Label>
             <Input
+              key={`media-alt-${mediaId}-${currentAlt}`}
               id={`media-alt-${mediaId}`}
               name="altText"
               defaultValue={currentAlt}
@@ -295,21 +298,17 @@ export function CatalogMediaEditForm({
               disabled={pending}
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor={`media-position-${mediaId}`}>Posición</Label>
-            <Input
-              id={`media-position-${mediaId}`}
-              name="position"
-              type="number"
-              min={0}
-              max={maxPosition}
-              step={1}
-              inputMode="numeric"
-              defaultValue={currentPosition}
-              required
-              disabled={pending}
-            />
-          </div>
+          <StrictIntegerInput
+            key={`media-position-${mediaId}-${currentPosition}`}
+            id={`media-position-${mediaId}`}
+            name="position"
+            label="Posición"
+            defaultValue={currentPosition}
+            required
+            disabled={pending}
+            min={0}
+            max={maxPosition}
+          />
         </div>
         <Button type="submit" variant="outline" size="sm" disabled={!hydrated || pending}>
           {pending ? "Guardando…" : "Guardar texto y orden"}
@@ -331,27 +330,49 @@ function ArchiveCatalogMediaForm({
   mediaId: string;
   altText: string;
 }) {
-  const [state, action, pending] = useActionState(archiveCatalogMediaAction, initialActionState);
   const hydrated = useHydrated();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [state, action, pending] = useActionState(async (prev: ActionState, formData: FormData) => {
+    const result = await archiveCatalogMediaAction(prev, formData);
+    setConfirmOpen(false);
+    return result;
+  }, initialActionState);
   return (
     <form
+      ref={formRef}
       method="post"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
-      }}
+      onSubmit={(event) => event.preventDefault()}
       aria-busy={pending}
       className="space-y-2"
     >
       <input type="hidden" name="productId" value={productId} />
       <input type="hidden" name="mediaId" value={mediaId} />
-      <Button type="submit" variant="outline" size="sm" disabled={!hydrated || pending}>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={!hydrated || pending}
+        onClick={() => setConfirmOpen(true)}
+      >
         {pending ? "Archivando…" : "Archivar medio"}
         <span className="sr-only"> ({altText})</span>
       </Button>
       <FormMessage state={state} />
+      <AdminConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="Archivar medio del producto"
+        description={`¿Deseas retirar «${altText}» de la ficha pública? El objeto en almacenamiento y su historial en auditoría se conservarán intactos.`}
+        confirmLabel="Archivar medio"
+        tone="destructive"
+        busy={pending}
+        onConfirm={() => {
+          if (!hydrated || pending || !formRef.current) return;
+          const formData = new FormData(formRef.current);
+          startTransition(() => action(formData));
+        }}
+      />
     </form>
   );
 }

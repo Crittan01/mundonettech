@@ -1,8 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useEffect, useState } from "react";
 
-import { formatCopCentsForInput } from "@mundonettech/core";
 import type {
   ChannelListingView,
   ChannelOfferView,
@@ -10,6 +9,7 @@ import type {
 } from "@mundonettech/integrations";
 
 import { FormMessage } from "@/components/auth/form-message";
+import { CopCurrencyInput, PercentageBpsInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,6 +22,126 @@ import {
   updateChannelOfferAction,
 } from "@/lib/actions/admin-channel-catalog";
 import { initialActionState } from "@/lib/action-state";
+import {
+  calculateChannelPricingPreview,
+  formatChannelCopCents,
+  type ChannelPricingPreview,
+} from "@/lib/channel-pricing-preview";
+
+function OfferPricingPreview({
+  suffix,
+  preview,
+}: {
+  readonly suffix: string;
+  readonly preview: ChannelPricingPreview;
+}) {
+  const headingId = `pricing-preview-${suffix}`;
+  if (preview.status !== "success") {
+    return (
+      <section
+        aria-labelledby={headingId}
+        className="space-y-2 rounded-lg border border-border bg-secondary/25 p-4"
+      >
+        <h4 id={headingId} className="text-sm font-semibold text-foreground">
+          Vista previa del precio en Mercado Libre
+        </h4>
+        <p
+          role={preview.status === "error" ? "alert" : "status"}
+          className={
+            preview.status === "error"
+              ? "text-sm text-destructive"
+              : "text-sm text-muted-foreground"
+          }
+        >
+          {preview.message}
+        </p>
+      </section>
+    );
+  }
+
+  const { result } = preview;
+  const belowThreshold = result.priceCents < result.deadZoneStartCents;
+  const targetDifference =
+    preview.targetNetCents === null ? null : result.netProceedsCents - preview.targetNetCents;
+  return (
+    <section
+      aria-labelledby={headingId}
+      aria-live="polite"
+      className="space-y-4 rounded-lg border border-border bg-secondary/25 p-4"
+    >
+      <div className="space-y-1">
+        <h4 id={headingId} className="text-sm font-semibold text-foreground">
+          Vista previa del precio en Mercado Libre
+        </h4>
+        <p className="text-xs text-muted-foreground">
+          Cálculo con los valores actuales del formulario, en pesos colombianos.
+        </p>
+      </div>
+      <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="min-w-0">
+          <dt className="text-xs text-muted-foreground">Precio de venta</dt>
+          <dd className="mt-1 text-lg font-semibold break-words text-foreground tabular-nums">
+            {formatChannelCopCents(result.priceCents)}
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs text-muted-foreground">
+            Comisión ({preview.commissionPercentage})
+          </dt>
+          <dd className="mt-1 font-medium break-words text-foreground tabular-nums">
+            {formatChannelCopCents(result.commissionAmountCents)}
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs text-muted-foreground">Cargo fijo / flete aplicado</dt>
+          <dd className="mt-1 font-medium break-words text-foreground tabular-nums">
+            {formatChannelCopCents(result.fixedFeeAppliedCents)} /{" "}
+            {formatChannelCopCents(result.shippingAppliedCents)}
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs text-muted-foreground">Neto estimado</dt>
+          <dd className="mt-1 text-lg font-semibold break-words text-foreground tabular-nums">
+            {formatChannelCopCents(result.netProceedsCents)}
+          </dd>
+        </div>
+      </dl>
+      <p className="text-sm leading-relaxed break-words text-muted-foreground">
+        <span className="font-medium text-foreground">Desglose:</span>{" "}
+        {formatChannelCopCents(result.priceCents)} −{" "}
+        {formatChannelCopCents(result.commissionAmountCents)} de comisión −{" "}
+        {formatChannelCopCents(result.fixedFeeAppliedCents)} de cargo fijo −{" "}
+        {formatChannelCopCents(result.shippingAppliedCents)} de flete ={" "}
+        <strong className="text-foreground">
+          {formatChannelCopCents(result.netProceedsCents)}
+        </strong>
+        .
+      </p>
+      <div className="space-y-2 text-xs leading-relaxed text-muted-foreground">
+        <p>
+          {belowThreshold
+            ? `Como el precio es menor a ${formatChannelCopCents(result.deadZoneStartCents)}, se aplica el cargo fijo y no se descuenta el flete.`
+            : `Como el precio es ${formatChannelCopCents(result.deadZoneStartCents)} o mayor, no se aplica el cargo fijo y se descuenta el flete.`}
+        </p>
+        {preview.targetNetCents !== null ? (
+          <p>
+            Neto objetivo: {formatChannelCopCents(preview.targetNetCents)}.
+            {targetDifference !== null && targetDifference > 0n
+              ? ` El redondeo y las reglas del canal aportan ${formatChannelCopCents(targetDifference)} adicionales.`
+              : " El cálculo lo alcanza exactamente."}
+          </p>
+        ) : null}
+        {result.deadZoneAdjustmentCents > 0n ? (
+          <p>
+            Se añadieron {formatChannelCopCents(result.deadZoneAdjustmentCents)} al precio para que
+            el cambio de tarifa en {formatChannelCopCents(result.deadZoneStartCents)} no reduzca tu
+            neto.
+          </p>
+        ) : null}
+      </div>
+    </section>
+  );
+}
 
 function OfferFields({
   suffix,
@@ -30,6 +150,7 @@ function OfferFields({
   targetNetCents,
   fulfillment,
   disabled = false,
+  onValidationChange,
 }: {
   readonly suffix: string;
   readonly offer?: ChannelOfferView | undefined;
@@ -37,9 +158,44 @@ function OfferFields({
   readonly targetNetCents?: string | undefined;
   readonly fulfillment?: boolean | undefined;
   readonly disabled?: boolean;
+  readonly onValidationChange: (message: string | undefined) => void;
 }) {
-  const [mode, setMode] = useState(values?.pricingMode ?? offer?.pricingMode ?? "FORMULA");
+  const [mode, setMode] = useState<"FORMULA" | "MANUAL">(
+    (values?.pricingMode ?? offer?.pricingMode) === "MANUAL" ? "MANUAL" : "FORMULA",
+  );
   const value = (key: string, fallback = "") => values?.[key] ?? fallback;
+  const [commissionBps, setCommissionBps] = useState(
+    value("commissionBps", offer ? String(offer.commissionBps) : ""),
+  );
+  const [fixedFeeCents, setFixedFeeCents] = useState(
+    value("fixedFeeCents", offer?.fixedFeeCents ?? ""),
+  );
+  const [shippingCostCents, setShippingCostCents] = useState(
+    value("shippingCostCents", offer?.shippingCostCents ?? ""),
+  );
+  const [targetNetCentsValue, setTargetNetCentsValue] = useState(
+    value("targetNetCents", offer?.targetNetCents ?? targetNetCents ?? ""),
+  );
+  const [manualPriceCents, setManualPriceCents] = useState(
+    value("manualPriceCents", offer?.manualPriceCents ?? ""),
+  );
+  const preview = calculateChannelPricingPreview({
+    pricingMode: mode,
+    commissionBps,
+    fixedFeeCents,
+    shippingCostCents,
+    targetNetCents: targetNetCentsValue,
+    manualPriceCents,
+  });
+  const commissionError =
+    preview.status === "error" && preview.field === "commission" ? preview.message : undefined;
+  const manualPriceError =
+    preview.status === "error" && preview.field === "manualPrice" ? preview.message : undefined;
+  const validationError = preview.status === "error" ? preview.message : undefined;
+  useEffect(() => {
+    onValidationChange(validationError);
+  }, [onValidationChange, validationError]);
+
   return (
     <div className="space-y-4 rounded-lg border border-border p-4">
       <div className="grid gap-4 sm:grid-cols-3">
@@ -85,102 +241,75 @@ function OfferFields({
             )}
             disabled={disabled}
           >
-            <option value="CROSS_DOCKING">Bodega local / Flex</option>
+            <option value="CROSS_DOCKING">Bodega local / Mercado Envíos Flex</option>
             <option value="FULFILLMENT">Mercado Libre Full</option>
           </Select>
         </div>
       </div>
       {mode === "FORMULA" ? (
-        <div className="space-y-2">
-          <Label htmlFor={`target-net-${suffix}`}>Neto objetivo por unidad (COP)</Label>
-          <Input
-            id={`target-net-${suffix}`}
-            name="targetNetCop"
-            inputMode="decimal"
-            pattern="[0-9]+([.,][0-9]{1,2})?"
-            maxLength={22}
-            defaultValue={value(
-              "targetNetCop",
-              formatCopCentsForInput(offer?.targetNetCents ?? targetNetCents ?? null),
-            )}
-            disabled={disabled}
-            required
-          />
-        </div>
+        <CopCurrencyInput
+          id={`target-net-${suffix}`}
+          name="targetNetCents"
+          label="Neto objetivo por unidad"
+          description="Es lo que quieres recibir después de la comisión y la tarifa que aplique."
+          defaultValue={targetNetCentsValue}
+          onValueChange={setTargetNetCentsValue}
+          disabled={disabled}
+          required
+        />
       ) : (
-        <div className="space-y-2">
-          <Label htmlFor={`manual-price-${suffix}`}>Precio de venta (COP, pesos enteros)</Label>
-          <Input
-            id={`manual-price-${suffix}`}
-            name="manualPriceCop"
-            type="number"
-            inputMode="numeric"
-            min={1}
-            step={1}
-            maxLength={22}
-            defaultValue={value(
-              "manualPriceCop",
-              formatCopCentsForInput(offer?.manualPriceCents ?? null),
-            )}
-            disabled={disabled}
-            required
-          />
-        </div>
+        <CopCurrencyInput
+          id={`manual-price-${suffix}`}
+          name="manualPriceCents"
+          label="Precio de venta en Mercado Libre"
+          description="Usa pesos enteros. La vista previa valida que el neto no sea negativo."
+          defaultValue={manualPriceCents}
+          onValueChange={setManualPriceCents}
+          error={manualPriceError}
+          minCents={100n}
+          minCentsMessage="El precio de venta debe ser mayor que $ 0."
+          disabled={disabled}
+          required
+        />
       )}
       <div className="grid gap-4 sm:grid-cols-3">
-        <div className="space-y-2">
-          <Label htmlFor={`commission-${suffix}`}>Comisión (puntos básicos)</Label>
-          <Input
-            id={`commission-${suffix}`}
-            name="commissionBps"
-            inputMode="numeric"
-            pattern="[0-9]{1,4}"
-            maxLength={4}
-            placeholder="Ej.: 1000 = 10 %"
-            defaultValue={value("commissionBps", offer ? String(offer.commissionBps) : "")}
-            disabled={disabled}
-            required
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`fixed-fee-${suffix}`}>Cargo fijo bajo $60.000 (COP)</Label>
-          <Input
-            id={`fixed-fee-${suffix}`}
-            name="fixedFeeCop"
-            inputMode="decimal"
-            pattern="[0-9]+([.,][0-9]{1,2})?"
-            maxLength={22}
-            placeholder="0"
-            defaultValue={value(
-              "fixedFeeCop",
-              formatCopCentsForInput(offer?.fixedFeeCents ?? null),
-            )}
-            disabled={disabled}
-            required
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`shipping-${suffix}`}>Flete asumido desde $60.000 (COP)</Label>
-          <Input
-            id={`shipping-${suffix}`}
-            name="shippingCostCop"
-            inputMode="decimal"
-            pattern="[0-9]+([.,][0-9]{1,2})?"
-            maxLength={22}
-            placeholder="0"
-            defaultValue={value(
-              "shippingCostCop",
-              formatCopCentsForInput(offer?.shippingCostCents ?? null),
-            )}
-            disabled={disabled}
-            required
-          />
-        </div>
+        <PercentageBpsInput
+          id={`commission-${suffix}`}
+          name="commissionBps"
+          label="Comisión de Mercado Libre"
+          description="Porcentaje sobre el precio de venta, hasta 50 %."
+          defaultValue={commissionBps}
+          onValueChange={setCommissionBps}
+          error={commissionError}
+          disabled={disabled}
+          required
+        />
+        <CopCurrencyInput
+          id={`fixed-fee-${suffix}`}
+          name="fixedFeeCents"
+          label="Cargo fijo para precios menores a $60.000"
+          description="Se descuenta solo cuando el precio calculado queda por debajo del umbral."
+          defaultValue={fixedFeeCents}
+          onValueChange={setFixedFeeCents}
+          disabled={disabled}
+          required
+        />
+        <CopCurrencyInput
+          id={`shipping-${suffix}`}
+          name="shippingCostCents"
+          label="Flete asumido para precios desde $60.000"
+          description="Se descuenta solo cuando el precio calculado alcanza el umbral."
+          defaultValue={shippingCostCents}
+          onValueChange={setShippingCostCents}
+          disabled={disabled}
+          required
+        />
       </div>
       <p className="text-xs text-muted-foreground">
         Registra tus tarifas vigentes. Usa cero únicamente cuando el cargo realmente no aplique; el
         sistema no estima comisiones ni fletes por ti.
       </p>
+      <OfferPricingPreview suffix={suffix} preview={preview} />
     </div>
   );
 }
@@ -195,6 +324,7 @@ export function ChannelListingCreateForm({
   const [state, action, pending] = useActionState(createChannelListingAction, initialActionState);
   const initialVariant = state.values?.variantId ?? variants[0]?.id ?? "";
   const [variantId, setVariantId] = useState(initialVariant);
+  const [offerError, setOfferError] = useState<string>();
   const selected = variants.find((variant) => variant.id === variantId) ?? variants[0];
   if (!selected) {
     return (
@@ -211,7 +341,7 @@ export function ChannelListingCreateForm({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (pending || offerError) return;
         const formData = new FormData(event.currentTarget);
         startTransition(() => action(formData));
       }}
@@ -317,9 +447,10 @@ export function ChannelListingCreateForm({
         targetNetCents={selected.priceCents}
         fulfillment={selected.localQuantity === 0 && selected.fullQuantity > 0}
         disabled={pending}
+        onValidationChange={setOfferError}
       />
       <FormMessage state={state} />
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={pending || Boolean(offerError)}>
         {pending ? "Persistiendo publicación…" : "Preparar publicación"}
       </Button>
     </form>
@@ -329,17 +460,21 @@ export function ChannelListingCreateForm({
 export function ChannelOfferEditForm({ offer }: { readonly offer: ChannelOfferView }) {
   const [state, action, pending] = useActionState(updateChannelOfferAction, initialActionState);
   const [initialVersion] = useState(offer.version);
-  const expectedVersion =
-    state.status === "success" && state.values?.version
-      ? Number(state.values.version)
-      : initialVersion;
+  const [confirmedVersion, setConfirmedVersion] = useState(offer.version);
+  const [offerError, setOfferError] = useState<string>();
+  const returnedVersion =
+    state.status === "success" && state.values?.version ? Number(state.values.version) : 0;
+  const expectedVersion = Math.max(initialVersion, confirmedVersion, returnedVersion);
+  if (expectedVersion > confirmedVersion) {
+    setConfirmedVersion(expectedVersion);
+  }
   return (
     <details className="rounded-lg border border-border p-4">
       <summary className="cursor-pointer text-sm font-medium">Editar precio y tarifas</summary>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (pending) return;
+          if (pending || offerError) return;
           const formData = new FormData(event.currentTarget);
           startTransition(() => action(formData));
         }}
@@ -353,9 +488,10 @@ export function ChannelOfferEditForm({ offer }: { readonly offer: ChannelOfferVi
           offer={offer}
           values={state.values}
           disabled={pending}
+          onValidationChange={setOfferError}
         />
         <FormMessage state={state} />
-        <Button type="submit" variant="outline" disabled={pending}>
+        <Button type="submit" variant="outline" disabled={pending || Boolean(offerError)}>
           {pending ? "Guardando cambios…" : "Guardar y programar precio"}
         </Button>
       </form>
@@ -365,6 +501,7 @@ export function ChannelOfferEditForm({ offer }: { readonly offer: ChannelOfferVi
 
 export function ChannelOfferAddForm({ listing }: { readonly listing: ChannelListingView }) {
   const [state, action, pending] = useActionState(addChannelOfferAction, initialActionState);
+  const [offerError, setOfferError] = useState<string>();
   const reference = listing.offers[0];
   return (
     <details className="rounded-lg border border-border p-4">
@@ -372,7 +509,7 @@ export function ChannelOfferAddForm({ listing }: { readonly listing: ChannelList
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (pending) return;
+          if (pending || offerError) return;
           const formData = new FormData(event.currentTarget);
           startTransition(() => action(formData));
         }}
@@ -386,9 +523,10 @@ export function ChannelOfferAddForm({ listing }: { readonly listing: ChannelList
           targetNetCents={reference?.targetNetCents ?? reference?.priceCents ?? "0"}
           fulfillment={!listing.offers.some((offer) => offer.logisticType === "FULFILLMENT")}
           disabled={pending}
+          onValidationChange={setOfferError}
         />
         <FormMessage state={state} />
-        <Button type="submit" variant="outline" disabled={pending}>
+        <Button type="submit" variant="outline" disabled={pending || Boolean(offerError)}>
           {pending ? "Añadiendo condición…" : "Añadir y programar publicación"}
         </Button>
       </form>

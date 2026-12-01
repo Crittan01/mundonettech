@@ -179,7 +179,7 @@ describe("P5 admin design system primitives & structural coverage", () => {
 
   it("ensures 100 % of protected /admin routes import @/components/admin/ui and contain zero raw <table>", () => {
     const pages = walkAdminPages(path.join(root, "apps/web/app/admin/(protected)"));
-    expect(pages.length).toBe(42);
+    expect(pages.length).toBe(43);
     for (const file of pages) {
       const content = readFileSync(file, "utf8");
       const rel = path.relative(root, file);
