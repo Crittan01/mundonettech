@@ -1,8 +1,9 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useRef } from "react";
+import { startTransition, useActionState, useEffect, useRef, type ClipboardEvent } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
+import { pastedText, rejectInvalidKey } from "@/components/forms/input-guards";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -87,9 +88,18 @@ export function ChannelConnectionForm({
             defaultValue={state.values?.clientId ?? ""}
             inputMode="numeric"
             pattern="[0-9]{5,64}"
+            maxLength={64}
             autoComplete="off"
+            spellCheck={false}
             disabled={pending}
             required
+            onKeyDown={(event) => rejectInvalidKey(event, /^[0-9]$/)}
+            onPaste={(event: ClipboardEvent<HTMLInputElement>) => {
+              const text = pastedText(event).trim();
+              if (!/^[0-9]+$/.test(text)) {
+                event.preventDefault();
+              }
+            }}
           />
         </div>
       </div>

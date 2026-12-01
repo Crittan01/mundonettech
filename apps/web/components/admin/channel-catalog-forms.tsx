@@ -241,7 +241,7 @@ function OfferFields({
             )}
             disabled={disabled}
           >
-            <option value="CROSS_DOCKING">Bodega local / Flex</option>
+            <option value="CROSS_DOCKING">Bodega local / Mercado Envíos Flex</option>
             <option value="FULFILLMENT">Mercado Libre Full</option>
           </Select>
         </div>
@@ -460,11 +460,14 @@ export function ChannelListingCreateForm({
 export function ChannelOfferEditForm({ offer }: { readonly offer: ChannelOfferView }) {
   const [state, action, pending] = useActionState(updateChannelOfferAction, initialActionState);
   const [initialVersion] = useState(offer.version);
+  const [confirmedVersion, setConfirmedVersion] = useState(offer.version);
   const [offerError, setOfferError] = useState<string>();
-  const expectedVersion =
-    state.status === "success" && state.values?.version
-      ? Number(state.values.version)
-      : initialVersion;
+  const returnedVersion =
+    state.status === "success" && state.values?.version ? Number(state.values.version) : 0;
+  const expectedVersion = Math.max(initialVersion, confirmedVersion, returnedVersion);
+  if (expectedVersion > confirmedVersion) {
+    setConfirmedVersion(expectedVersion);
+  }
   return (
     <details className="rounded-lg border border-border p-4">
       <summary className="cursor-pointer text-sm font-medium">Editar precio y tarifas</summary>

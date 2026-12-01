@@ -18,13 +18,17 @@ let adminProfile: { id: string; authUserId: string; email: string };
 let productId: string;
 let couponId: string;
 
-async function authenticateAdmin(page: Page, mfaAgeSeconds = 20) {
+async function authenticateAdmin(
+  page: Page,
+  mfaAgeSeconds = 20,
+  profile: { authUserId: string; email: string } = adminProfile,
+) {
   const secret = process.env.SESSION_TIMEOUT_SECRET;
   if (!secret) throw new Error("SESSION_TIMEOUT_SECRET is required for E2E.");
   await page.context().clearCookies();
   const session = createSupabaseFixtureSession({
-    subject: adminProfile.authUserId,
-    email: adminProfile.email,
+    subject: profile.authUserId,
+    email: profile.email,
     factorId: randomUUID(),
     aal: "aal2",
     hasVerifiedFactor: true,
@@ -32,7 +36,7 @@ async function authenticateAdmin(page: Page, mfaAgeSeconds = 20) {
   });
   const activity = createTimeoutToken({
     kind: "admin",
-    subject: adminProfile.authUserId,
+    subject: profile.authUserId,
     secret: Buffer.from(secret, "base64"),
     idleSeconds: 1800,
     absoluteSeconds: 43_200,
@@ -167,12 +171,16 @@ test("U2 catalog creates and edits a variant with exact money, GS1 and dimension
   await expect(page.locator("#initial-variant-gtin-error")).toContainText(
     "El dígito de control GS1 no coincide",
   );
-  await gtin.fill("5901234123457");
+  await gtin.fill("");
+  await gtin.pressSequentially("5901ab234123457");
+  await expect(gtin).toHaveValue("5901234123457");
   await expect(page.locator("#initial-variant-gtin-valid")).toContainText(
     "Dígito de control GS1 válido",
   );
   await page.locator("#initial-variant-ean").fill("96385074");
-  await page.locator("#initial-variant-price").fill("1000");
+  const initialPrice = page.locator("#initial-variant-price");
+  await initialPrice.pressSequentially("1e0-0a0");
+  await expect(initialPrice).toHaveValue("1000");
   await page.locator("#initial-variant-cost").fill("700");
   const margin = page.getByRole("region", { name: "Rentabilidad en vivo" });
   await expect(margin).toContainText("30 %");
@@ -184,7 +192,11 @@ test("U2 catalog creates and edits a variant with exact money, GS1 and dimension
   await page.locator("#initial-variant-compare").fill("1200");
   await page.locator("#initial-variant-weight").pressSequentially("25ab0");
   await expect(page.locator("#initial-variant-weight")).toHaveValue("250");
+  await page.locator("#initial-variant-length").fill("0");
+  await page.locator("#initial-variant-length-remainder").fill("5");
+  await expect(page.locator('input[name="lengthMillimeters"]')).toHaveValue("5");
   await page.locator("#initial-variant-length").fill("20");
+  await page.locator("#initial-variant-length-remainder").fill("0");
   await page.locator("#initial-variant-width").fill("18");
   await page.locator("#initial-variant-height").fill("8");
   await expect(page.locator('input[name="priceCents"]')).toHaveValue("100000");
@@ -216,11 +228,12 @@ test("U2 catalog creates and edits a variant with exact money, GS1 and dimension
   const editVariant = page.locator("form").filter({
     has: page.getByRole("button", { name: "Guardar variante", exact: true }),
   });
+  const editMargin = editVariant.getByRole("region", { name: "Rentabilidad en vivo" });
   await expect(editVariant.getByLabel("Precio de venta (COP)")).toHaveValue("1.000");
   await expect(editVariant.getByLabel("Costo unitario (COP)")).toHaveValue("700");
   await editVariant.getByLabel("Precio de venta (COP)").fill("1100");
-  await expect(margin).toContainText("36,36 %");
-  await expect(margin).toContainText("$ 400");
+  await expect(editMargin).toContainText("36,36 %");
+  await expect(editMargin).toContainText("$ 400");
   await editVariant.getByRole("button", { name: "Guardar variante", exact: true }).click();
   await expect(page.getByText("Variante guardada y cambio registrado en auditoría.")).toBeVisible();
   expect((await db.productVariant.findFirstOrThrow({ where: { sku } })).priceCents).toBe(110000n);
@@ -248,8 +261,8 @@ test("U2 catalog preserves existing fractional dimensions through an unchanged s
   await page.goto(`/admin/catalogo/${variant.productId}`, { waitUntil: "domcontentloaded" });
   await page.getByRole("tab", { name: /^Variantes/ }).click();
   const form = page.locator(`form:has(input[name="variantId"][value="${variant.id}"])`);
-  const centimeters = form.locator('input[name="lengthCentimeters"]');
-  const remainder = form.locator('input[name="lengthMillimetersRemainder"]');
+  const centimeters = form.locator(`[id="${variant.id}-length"]`);
+  const remainder = form.locator(`[id="${variant.id}-length-remainder"]`);
   await expect(centimeters).toHaveValue(String(Math.floor(variant.lengthMillimeters / 10)));
   await expect(remainder).toHaveValue(String(variant.lengthMillimeters % 10));
   await expect(centimeters).not.toHaveAttribute("aria-invalid", "true");
@@ -400,7 +413,7 @@ test("U2 channel formula validates commission, previews exact COP and persists a
     where: { sku: "SONY-WH1000XM5-BLACK", deletedAt: null },
     select: { id: true, productId: true },
   });
-  await db.productMedia.create({
+  const createdMedia = await db.productMedia.create({
     data: {
       productId: variant.productId,
       variantId: variant.id,
@@ -413,83 +426,90 @@ test("U2 channel formula validates commission, previews exact COP and persists a
       height: 1200,
     },
   });
-  const credential = await db.integrationCredential.create({
-    data: {
-      provider: "mercado-libre",
-      environment: "LOCAL",
-      accountName: accountLabel,
-      keyVersion: 1,
-      nonce: randomBytes(12),
-      ciphertext: randomBytes(32),
-      authTag: randomBytes(16),
-      createdByAdminUserId: adminProfile.id,
-    },
-  });
-  const account = await db.channelAccount.create({
-    data: {
-      provider: "MERCADO_LIBRE",
-      siteId: "MCO",
-      environment: "LOCAL",
-      credentialId: credential.id,
-      externalAccountId: String(9_100_000_000_000 + Math.floor(Math.random() * 1_000_000)),
-      label: accountLabel,
-      status: "ACTIVE",
-      scopes: ["offline_access", "read", "write"],
-      tokenExpiresAt: new Date(Date.now() + 3_600_000),
-      createdByAdminUserId: adminProfile.id,
-    },
-  });
-  await authenticateAdmin(page);
-  await page.goto("/admin/canales", { waitUntil: "domcontentloaded" });
+  try {
+    const credential = await db.integrationCredential.create({
+      data: {
+        provider: "mercado-libre",
+        environment: "LOCAL",
+        accountName: accountLabel,
+        keyVersion: 1,
+        nonce: randomBytes(12),
+        ciphertext: randomBytes(32),
+        authTag: randomBytes(16),
+        createdByAdminUserId: adminProfile.id,
+      },
+    });
+    const account = await db.channelAccount.create({
+      data: {
+        provider: "MERCADO_LIBRE",
+        siteId: "MCO",
+        environment: "LOCAL",
+        credentialId: credential.id,
+        externalAccountId: String(9_100_000_000_000 + Math.floor(Math.random() * 1_000_000)),
+        label: accountLabel,
+        status: "ACTIVE",
+        scopes: ["offline_access", "read", "write"],
+        tokenExpiresAt: new Date(Date.now() + 3_600_000),
+        createdByAdminUserId: adminProfile.id,
+      },
+    });
+    await authenticateAdmin(page);
+    await page.goto("/admin/canales", { waitUntil: "domcontentloaded" });
 
-  const publicationsTab = page.getByRole("tab", { name: /^Publicaciones y precios/ });
-  await publicationsTab.click();
-  await expect(publicationsTab).toHaveAttribute("aria-selected", "true");
-  const createForm = page.locator("details").filter({ hasText: "Preparar una publicación" });
-  await createForm.getByText("Preparar una publicación", { exact: true }).click();
-  await createForm.getByLabel("Cuenta vendedora").selectOption(account.id);
-  await createForm.getByLabel("Variante del catálogo").selectOption(variant.id);
-  await createForm.getByLabel("Categoría MCO de Mercado Libre").fill("MCO12345");
-  await createForm.getByLabel("Neto objetivo por unidad").fill("1000");
-  const commission = createForm.getByLabel("Comisión de Mercado Libre");
-  await commission.fill("50,01");
-  await expect(
-    createForm.getByText("La comisión no puede superar 50 %.", { exact: true }).first(),
-  ).toBeVisible();
-  const prepare = createForm.getByRole("button", { name: "Preparar publicación", exact: true });
-  await expect(prepare).toBeDisabled();
-  expect(await db.channelListing.count({ where: { accountId: account.id } })).toBe(0);
-  await commission.fill("10");
-  await expect(createForm.locator('input[name="commissionBps"]')).toHaveValue("1000");
-  await createForm.getByLabel("Cargo fijo para precios menores a $60.000").fill("500");
-  await createForm.getByLabel("Flete asumido para precios desde $60.000").fill("9000");
-  await expect(createForm.locator('input[name="fixedFeeCents"]')).toHaveValue("50000");
-  await expect(createForm.locator('input[name="shippingCostCents"]')).toHaveValue("900000");
-  await expect(createForm.getByText("$ 1.000,30", { exact: true }).first()).toBeVisible();
-  await expect(prepare).toBeEnabled();
-  for (const viewport of [
-    { width: 375, height: 812, label: "375px" },
-    { width: 1440, height: 900, label: "1440px" },
-  ]) {
-    await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    await expectAccessibleAndNoOverflow(page, `U2 channel formula ${viewport.label}`);
-    await capture(page, testInfo, `admin-canales-formula-${viewport.label}`);
+    const publicationsTab = page.getByRole("tab", { name: /^Publicaciones y precios/ });
+    await publicationsTab.click();
+    await expect(publicationsTab).toHaveAttribute("aria-selected", "true");
+    const createForm = page.locator("details").filter({ hasText: "Preparar una publicación" });
+    await createForm.getByText("Preparar una publicación", { exact: true }).click();
+    await createForm.getByLabel("Cuenta vendedora").selectOption(account.id);
+    await createForm.getByLabel("Variante del catálogo").selectOption(variant.id);
+    await createForm.getByLabel("Categoría MCO de Mercado Libre").fill("MCO12345");
+    await createForm.getByLabel("Neto objetivo por unidad").fill("1000");
+    const commission = createForm.getByLabel("Comisión de Mercado Libre");
+    await commission.fill("50,01");
+    await expect(
+      createForm.getByText("La comisión no puede superar 50 %.", { exact: true }).first(),
+    ).toBeVisible();
+    const prepare = createForm.getByRole("button", { name: "Preparar publicación", exact: true });
+    await expect(prepare).toBeDisabled();
+    await commission.press("Enter");
+    expect(await db.channelListing.count({ where: { accountId: account.id } })).toBe(0);
+    await commission.fill("");
+    await commission.pressSequentially("1e0.a");
+    await expect(commission).toHaveValue("10");
+    await expect(createForm.locator('input[name="commissionBps"]')).toHaveValue("1000");
+    await createForm.getByLabel("Cargo fijo para precios menores a $60.000").fill("500");
+    await createForm.getByLabel("Flete asumido para precios desde $60.000").fill("9000");
+    await expect(createForm.locator('input[name="fixedFeeCents"]')).toHaveValue("50000");
+    await expect(createForm.locator('input[name="shippingCostCents"]')).toHaveValue("900000");
+    await expect(createForm.getByText("$ 1.000,30", { exact: true }).first()).toBeVisible();
+    await expect(prepare).toBeEnabled();
+    for (const viewport of [
+      { width: 375, height: 812, label: "375px" },
+      { width: 1440, height: 900, label: "1440px" },
+    ]) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await expectAccessibleAndNoOverflow(page, `U2 channel formula ${viewport.label}`);
+      await capture(page, testInfo, `admin-canales-formula-${viewport.label}`);
+    }
+    await prepare.click();
+    await expect(page.getByText(/El job quedó persistido/)).toBeVisible();
+    const listing = await db.channelListing.findFirstOrThrow({
+      where: { accountId: account.id, variantId: variant.id },
+      include: { offers: true },
+    });
+    expect(listing.status).toBe("DRAFT");
+    expect(listing.offers).toHaveLength(1);
+    expect(listing.offers[0]).toMatchObject({
+      commissionBps: 1000,
+      targetNetCents: 100000n,
+      fixedFeeCents: 50000n,
+      shippingCostCents: 900000n,
+      priceCents: 166700n,
+    });
+  } finally {
+    await db.productMedia.delete({ where: { id: createdMedia.id } }).catch(() => undefined);
   }
-  await prepare.click();
-  await expect(page.getByText(/El job quedó persistido/)).toBeVisible();
-  const listing = await db.channelListing.findFirstOrThrow({
-    where: { accountId: account.id, variantId: variant.id },
-    include: { offers: true },
-  });
-  expect(listing.status).toBe("DRAFT");
-  expect(listing.offers).toHaveLength(1);
-  expect(listing.offers[0]).toMatchObject({
-    commissionBps: 1000,
-    targetNetCents: 100000n,
-    fixedFeeCents: 50000n,
-    shippingCostCents: 900000n,
-    priceCents: 166700n,
-  });
 });
 
 test("U2 channel tabs keep every operational domain accessible and responsive", async ({
@@ -591,6 +611,78 @@ test("U2 coupon controls validate inline and persist exact amounts through the r
   }
 });
 
+test("U2 inventory enforces RBAC read-only/unauthorized roles and stale MFA step-up", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const readOnlyUser = await db.adminUser.create({
+    data: {
+      authUserId: randomUUID(),
+      email: `u2-cms-${randomUUID()}@example.test`,
+      displayName: "Editor CMS U2",
+      role: "CMS_EDITOR",
+      status: "ACTIVE",
+    },
+  });
+  const unauthorizedUser = await db.adminUser.create({
+    data: {
+      authUserId: randomUUID(),
+      email: `u2-fin-${randomUUID()}@example.test`,
+      displayName: "Finanzas U2",
+      role: "FINANCE_ANALYST",
+      status: "ACTIVE",
+    },
+  });
+
+  await authenticateAdmin(page, 20, readOnlyUser);
+  const readOnlyResponse = await page.goto("/admin/inventario", { waitUntil: "domcontentloaded" });
+  expect(readOnlyResponse?.status()).toBe(200);
+  await expect(
+    page.getByText(/Tu rol permite consultar inventario, pero no modificarlo/),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Guardar stock", exact: true })).toHaveCount(0);
+
+  await authenticateAdmin(page, 20, unauthorizedUser);
+  await page.goto("/admin/inventario", { waitUntil: "domcontentloaded" });
+  await expect(page).not.toHaveURL(/\/admin\/inventario$/);
+
+  const editable = await new CatalogService(db).adminList({ page: 1, pageSize: 50 });
+  const candidate = editable.items.find(
+    (item) =>
+      item.status === "ACTIVE" &&
+      !item.trackSerial &&
+      item.defaultVariantStock?.locationId &&
+      item.defaultVariantStock.onHand < 1_000_000,
+  );
+  if (!candidate?.defaultVariantStock?.locationId) {
+    throw new Error("An editable inventory fixture is required for stale MFA test.");
+  }
+  const before = await db.stockLevel.findFirstOrThrow({
+    where: {
+      variantId: candidate.defaultVariantStock.variantId,
+      locationId: candidate.defaultVariantStock.locationId,
+    },
+  });
+  await authenticateAdmin(page, 900);
+  await page.goto(`/admin/inventario?q=${encodeURIComponent(candidate.defaultVariantStock.sku)}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const form = page.locator("form").filter({
+    has: page.getByRole("button", { name: "Guardar stock", exact: true }),
+  });
+  const onHand = form.getByLabel("Físico");
+  await onHand.fill(String(before.onHand + 1));
+  await form.getByRole("button", { name: "Guardar stock", exact: true }).click();
+  await expect(page.getByText(/Confirma tu autenticador/)).toBeVisible();
+  const after = await db.stockLevel.findFirstOrThrow({
+    where: {
+      variantId: candidate.defaultVariantStock.variantId,
+      locationId: candidate.defaultVariantStock.locationId,
+    },
+  });
+  expect(after.onHand).toBe(before.onHand);
+});
+
 test("U2 commercial routes pass WCAG 2.1 AA, avoid internal units and fit both viewports", async ({
   page,
 }, testInfo) => {
@@ -601,7 +693,9 @@ test("U2 commercial routes pass WCAG 2.1 AA, avoid internal units and fit both v
     "/admin/catalogo/nuevo",
     `/admin/catalogo/${productId}`,
     "/admin/precios",
+    "/admin/precios/nuevo?tipo=mayoristas",
     "/admin/precios/nuevo?tipo=cupones",
+    "/admin/precios/nuevo?tipo=bundles",
     `/admin/precios/cupones/${couponId}`,
     "/admin/inventario",
     "/admin/canales",

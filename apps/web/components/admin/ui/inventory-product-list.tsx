@@ -45,7 +45,25 @@ export function InventoryProductList({
     <div className="min-w-0 space-y-4">
       {products.map((product) => {
         const stock = product.defaultVariantStock;
-        const withoutAvailable = product.status === "ACTIVE" && product.totalAvailableStock === 0;
+        const isActive = product.status === "ACTIVE";
+        const withoutAvailable = isActive && product.totalAvailableStock === 0;
+        const availableLabel =
+          product.totalAvailableStock === 1
+            ? "1 disponible"
+            : `${numberFormatter.format(product.totalAvailableStock)} disponibles`;
+        const totalUnitsLabel =
+          product.totalAvailableStock === 1
+            ? "1 unidad disponible en total"
+            : `${numberFormatter.format(product.totalAvailableStock)} unidades disponibles en total`;
+        const statusBadgeLabel =
+          product.status === "ARCHIVED"
+            ? "Archivado"
+            : product.status === "DRAFT"
+              ? "Borrador"
+              : withoutAvailable
+                ? "Alerta: sin disponible"
+                : availableLabel;
+        const statusBadgeTone = !isActive ? "neutral" : withoutAvailable ? "warning" : "success";
         return (
           <AdminCard
             key={product.id}
@@ -61,30 +79,17 @@ export function InventoryProductList({
                 {product.name}
               </Link>
             }
-            badge={
-              <AdminStatusBadge
-                label={
-                  withoutAvailable
-                    ? "Alerta: sin disponible"
-                    : `${numberFormatter.format(product.totalAvailableStock)} disponibles`
-                }
-                tone={withoutAvailable ? "warning" : "success"}
-                dot
-              />
-            }
+            badge={<AdminStatusBadge label={statusBadgeLabel} tone={statusBadgeTone} dot />}
             description={
               <>
                 {product.brand} · {product.category} · {product.activeVariantCount}/
                 {product.variantCount} variantes activas ·{" "}
-                <strong className="text-foreground">
-                  {numberFormatter.format(product.totalAvailableStock)} unidades disponibles en
-                  total
-                </strong>
+                <strong className="text-foreground">{totalUnitsLabel}</strong>
               </>
             }
             actions={
               <Button asChild variant="outline" size="sm">
-                <Link href={`/admin/catalogo/${product.id}`} prefetch={false}>
+                <Link href={`/admin/catalogo/${product.id}?tab=variantes`} prefetch={false}>
                   Ver todas las variantes
                 </Link>
               </Button>
@@ -96,6 +101,7 @@ export function InventoryProductList({
                 variantId={stock.variantId}
                 sku={stock.sku}
                 trackSerial={product.trackSerial}
+                archived={product.status === "ARCHIVED"}
                 locationId={stock.locationId}
                 locationName={stock.locationName}
                 onHand={stock.onHand}

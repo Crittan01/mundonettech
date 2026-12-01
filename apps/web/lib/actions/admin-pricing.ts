@@ -28,6 +28,9 @@ import { getDatabase } from "@/lib/db";
 import { AdminAuthorizationError, getAdminSession } from "@/lib/security/admin-auth";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
 
+const couponValidityErrorMessage =
+  "La fecha y hora de fin deben ser posteriores a la fecha y hora de inicio.";
+
 const idSchema = z.string().uuid();
 const integerSchema = z
   .string()
@@ -126,7 +129,7 @@ function invalidate(): void {
   updateTag("catalog:cms-grid");
   updateTag("merchant-feed");
   updateTag("meta-catalog-feed");
-  revalidatePath("/admin/precios");
+  revalidatePath("/admin/precios", "layout");
 }
 
 function message(error: unknown, values: Record<string, string>): ActionState {
@@ -230,9 +233,9 @@ export async function saveCouponAction(
     const status = formString(formData, "status");
     const startsAt = localDate(formString(formData, "startsAt"));
     const endsAt = localDate(formString(formData, "endsAt"));
-    const percentageBps = formString(formData, "percentageBps")
-      ? integer(formString(formData, "percentageBps"))
-      : undefined;
+    const rawPercentageBps = formString(formData, "percentageBps").trim();
+    const rawAmountCents = formString(formData, "amountCents").trim();
+    const percentageBps = rawPercentageBps ? integer(rawPercentageBps) : undefined;
     const maximumUsages = formString(formData, "maximumUsages")
       ? integer(formString(formData, "maximumUsages"))
       : undefined;
@@ -247,9 +250,14 @@ export async function saveCouponAction(
       endsAt === undefined ||
       percentageBps === null ||
       maximumUsages === null ||
-      perCustomerUsages === null
+      perCustomerUsages === null ||
+      (discountType === "PERCENTAGE" && rawAmountCents !== "") ||
+      (discountType === "FIXED_AMOUNT" && rawPercentageBps !== "")
     )
       return actionError("Revisa tipo, estado, fechas, porcentaje y límites del cupón.", values);
+    if (startsAt && endsAt && endsAt <= startsAt) {
+      return actionError(couponValidityErrorMessage, values);
+    }
     const input: CouponInput = {
       code: formString(formData, "code"),
       name: formString(formData, "name"),

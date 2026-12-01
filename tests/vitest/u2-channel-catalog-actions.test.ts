@@ -160,7 +160,18 @@ describe("U2 channel catalog serialized form actions", () => {
       "fractional manual price",
       { pricingMode: "MANUAL", targetNetCents: "", manualPriceCents: "12345" },
     ],
+    ["zero manual price", { pricingMode: "MANUAL", targetNetCents: "", manualPriceCents: "0" }],
     ["missing formula target", { targetNetCents: "" }],
+    ["missing fixed fee", { fixedFeeCents: "" }],
+    ["missing shipping cost", { shippingCostCents: "" }],
+    [
+      "formula with non-empty manual price",
+      { pricingMode: "FORMULA", targetNetCents: "100000", manualPriceCents: "200000" },
+    ],
+    [
+      "manual with non-empty target net",
+      { pricingMode: "MANUAL", targetNetCents: "100000", manualPriceCents: "200000" },
+    ],
   ])("rejects %s before service effects and preserves public values", async (_label, override) => {
     const base = mocks();
     const actions = loadActionModule<Record<string, FormAction>>(
@@ -173,6 +184,100 @@ describe("U2 channel catalog serialized form actions", () => {
     expect(state.values).toMatchObject(values);
     expect(base.addOffer).not.toHaveBeenCalled();
     expect(base.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("rejects mixed monetary fields in createChannelListingAction and updateChannelOfferAction", async () => {
+    const base = mocks();
+    const actions = loadActionModule<Record<string, FormAction>>(
+      "admin-channel-catalog",
+      base.moduleMocks,
+    );
+    const created = await actions.createChannelListingAction!(
+      previous,
+      form({ ...listingValues(), fixedFeeCop: "500" }),
+    );
+    expect(created.status).toBe("error");
+    expect(base.createListing).not.toHaveBeenCalled();
+
+    const updated = await actions.updateChannelOfferAction!(
+      previous,
+      form({ offerId, version: "1", ...offerValues({ shippingCostCop: "9000" }) }),
+    );
+    expect(updated.status).toBe("error");
+    expect(base.updateOffer).not.toHaveBeenCalled();
+  });
+
+  it("accepts serialized amountCents and legacy amountCop in adjustChannelOrderLedgerAction while rejecting mixed or zero amounts", async () => {
+    const appendLedgerAdjustment = vi.fn(async () => ({
+      replayed: false,
+      entry: { id: randomUUID() },
+    }));
+    const revalidatePath = vi.fn();
+    const orderActions = loadActionModule<Record<string, FormAction>>("admin-channel-orders", {
+      "@mundonettech/core": core,
+      "@mundonettech/db": {
+        ChannelLedgerDirection: { CREDIT: "CREDIT", DEBIT: "DEBIT" },
+        OperationsService: class {
+          synchronizeNotifications = vi.fn(async () => undefined);
+        },
+      },
+      "@mundonettech/integrations": integrations,
+      "@/lib/action-state": { actionError, actionSuccess, closedFormObject, formString },
+      "@/lib/db": { getDatabase: () => ({}) },
+      "@/lib/integrations": {
+        channelOrderService: () => ({ appendLedgerAdjustment }),
+      },
+      "@/lib/security/admin-auth": {
+        AdminAuthorizationError,
+        getAdminSession: vi.fn(async () => ({
+          profile: { id: actorAdminUserId, role: "SUPERADMIN" },
+        })),
+      },
+      "@/lib/security/request-context": {
+        getRequestSecurityContext: vi.fn(async () => ({ ipHash, userAgentHash })),
+      },
+      "next/cache": { revalidatePath, updateTag: vi.fn() },
+    });
+
+    const baseAdjustment = {
+      orderId: randomUUID(),
+      version: "2",
+      idempotencyKey: randomUUID(),
+      direction: "CREDIT",
+      evidenceReference: "SETTLEMENT-U2-01",
+      reasonCode: "PROVIDER_SETTLEMENT_MATCH",
+    };
+
+    const serialized = await orderActions.adjustChannelOrderLedgerAction!(
+      previous,
+      form({ ...baseAdjustment, amountCents: "50000" }),
+    );
+    expect(serialized.status).toBe("success");
+    expect(appendLedgerAdjustment).toHaveBeenLastCalledWith(
+      expect.objectContaining({ amountCents: 50_000n }),
+    );
+
+    const legacy = await orderActions.adjustChannelOrderLedgerAction!(
+      previous,
+      form({ ...baseAdjustment, amountCop: "500" }),
+    );
+    expect(legacy.status).toBe("success");
+    expect(appendLedgerAdjustment).toHaveBeenLastCalledWith(
+      expect.objectContaining({ amountCents: 50_000n }),
+    );
+
+    const zero = await orderActions.adjustChannelOrderLedgerAction!(
+      previous,
+      form({ ...baseAdjustment, amountCents: "0" }),
+    );
+    expect(zero.status).toBe("error");
+
+    const mixed = await orderActions.adjustChannelOrderLedgerAction!(
+      previous,
+      form({ ...baseAdjustment, amountCents: "50000", amountCop: "500" }),
+    );
+    expect(mixed.status).toBe("error");
+    expect(appendLedgerAdjustment).toHaveBeenCalledTimes(2);
   });
 
   it("keeps serialized values when step-up MFA is stale and performs no writes", async () => {

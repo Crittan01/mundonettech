@@ -187,7 +187,21 @@ export default async function AdminCatalogProductPage({
 
       <AdminTabs
         ariaLabel="Secciones del producto"
-        defaultTabId={query.mediaArchived === "1" ? "medios" : "general"}
+        defaultTabId={
+          query.mediaArchived === "1"
+            ? "medios"
+            : typeof query.tab === "string" &&
+                [
+                  "general",
+                  "variantes",
+                  "resumen",
+                  "medios",
+                  "atributos",
+                  "compatibilidad",
+                ].includes(query.tab)
+              ? query.tab
+              : "general"
+        }
         tabs={
           [
             {
@@ -269,6 +283,7 @@ export default async function AdminCatalogProductPage({
                             variantId={variant.id}
                             sku={variant.sku}
                             trackSerial={product.trackSerial}
+                            archived={product.status === "ARCHIVED"}
                             locationId={locationId}
                             locationName={locationName}
                             onHand={primaryLevel?.onHand ?? 0}

@@ -70,11 +70,14 @@ describe("U2 — render de formularios comerciales de catálogo", () => {
     expect(html).toContain("30 %");
     expect(html).toContain("$ 300");
     expect(html).toContain("Dígito de control GS1 válido.");
-    expect(html).toContain('name="lengthCentimeters" value="20"');
+    expect(html).toContain(`id="${validVariant.id}-length"`);
+    expect(html).toMatch(new RegExp(`id="${validVariant.id}-length"[^>]*value="20"`));
     expect(html).toContain('name="lengthMillimeters" value="200"');
-    expect(html).toContain('name="lengthMillimetersRemainder" value="0"');
-    expect(html).toContain('name="widthCentimeters" value="10"');
-    expect(html).toContain('name="heightCentimeters" value="5"');
+    expect(html).toMatch(new RegExp(`id="${validVariant.id}-length-remainder"[^>]*value="0"`));
+    expect(html).toMatch(new RegExp(`id="${validVariant.id}-width"[^>]*value="10"`));
+    expect(html).toMatch(new RegExp(`id="${validVariant.id}-height"[^>]*value="5"`));
+    expect(html).not.toContain('name="lengthCentimeters"');
+    expect(html).not.toContain('name="lengthMillimetersRemainder"');
     expect(html).toContain(">cm</span>");
     expect(html).toContain(">g</span>");
     expect(html).not.toContain("centavos");
@@ -82,12 +85,13 @@ describe("U2 — render de formularios comerciales de catálogo", () => {
   });
 
   it("conserva medidas fraccionadas exactas sin errores de conversión al abrir", () => {
+    const variantId = randomUUID();
     const html = renderToStaticMarkup(
       createElement(CatalogVariantForm, {
         productId: randomUUID(),
         variant: {
           ...validVariant,
-          id: randomUUID(),
+          id: variantId,
           gtin: "5901234123458",
           lengthMillimeters: 45,
         },
@@ -97,11 +101,44 @@ describe("U2 — render de formularios comerciales de catálogo", () => {
     expect(html).toContain("El dígito de control GS1 no coincide.");
     expect(html).toContain('value="5901234123458"');
     expect(html).toContain('aria-invalid="true"');
-    expect(html).toContain('name="lengthCentimeters" value="4"');
-    expect(html).toContain('name="lengthMillimetersRemainder" value="5"');
+    expect(html).toMatch(new RegExp(`id="${variantId}-length"[^>]*value="4"`));
+    expect(html).toMatch(new RegExp(`id="${variantId}-length-remainder"[^>]*value="5"`));
     expect(html).toContain('name="lengthMillimeters" value="45"');
     expect(html).not.toContain("La medida registrada no equivale");
     expect(html).not.toMatch(/id="[^"]*length"[^>]*aria-invalid="true"/);
+  });
+
+  it("renderiza alerta de margen negativo y estado de precio cero en rentabilidad en vivo", () => {
+    const negativeHtml = renderToStaticMarkup(
+      createElement(CatalogVariantForm, {
+        productId: randomUUID(),
+        variant: {
+          ...validVariant,
+          id: randomUUID(),
+          priceCents: "50000",
+          costCents: "75000",
+        },
+      }),
+    );
+    expect(negativeHtml).toContain(
+      "El costo supera el precio de venta. Revisa los valores antes de guardar.",
+    );
+    expect(negativeHtml).toContain("-$ 250");
+    expect(negativeHtml).toContain("-50 %");
+
+    const zeroPriceHtml = renderToStaticMarkup(
+      createElement(CatalogVariantForm, {
+        productId: randomUUID(),
+        variant: {
+          ...validVariant,
+          id: randomUUID(),
+          priceCents: "0",
+          costCents: "75000",
+        },
+      }),
+    );
+    expect(zeroPriceHtml).toContain("No definido con precio $ 0");
+    expect(zeroPriceHtml).toContain("-$ 750");
   });
 
   it("usa el mismo contrato en nuevo producto y muestra la garantía en meses", () => {
@@ -111,7 +148,7 @@ describe("U2 — render de formularios comerciales de catálogo", () => {
         references: {
           brands: [{ id: referenceId, name: "Marca U2" }],
           categories: [{ id: referenceId, name: "Categoría U2", depth: 0 }],
-          taxGroups: [{ id: referenceId, code: "IVA", name: "Grupo U2" }],
+          taxGroups: [{ id: referenceId, code: "IVA_GENERAL", name: "IVA general 19 %" }],
         },
       }),
     );
@@ -120,6 +157,8 @@ describe("U2 — render de formularios comerciales de catálogo", () => {
     expect(html).toContain("Ingresa un precio y un costo válidos para calcular la rentabilidad.");
     expect(html).toContain('name="warrantyMonths" value="12"');
     expect(html).toContain(">meses</span>");
+    expect(html).toContain("IVA general 19 %");
+    expect(html).not.toContain("IVA_GENERAL");
     expect(html).not.toContain("centavos");
   });
 });

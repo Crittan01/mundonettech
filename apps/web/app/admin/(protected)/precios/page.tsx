@@ -412,7 +412,7 @@ export default async function AdminPricingPage({ searchParams }: PageProps<"/adm
       <AdminPageHeader
         eyebrow="Comercial"
         title="Precios y promociones"
-        description="Escalas por volumen, cupones con FKs reales y bundles protegidos para carritos activos."
+        description="Escalas por volumen, cupones vinculados a productos o categorías y paquetes protegidos para carritos activos."
         actions={
           canWrite ? (
             <Button asChild>
@@ -478,7 +478,7 @@ export default async function AdminPricingPage({ searchParams }: PageProps<"/adm
         }
       >
         <input type="hidden" name="vista" value={view} />
-        <div className="min-w-60 flex-1">
+        <div className="min-w-0 basis-full sm:min-w-60 sm:flex-1">
           <label htmlFor="pricing-search" className="sr-only">
             Buscar en {viewLabels[view].toLowerCase()}
           </label>

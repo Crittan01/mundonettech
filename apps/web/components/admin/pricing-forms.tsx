@@ -16,7 +16,7 @@ import {
   saveCouponAction,
   saveWholesaleTierAction,
 } from "@/lib/actions/admin-pricing";
-import { couponValidityError } from "@/lib/admin-pricing-validation";
+import { bundleDiscountError, couponValidityError } from "@/lib/admin-pricing-validation";
 
 interface WholesaleDefaults {
   id?: string;
@@ -373,6 +373,8 @@ export function CouponForm({ defaults }: { defaults: CouponDefaults }) {
             description="Porcentaje que se aplica sobre el subtotal elegible."
             impact="Descuento del cupón en el Checkout"
             required
+            minBps={1n}
+            minBpsMessage="El porcentaje debe ser mayor que 0 %."
             disabled={pending}
             onValueChange={(value) =>
               setDiscountValueOverrides((current) => ({ ...current, percentageBps: value }))
@@ -487,15 +489,28 @@ export function CouponForm({ defaults }: { defaults: CouponDefaults }) {
 }
 
 export function BundleForm({ defaults }: { defaults: BundleDefaults }) {
-  const [state, action, pending] = useActionState(saveBundleAction, initialActionState);
+  const [priceOverride, setPriceOverride] = useState<string | null>(null);
+  const [discountOverride, setDiscountOverride] = useState<string | null>(null);
+  const [state, action, pending] = useActionState(async (prev: ActionState, formData: FormData) => {
+    const result = await saveBundleAction(prev, formData);
+    if (result.status === "success" || result.status === "error") {
+      setPriceOverride(null);
+      setDiscountOverride(null);
+    }
+    return result;
+  }, initialActionState);
   const values = state.status === "error" ? state.values : undefined;
   const get = (key: Exclude<keyof BundleDefaults, "id">): string => values?.[key] ?? defaults[key];
   const status = get("status");
+  const currentPriceCents = priceOverride ?? get("priceCents");
+  const currentDiscountCents = discountOverride ?? get("discountCents");
+  const discountValidationError = bundleDiscountError(currentPriceCents, currentDiscountCents);
   return (
     <form
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (pending || discountValidationError) return;
         const formData = new FormData(event.currentTarget);
         startTransition(() => action(formData));
       }}
@@ -545,6 +560,7 @@ export function BundleForm({ defaults }: { defaults: BundleDefaults }) {
           impact="Precio del paquete en el catálogo y el Checkout"
           optional
           disabled={pending}
+          onValueChange={setPriceOverride}
         />
         <CopCurrencyInput
           key={`bundle-discount-${get("discountCents")}`}
@@ -556,6 +572,8 @@ export function BundleForm({ defaults }: { defaults: BundleDefaults }) {
           impact="Precio final del paquete en el Checkout"
           optional
           disabled={pending}
+          error={discountValidationError}
+          onValueChange={setDiscountOverride}
         />
       </div>
       <div className="space-y-2">
@@ -589,7 +607,7 @@ export function BundleForm({ defaults }: { defaults: BundleDefaults }) {
         La composición queda bloqueada frente a cambios cuando hay carritos activos. Para sustituir
         componentes, archiva este paquete y crea uno nuevo.
       </p>
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={pending || Boolean(discountValidationError)}>
         {pending ? "Guardando…" : defaults.id ? "Guardar bundle" : "Crear bundle"}
       </Button>
       <FormMessage state={state} />

@@ -13,6 +13,9 @@ export function parseStockAdjustmentDraft(
   safetyStockValue: string,
   committed: number,
 ): StockAdjustmentDraft | null {
+  if (!Number.isInteger(committed) || committed < 0 || committed > MAX_STOCK_QUANTITY) {
+    return null;
+  }
   const onHand = parseStrictInteger(onHandValue, {
     min: committed,
     max: MAX_STOCK_QUANTITY,

@@ -1,12 +1,14 @@
 "use client";
 
 import {
+  useEffect,
   useRef,
   useState,
   type ClipboardEvent,
   type DragEvent,
   type FormEvent,
   type KeyboardEvent,
+  type RefObject,
 } from "react";
 
 import { Input } from "@/components/ui/input";
@@ -22,6 +24,7 @@ import {
 } from "./input-guards";
 import {
   DEFAULT_DURATION_MAX_MINUTES,
+  MAX_INT8,
   durationQuantityInUnit,
   durationUnitForMinutes,
   formatCopCurrency,
@@ -52,9 +55,18 @@ import {
 import type { SmartFieldProps } from "./types";
 import { useNativeValidity } from "./use-native-validity";
 
+const MAX_PERCENTAGE_BPS = 10_000n;
+
 export interface CopCurrencyInputProps extends SmartFieldProps {
   readonly minCents?: bigint | undefined;
   readonly minCentsMessage?: string | undefined;
+}
+
+interface PercentageBpsInputProps extends SmartFieldProps {
+  readonly minBps?: bigint | undefined;
+  readonly minBpsMessage?: string | undefined;
+  readonly maxBps?: bigint | undefined;
+  readonly maxBpsMessage?: string | undefined;
 }
 
 export interface DurationInputProps extends SmartFieldProps {
@@ -62,11 +74,45 @@ export interface DurationInputProps extends SmartFieldProps {
   readonly maxMinutes?: number | undefined;
 }
 
-export interface StrictIntegerInputProps extends SmartFieldProps {
+export interface StrictIntegerInputProps extends Omit<SmartFieldProps, "name"> {
+  readonly name?: string | undefined;
   readonly min?: number | undefined;
   readonly max?: number | undefined;
   readonly allowNegative?: boolean | undefined;
   readonly suffix?: string | undefined;
+}
+
+function useFormReset(
+  inputReference: RefObject<HTMLInputElement | null>,
+  onReset: () => void,
+): void {
+  const onResetReference = useRef(onReset);
+  useEffect(() => {
+    onResetReference.current = onReset;
+  }, [onReset]);
+  useEffect(() => {
+    const form = inputReference.current?.form;
+    if (!form) return;
+    const handleReset = () => {
+      onResetReference.current();
+    };
+    form.addEventListener("reset", handleReset);
+    return () => form.removeEventListener("reset", handleReset);
+  }, [inputReference]);
+}
+
+function formatBoundedCopCents(cents: bigint): string {
+  if (cents < 0n || cents > MAX_INT8) {
+    return `$ ${cents.toString()}`;
+  }
+  return formatCopCurrency(cents);
+}
+
+function formatBoundedPercentageBps(bps: bigint): string {
+  if (bps < 0n || bps > MAX_PERCENTAGE_BPS) {
+    return `${bps.toString()} bps`;
+  }
+  return formatPercentageBps(bps);
 }
 
 type NumericParser = (value: string) => NumericParseSuccess | NumericParseFailure;
@@ -101,6 +147,26 @@ function stripWholeDots(value: string): string {
   const commaIndex = value.indexOf(",");
   if (commaIndex === -1) return value.replace(/\./g, "");
   return `${value.slice(0, commaIndex).replace(/\./g, "")}${value.slice(commaIndex)}`;
+}
+
+function isEditingGroupedCop(previous: string, next: string): boolean {
+  if (!hasValidCopGrouping(previous)) return false;
+  if (Math.abs(previous.length - next.length) !== 1) return false;
+  const [shorter, longer] = previous.length < next.length ? [previous, next] : [next, previous];
+  let mismatches = 0;
+  for (
+    let shortIndex = 0, longIndex = 0;
+    shortIndex < shorter.length && longIndex < longer.length;
+    longIndex += 1
+  ) {
+    if (shorter[shortIndex] === longer[longIndex]) {
+      shortIndex += 1;
+    } else {
+      mismatches += 1;
+      if (mismatches > 1) return false;
+    }
+  }
+  return true;
 }
 
 function valueWithInsertedUnformattedCop(input: HTMLInputElement, text: string): string {
@@ -225,22 +291,54 @@ export function CopCurrencyInput({
   const [touched, setTouched] = useState(false);
   const inputReference = useRef<HTMLInputElement>(null);
   const result = parseCopCurrency(value, parseOptions);
-  const minCentsError =
-    !defaultError &&
-    minCents !== undefined &&
-    result.ok &&
-    result.cents !== null &&
-    result.cents < minCents
-      ? (minCentsMessage ??
-        (minCents === 1n
-          ? "El valor debe ser mayor que $ 0."
-          : `El valor mínimo permitido es ${formatCopCurrency(minCents)}.`))
-      : undefined;
+
+  function evaluateMinCentsError(
+    parsed: ReturnType<typeof parseCopCurrency>,
+    hasDefaultError: boolean,
+  ): string | undefined {
+    if (
+      hasDefaultError ||
+      minCents === undefined ||
+      !parsed.ok ||
+      parsed.cents === null ||
+      parsed.cents >= minCents
+    ) {
+      return undefined;
+    }
+    return (
+      minCentsMessage ??
+      (minCents === 1n
+        ? "El valor debe ser mayor que $ 0."
+        : `El valor mínimo permitido es ${formatBoundedCopCents(minCents)}.`)
+    );
+  }
+
+  function serializedCopFor(
+    parsed: ReturnType<typeof parseCopCurrency>,
+    hasDefaultError = false,
+  ): string {
+    if (hasDefaultError || !parsed.ok || evaluateMinCentsError(parsed, hasDefaultError)) {
+      return "";
+    }
+    return parsed.serializedValue;
+  }
+
+  const minCentsError = evaluateMinCentsError(result, Boolean(defaultError));
   const localError = defaultError ?? (result.ok ? minCentsError : result.error);
   const visibleLocalError = value.trim() || touched || defaultError ? localError : undefined;
   const error = combinedError(externalError, visibleLocalError);
   const describedBy = fieldDescribedBy(id, Boolean(description || impact), error);
-  useNativeValidity(inputReference, localError);
+  const serializedValue = serializedCopFor(result, Boolean(defaultError));
+  useNativeValidity(inputReference, combinedError(externalError, localError));
+
+  useFormReset(inputReference, () => {
+    const reset = copInitialState(defaultValue);
+    setValue(reset.value);
+    setDefaultError(reset.defaultError);
+    setTouched(false);
+    const parsedReset = parseCopCurrency(reset.value, parseOptions);
+    onValueChange?.(serializedCopFor(parsedReset, Boolean(reset.defaultError)));
+  });
 
   const parseForInsertion: NumericParser = (candidate) =>
     parseCopCurrency(candidate, { optional: true });
@@ -253,7 +351,7 @@ export function CopCurrencyInput({
     const nextValue = sanitizeCopCurrencyInput(candidate);
     setValue(nextValue);
     setDefaultError(undefined);
-    onValueChange?.(parseCopCurrency(nextValue, parseOptions).serializedValue);
+    onValueChange?.(serializedCopFor(parseCopCurrency(nextValue, parseOptions)));
   }
 
   return (
@@ -314,13 +412,13 @@ export function CopCurrencyInput({
             applyInsertedText(event.currentTarget, droppedText(event));
           }}
           onChange={(event) => {
-            const rawNext = hasValidCopGrouping(value)
+            const rawNext = isEditingGroupedCop(value, event.target.value)
               ? stripWholeDots(event.target.value)
               : event.target.value;
             const nextValue = sanitizeCopCurrencyInput(rawNext);
             setValue(nextValue);
             setDefaultError(undefined);
-            onValueChange?.(parseCopCurrency(nextValue, parseOptions).serializedValue);
+            onValueChange?.(serializedCopFor(parseCopCurrency(nextValue, parseOptions)));
           }}
           onBlur={() => {
             setTouched(true);
@@ -328,15 +426,11 @@ export function CopCurrencyInput({
             if (result.ok && result.cents !== null) {
               setValue(formatCopCurrency(result.cents, false));
             }
-            onValueChange?.(result.serializedValue);
+            onValueChange?.(serializedCopFor(result));
           }}
         />
       </div>
-      <SerializedHiddenInput
-        name={name}
-        value={defaultError || minCentsError ? "" : result.serializedValue}
-        disabled={disabled}
-      />
+      <SerializedHiddenInput name={name} value={serializedValue} disabled={disabled} />
     </FieldShell>
   );
 }
@@ -353,8 +447,12 @@ export function PercentageBpsInput({
   required,
   disabled = false,
   error: externalError,
+  minBps,
+  minBpsMessage,
+  maxBps,
+  maxBpsMessage,
   onValueChange,
-}: SmartFieldProps) {
+}: PercentageBpsInputProps) {
   const isRequired = requiredState(optional, required);
   const parseOptions = { optional: !isRequired };
   const [initial] = useState(() => percentageInitialState(defaultValue));
@@ -363,11 +461,56 @@ export function PercentageBpsInput({
   const [touched, setTouched] = useState(false);
   const inputReference = useRef<HTMLInputElement>(null);
   const result = parsePercentageBps(value, parseOptions);
-  const localError = defaultError ?? (result.ok ? undefined : result.error);
+
+  function evaluateBpsBoundsError(
+    parsed: ReturnType<typeof parsePercentageBps>,
+    hasDefaultError: boolean,
+  ): string | undefined {
+    if (hasDefaultError || !parsed.ok || parsed.bps === null) {
+      return undefined;
+    }
+    if (minBps !== undefined && parsed.bps < minBps) {
+      return (
+        minBpsMessage ??
+        (minBps === 1n
+          ? "El porcentaje debe ser mayor que 0 %."
+          : `El porcentaje mínimo permitido es ${formatBoundedPercentageBps(minBps)}.`)
+      );
+    }
+    if (maxBps !== undefined && parsed.bps > maxBps) {
+      return (
+        maxBpsMessage ?? `El porcentaje máximo permitido es ${formatBoundedPercentageBps(maxBps)}.`
+      );
+    }
+    return undefined;
+  }
+
+  function serializedPercentageFor(
+    parsed: ReturnType<typeof parsePercentageBps>,
+    hasDefaultError = false,
+  ): string {
+    if (hasDefaultError || !parsed.ok || evaluateBpsBoundsError(parsed, hasDefaultError)) {
+      return "";
+    }
+    return parsed.serializedValue;
+  }
+
+  const boundsError = evaluateBpsBoundsError(result, Boolean(defaultError));
+  const localError = defaultError ?? (result.ok ? boundsError : result.error);
   const visibleLocalError = value.trim() || touched || defaultError ? localError : undefined;
   const error = combinedError(externalError, visibleLocalError);
   const describedBy = fieldDescribedBy(id, Boolean(description || impact), error);
-  useNativeValidity(inputReference, localError);
+  const serializedValue = serializedPercentageFor(result, Boolean(defaultError));
+  useNativeValidity(inputReference, combinedError(externalError, localError));
+
+  useFormReset(inputReference, () => {
+    const reset = percentageInitialState(defaultValue);
+    setValue(reset.value);
+    setDefaultError(reset.defaultError);
+    setTouched(false);
+    const parsedReset = parsePercentageBps(reset.value, parseOptions);
+    onValueChange?.(serializedPercentageFor(parsedReset, Boolean(reset.defaultError)));
+  });
 
   const parseForInsertion: NumericParser = (candidate) =>
     parsePercentageBps(candidate, { optional: true });
@@ -380,7 +523,7 @@ export function PercentageBpsInput({
     const nextValue = sanitizePercentageInput(candidate);
     setValue(nextValue);
     setDefaultError(undefined);
-    onValueChange?.(parsePercentageBps(nextValue, parseOptions).serializedValue);
+    onValueChange?.(serializedPercentageFor(parsePercentageBps(nextValue, parseOptions)));
   }
 
   return (
@@ -424,7 +567,7 @@ export function PercentageBpsInput({
             const nextValue = sanitizePercentageInput(event.target.value);
             setValue(nextValue);
             setDefaultError(undefined);
-            onValueChange?.(parsePercentageBps(nextValue, parseOptions).serializedValue);
+            onValueChange?.(serializedPercentageFor(parsePercentageBps(nextValue, parseOptions)));
           }}
           onBlur={() => {
             setTouched(true);
@@ -432,7 +575,7 @@ export function PercentageBpsInput({
             if (result.ok && result.bps !== null) {
               setValue(formatPercentageBps(result.bps, false));
             }
-            onValueChange?.(result.serializedValue);
+            onValueChange?.(serializedPercentageFor(result));
           }}
         />
         <span
@@ -442,11 +585,7 @@ export function PercentageBpsInput({
           %
         </span>
       </div>
-      <SerializedHiddenInput
-        name={name}
-        value={defaultError ? "" : result.serializedValue}
-        disabled={disabled}
-      />
+      <SerializedHiddenInput name={name} value={serializedValue} disabled={disabled} />
     </FieldShell>
   );
 }
@@ -745,25 +884,38 @@ export function StrictIntegerInput({
 }: StrictIntegerInputProps) {
   const isRequired = requiredState(optional, required);
   const parseOptions = { optional: !isRequired, min, max, allowNegative };
-  const [value, setValue] = useState(() => {
+  const initialIntegerValue = () => {
     const raw = defaultValue?.trim() ?? "";
     if (!raw) return "";
     const parsed = parseStrictInteger(raw, { ...parseOptions, optional: true });
     return parsed.ok ? parsed.serializedValue : raw;
-  });
+  };
+  const [value, setValue] = useState(initialIntegerValue);
   const [touched, setTouched] = useState(false);
   const inputReference = useRef<HTMLInputElement>(null);
   const result = parseStrictInteger(value, parseOptions);
   const localError = result.ok ? undefined : result.error;
-  const visibleLocalError = value.trim() || touched ? localError : undefined;
+  const incompleteNegative = allowNegative && value.trim() === "-" && !touched;
+  const visibleLocalError =
+    !incompleteNegative && (value.trim() || touched) ? localError : undefined;
   const error = combinedError(externalError, visibleLocalError);
   const suffixId = suffix ? `${id}-suffix` : undefined;
   const describedBy = fieldDescribedBy(id, Boolean(description || impact), error, undefined, [
     suffixId,
   ]);
-  useNativeValidity(inputReference, localError);
+  const serializedValue = result.ok ? result.serializedValue : "";
+  useNativeValidity(inputReference, combinedError(externalError, localError));
+
+  useFormReset(inputReference, () => {
+    const resetValue = initialIntegerValue();
+    setValue(resetValue);
+    setTouched(false);
+    const parsedReset = parseStrictInteger(resetValue, parseOptions);
+    onValueChange?.(parsedReset.ok ? parsedReset.serializedValue : "");
+  });
 
   const allowedFragment = allowNegative ? /^-?\d*$/ : /^\d+$/;
+  const candidateDraftPattern = allowNegative ? /^-?\d*$/ : /^\d*$/;
 
   function applyInsertedText(input: HTMLInputElement, rawText: string) {
     const trimmed = rawText.trim();
@@ -772,18 +924,20 @@ export function StrictIntegerInput({
     const candidatePattern = allowNegative ? /^-?\d+$/ : /^\d+$/;
     if (!candidatePattern.test(candidate)) return;
     const upperBound = max ?? Number.MAX_SAFE_INTEGER;
-    const lowerBound = allowNegative ? (min ?? Number.MIN_SAFE_INTEGER) : 0;
+    const lowerBound = min ?? (allowNegative ? Number.MIN_SAFE_INTEGER : 0);
     if (
       !isStrictIntegerPasteValid(candidate, {
         allowNegative,
-        min: Math.min(0, lowerBound),
+        min: lowerBound,
         max: upperBound,
       })
     ) {
       return;
     }
-    setValue(candidate);
-    onValueChange?.(parseStrictInteger(candidate, parseOptions).serializedValue);
+    const parsedCandidate = parseStrictInteger(candidate, parseOptions);
+    const normalizedCandidate = parsedCandidate.ok ? parsedCandidate.serializedValue : candidate;
+    setValue(normalizedCandidate);
+    onValueChange?.(parsedCandidate.ok ? parsedCandidate.serializedValue : "");
   }
 
   return (
@@ -800,10 +954,9 @@ export function StrictIntegerInput({
         <Input
           ref={inputReference}
           id={id}
-          name={name}
           value={value}
           type="text"
-          inputMode="numeric"
+          inputMode={allowNegative ? "text" : "numeric"}
           autoComplete="off"
           spellCheck={false}
           maxLength={20}
@@ -815,10 +968,26 @@ export function StrictIntegerInput({
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
           onInvalid={() => setTouched(true)}
-          onKeyDown={(event) => rejectInvalidKey(event, allowNegative ? /^[0-9-]$/ : /^[0-9]$/)}
-          onBeforeInput={(event) =>
-            rejectInvalidBeforeInput(event, allowNegative ? /^[0-9-]+$/ : /^[0-9]+$/)
-          }
+          onKeyDown={(event) => {
+            rejectInvalidKey(event, allowNegative ? /^[0-9-]$/ : /^[0-9]$/);
+            if (event.defaultPrevented || isEditingKey(event) || event.key.length !== 1) return;
+            const candidate = valueWithInsertedText(event.currentTarget, event.key);
+            if (!candidateDraftPattern.test(candidate)) {
+              event.preventDefault();
+            }
+          }}
+          onBeforeInput={(event) => {
+            const data = beforeInputData(event);
+            if (!data) return;
+            if (!(allowNegative ? /^[0-9-]+$/ : /^[0-9]+$/).test(data)) {
+              event.preventDefault();
+              return;
+            }
+            const candidate = valueWithInsertedText(event.currentTarget, data);
+            if (!candidateDraftPattern.test(candidate)) {
+              event.preventDefault();
+            }
+          }}
           onPaste={(event: ClipboardEvent<HTMLInputElement>) => {
             event.preventDefault();
             applyInsertedText(event.currentTarget, pastedText(event));
@@ -830,13 +999,15 @@ export function StrictIntegerInput({
           onChange={(event) => {
             const sanitized = sanitizeStrictIntegerInput(event.target.value, allowNegative);
             setValue(sanitized);
-            onValueChange?.(parseStrictInteger(sanitized, parseOptions).serializedValue);
+            const parsed = parseStrictInteger(sanitized, parseOptions);
+            onValueChange?.(parsed.ok ? parsed.serializedValue : "");
           }}
           onBlur={() => {
             setTouched(true);
             const normalized = normalizeStrictIntegerInput(value, parseOptions);
             setValue(normalized);
-            onValueChange?.(parseStrictInteger(normalized, parseOptions).serializedValue);
+            const parsed = parseStrictInteger(normalized, parseOptions);
+            onValueChange?.(parsed.ok ? parsed.serializedValue : "");
           }}
         />
         {suffix ? (
@@ -845,6 +1016,9 @@ export function StrictIntegerInput({
           </span>
         ) : null}
       </div>
+      {name ? (
+        <SerializedHiddenInput name={name} value={serializedValue} disabled={disabled} />
+      ) : null}
     </FieldShell>
   );
 }

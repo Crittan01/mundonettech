@@ -48,4 +48,30 @@ describe("U2 exact BigInt commercial table sorting", () => {
       sortAdminTableRows(rows, { key: "price", direction: "asc" }).map((row) => row.id),
     ).toEqual(["negative", "same-a", "same-b", "positive"]);
   });
+
+  it("keeps missing/NaN values last in both directions, orders below MIN_SAFE_INTEGER and handles mixed bigint/number", () => {
+    const missingRows: readonly AdminDataTableRow[] = [
+      { id: "missing", mobileTitle: "Missing", cells: {}, sortValues: {} },
+      { id: "nan", mobileTitle: "NaN", cells: {}, sortValues: { price: Number.NaN } },
+      { id: "low", mobileTitle: "Low", cells: {}, sortValues: { price: -9_007_199_254_740_995n } },
+      { id: "mid", mobileTitle: "Mid", cells: {}, sortValues: { price: -9_007_199_254_740_993n } },
+      { id: "high", mobileTitle: "High", cells: {}, sortValues: { price: 100n } },
+    ];
+    expect(
+      sortAdminTableRows(missingRows, { key: "price", direction: "asc" }).map((row) => row.id),
+    ).toEqual(["low", "mid", "high", "missing", "nan"]);
+    expect(
+      sortAdminTableRows(missingRows, { key: "price", direction: "desc" }).map((row) => row.id),
+    ).toEqual(["high", "mid", "low", "missing", "nan"]);
+
+    const mixedRows: readonly AdminDataTableRow[] = [
+      { id: "neg-two", mobileTitle: "-2", cells: {}, sortValues: { price: -2 } },
+      { id: "neg-ten", mobileTitle: "-10n", cells: {}, sortValues: { price: -10n } },
+      { id: "zero", mobileTitle: "0n", cells: {}, sortValues: { price: 0n } },
+      { id: "pos-five", mobileTitle: "5", cells: {}, sortValues: { price: 5 } },
+    ];
+    expect(
+      sortAdminTableRows(mixedRows, { key: "price", direction: "asc" }).map((row) => row.id),
+    ).toEqual(["neg-ten", "neg-two", "zero", "pos-five"]);
+  });
 });

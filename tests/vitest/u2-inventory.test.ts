@@ -24,7 +24,13 @@ import {
   MAX_STOCK_QUANTITY,
   parseStockAdjustmentDraft,
 } from "../../apps/web/components/admin/ui/stock-adjustment";
-import { adminNavigation, adminRoles, hasAdminPermission } from "../../packages/core/dist/index.js";
+import {
+  adminHelpGuides,
+  adminNavigation,
+  adminRoles,
+  hasAdminPermission,
+  resolveAdminContextualHelp,
+} from "../../packages/core/dist/index.js";
 import type { AdminCatalogProduct } from "../../packages/db/dist/index.js";
 
 function makeProduct(overrides: Partial<AdminCatalogProduct> = {}): AdminCatalogProduct {
@@ -87,6 +93,7 @@ describe("U2 inventory stock draft validation", () => {
     ["1", "1", 2],
     ["1000001", "0", 0],
     ["10", "1000001", 0],
+    ["1000005", "0", 1_000_005],
   ])(
     "rejects invalid quantities: onHand=%s safetyStock=%s committed=%s",
     (onHand, safety, committed) => {
@@ -138,6 +145,14 @@ describe("U2 inventory query and navigation contracts", () => {
       itemHref: "/admin/inventario",
       subLabel: null,
     });
+
+    const help = resolveAdminContextualHelp("/admin/inventario");
+    expect(help.title).toBe("Inventario y alertas de stock");
+    expect(help.requiredPermission).toBe("catalog:read");
+    expect(help.requiresStepUpMfa).toBe(true);
+    const playbook = adminHelpGuides.find((guide) => guide.id === "playbook-catalogo-stock-wac");
+    expect(playbook?.keywords).toContain("inventario");
+    expect(playbook?.steps.some((step) => step.includes("/admin/inventario"))).toBe(true);
   });
 });
 
@@ -162,10 +177,21 @@ describe("U2 inventory real DTO rendering states", () => {
     expect(html).toContain('pattern="[0-9]*"');
     expect(html).toContain("unidades");
     expect(html).toContain("No puedes bajar de 2 unidades comprometidas");
-    expect(html).toContain('href="/admin/catalogo/');
+    expect(html).toContain(`href="/admin/catalogo/${product.id}?tab=variantes"`);
+
+    const singularHtml = renderToStaticMarkup(
+      createElement(InventoryProductList, {
+        products: [makeProduct({ totalAvailableStock: 1 })],
+        canWrite: true,
+        hasFilters: false,
+      }),
+    );
+    expect(singularHtml).toContain("1 disponible");
+    expect(singularHtml).toContain("1 unidad disponible en total");
+    expect(singularHtml).not.toContain("1 disponibles");
   });
 
-  it("keeps read-only, serialized and missing-location states out of the mutation form", () => {
+  it("keeps read-only, serialized, archived, draft and missing-location states accurate", () => {
     const readOnlyHtml = renderToStaticMarkup(
       createElement(InventoryProductList, {
         products: [makeProduct()],
@@ -186,6 +212,27 @@ describe("U2 inventory real DTO rendering states", () => {
     expect(serializedHtml).not.toContain("<form");
     expect(serializedHtml).toContain("Control por serial/IMEI");
     expect(serializedHtml).toContain('href="/admin/logistica"');
+
+    const archivedHtml = renderToStaticMarkup(
+      createElement(InventoryProductList, {
+        products: [makeProduct({ status: "ARCHIVED", totalAvailableStock: 0 })],
+        canWrite: true,
+        hasFilters: false,
+      }),
+    );
+    expect(archivedHtml).not.toContain("<form");
+    expect(archivedHtml).toContain("Producto archivado");
+    expect(archivedHtml).toContain("Los productos archivados no admiten ajustes directos");
+
+    const draftHtml = renderToStaticMarkup(
+      createElement(InventoryProductList, {
+        products: [makeProduct({ status: "DRAFT", totalAvailableStock: 0 })],
+        canWrite: true,
+        hasFilters: false,
+      }),
+    );
+    expect(draftHtml).toContain("Borrador");
+    expect(draftHtml).not.toContain("0 disponibles");
 
     const missingLocationHtml = renderToStaticMarkup(
       createElement(InventoryProductList, {

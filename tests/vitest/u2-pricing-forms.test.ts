@@ -1,16 +1,28 @@
+import { createHash, randomUUID } from "node:crypto";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+import * as dbModule from "../../packages/db/dist/index.js";
+import {
+  actionError,
+  actionSuccess,
+  formSnapshot,
+  formString,
+  type ActionState,
+} from "../../apps/web/lib/action-state";
+import { bogotaInputValue } from "../../apps/web/lib/admin-pricing-presenters";
 import {
   BundleForm,
   CouponForm,
   WholesaleTierForm,
 } from "../../apps/web/components/admin/pricing-forms";
 import {
+  bundleDiscountError,
   couponValidityError,
   couponValidityErrorMessage,
 } from "../../apps/web/lib/admin-pricing-validation";
+import { loadActionModule } from "./a2-action-loader";
 
 vi.mock("@/components/auth/form-message", () => ({ FormMessage: () => null }));
 vi.mock("@/components/forms", async () => {
@@ -114,7 +126,8 @@ describe("U2 pricing currency fields", () => {
     expect(html).not.toMatch(/centavos/i);
     expect(html).toMatch(/id="wholesale-minimum"[^>]*type="text"/);
     expect(html).toMatch(/id="wholesale-minimum"[^>]*inputMode="numeric"/);
-    expect(html).toMatch(/id="wholesale-minimum"[^>]*name="minimumQuantity" value="10"/);
+    expect(html).toMatch(/id="wholesale-minimum"[^>]*value="10"/);
+    expect(html).toContain('name="minimumQuantity" value="10"');
     expect(html).not.toMatch(/id="wholesale-minimum"[^>]*type="number"/);
   });
 
@@ -197,5 +210,128 @@ describe("U2 coupon validity", () => {
     expect(html).toContain('aria-describedby="coupon-end-error"');
     expect(html).toContain('id="coupon-end-error" role="alert"');
     expect(html).toContain(couponValidityErrorMessage);
+  });
+
+  it("blocks 0 % percentage coupons and invalid bundle discounts inline", () => {
+    const zeroPctHtml = couponMarkup({ percentageBps: "0" });
+    expect(zeroPctHtml).toContain("El porcentaje debe ser mayor que 0 %.");
+    expect(zeroPctHtml).toContain('name="percentageBps" value=""');
+
+    expect(bundleDiscountError("", "0")).toBeUndefined();
+    expect(bundleDiscountError("", "100")).toContain("definir un precio base");
+    expect(bundleDiscountError("10000", "10001")).toContain("no puede superar el precio base");
+    expect(bundleDiscountError("10000", "10000")).toBeUndefined();
+
+    const badBundleHtml = renderToStaticMarkup(
+      createElement(BundleForm, {
+        defaults: {
+          slug: "pack-invalido",
+          name: "Pack inválido",
+          description: "",
+          status: "DRAFT",
+          priceCents: "10000",
+          discountCents: "20000",
+          items: "SKU-001 | 1",
+        },
+      }),
+    );
+    expect(badBundleHtml).toContain("El descuento no puede superar el precio base del paquete.");
+    expect(badBundleHtml).toContain('aria-invalid="true"');
+  });
+
+  it("rejects endsAt <= startsAt and opposing discount fields on the server and revalidates layout", async () => {
+    const upsertCoupon = vi.fn(async () => ({ id: randomUUID() }));
+    const revalidatePath = vi.fn();
+    const updateTag = vi.fn();
+    class FakePricingService {
+      upsertCoupon = upsertCoupon;
+    }
+    const actions = loadActionModule<
+      Record<string, (previous: ActionState, formData: FormData) => Promise<ActionState>>
+    >("admin-pricing", {
+      "@mundonettech/db": { ...dbModule, PricingService: FakePricingService },
+      "@/lib/action-state": { actionError, actionSuccess, formSnapshot, formString },
+      "@/lib/admin-pricing-presenters": { bogotaInputValue },
+      "@/lib/db": { getDatabase: () => ({}) },
+      "@/lib/security/admin-auth": {
+        AdminAuthorizationError: class extends Error {},
+        getAdminSession: vi.fn(async () => ({ profile: { id: randomUUID() } })),
+      },
+      "@/lib/security/request-context": {
+        getRequestSecurityContext: vi.fn(async () => ({
+          ipHash: createHash("sha256").update("u2-pricing").digest(),
+          userAgentHash: createHash("sha256").update("u2-pricing-ua").digest(),
+        })),
+      },
+      "next/cache": { revalidatePath, updateTag },
+      "next/navigation": { redirect: vi.fn() },
+    });
+
+    const idle: ActionState = { status: "idle", message: "" };
+    const makeForm = (entries: Record<string, string>) => {
+      const data = new FormData();
+      for (const [key, value] of Object.entries(entries)) data.append(key, value);
+      return data;
+    };
+
+    for (const endsAt of ["2027-01-02T10:00", "2027-01-02T09:00"]) {
+      const invalidRange = await actions.saveCouponAction!(
+        idle,
+        makeForm({
+          code: "RANGE1",
+          name: "Rango inválido",
+          discountType: "PERCENTAGE",
+          status: "DRAFT",
+          percentageBps: "1000",
+          startsAt: "2027-01-02T10:00",
+          endsAt,
+        }),
+      );
+      expect(invalidRange.status).toBe("error");
+      expect(invalidRange.message).toBe(couponValidityErrorMessage);
+    }
+
+    const mixedFixed = await actions.saveCouponAction!(
+      idle,
+      makeForm({
+        code: "MIX1",
+        name: "Mixto",
+        discountType: "FIXED_AMOUNT",
+        status: "DRAFT",
+        percentageBps: "1000",
+        amountCents: "50000",
+      }),
+    );
+    expect(mixedFixed.status).toBe("error");
+
+    const mixedPct = await actions.saveCouponAction!(
+      idle,
+      makeForm({
+        code: "MIX2",
+        name: "Mixto",
+        discountType: "PERCENTAGE",
+        status: "DRAFT",
+        percentageBps: "1000",
+        amountCents: "50000",
+      }),
+    );
+    expect(mixedPct.status).toBe("error");
+    expect(upsertCoupon).not.toHaveBeenCalled();
+
+    const updated = await actions.saveCouponAction!(
+      idle,
+      makeForm({
+        id: randomUUID(),
+        code: "VALIDO10",
+        name: "Válido",
+        discountType: "PERCENTAGE",
+        status: "DRAFT",
+        percentageBps: "1000",
+        startsAt: "2027-01-02T10:00",
+        endsAt: "2027-01-03T10:00",
+      }),
+    );
+    expect(updated.status).toBe("success");
+    expect(revalidatePath).toHaveBeenCalledWith("/admin/precios", "layout");
   });
 });

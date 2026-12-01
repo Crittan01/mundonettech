@@ -971,7 +971,9 @@ test("manual channel price accepts whole COP and rejects decimals without mutati
       .first(),
   ).toBeVisible();
   await expect(editor.getByRole("button", { name: "Guardar y programar precio" })).toBeDisabled();
+  await priceInput.press("Enter");
   await expect(priceInput).toHaveValue("123,45");
+  await expect(editor.getByRole("button", { name: "Guardar y programar precio" })).toBeDisabled();
   const rejected = await db.channelOffer.findUniqueOrThrow({ where: { id: offerId } });
   expect(rejected.manualPriceCents).toBe(12300n);
   expect(rejected.priceCents).toBe(12300n);

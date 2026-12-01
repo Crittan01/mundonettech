@@ -1,13 +1,27 @@
 "use client";
 
 import type { CatalogProductBaseInput, CatalogVariantInput } from "@mundonettech/db";
-import { startTransition, useActionState, useEffect, useRef, useState } from "react";
+import {
+  startTransition,
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type FormEvent,
+} from "react";
 
 import { AdminConfirmDialog } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
 import { CopCurrencyInput, StrictIntegerInput } from "@/components/forms";
 import { FieldShell, fieldDescribedBy } from "@/components/forms/field-shell";
-import { rejectInvalidKey } from "@/components/forms/input-guards";
+import {
+  droppedText,
+  pastedText,
+  rejectInvalidKey,
+  valueWithInsertedText,
+} from "@/components/forms/input-guards";
 import { useNativeValidity } from "@/components/forms/use-native-validity";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -135,6 +149,14 @@ function Gs1Field({
   const describedBy = fieldDescribedBy(id, true, error, validMessage);
   useNativeValidity(inputRef, validationError);
 
+  function applyInsertedGs1(input: HTMLInputElement, rawText: string) {
+    const trimmed = rawText.trim();
+    if (!trimmed || !/^[0-9\s-]+$/.test(trimmed)) return;
+    const digits = normalizeCatalogGs1Input(trimmed);
+    if (!digits) return;
+    setValue(normalizeCatalogGs1Input(valueWithInsertedText(input, digits)));
+  }
+
   return (
     <FieldShell
       id={id}
@@ -161,8 +183,25 @@ function Gs1Field({
         aria-describedby={describedBy}
         onInvalid={() => setTouched(true)}
         onKeyDown={(event) => rejectInvalidKey(event, /^[0-9]$/)}
+        onBeforeInput={(event: FormEvent<HTMLInputElement>) => {
+          const native = event.nativeEvent;
+          const data = "data" in native && typeof native.data === "string" ? native.data : null;
+          if (data && !/^[0-9\s-]+$/.test(data)) {
+            event.preventDefault();
+          }
+        }}
+        onPaste={(event: ClipboardEvent<HTMLInputElement>) => {
+          event.preventDefault();
+          applyInsertedGs1(event.currentTarget, pastedText(event));
+        }}
+        onDrop={(event: DragEvent<HTMLInputElement>) => {
+          event.preventDefault();
+          applyInsertedGs1(event.currentTarget, droppedText(event));
+        }}
         onChange={(event) => {
-          setValue(normalizeCatalogGs1Input(event.target.value));
+          const raw = event.target.value;
+          const normalized = normalizeCatalogGs1Input(raw);
+          setValue(normalized);
         }}
         onBlur={() => setTouched(true)}
       />
@@ -172,14 +211,12 @@ function Gs1Field({
 
 function DimensionCentimetersField({
   id,
-  name,
   serializedName,
   label,
   defaultValue = "",
   disabled = false,
 }: {
   id: string;
-  name: string;
   serializedName: string;
   label: string;
   defaultValue?: string | undefined;
@@ -204,25 +241,31 @@ function DimensionCentimetersField({
   const [changed, setChanged] = useState(false);
   const converted = dimensionPartsToMillimeters(parts.centimeters, parts.millimeterRemainder);
   const millimeters = changed ? (converted ?? "") : initial.millimeters;
+  const bothPresent = parts.centimeters !== "" && parts.millimeterRemainder !== "";
+  const isZeroMeasure = parts.centimeters === "0" && parts.millimeterRemainder === "0";
   const conversionError =
     !changed && initial.invalid
       ? "La medida inicial no es válida. Ingresa centímetros y milímetros enteros para corregirla."
-      : changed && parts.centimeters && converted === null
-        ? "Revisa la medida: supera el máximo permitido o no es una cantidad válida."
-        : undefined;
-  const remainder = /^\d$/.test(parts.millimeterRemainder) ? Number(parts.millimeterRemainder) : 0;
+      : changed && isZeroMeasure
+        ? "La medida debe ser de al menos 1 mm (por ejemplo, 0 cm y 1 mm o 1 cm y 0 mm)."
+        : changed && bothPresent && converted === null
+          ? "Revisa la medida: supera el máximo permitido o no es una cantidad válida."
+          : undefined;
 
   return (
-    <div className="grid min-w-0 gap-3 sm:grid-cols-2" role="group" aria-label={`${label} exacto`}>
+    <div
+      className="grid min-w-0 gap-3 rounded-xl border border-border/70 bg-secondary/20 p-3 sm:grid-cols-2"
+      role="group"
+      aria-label={`${label} exacto`}
+    >
       <StrictIntegerInput
         id={id}
-        name={name}
         label={label}
         defaultValue={initial.parts.centimeters}
-        description="Centímetros enteros. Agrega los milímetros restantes si los necesitas."
+        description="Centímetros enteros."
         required
         disabled={disabled}
-        min={remainder > 0 ? 0 : 1}
+        min={0}
         max={MAX_CATALOG_DIMENSION_CENTIMETERS}
         suffix="cm"
         error={conversionError}
@@ -233,10 +276,9 @@ function DimensionCentimetersField({
       />
       <StrictIntegerInput
         id={`${id}-remainder`}
-        name={`${serializedName}Remainder`}
         label={`${label}: precisión adicional`}
         defaultValue={initial.parts.millimeterRemainder}
-        description="Milímetros adicionales entre 0 y 9 para conservar la medida exacta."
+        description="Milímetros adicionales (0 a 9)."
         required
         disabled={disabled}
         min={0}
@@ -426,36 +468,35 @@ function VariantFields({
           max={2_147_483_647}
           suffix="g"
         />
-        <DimensionCentimetersField
-          id={`${idPrefix}-length`}
-          name="lengthCentimeters"
-          serializedName="lengthMillimeters"
-          label="Largo"
-          defaultValue={
-            values?.lengthMillimeters ?? (variant ? String(variant.lengthMillimeters) : "")
-          }
-          disabled={disabled}
-        />
-        <DimensionCentimetersField
-          id={`${idPrefix}-width`}
-          name="widthCentimeters"
-          serializedName="widthMillimeters"
-          label="Ancho"
-          defaultValue={
-            values?.widthMillimeters ?? (variant ? String(variant.widthMillimeters) : "")
-          }
-          disabled={disabled}
-        />
-        <DimensionCentimetersField
-          id={`${idPrefix}-height`}
-          name="heightCentimeters"
-          serializedName="heightMillimeters"
-          label="Alto"
-          defaultValue={
-            values?.heightMillimeters ?? (variant ? String(variant.heightMillimeters) : "")
-          }
-          disabled={disabled}
-        />
+        <div className="grid min-w-0 gap-4 sm:col-span-2 lg:col-span-3 xl:grid-cols-3">
+          <DimensionCentimetersField
+            id={`${idPrefix}-length`}
+            serializedName="lengthMillimeters"
+            label="Largo"
+            defaultValue={
+              values?.lengthMillimeters ?? (variant ? String(variant.lengthMillimeters) : "")
+            }
+            disabled={disabled}
+          />
+          <DimensionCentimetersField
+            id={`${idPrefix}-width`}
+            serializedName="widthMillimeters"
+            label="Ancho"
+            defaultValue={
+              values?.widthMillimeters ?? (variant ? String(variant.widthMillimeters) : "")
+            }
+            disabled={disabled}
+          />
+          <DimensionCentimetersField
+            id={`${idPrefix}-height`}
+            serializedName="heightMillimeters"
+            label="Alto"
+            defaultValue={
+              values?.heightMillimeters ?? (variant ? String(variant.heightMillimeters) : "")
+            }
+            disabled={disabled}
+          />
+        </div>
         <div className="space-y-2">
           <Label htmlFor={`${idPrefix}-status`}>Estado</Label>
           <Select
@@ -663,7 +704,7 @@ function ProductBaseFields({
           </option>
           {references.taxGroups.map((group) => (
             <option key={group.id} value={group.id}>
-              {group.code} · {group.name}
+              {group.name}
             </option>
           ))}
         </Select>
@@ -770,6 +811,7 @@ export function CatalogVariantForm({
   variant?: CatalogVariantInput;
 }) {
   const [state, action, pending] = useActionState(upsertCatalogVariantAction, initialActionState);
+  const hydrated = useHydrated();
   const [resetRevision, setResetRevision] = useState(0);
   const handledSuccess = useRef<ActionState | null>(null);
   useEffect(() => {
@@ -781,9 +823,10 @@ export function CatalogVariantForm({
   const values = state.status === "error" ? state.values : undefined;
   return (
     <form
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (!hydrated || pending) return;
         const formData = new FormData(event.currentTarget);
         startTransition(() => action(formData));
       }}
@@ -799,7 +842,7 @@ export function CatalogVariantForm({
         idPrefix={variant?.id ?? "new-variant"}
         disabled={pending}
       />
-      <Button type="submit" variant="outline" disabled={pending}>
+      <Button type="submit" variant="outline" disabled={!hydrated || pending}>
         {pending ? "Guardando…" : variant ? "Guardar variante" : "Crear variante"}
       </Button>
       <FormMessage state={state} />
@@ -817,6 +860,7 @@ export function CatalogAttributeForm({
   entry?: { id: string; attributeId: string; rawValue: string };
 }) {
   const [state, action, pending] = useActionState(upsertCatalogAttributeAction, initialActionState);
+  const hydrated = useHydrated();
   const formRef = useRef<HTMLFormElement>(null);
   const handledSuccess = useRef<ActionState | null>(null);
   useEffect(() => {
@@ -832,9 +876,10 @@ export function CatalogAttributeForm({
   return (
     <form
       ref={formRef}
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (!hydrated || pending) return;
         const formData = new FormData(event.currentTarget);
         startTransition(() => action(formData));
       }}
@@ -843,7 +888,7 @@ export function CatalogAttributeForm({
     >
       <input type="hidden" name="productId" value={productId} />
       {entry?.id ? <input type="hidden" name="attributeValueId" value={entry.id} /> : null}
-      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
         <div className="space-y-2">
           <Label htmlFor={`${idPrefix}-attribute`}>Atributo</Label>
           <Select
@@ -877,7 +922,7 @@ export function CatalogAttributeForm({
           />
         </div>
         <div className="flex items-end">
-          <Button type="submit" variant="outline" disabled={pending}>
+          <Button type="submit" variant="outline" disabled={!hydrated || pending}>
             {pending ? "Guardando…" : entry ? "Actualizar" : "Añadir atributo"}
           </Button>
         </div>
@@ -954,6 +999,7 @@ export function CatalogCompatibilityForm({
     upsertCatalogCompatibilityAction,
     initialActionState,
   );
+  const hydrated = useHydrated();
   const formRef = useRef<HTMLFormElement>(null);
   const handledSuccess = useRef<ActionState | null>(null);
   useEffect(() => {
@@ -969,9 +1015,10 @@ export function CatalogCompatibilityForm({
   return (
     <form
       ref={formRef}
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (!hydrated || pending) return;
         const formData = new FormData(event.currentTarget);
         startTransition(() => action(formData));
       }}
@@ -1020,7 +1067,7 @@ export function CatalogCompatibilityForm({
           />
         </div>
       </div>
-      <Button type="submit" variant="outline" disabled={pending}>
+      <Button type="submit" variant="outline" disabled={!hydrated || pending}>
         {pending ? "Guardando…" : "Guardar compatibilidad"}
       </Button>
       <FormMessage state={state} />

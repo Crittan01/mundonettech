@@ -20,6 +20,7 @@ export function CompactStockEditor({
   variantId,
   sku,
   trackSerial,
+  archived = false,
   locationId,
   locationName,
   onHand,
@@ -31,6 +32,7 @@ export function CompactStockEditor({
   readonly variantId: string;
   readonly sku: string;
   readonly trackSerial: boolean;
+  readonly archived?: boolean | undefined;
   readonly locationId: string | null;
   readonly locationName: string | null;
   readonly onHand: number;
@@ -89,7 +91,24 @@ export function CompactStockEditor({
     );
   }
 
-  if (!canWrite || !locationId) {
+  if (archived) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/50 p-3.5 text-xs">
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono font-semibold break-all text-foreground">{sku}</span>
+            <AdminStatusBadge label="Producto archivado" tone="neutral" />
+          </div>
+          <p className="text-muted-foreground">
+            {locationName ?? "Bodega principal"} · Físico {onHand} · Reservado {committed} · Colchón{" "}
+            {safetyStock} · Los productos archivados no admiten ajustes directos de existencias.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!canWrite || !locationId || committed > MAX_STOCK_QUANTITY) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/50 p-3.5 text-xs">
         <div className="min-w-0 space-y-1">

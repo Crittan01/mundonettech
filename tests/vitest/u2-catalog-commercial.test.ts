@@ -1,5 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { createHash, randomUUID } from "node:crypto";
+import { describe, expect, it, vi } from "vitest";
 
+import * as core from "../../packages/core/dist/index.js";
+import * as dbModule from "../../packages/db/dist/index.js";
+import {
+  actionError,
+  actionSuccess,
+  closedFormObject,
+  formSnapshot,
+  formString,
+  type ActionState,
+} from "../../apps/web/lib/action-state";
 import {
   calculateCatalogCommercialMetrics,
   catalogGs1Error,
@@ -10,6 +21,7 @@ import {
   millimetersToDimensionParts,
   normalizeCatalogGs1Input,
 } from "../../apps/web/components/admin/catalog-form-utils";
+import { loadActionModule } from "./a2-action-loader";
 
 describe("U2 — validación GS1 de catálogo", () => {
   it.each(["96385074", "012345678905", "5901234123457", "00123456789012", "123456789012345675"])(
@@ -173,5 +185,107 @@ describe("U2 — conversión entera entre centímetros y milímetros", () => {
     ["1", "a"],
   ])("rechaza una combinación dimensional inválida: %s cm + %s mm", (centimeters, remainder) => {
     expect(dimensionPartsToMillimeters(centimeters, remainder)).toBeNull();
+  });
+});
+
+describe("U2 — validación server-side GS1, closedFormObject y revalidación de /admin/inventario", () => {
+  it("normaliza EAN con guiones, devuelve errores específicos GS1/EAN, rechaza campos extra y revalida /admin/inventario", async () => {
+    const upsertVariant = vi.fn(async () => ({ slug: "producto-u2" }));
+    const revalidatePath = vi.fn();
+    const updateTag = vi.fn();
+    class FakeCatalogService {
+      upsertVariant = upsertVariant;
+    }
+    const actions = loadActionModule<
+      Record<string, (previous: ActionState, formData: FormData) => Promise<ActionState>>
+    >("admin-catalog", {
+      "@mundonettech/core": core,
+      "@mundonettech/db": { ...dbModule, CatalogService: FakeCatalogService },
+      "@mundonettech/media": {
+        ProductMediaNotFoundError: class extends Error {},
+        ProductMediaService: class {},
+        ProductMediaValidationError: class extends Error {},
+      },
+      "@/lib/action-state": {
+        actionError,
+        actionSuccess,
+        closedFormObject,
+        formSnapshot,
+        formString,
+      },
+      "@/lib/db": {
+        getDatabase: () => ({
+          product: { findUnique: vi.fn(async () => null) },
+          category: { findUnique: vi.fn(async () => null) },
+          brand: { findUnique: vi.fn(async () => null) },
+        }),
+      },
+      "@/lib/security/admin-auth": {
+        AdminAuthorizationError: class extends Error {},
+        getAdminSession: vi.fn(async () => ({ profile: { id: randomUUID() } })),
+      },
+      "@/lib/security/request-context": {
+        getRequestSecurityContext: vi.fn(async () => ({
+          ipHash: createHash("sha256").update("u2-cat").digest(),
+          userAgentHash: createHash("sha256").update("u2-cat-ua").digest(),
+        })),
+      },
+      "next/cache": { revalidatePath, updateTag },
+      "next/navigation": { redirect: vi.fn() },
+    });
+
+    const idle: ActionState = { status: "idle", message: "" };
+    const productId = randomUUID();
+    const baseVariant = {
+      productId,
+      sku: "SKU-U2-GS1",
+      priceCents: "100000",
+      costCents: "70000",
+      compareAtPriceCents: "120000",
+      gtin: "",
+      ean: "5901-2341-23457",
+      mpn: "MPN-1",
+      weightGrams: "250",
+      lengthMillimeters: "200",
+      widthMillimeters: "100",
+      heightMillimeters: "50",
+      status: "ACTIVE",
+      isDefault: "true",
+    };
+    const makeForm = (entries: Record<string, string>) => {
+      const data = new FormData();
+      for (const [key, value] of Object.entries(entries)) data.append(key, value);
+      return data;
+    };
+
+    const badGtin = await actions.upsertCatalogVariantAction!(
+      idle,
+      makeForm({ ...baseVariant, gtin: "5901234123458" }),
+    );
+    expect(badGtin.status).toBe("error");
+    expect(badGtin.message).toContain("GTIN");
+
+    const badEan = await actions.upsertCatalogVariantAction!(
+      idle,
+      makeForm({ ...baseVariant, ean: "12345" }),
+    );
+    expect(badEan.status).toBe("error");
+    expect(badEan.message).toContain("EAN");
+
+    const unknownField = await actions.upsertCatalogVariantAction!(
+      idle,
+      makeForm({ ...baseVariant, lengthCentimeters: "20" }),
+    );
+    expect(unknownField.status).toBe("error");
+    expect(upsertVariant).not.toHaveBeenCalled();
+
+    const saved = await actions.upsertCatalogVariantAction!(idle, makeForm(baseVariant));
+    expect(saved.status).toBe("success");
+    expect(upsertVariant).toHaveBeenCalledWith(
+      productId,
+      expect.objectContaining({ ean: "5901234123457" }),
+      expect.any(Object),
+    );
+    expect(revalidatePath).toHaveBeenCalledWith("/admin/inventario");
   });
 });

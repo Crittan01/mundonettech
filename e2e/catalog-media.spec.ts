@@ -321,7 +321,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     await page.getByRole("tab", { name: /^Medios/ }).click();
     const imageCard = page.getByRole("listitem").filter({ hasText: imageAlt });
     await imageCard.getByLabel("Texto alternativo").fill(updatedAlt);
-    await imageCard.getByLabel("Posición", { exact: true }).fill("2");
+    await imageCard.getByLabel(/^Posición/).fill("2");
     await imageCard.getByRole("button", { name: "Guardar texto y orden" }).click();
     await expect(page.getByText(/Texto alternativo y orden actualizados/)).toBeVisible();
     const activePositions = await db.productMedia.findMany({
@@ -341,6 +341,10 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     await page.getByRole("tab", { name: /^Medios/ }).click();
     const updatedCard = page.getByRole("listitem").filter({ hasText: updatedAlt });
     await updatedCard.getByRole("button", { name: "Archivar medio" }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Archivar medio", exact: true })
+      .click();
     await expect(page.getByText(/Medio archivado/)).toBeVisible();
     await page.goto(`/producto/${product.slug}`);
     await expect(page.getByRole("img", { name: updatedAlt, exact: true })).toHaveCount(0);

@@ -179,6 +179,22 @@ describe("U2 channel pricing preview", () => {
     ).toBe("Los valores superan el máximo que se puede calcular. Reduce el neto o las tarifas.");
   });
 
+  it("ignores malformed values belonging to the inactive pricing mode", () => {
+    const formulaOk = calculateChannelPricingPreview(
+      input({ pricingMode: "FORMULA", manualPriceCents: "not-a-number" }),
+    );
+    expect(formulaOk.status).toBe("success");
+
+    const manualOk = calculateChannelPricingPreview(
+      input({
+        pricingMode: "MANUAL",
+        targetNetCents: "not-a-number",
+        manualPriceCents: "1500000",
+      }),
+    );
+    expect(manualOk.status).toBe("success");
+  });
+
   it("formats COP and percentages without losing exact decimal values", () => {
     expect(formatChannelCopCents(123_456n)).toBe("$ 1.234,56");
     expect(formatChannelCopCents(100_050n)).toBe("$ 1.000,50");

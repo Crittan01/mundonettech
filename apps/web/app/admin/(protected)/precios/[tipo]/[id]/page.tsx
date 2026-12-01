@@ -11,6 +11,7 @@ import {
   WholesaleTierForm,
 } from "@/components/admin/pricing-forms";
 import { AdminCard, AdminPageHeader, AdminStatusBadge } from "@/components/admin/ui";
+import { formatPercentageBps } from "@/components/forms/numeric-utils";
 import { productStatusLabels, wholesaleScopeLabels } from "@/lib/admin-presenters";
 import { bogotaInputValue, formatBogotaDate } from "@/lib/admin-pricing-presenters";
 import { getDatabase } from "@/lib/db";
@@ -125,12 +126,34 @@ export default async function EditPricingPage({
               </>
             ) : null}
             {coupon ? (
-              <div>
-                <dt className="inline font-medium text-foreground">Subtotal mínimo: </dt>
-                <dd className="inline text-muted-foreground">
-                  {formatCopCents(coupon.minimumSubtotalCents)}
-                </dd>
-              </div>
+              <>
+                <div>
+                  <dt className="inline font-medium text-foreground">Beneficio: </dt>
+                  <dd className="inline text-muted-foreground">
+                    {coupon.discountType === "PERCENTAGE" && coupon.percentageBps !== null
+                      ? formatPercentageBps(BigInt(coupon.percentageBps))
+                      : coupon.amountCents !== null
+                        ? formatCopCents(coupon.amountCents)
+                        : "Sin definir"}
+                    {coupon.maximumDiscountCents !== null
+                      ? ` · tope ${formatCopCents(coupon.maximumDiscountCents)}`
+                      : ""}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="inline font-medium text-foreground">Subtotal mínimo: </dt>
+                  <dd className="inline text-muted-foreground">
+                    {formatCopCents(coupon.minimumSubtotalCents)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="inline font-medium text-foreground">Vigencia: </dt>
+                  <dd className="inline text-muted-foreground">
+                    {coupon.startsAt ? formatBogotaDate(coupon.startsAt) : "Inmediata"} →{" "}
+                    {coupon.endsAt ? formatBogotaDate(coupon.endsAt) : "Sin vencimiento"}
+                  </dd>
+                </div>
+              </>
             ) : null}
             {bundle ? (
               <>

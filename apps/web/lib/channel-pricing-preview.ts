@@ -125,20 +125,27 @@ export function calculateChannelPricingPreview(
   if (!fixedFee.ok) return { status: "error", field: null, message: fixedFee.message };
   const shipping = parseSerializedInteger(input.shippingCostCents, "Ingresa un flete válido.");
   if (!shipping.ok) return { status: "error", field: null, message: shipping.message };
-  const targetNet = parseSerializedInteger(
-    input.targetNetCents,
-    "Ingresa un neto objetivo válido.",
-  );
-  if (!targetNet.ok) return { status: "error", field: null, message: targetNet.message };
-  const manualPrice = parseSerializedInteger(
-    input.manualPriceCents,
-    "Ingresa un precio de venta válido.",
-  );
-  if (!manualPrice.ok) {
-    return { status: "error", field: "manualPrice", message: manualPrice.message };
+  let targetNetValue: bigint | null = null;
+  let manualPriceValue: bigint | null = null;
+  if (input.pricingMode === "FORMULA") {
+    const targetNet = parseSerializedInteger(
+      input.targetNetCents,
+      "Ingresa un neto objetivo válido.",
+    );
+    if (!targetNet.ok) return { status: "error", field: null, message: targetNet.message };
+    targetNetValue = targetNet.value;
+  } else {
+    const manualPrice = parseSerializedInteger(
+      input.manualPriceCents,
+      "Ingresa un precio de venta válido.",
+    );
+    if (!manualPrice.ok) {
+      return { status: "error", field: "manualPrice", message: manualPrice.message };
+    }
+    manualPriceValue = manualPrice.value;
   }
 
-  const relevantAmount = input.pricingMode === "FORMULA" ? targetNet.value : manualPrice.value;
+  const relevantAmount = input.pricingMode === "FORMULA" ? targetNetValue : manualPriceValue;
   if (
     commission.value === null ||
     fixedFee.value === null ||
@@ -150,15 +157,15 @@ export function calculateChannelPricingPreview(
       message: "Completa los campos para ver el precio, las tarifas y el neto estimado.",
     };
   }
-  if (input.pricingMode === "MANUAL" && manualPrice.value !== null) {
-    if (manualPrice.value <= 0n) {
+  if (input.pricingMode === "MANUAL" && manualPriceValue !== null) {
+    if (manualPriceValue <= 0n) {
       return {
         status: "error",
         field: "manualPrice",
         message: "El precio de venta debe ser mayor que $ 0.",
       };
     }
-    if (manualPrice.value % 100n !== 0n) {
+    if (manualPriceValue % 100n !== 0n) {
       return {
         status: "error",
         field: "manualPrice",
@@ -170,8 +177,8 @@ export function calculateChannelPricingPreview(
   try {
     const result = calculateMercadoLibreOfferPrice({
       mode: input.pricingMode,
-      targetNetCents: input.pricingMode === "FORMULA" ? targetNet.value : null,
-      manualPriceCents: input.pricingMode === "MANUAL" ? manualPrice.value : null,
+      targetNetCents: input.pricingMode === "FORMULA" ? targetNetValue : null,
+      manualPriceCents: input.pricingMode === "MANUAL" ? manualPriceValue : null,
       commissionBps: Number(commission.value),
       fixedFeeCents: fixedFee.value,
       shippingCostCents: shipping.value,
@@ -180,7 +187,7 @@ export function calculateChannelPricingPreview(
       status: "success",
       result,
       commissionPercentage: formatChannelPercentage(commission.value),
-      targetNetCents: input.pricingMode === "FORMULA" ? targetNet.value : null,
+      targetNetCents: input.pricingMode === "FORMULA" ? targetNetValue : null,
     };
   } catch (error) {
     if (error instanceof ChannelPricingError) {

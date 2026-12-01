@@ -108,7 +108,7 @@ export default async function AdminInventoryPage({ searchParams }: PageProps<"/a
           </>
         }
       >
-        <div className="min-w-0 flex-1 sm:min-w-64">
+        <div className="min-w-0 basis-full sm:min-w-64 sm:flex-1">
           <label htmlFor="admin-inventory-q" className="sr-only">
             Buscar en inventario
           </label>

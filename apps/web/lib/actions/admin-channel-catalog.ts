@@ -95,7 +95,11 @@ const publicValueKeys = [
 
 function publicValues(formData: FormData): Record<string, string> {
   const values: Record<string, string> = {};
-  for (const key of publicValueKeys) values[key] = formString(formData, key);
+  for (const key of publicValueKeys) {
+    if (formData.has(key)) {
+      values[key] = formString(formData, key);
+    }
+  }
   return values;
 }
 
@@ -191,8 +195,8 @@ function parseLegacyOffer(formData: FormData): ChannelOfferConfiguration {
 function parseSerializedOffer(formData: FormData): ChannelOfferConfiguration {
   const parsed = serializedOfferSchema.safeParse({
     ...commonOfferValues(formData),
-    fixedFeeCents: formString(formData, "fixedFeeCents") || "0",
-    shippingCostCents: formString(formData, "shippingCostCents") || "0",
+    fixedFeeCents: formString(formData, "fixedFeeCents"),
+    shippingCostCents: formString(formData, "shippingCostCents"),
     targetNetCents: formString(formData, "targetNetCents"),
     manualPriceCents: formString(formData, "manualPriceCents"),
   });
@@ -200,11 +204,30 @@ function parseSerializedOffer(formData: FormData): ChannelOfferConfiguration {
     throw new ChannelCatalogError("INVALID_INPUT", "The channel offer fields are invalid.");
   }
   const data = parsed.data;
-  if (data.pricingMode === "FORMULA" && !serializedCentsPattern.test(data.targetNetCents)) {
-    throw new ChannelCatalogError("INVALID_INPUT", "A formula offer requires a target net amount.");
+  if (data.pricingMode === "FORMULA") {
+    if (!serializedCentsPattern.test(data.targetNetCents)) {
+      throw new ChannelCatalogError(
+        "INVALID_INPUT",
+        "A formula offer requires a target net amount.",
+      );
+    }
+    if (data.manualPriceCents !== "") {
+      throw new ChannelCatalogError(
+        "INVALID_INPUT",
+        "A formula offer cannot include a manual price.",
+      );
+    }
   }
-  if (data.pricingMode === "MANUAL" && !serializedCentsPattern.test(data.manualPriceCents)) {
-    throw new ChannelCatalogError("INVALID_INPUT", "A manual offer requires a whole COP price.");
+  if (data.pricingMode === "MANUAL") {
+    if (!serializedCentsPattern.test(data.manualPriceCents)) {
+      throw new ChannelCatalogError("INVALID_INPUT", "A manual offer requires a whole COP price.");
+    }
+    if (data.targetNetCents !== "") {
+      throw new ChannelCatalogError(
+        "INVALID_INPUT",
+        "A manual offer cannot include a target net amount.",
+      );
+    }
   }
   try {
     const manualPriceCents =
@@ -216,8 +239,8 @@ function parseSerializedOffer(formData: FormData): ChannelOfferConfiguration {
       );
     }
     return offerConfiguration(data, {
-      fixedFeeCents: serializedCents(data.fixedFeeCents || "0"),
-      shippingCostCents: serializedCents(data.shippingCostCents || "0"),
+      fixedFeeCents: serializedCents(data.fixedFeeCents),
+      shippingCostCents: serializedCents(data.shippingCostCents),
       targetNetCents: data.pricingMode === "FORMULA" ? serializedCents(data.targetNetCents) : null,
       manualPriceCents,
     });

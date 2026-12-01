@@ -482,7 +482,7 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
                     clearLabel="Limpiar"
                     summary={`Mostrando ${filteredListings.length} de las últimas ${listings.length} publicaciones (ventana de hasta 100 más recientes · últimos ${jobs.length} trabajos evaluados, hasta 100).`}
                   >
-                    <div className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-56">
+                    <div className="min-w-0 basis-full sm:min-w-56 sm:flex-1">
                       <label htmlFor="channel-listings-q" className="sr-only">
                         Buscar publicaciones por SKU, producto o identificador
                       </label>
@@ -647,7 +647,7 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
                                         ·{" "}
                                         {offer.logisticType === "FULFILLMENT"
                                           ? "Full"
-                                          : "Local / Flex"}
+                                          : "Local / Mercado Envíos Flex"}
                                       </h5>
                                       <p className="mt-1 text-xs text-muted-foreground">
                                         {offer.externalItemId ?? "Sin item remoto"} ·{" "}

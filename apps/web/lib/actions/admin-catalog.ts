@@ -2,6 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 
+import { isValidEan, isValidGs1 } from "@mundonettech/core";
 import {
   AdminActorAuthorizationError,
   CatalogConflictError,
@@ -59,12 +60,52 @@ const baseSchema = z.object({
   seoDescription: z.string().max(300),
 });
 
+function normalizeGs1(value: string): string {
+  return value.trim().replace(/[\s-]/g, "");
+}
+
 function hasGs1Syntax(value: string, allowedLengths: readonly number[]): boolean {
-  const normalized = value.trim().replace(/[\s-]/g, "");
+  const normalized = normalizeGs1(value);
   return (
     normalized === "" || (allowedLengths.includes(normalized.length) && /^[0-9]+$/.test(normalized))
   );
 }
+
+const baseFormFields = [
+  "slug",
+  "name",
+  "shortDescription",
+  "description",
+  "brandId",
+  "categoryId",
+  "taxGroupId",
+  "status",
+  "authenticity",
+  "retractPolicy",
+  "warrantyMonths",
+  "trackSerial",
+  "seoTitle",
+  "seoDescription",
+] as const;
+
+const variantFormFields = [
+  "sku",
+  "priceCents",
+  "costCents",
+  "compareAtPriceCents",
+  "gtin",
+  "ean",
+  "mpn",
+  "weightGrams",
+  "lengthMillimeters",
+  "widthMillimeters",
+  "heightMillimeters",
+  "isDefault",
+] as const;
+
+const createProductFormFields = [...baseFormFields, ...variantFormFields, "variantStatus"] as const;
+const updateProductFormFields = ["productId", ...baseFormFields] as const;
+const upsertVariantFormFields = ["productId", "variantId", ...variantFormFields, "status"] as const;
 
 const variantSchema = z.object({
   sku: z.string().trim().min(2).max(64),
@@ -76,15 +117,12 @@ const variantSchema = z.object({
     .string()
     .regex(/^[0-9]+$/)
     .max(19),
-  compareAtPriceCents: z.string().max(19),
-  gtin: z
+  compareAtPriceCents: z
     .string()
-    .max(18)
-    .refine((value) => hasGs1Syntax(value, [8, 12, 13, 14, 18])),
-  ean: z
-    .string()
-    .max(13)
-    .refine((value) => hasGs1Syntax(value, [8, 13])),
+    .regex(/^[0-9]*$/)
+    .max(19),
+  gtin: z.string().max(32),
+  ean: z.string().max(32),
   mpn: z.string().max(64),
   weightGrams: z
     .string()
@@ -168,8 +206,24 @@ function variantInput(
   ) {
     return null;
   }
+  const normalizedGtin = normalizeGs1(parsed.data.gtin);
+  if (
+    normalizedGtin !== "" &&
+    (!hasGs1Syntax(normalizedGtin, [8, 12, 13, 14, 18]) || !isValidGs1(normalizedGtin))
+  ) {
+    throw new CatalogQueryError("Invalid GTIN.", "INVALID_GS1");
+  }
+  const normalizedEan = normalizeGs1(parsed.data.ean);
+  if (
+    normalizedEan !== "" &&
+    (!hasGs1Syntax(normalizedEan, [8, 13]) || !isValidEan(normalizedEan))
+  ) {
+    throw new CatalogQueryError("Invalid EAN.", "INVALID_EAN");
+  }
   return {
     ...parsed.data,
+    gtin: normalizedGtin,
+    ean: normalizedEan,
     ...(variantId ? { id: variantId } : {}),
     weightGrams: Number(parsed.data.weightGrams),
     lengthMillimeters: Number(parsed.data.lengthMillimeters),
@@ -394,6 +448,7 @@ async function invalidateCatalog(options: {
     updateTag(`brand:${brandSlug}`);
   }
   revalidatePath("/admin/catalogo");
+  revalidatePath("/admin/inventario");
   revalidatePath(`/admin/catalogo/${options.productId}`);
 }
 
@@ -405,6 +460,12 @@ export async function createCatalogProductAction(
   let createdId: string;
   try {
     const session = await getAdminSession({ permission: "catalog:write", requireRecentMfa: true });
+    if (!closedFormObject(formData, createProductFormFields)) {
+      return actionError(
+        "Completa correctamente los campos obligatorios del producto y su variante inicial.",
+        values,
+      );
+    }
     const product = baseInput(formData);
     const variant = variantInput(formData, "variantStatus");
     if (!product || !variant) {
@@ -438,6 +499,9 @@ export async function updateCatalogProductAction(
   const values = catalogSnapshot(formData);
   try {
     const session = await getAdminSession({ permission: "catalog:write", requireRecentMfa: true });
+    if (!closedFormObject(formData, updateProductFormFields)) {
+      return actionError("Los datos del producto no son válidos.", values);
+    }
     const product = baseInput(formData);
     const productId = formString(formData, "productId");
     if (!product || !z.string().uuid().safeParse(productId).success) {
@@ -479,6 +543,9 @@ export async function upsertCatalogVariantAction(
   const values = catalogSnapshot(formData);
   try {
     const session = await getAdminSession({ permission: "catalog:write", requireRecentMfa: true });
+    if (!closedFormObject(formData, upsertVariantFormFields)) {
+      return actionError("Los datos de la variante no son válidos.", values);
+    }
     const variant = variantInput(formData);
     const productId = formString(formData, "productId");
     if (!variant || !z.string().uuid().safeParse(productId).success) {
@@ -505,10 +572,19 @@ export async function upsertCatalogAttributeAction(
   const values = catalogSnapshot(formData);
   try {
     const session = await getAdminSession({ permission: "catalog:write", requireRecentMfa: true });
-    const productId = formString(formData, "productId");
-    const attributeId = formString(formData, "attributeId");
-    const attributeValueId = formString(formData, "attributeValueId");
-    const value = formString(formData, "value");
+    const raw = closedFormObject(formData, [
+      "productId",
+      "attributeId",
+      "attributeValueId",
+      "value",
+    ]);
+    if (!raw) {
+      return actionError("Selecciona un atributo técnico e ingresa un valor válido.", values);
+    }
+    const productId = raw.productId ?? "";
+    const attributeId = raw.attributeId ?? "";
+    const attributeValueId = raw.attributeValueId ?? "";
+    const value = raw.value ?? "";
     if (
       !z.string().uuid().safeParse(productId).success ||
       !z.string().uuid().safeParse(attributeId).success ||
@@ -547,9 +623,11 @@ export async function removeCatalogAttributeAction(
   const values = catalogSnapshot(formData);
   try {
     const session = await getAdminSession({ permission: "catalog:write", requireRecentMfa: true });
-    const productId = formString(formData, "productId");
-    const attributeValueId = formString(formData, "attributeValueId");
+    const raw = closedFormObject(formData, ["productId", "attributeValueId"]);
+    const productId = raw?.productId ?? "";
+    const attributeValueId = raw?.attributeValueId ?? "";
     if (
+      !raw ||
       !z.string().uuid().safeParse(productId).success ||
       !z.string().uuid().safeParse(attributeValueId).success
     ) {
@@ -580,6 +658,7 @@ export async function upsertCatalogCompatibilityAction(
   const values = catalogSnapshot(formData);
   try {
     const session = await getAdminSession({ permission: "catalog:write", requireRecentMfa: true });
+    const raw = closedFormObject(formData, ["productId", "deviceId", "fit", "notes"]);
     const parsed = z
       .object({
         productId: z.string().uuid(),
@@ -589,12 +668,12 @@ export async function upsertCatalogCompatibilityAction(
       })
       .strict()
       .safeParse({
-        productId: formString(formData, "productId"),
-        deviceId: formString(formData, "deviceId"),
-        fit: formString(formData, "fit"),
-        notes: formString(formData, "notes"),
+        productId: raw?.productId ?? "",
+        deviceId: raw?.deviceId ?? "",
+        fit: raw?.fit ?? "",
+        notes: raw?.notes ?? "",
       });
-    if (!parsed.success) {
+    if (!raw || !parsed.success) {
       return actionError("Selecciona un dispositivo y el tipo de ajuste.", values);
     }
     const context = await getRequestSecurityContext();
@@ -626,9 +705,11 @@ export async function removeCatalogCompatibilityAction(
   const values = catalogSnapshot(formData);
   try {
     const session = await getAdminSession({ permission: "catalog:write", requireRecentMfa: true });
-    const productId = formString(formData, "productId");
-    const compatibilityId = formString(formData, "compatibilityId");
+    const raw = closedFormObject(formData, ["productId", "compatibilityId"]);
+    const productId = raw?.productId ?? "";
+    const compatibilityId = raw?.compatibilityId ?? "";
     if (
+      !raw ||
       !z.string().uuid().safeParse(productId).success ||
       !z.string().uuid().safeParse(compatibilityId).success
     ) {
@@ -710,18 +791,26 @@ export async function updateCatalogMediaAction(
   const values = catalogSnapshot(formData);
   try {
     const { session, request } = await authorizeMediaMutation();
-    const productId = formString(formData, "productId");
-    const mediaId = formString(formData, "mediaId");
-    const position = formString(formData, "position");
-    if (!/^[0-9]+$/.test(position)) {
+    const raw = closedFormObject(formData, ["productId", "mediaId", "altText", "position"]);
+    if (!raw) {
+      throw new ProductMediaValidationError("Invalid form payload.");
+    }
+    const productId = raw.productId ?? "";
+    const mediaId = raw.mediaId ?? "";
+    const position = raw.position ?? "";
+    if (!/^[0-9]{1,10}$/.test(position)) {
+      throw new ProductMediaValidationError("Invalid position.");
+    }
+    const parsedPosition = Number(position);
+    if (!Number.isSafeInteger(parsedPosition) || parsedPosition > 2_147_483_647) {
       throw new ProductMediaValidationError("Invalid position.");
     }
     const result = await new ProductMediaService(getDatabase(), null).update(
       z.string().uuid().parse(productId),
       z.string().uuid().parse(mediaId),
       {
-        altText: formString(formData, "altText").trim(),
-        position: Number(position),
+        altText: (raw.altText ?? "").trim(),
+        position: parsedPosition,
       },
       mediaAudit(session, request),
     );
@@ -737,12 +826,23 @@ export async function archiveCatalogMediaAction(
   formData: FormData,
 ): Promise<ActionState> {
   const values = catalogSnapshot(formData);
-  const productId = formString(formData, "productId");
+  let productId = "";
   try {
     const { session, request } = await authorizeMediaMutation();
+    const raw = closedFormObject(formData, ["productId", "mediaId"]);
+    if (!raw) {
+      throw new ProductMediaValidationError("Invalid form payload.");
+    }
+    productId = z
+      .string()
+      .uuid()
+      .parse(raw.productId ?? "");
     const result = await new ProductMediaService(getDatabase(), null).archive(
-      z.string().uuid().parse(productId),
-      z.string().uuid().parse(formString(formData, "mediaId")),
+      productId,
+      z
+        .string()
+        .uuid()
+        .parse(raw.mediaId ?? ""),
       mediaAudit(session, request),
     );
     await invalidateCatalog({ productId, slug: result.slug });
