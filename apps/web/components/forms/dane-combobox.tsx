@@ -147,7 +147,7 @@ export function DaneCombobox({
     setTouched(false);
     setQuery(multiple ? "" : daneOptionLabel(option));
     setActiveIndex(-1);
-    setOpen(multiple);
+    setOpen(false);
     inputRef.current?.focus();
   }
 

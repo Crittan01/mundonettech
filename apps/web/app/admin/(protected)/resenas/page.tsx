@@ -205,13 +205,18 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
               return (
                 <article
                   key={review.id}
-                  className="space-y-4 rounded-xl border border-border bg-secondary/20 p-5"
+                  aria-labelledby={`review-title-${review.id}`}
+                  className="min-w-0 space-y-5 rounded-xl border border-border bg-secondary/20 p-4 sm:p-5"
                 >
-                  <div>
+                  <div className="space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-lg font-semibold break-words text-foreground">
-                        {review.title} · {review.rating}/5
+                      <h3
+                        id={`review-title-${review.id}`}
+                        className="min-w-0 text-lg font-semibold break-words text-foreground"
+                      >
+                        {review.title}
                       </h3>
+                      <AdminStatusBadge label={`${review.rating} de 5 estrellas`} tone="warning" />
                       <AdminStatusBadge status={review.status} label={statusLabel} dot />
                       <StorefrontVisibilityChip
                         state={visibilityState}
@@ -264,24 +269,43 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
                       · {dateFormatter.format(review.createdAt)}
                     </p>
                   </div>
-                  <p className="text-sm break-words whitespace-pre-wrap text-foreground">
-                    {review.body}
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    Nombre público: {review.authorDisplayName}
-                  </p>
-                  {review.moderationNote ? (
-                    <p className="text-sm break-words text-foreground">
-                      Nota previa: {review.moderationNote}
+                  <section
+                    aria-labelledby={`review-content-${review.id}`}
+                    className="space-y-3 rounded-xl border border-border bg-card p-4"
+                  >
+                    <h4 id={`review-content-${review.id}`} className="text-sm font-semibold">
+                      Experiencia verificada
+                    </h4>
+                    <p className="text-sm break-words whitespace-pre-wrap text-foreground">
+                      {review.body}
                     </p>
-                  ) : null}
+                    <dl className="grid gap-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-3">
+                      <dt className="text-muted-foreground">Nombre público</dt>
+                      <dd className="min-w-0 break-words text-foreground">
+                        {review.authorDisplayName}
+                      </dd>
+                    </dl>
+                    {review.moderationNote ? (
+                      <p className="rounded-lg bg-secondary/50 p-3 text-sm break-words text-foreground">
+                        <span className="font-medium">Nota previa:</span> {review.moderationNote}
+                      </p>
+                    ) : null}
+                  </section>
                   {canWrite ? (
-                    <ReviewModerationForm
-                      id={review.id}
-                      expectedUpdatedAt={review.updatedAt.toISOString()}
-                      currentStatus={review.status}
-                      currentFeatured={review.featured}
-                    />
+                    <section
+                      aria-labelledby={`review-moderation-${review.id}`}
+                      className="space-y-3 border-t border-border pt-4"
+                    >
+                      <h4 id={`review-moderation-${review.id}`} className="text-sm font-semibold">
+                        Moderación y visibilidad
+                      </h4>
+                      <ReviewModerationForm
+                        id={review.id}
+                        expectedUpdatedAt={review.updatedAt.toISOString()}
+                        currentStatus={review.status}
+                        currentFeatured={review.featured}
+                      />
+                    </section>
                   ) : null}
                 </article>
               );

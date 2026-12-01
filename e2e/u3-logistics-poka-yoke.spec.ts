@@ -1,0 +1,318 @@
+import AxeBuilder from "@axe-core/playwright";
+import { randomUUID } from "node:crypto";
+
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
+
+import { createTimeoutToken } from "../packages/core/dist/index.js";
+import { createDatabaseClient } from "../packages/db/dist/index.js";
+import {
+  createSupabaseFixtureSession,
+  encodeSupabaseFixtureCookie,
+} from "../scripts/lib/supabase-auth-fixture.mjs";
+
+const databaseUrl =
+  process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
+const zoneTabLabel = "Zonas de entrega propia en Bogotá";
+const dispatchTabLabel = "Despachos y guías";
+
+let db: ReturnType<typeof createDatabaseClient>;
+let adminProfile: { id: string; authUserId: string; email: string };
+
+async function authenticateAdmin(page: Page, mfaAgeSeconds = 20) {
+  const secret = process.env.SESSION_TIMEOUT_SECRET;
+  if (!secret) throw new Error("SESSION_TIMEOUT_SECRET is required for E2E.");
+  await page.context().clearCookies();
+  const session = createSupabaseFixtureSession({
+    subject: adminProfile.authUserId,
+    email: adminProfile.email,
+    factorId: randomUUID(),
+    aal: "aal2",
+    hasVerifiedFactor: true,
+    mfaAgeSeconds,
+  });
+  const activity = createTimeoutToken({
+    kind: "admin",
+    subject: adminProfile.authUserId,
+    secret: Buffer.from(secret, "base64"),
+    idleSeconds: 1800,
+    absoluteSeconds: 43_200,
+  });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Network.setCookie", {
+    name: "__Host-admin_activity",
+    value: activity,
+    domain: "127.0.0.1",
+    path: "/",
+    httpOnly: true,
+    secure: true,
+    sameSite: "Strict",
+    sourceScheme: "Secure",
+  });
+  await cdp.detach();
+  await page.context().addCookies([
+    {
+      name: "sb-127-auth-token",
+      value: encodeSupabaseFixtureCookie(session),
+      domain: "127.0.0.1",
+      path: "/",
+      httpOnly: true,
+      sameSite: "Strict",
+    },
+    {
+      name: "admin_activity",
+      value: activity,
+      domain: "127.0.0.1",
+      path: "/",
+      httpOnly: true,
+      sameSite: "Strict",
+    },
+  ]);
+}
+
+async function expectAccessibleAndNoOverflow(page: Page, label: string) {
+  const report = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(report.violations, `${label} axe violations`).toEqual([]);
+  const overflow = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(
+    overflow.scrollWidth,
+    `${label} horizontal overflow (${overflow.scrollWidth} > ${overflow.clientWidth})`,
+  ).toBeLessThanOrEqual(overflow.clientWidth);
+}
+
+async function capture(page: Page, testInfo: TestInfo, name: string) {
+  const path = testInfo.outputPath(`${name}.png`);
+  await page.screenshot({ path, fullPage: true });
+  await testInfo.attach(name, { path, contentType: "image/png" });
+}
+
+async function openCreateZoneForm(page: Page): Promise<Locator> {
+  await page.getByRole("tab", { name: new RegExp(`^${zoneTabLabel}(?: \\d+)?$`) }).click();
+  const details = page.locator("details").filter({
+    has: page.getByText("Crear una zona de entrega propia", { exact: true }),
+  });
+  if (!(await details.evaluate((element) => element.hasAttribute("open")))) {
+    await details.locator("summary").click();
+  }
+  return details.locator("form");
+}
+
+test.beforeAll(async () => {
+  db = createDatabaseClient({ databaseUrl, maxConnections: 4 });
+  adminProfile = await db.adminUser.create({
+    data: {
+      authUserId: randomUUID(),
+      email: `u3-logistics-${randomUUID()}@example.test`,
+      displayName: "Admin logística U3",
+      role: "SUPERADMIN",
+      status: "ACTIVE",
+    },
+  });
+  const municipalities = await db.daneMunicipality.findMany({
+    where: { code: { in: ["11001", "25754"] } },
+    select: { code: true },
+  });
+  expect(municipalities.map((municipality) => municipality.code).sort()).toEqual([
+    "11001",
+    "25754",
+  ]);
+});
+
+test.afterAll(async () => {
+  if (db && adminProfile) {
+    await db.localDeliveryZone.deleteMany({
+      where: { createdByAdminUserId: adminProfile.id },
+    });
+    await db.adminUser.update({
+      where: { id: adminProfile.id },
+      data: { status: "SUSPENDED", deletedAt: new Date() },
+    });
+  }
+  if (db) await db.$disconnect();
+});
+
+test("U3 logistics validates inline and persists exact COP, minutes and DANE through the real action", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const code = `U3E2E-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`;
+  const polygon = "4.600000,-74.200000;4.600000,-74.000000;4.800000,-74.000000;4.800000,-74.200000";
+  await authenticateAdmin(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/admin/logistica", { waitUntil: "domcontentloaded" });
+  const form = await openCreateZoneForm(page);
+  const create = form.getByRole("button", { name: "Crear zona", exact: true });
+  const codeInput = form.locator("#zone-code-new");
+  const combobox = form.locator("#zone-municipalities-new");
+
+  try {
+    await codeInput.fill(`${code}!`);
+    await create.click();
+    await expect(codeInput).toHaveAttribute("aria-invalid", "true");
+    await expect(page.locator("#zone-code-new-error")).toContainText(
+      "Usa letras, números, guiones o guiones bajos",
+    );
+    expect(await db.localDeliveryZone.count({ where: { code } })).toBe(0);
+
+    await codeInput.fill(code.toLowerCase());
+    await form.locator("#zone-name-new").fill("Cobertura logística U3");
+    await expect(codeInput).toHaveValue(code);
+    const polygonInput = form.locator("#zone-polygon-new");
+    await polygonInput.fill("0,0;1,1;2,2");
+    await create.click();
+    await expect(page.locator("#zone-polygon-new-error")).toContainText(
+      "El polígono debe tener área",
+    );
+    await polygonInput.fill(polygon);
+    await create.click();
+    await expect(combobox).toHaveAttribute("aria-invalid", "true");
+    await expect(page.locator("#zone-municipalities-new-error")).toHaveText(
+      "Selecciona al menos un municipio.",
+    );
+    expect(await db.localDeliveryZone.count({ where: { code } })).toBe(0);
+
+    const baseFee = form.locator("#zone-fee-new");
+    await baseFee.fill("");
+    await baseFee.pressSequentially("12ab345,67");
+    await expect(baseFee).toHaveValue("12345,67");
+    await expect(form.locator('input[name="baseFeeCents"]')).toHaveValue("1234567");
+    await form.locator("#zone-free-new").fill("200000");
+    await expect(form.locator('input[name="freeShippingThresholdCents"]')).toHaveValue("20000000");
+
+    const cutoff = form.locator("#zone-cutoff-new");
+    await cutoff.fill("25:00");
+    await expect(cutoff).toHaveAttribute("aria-invalid", "true");
+    await expect(form.locator('input[name="cutoffMinutes"]')).toHaveValue("");
+    await cutoff.fill("14:35");
+    await expect(form.locator('input[name="cutoffMinutes"]')).toHaveValue("875");
+
+    const durationUnit = form.locator("#zone-promise-new-unit");
+    const duration = form.locator("#zone-promise-new");
+    await durationUnit.selectOption("minutes");
+    await duration.fill("4");
+    await expect(duration).toHaveAttribute("aria-invalid", "true");
+    await expect(form.locator('input[name="deliveryPromiseMinutes"]')).toHaveValue("");
+    await durationUnit.selectOption("hours");
+    await duration.fill("3");
+    await expect(form.locator('input[name="deliveryPromiseMinutes"]')).toHaveValue("180");
+
+    await combobox.fill("bogota");
+    await combobox.press("ArrowDown");
+    await combobox.press("Enter");
+    await expect(form.locator('input[name="municipalityCodes"]')).toHaveValue("11001");
+    const chips = form.getByRole("list", { name: "Municipios seleccionados" });
+    await expect(chips).toContainText(/Bogotá, D.C./i);
+    await combobox.fill("soacha");
+    await combobox.press("ArrowDown");
+    await combobox.press("Enter");
+    await expect(form.locator('input[name="municipalityCodes"]')).toHaveValue("11001,25754");
+    await expect(chips).toContainText(/Soacha, Cundinamarca/i);
+    await chips.getByRole("button", { name: /Quitar Soacha, Cundinamarca/i }).click();
+    await expect(form.locator('input[name="municipalityCodes"]')).toHaveValue("11001");
+    await expect(chips.getByRole("button", { name: /Quitar Soacha, Cundinamarca/i })).toHaveCount(
+      0,
+    );
+
+    await create.click();
+    await expect(
+      page.getByText("Zona de entrega propia creada y disponible para cotización.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect
+      .poll(async () => (await db.localDeliveryZone.findFirst({ where: { code } })) !== null)
+      .toBe(true);
+    const saved = await db.localDeliveryZone.findFirstOrThrow({ where: { code } });
+    expect(saved).toMatchObject({
+      code,
+      name: "Cobertura logística U3",
+      active: true,
+      municipalityCodes: ["11001"],
+      baseFeeCents: 1234567n,
+      freeShippingThresholdCents: 20000000n,
+      cutoffMinutes: 875,
+      deliveryPromiseMinutes: 180,
+      createdByAdminUserId: adminProfile.id,
+      updatedByAdminUserId: adminProfile.id,
+    });
+    expect(saved.polygon).toEqual([
+      { latitudeE6: 4600000, longitudeE6: -74200000 },
+      { latitudeE6: 4600000, longitudeE6: -74000000 },
+      { latitudeE6: 4800000, longitudeE6: -74000000 },
+      { latitudeE6: 4800000, longitudeE6: -74200000 },
+    ]);
+    const audit = await db.adminActionLog.findFirstOrThrow({
+      where: {
+        actorAdminUserId: adminProfile.id,
+        action: "LOCAL_DELIVERY_ZONE_CREATED",
+        targetType: "LocalDeliveryZone",
+        targetId: saved.id,
+      },
+    });
+    expect(audit.requestId).not.toBeNull();
+    await capture(page, testInfo, "admin-logistica-zone-persisted-1440px");
+  } finally {
+    const created = await db.localDeliveryZone.findMany({ where: { code }, select: { id: true } });
+    const ids = created.map((zone) => zone.id);
+    if (ids.length > 0) {
+      await db.localDeliveryZone.deleteMany({ where: { id: { in: ids } } });
+    }
+  }
+});
+
+test("U3 logistics tabs support keyboard, WCAG 2.1 AA and zero overflow at 375px and 1440px", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(300_000);
+  await authenticateAdmin(page);
+  await page.goto("/admin/logistica", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("tab")).toHaveCount(3);
+  const zonesTab = page.getByRole("tab", { name: new RegExp(`^${zoneTabLabel}(?: \\d+)?$`) });
+  const dispatchTab = page.getByRole("tab", {
+    name: new RegExp(`^${dispatchTabLabel}(?: \\d+)?$`),
+  });
+  const aveonlineTab = page.getByRole("tab", { name: "Aveonline", exact: true });
+
+  await zonesTab.focus();
+  await zonesTab.press("ArrowRight");
+  await expect(dispatchTab).toHaveAttribute("aria-selected", "true");
+  await expect(dispatchTab).toBeFocused();
+  await dispatchTab.press("End");
+  await expect(aveonlineTab).toHaveAttribute("aria-selected", "true");
+  await aveonlineTab.press("Home");
+  await expect(zonesTab).toHaveAttribute("aria-selected", "true");
+
+  const tabs = [
+    { id: "zonas", label: zoneTabLabel, locator: zonesTab },
+    { id: "despachos", label: dispatchTabLabel, locator: dispatchTab },
+    { id: "aveonline", label: "Aveonline", locator: aveonlineTab },
+  ] as const;
+  for (const viewport of [
+    { width: 375, height: 812, label: "375px" },
+    { width: 1440, height: 900, label: "1440px" },
+  ]) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    for (const item of tabs) {
+      await item.locator.click();
+      await expect(item.locator).toHaveAttribute("aria-selected", "true");
+      const panelId = await item.locator.getAttribute("aria-controls");
+      expect(panelId).toBeTruthy();
+      await expect(page.locator(`[id="${panelId}"]`)).toBeVisible();
+      if (item.id === "zonas") await openCreateZoneForm(page);
+      const visibleText = await page.locator("#admin-content").innerText();
+      expect(visibleText).not.toMatch(/centavos|minutos desde medianoche|DANE separados por coma/i);
+      await expectAccessibleAndNoOverflow(page, `${item.label} ${viewport.label}`);
+      await capture(page, testInfo, `admin-logistica-${item.id}-${viewport.label}`);
+    }
+  }
+
+  await aveonlineTab.click();
+  await page.getByRole("link", { name: "Abrir envíos de Aveonline", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/logistica\?tab=despachos&proveedor=AVEONLINE$/);
+  await expect(dispatchTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByLabel("Filtrar por proveedor", { exact: true })).toHaveValue("AVEONLINE");
+});

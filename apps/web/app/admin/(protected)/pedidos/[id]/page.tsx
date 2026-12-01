@@ -7,14 +7,15 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
+import { DeliverShipmentForm } from "@/components/admin/logistics-operations-forms";
 import {
-  DeliverShipmentForm,
-  DispatchShipmentForm,
-} from "@/components/admin/logistics-operations-forms";
-import { RefundTransitionForm, RequestRefundForm } from "@/components/admin/order-operations-forms";
+  OrderCompensationForm as CompensationForm,
+  OrderDispatchShipmentForm as DispatchShipmentForm,
+  RefundTransitionForm,
+  RequestRefundForm,
+} from "@/components/admin/order-operations-forms";
 import {
   BankTransferConfirmationForm,
-  CompensationForm,
   RefundExecutionForm,
   VoidPaymentForm,
 } from "@/components/admin/payment-operations-forms";

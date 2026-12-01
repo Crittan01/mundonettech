@@ -9,6 +9,7 @@ import {
   AdminEmptyState,
   AdminFilterBar,
   AdminKpiCard,
+  AdminLinkTabs,
   AdminPageHeader,
   AdminStatusBadge,
 } from "@/components/admin/ui";
@@ -327,6 +328,68 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
           Filtrar
         </Button>
       </AdminFilterBar>
+
+      <AdminLinkTabs
+        ariaLabel="Secciones de facturación electrónica"
+        items={[
+          ...(showPendingOrders
+            ? [
+                {
+                  href: "#ordenes-por-facturar",
+                  label: "Por facturar",
+                  badge: (
+                    <AdminStatusBadge
+                      label={numberFormatter.format(pendingOrdersTotal)}
+                      tone="neutral"
+                    />
+                  ),
+                },
+              ]
+            : []),
+          ...(showInvoices
+            ? [
+                {
+                  href: "#facturas",
+                  label: "Facturas",
+                  badge: (
+                    <AdminStatusBadge
+                      label={numberFormatter.format(invoicesTotal)}
+                      tone="neutral"
+                    />
+                  ),
+                },
+              ]
+            : []),
+          ...(showPendingRefunds
+            ? [
+                {
+                  href: "#reembolsos-nota-credito",
+                  label: "Notas por preparar",
+                  badge: (
+                    <AdminStatusBadge
+                      label={numberFormatter.format(pendingRefundsTotal)}
+                      tone="neutral"
+                    />
+                  ),
+                },
+              ]
+            : []),
+          ...(showCreditNotes
+            ? [
+                {
+                  href: "#notas-credito",
+                  label: "Notas crédito",
+                  badge: (
+                    <AdminStatusBadge
+                      label={numberFormatter.format(creditNotesTotal)}
+                      tone="neutral"
+                    />
+                  ),
+                },
+              ]
+            : []),
+        ]}
+      />
 
       {showPendingOrders ? (
         <AdminCard

@@ -100,7 +100,7 @@ function failure(error: unknown, values: Record<string, string>): ActionState {
       PACKAGE_INCOMPLETE: "Los bultos deben cubrir exactamente cantidades y valores de cada línea.",
       PROVIDER_UNCERTAIN:
         "El resultado externo es incierto. Ejecuta conciliación antes de reintentar.",
-      ZONE_UNAVAILABLE: "La zona Flex no está disponible o perdió cobertura.",
+      ZONE_UNAVAILABLE: "La zona de entrega propia no está disponible o perdió cobertura.",
       IDEMPOTENCY_CONFLICT:
         "La operación ya existe o cambió en otra sesión. Recarga antes de continuar.",
       SERIAL_ASSIGNMENT_INCOMPLETE:
@@ -473,8 +473,8 @@ export async function saveDeliveryZoneAction(
     revalidatePath("/admin/logistica");
     return actionSuccess(
       id
-        ? "Zona Flex actualizada con control optimista."
-        : "Zona Flex creada y disponible para cotización.",
+        ? "Zona de entrega propia actualizada con control optimista."
+        : "Zona de entrega propia creada y disponible para cotización.",
     );
   } catch (error) {
     return failure(error, values);

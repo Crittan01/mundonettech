@@ -137,7 +137,7 @@ function failure(error: unknown, values: Record<string, string>): ActionState {
     error instanceof TypeError
   ) {
     return actionError(
-      "Revisa identificadores, referencias, montos enteros en centavos y campos obligatorios.",
+      "Revisa identificadores, referencias, importes en pesos colombianos y campos obligatorios.",
       values,
     );
   }

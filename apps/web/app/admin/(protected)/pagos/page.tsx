@@ -26,6 +26,7 @@ import {
   AdminKpiCard,
   AdminPageHeader,
   AdminStatusBadge,
+  AdminTabs,
 } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -383,7 +384,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
       <AdminPageHeader
         eyebrow="Tesorería y recaudo"
         title="Operación de pagos"
-        description="Confirmaciones, conciliaciones y compensaciones con dinero entero en centavos COP, trazabilidad transaccional y MFA reciente. Ninguna acción manual acredita fondos sin referencia verificable."
+        description="Confirmaciones, conciliaciones y compensaciones con importes exactos en pesos colombianos, trazabilidad transaccional y MFA reciente. Ninguna acción manual acredita fondos sin referencia verificable."
       />
 
       {canWrite ? <CmsStepUp session={session} /> : null}
@@ -470,298 +471,367 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
         </Button>
       </AdminFilterBar>
 
-      {showBank ? (
-        <AdminCard
-          id="transferencias"
-          headingId="bank-transfers"
-          title="Transferencias por confirmar"
-          badge={<AdminStatusBadge label={numberFormatter.format(totals.bank)} tone="neutral" />}
-          description={
-            totals.bank > 0 && bankAttempts.length < totals.bank
-              ? `Mostrando ${numberFormatter.format(bankAttempts.length)} de ${numberFormatter.format(totals.bank)}`
-              : undefined
-          }
-        >
-          {bankAttempts.length === 0 ? (
-            <AdminEmptyState
-              title="Sin transferencias pendientes"
-              description={
-                totals.bank > 0
-                  ? `No hay más transferencias en la página ${page} (${numberFormatter.format(totals.bank)} en total).`
-                  : "No hay transferencias pendientes."
-              }
-            />
-          ) : (
-            <ul className="space-y-3">
-              {bankAttempts.map((attempt) => (
-                <li
-                  key={attempt.id}
-                  className="rounded-xl border border-border bg-secondary/20 p-5"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <OrderNumberHeading
-                        orderId={attempt.order.id}
-                        orderNumber={attempt.order.orderNumber}
-                        canReadOrders={canReadOrders}
+      <AdminTabs
+        ariaLabel="Colas de operación financiera"
+        defaultTabId={
+          ["REFUNDS", "COMPENSATIONS", "VOIDS"].includes(estado) ? "compensaciones" : "recaudo"
+        }
+        tabs={[
+          {
+            id: "recaudo",
+            label: "Recaudo y remesas",
+            badge: (
+              <AdminStatusBadge
+                label={numberFormatter.format(totals.bank + totals.cod)}
+                tone="neutral"
+              />
+            ),
+            content: (
+              <div className="space-y-6">
+                {showBank ? (
+                  <AdminCard
+                    id="transferencias"
+                    headingId="bank-transfers"
+                    title="Transferencias por confirmar"
+                    badge={
+                      <AdminStatusBadge
+                        label={numberFormatter.format(totals.bank)}
+                        tone="neutral"
                       />
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        {attempt.order.emailSnapshot
-                          ? maskEmail(attempt.order.emailSnapshot)
-                          : "Sin correo"}
-                      </p>
-                    </div>
-                    <p className="font-mono font-semibold tabular-nums">
-                      {formatCopCents(attempt.amountCents)}
-                    </p>
-                  </div>
-                  <p className="mt-2 font-mono text-xs break-all text-muted-foreground">
-                    {maskIdentifier(attempt.reference)}
-                  </p>
-                  {canWrite ? <BankTransferConfirmationForm paymentAttemptId={attempt.id} /> : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </AdminCard>
-      ) : null}
-
-      {showCod ? (
-        <AdminCard
-          id="cod"
-          headingId="cod-remittances"
-          title="Recaudo y remesas COD"
-          badge={<AdminStatusBadge label={numberFormatter.format(totals.cod)} tone="neutral" />}
-          description={
-            totals.cod > 0 && codAttempts.length < totals.cod
-              ? `Mostrando ${numberFormatter.format(codAttempts.length)} de ${numberFormatter.format(totals.cod)}`
-              : undefined
-          }
-        >
-          {codAttempts.length === 0 ? (
-            <AdminEmptyState
-              title="Sin remesas COD pendientes"
-              description={
-                totals.cod > 0
-                  ? `No hay más remesas COD en la página ${page} (${numberFormatter.format(totals.cod)} en total).`
-                  : "No hay pagos contraentrega pendientes de conciliación."
-              }
-            />
-          ) : (
-            <ul className="space-y-3">
-              {codAttempts.map((attempt) => {
-                const codStatus = attempt.codReconciliation?.status ?? "PENDING_COLLECTION";
-                const codLabel =
-                  codStatusLabels[codStatus] ??
-                  attempt.codReconciliation?.status ??
-                  paymentAttemptStatusLabels.PENDING;
-                return (
-                  <li
-                    key={attempt.id}
-                    className="rounded-xl border border-border bg-secondary/20 p-5"
+                    }
+                    description={
+                      totals.bank > 0 && bankAttempts.length < totals.bank
+                        ? `Mostrando ${numberFormatter.format(bankAttempts.length)} de ${numberFormatter.format(totals.bank)}`
+                        : undefined
+                    }
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <OrderNumberHeading
-                            orderId={attempt.order.id}
-                            orderNumber={attempt.order.orderNumber}
-                            canReadOrders={canReadOrders}
-                          />
-                          <AdminStatusBadge status={codStatus} label={codLabel} dot />
-                        </div>
-                        <p className="text-sm text-muted-foreground">
-                          {attempt.order.emailSnapshot
-                            ? maskEmail(attempt.order.emailSnapshot)
-                            : "Sin correo"}
-                        </p>
-                      </div>
-                      <p className="font-mono font-semibold tabular-nums">
-                        {formatCopCents(attempt.amountCents)}
-                      </p>
-                    </div>
-                    {canWrite && attempt.codReconciliation ? (
-                      <CodRemittanceForm
-                        paymentAttemptId={attempt.id}
-                        expectedCents={attempt.amountCents.toString()}
+                    {bankAttempts.length === 0 ? (
+                      <AdminEmptyState
+                        title="Sin transferencias pendientes"
+                        description={
+                          totals.bank > 0
+                            ? `No hay más transferencias en la página ${page} (${numberFormatter.format(totals.bank)} en total).`
+                            : "No hay transferencias pendientes."
+                        }
                       />
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </AdminCard>
-      ) : null}
+                    ) : (
+                      <ul className="space-y-3">
+                        {bankAttempts.map((attempt) => (
+                          <li
+                            key={attempt.id}
+                            className="rounded-xl border border-border bg-secondary/20 p-5"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div>
+                                <OrderNumberHeading
+                                  orderId={attempt.order.id}
+                                  orderNumber={attempt.order.orderNumber}
+                                  canReadOrders={canReadOrders}
+                                />
+                                <p className="mt-1 text-sm text-muted-foreground">
+                                  {attempt.order.emailSnapshot
+                                    ? maskEmail(attempt.order.emailSnapshot)
+                                    : "Sin correo"}
+                                </p>
+                              </div>
+                              <p className="font-mono font-semibold tabular-nums">
+                                {formatCopCents(attempt.amountCents)}
+                              </p>
+                            </div>
+                            <p className="mt-2 font-mono text-xs break-all text-muted-foreground">
+                              {maskIdentifier(attempt.reference)}
+                            </p>
+                            {canWrite ? (
+                              <BankTransferConfirmationForm paymentAttemptId={attempt.id} />
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </AdminCard>
+                ) : null}
 
-      {showRefunds ? (
-        <AdminCard
-          id="refunds"
-          headingId="refunds-title"
-          title="Reembolsos"
-          badge={<AdminStatusBadge label={numberFormatter.format(totals.refunds)} tone="neutral" />}
-          description={
-            totals.refunds > 0 && refunds.length < totals.refunds
-              ? `Mostrando ${numberFormatter.format(refunds.length)} de ${numberFormatter.format(totals.refunds)}`
-              : undefined
-          }
-        >
-          {refunds.length === 0 ? (
-            <AdminEmptyState
-              title="Sin reembolsos activos"
-              description={
-                totals.refunds > 0
-                  ? `No hay más reembolsos en la página ${page} (${numberFormatter.format(totals.refunds)} en total).`
-                  : "No hay reembolsos por ejecutar o conciliar."
-              }
-            />
-          ) : (
-            <ul className="space-y-3">
-              {refunds.map((refund) => (
-                <li key={refund.id} className="rounded-xl border border-border bg-secondary/20 p-5">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <OrderNumberHeading
-                          orderId={refund.order.id}
-                          orderNumber={refund.order.orderNumber}
-                          canReadOrders={canReadOrders}
-                          suffix={labelFor(refundReasonLabels, refund.reason)}
-                        />
-                        <AdminStatusBadge
-                          status={refund.status}
-                          label={labelFor(refundStatusLabels, refund.status)}
-                          dot
-                        />
-                      </div>
-                      <p className="text-sm text-muted-foreground">
-                        {refund.order.emailSnapshot
-                          ? maskEmail(refund.order.emailSnapshot)
-                          : "Sin correo"}
-                      </p>
-                    </div>
-                    <p className="font-mono font-semibold tabular-nums">
-                      {formatCopCents(refund.totalCents)}
-                    </p>
-                  </div>
-                  {canWrite && ["REQUESTED", "APPROVED", "FAILED"].includes(refund.status) ? (
-                    <RefundExecutionForm
-                      refundId={refund.id}
-                      requiresApproval={refund.status === "REQUESTED"}
-                    />
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </AdminCard>
-      ) : null}
+                {showCod ? (
+                  <AdminCard
+                    id="cod"
+                    headingId="cod-remittances"
+                    title="Recaudo y remesas COD"
+                    badge={
+                      <AdminStatusBadge label={numberFormatter.format(totals.cod)} tone="neutral" />
+                    }
+                    description={
+                      totals.cod > 0 && codAttempts.length < totals.cod
+                        ? `Mostrando ${numberFormatter.format(codAttempts.length)} de ${numberFormatter.format(totals.cod)}`
+                        : undefined
+                    }
+                  >
+                    {codAttempts.length === 0 ? (
+                      <AdminEmptyState
+                        title="Sin remesas COD pendientes"
+                        description={
+                          totals.cod > 0
+                            ? `No hay más remesas COD en la página ${page} (${numberFormatter.format(totals.cod)} en total).`
+                            : "No hay pagos contraentrega pendientes de conciliación."
+                        }
+                      />
+                    ) : (
+                      <ul className="space-y-3">
+                        {codAttempts.map((attempt) => {
+                          const codStatus =
+                            attempt.codReconciliation?.status ?? "PENDING_COLLECTION";
+                          const codLabel =
+                            codStatusLabels[codStatus] ??
+                            attempt.codReconciliation?.status ??
+                            paymentAttemptStatusLabels.PENDING;
+                          return (
+                            <li
+                              key={attempt.id}
+                              className="rounded-xl border border-border bg-secondary/20 p-5"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div className="space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <OrderNumberHeading
+                                      orderId={attempt.order.id}
+                                      orderNumber={attempt.order.orderNumber}
+                                      canReadOrders={canReadOrders}
+                                    />
+                                    <AdminStatusBadge status={codStatus} label={codLabel} dot />
+                                  </div>
+                                  <p className="text-sm text-muted-foreground">
+                                    {attempt.order.emailSnapshot
+                                      ? maskEmail(attempt.order.emailSnapshot)
+                                      : "Sin correo"}
+                                  </p>
+                                </div>
+                                <p className="font-mono font-semibold tabular-nums">
+                                  {formatCopCents(attempt.amountCents)}
+                                </p>
+                              </div>
+                              {canWrite && attempt.codReconciliation ? (
+                                <CodRemittanceForm
+                                  paymentAttemptId={attempt.id}
+                                  expectedCents={attempt.amountCents.toString()}
+                                />
+                              ) : null}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </AdminCard>
+                ) : null}
+              </div>
+            ),
+          },
+          {
+            id: "compensaciones",
+            label: "Reembolsos y anulaciones",
+            badge: (
+              <AdminStatusBadge
+                label={numberFormatter.format(totals.refunds + totals.compensations + totals.voids)}
+                tone="neutral"
+              />
+            ),
+            content: (
+              <div className="space-y-6">
+                {showRefunds ? (
+                  <AdminCard
+                    id="refunds"
+                    headingId="refunds-title"
+                    title="Reembolsos"
+                    badge={
+                      <AdminStatusBadge
+                        label={numberFormatter.format(totals.refunds)}
+                        tone="neutral"
+                      />
+                    }
+                    description={
+                      totals.refunds > 0 && refunds.length < totals.refunds
+                        ? `Mostrando ${numberFormatter.format(refunds.length)} de ${numberFormatter.format(totals.refunds)}`
+                        : undefined
+                    }
+                  >
+                    {refunds.length === 0 ? (
+                      <AdminEmptyState
+                        title="Sin reembolsos activos"
+                        description={
+                          totals.refunds > 0
+                            ? `No hay más reembolsos en la página ${page} (${numberFormatter.format(totals.refunds)} en total).`
+                            : "No hay reembolsos por ejecutar o conciliar."
+                        }
+                      />
+                    ) : (
+                      <ul className="space-y-3">
+                        {refunds.map((refund) => (
+                          <li
+                            key={refund.id}
+                            className="rounded-xl border border-border bg-secondary/20 p-5"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <OrderNumberHeading
+                                    orderId={refund.order.id}
+                                    orderNumber={refund.order.orderNumber}
+                                    canReadOrders={canReadOrders}
+                                    suffix={labelFor(refundReasonLabels, refund.reason)}
+                                  />
+                                  <AdminStatusBadge
+                                    status={refund.status}
+                                    label={labelFor(refundStatusLabels, refund.status)}
+                                    dot
+                                  />
+                                </div>
+                                <p className="text-sm text-muted-foreground">
+                                  {refund.order.emailSnapshot
+                                    ? maskEmail(refund.order.emailSnapshot)
+                                    : "Sin correo"}
+                                </p>
+                              </div>
+                              <p className="font-mono font-semibold tabular-nums">
+                                {formatCopCents(refund.totalCents)}
+                              </p>
+                            </div>
+                            {canWrite &&
+                            ["REQUESTED", "APPROVED", "FAILED"].includes(refund.status) ? (
+                              <RefundExecutionForm
+                                refundId={refund.id}
+                                requiresApproval={refund.status === "REQUESTED"}
+                              />
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </AdminCard>
+                ) : null}
 
-      {showCompensations ? (
-        <AdminCard
-          id="compensaciones"
-          headingId="compensations"
-          title="Compensaciones por conciliar"
-          badge={
-            <AdminStatusBadge label={numberFormatter.format(totals.compensations)} tone="neutral" />
-          }
-          description={
-            totals.compensations > 0 && compensations.length < totals.compensations
-              ? `Mostrando ${numberFormatter.format(compensations.length)} de ${numberFormatter.format(totals.compensations)}`
-              : undefined
-          }
-        >
-          {compensations.length === 0 ? (
-            <AdminEmptyState
-              title="Sin compensaciones pendientes"
-              description={
-                totals.compensations > 0
-                  ? `No hay más compensaciones en la página ${page} (${numberFormatter.format(totals.compensations)} en total).`
-                  : "No hay reembolsos o anulaciones con resultado pendiente."
-              }
-            />
-          ) : (
-            <ul className="space-y-3">
-              {compensations.map((transaction) => (
-                <li
-                  key={transaction.id}
-                  className="rounded-xl border border-border bg-secondary/20 p-5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <OrderNumberHeading
-                          orderId={transaction.attempt.order.id}
-                          orderNumber={transaction.attempt.order.orderNumber}
-                          canReadOrders={canReadOrders}
-                          suffix={labelFor(paymentTransactionKindLabels, transaction.kind)}
-                        />
-                        <AdminStatusBadge
-                          status={transaction.status}
-                          label={labelFor(paymentTransactionStatusLabels, transaction.status)}
-                          dot
-                        />
-                      </div>
-                      <p className="text-sm text-muted-foreground">
-                        {labelFor(paymentProviderLabels, transaction.provider)}
-                      </p>
-                    </div>
-                    <p className="font-mono font-semibold tabular-nums">
-                      {formatCopCents(transaction.amountCents)}
-                    </p>
-                  </div>
-                  {canWrite ? <CompensationForm transactionId={transaction.id} /> : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </AdminCard>
-      ) : null}
+                {showCompensations ? (
+                  <AdminCard
+                    id="compensaciones"
+                    headingId="compensations"
+                    title="Compensaciones por conciliar"
+                    badge={
+                      <AdminStatusBadge
+                        label={numberFormatter.format(totals.compensations)}
+                        tone="neutral"
+                      />
+                    }
+                    description={
+                      totals.compensations > 0 && compensations.length < totals.compensations
+                        ? `Mostrando ${numberFormatter.format(compensations.length)} de ${numberFormatter.format(totals.compensations)}`
+                        : undefined
+                    }
+                  >
+                    {compensations.length === 0 ? (
+                      <AdminEmptyState
+                        title="Sin compensaciones pendientes"
+                        description={
+                          totals.compensations > 0
+                            ? `No hay más compensaciones en la página ${page} (${numberFormatter.format(totals.compensations)} en total).`
+                            : "No hay reembolsos o anulaciones con resultado pendiente."
+                        }
+                      />
+                    ) : (
+                      <ul className="space-y-3">
+                        {compensations.map((transaction) => (
+                          <li
+                            key={transaction.id}
+                            className="rounded-xl border border-border bg-secondary/20 p-5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <div className="space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <OrderNumberHeading
+                                    orderId={transaction.attempt.order.id}
+                                    orderNumber={transaction.attempt.order.orderNumber}
+                                    canReadOrders={canReadOrders}
+                                    suffix={labelFor(
+                                      paymentTransactionKindLabels,
+                                      transaction.kind,
+                                    )}
+                                  />
+                                  <AdminStatusBadge
+                                    status={transaction.status}
+                                    label={labelFor(
+                                      paymentTransactionStatusLabels,
+                                      transaction.status,
+                                    )}
+                                    dot
+                                  />
+                                </div>
+                                <p className="text-sm text-muted-foreground">
+                                  {labelFor(paymentProviderLabels, transaction.provider)}
+                                </p>
+                              </div>
+                              <p className="font-mono font-semibold tabular-nums">
+                                {formatCopCents(transaction.amountCents)}
+                              </p>
+                            </div>
+                            {canWrite ? <CompensationForm transactionId={transaction.id} /> : null}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </AdminCard>
+                ) : null}
 
-      {showVoids ? (
-        <AdminCard
-          id="anulaciones"
-          headingId="voids"
-          title="Anulaciones de pagos"
-          badge={<AdminStatusBadge label={numberFormatter.format(totals.voids)} tone="neutral" />}
-          description={
-            totals.voids > 0 && successfulAttempts.length < totals.voids
-              ? `Mostrando ${numberFormatter.format(successfulAttempts.length)} de ${numberFormatter.format(totals.voids)}`
-              : undefined
-          }
-        >
-          {successfulAttempts.length === 0 ? (
-            <AdminEmptyState
-              title="Sin capturas anulables"
-              description={
-                totals.voids > 0
-                  ? `No hay más capturas anulables en la página ${page} (${numberFormatter.format(totals.voids)} en total).`
-                  : "No hay capturas disponibles para anular."
-              }
-            />
-          ) : (
-            <ul className="grid gap-3 md:grid-cols-2">
-              {successfulAttempts.map((attempt) => (
-                <li
-                  key={attempt.id}
-                  className="rounded-xl border border-border bg-secondary/20 p-5"
-                >
-                  <OrderNumberHeading
-                    orderId={attempt.order.id}
-                    orderNumber={attempt.order.orderNumber}
-                    canReadOrders={canReadOrders}
-                    suffix={labelFor(paymentProviderLabels, attempt.provider)}
-                  />
-                  <p className="mt-1 font-mono text-sm break-all text-muted-foreground">
-                    {formatCopCents(attempt.amountCents)} · {maskIdentifier(attempt.reference)}
-                  </p>
-                  {canWrite ? <VoidPaymentForm paymentAttemptId={attempt.id} /> : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </AdminCard>
-      ) : null}
+                {showVoids ? (
+                  <AdminCard
+                    id="anulaciones"
+                    headingId="voids"
+                    title="Anulaciones de pagos"
+                    badge={
+                      <AdminStatusBadge
+                        label={numberFormatter.format(totals.voids)}
+                        tone="neutral"
+                      />
+                    }
+                    description={
+                      totals.voids > 0 && successfulAttempts.length < totals.voids
+                        ? `Mostrando ${numberFormatter.format(successfulAttempts.length)} de ${numberFormatter.format(totals.voids)}`
+                        : undefined
+                    }
+                  >
+                    {successfulAttempts.length === 0 ? (
+                      <AdminEmptyState
+                        title="Sin capturas anulables"
+                        description={
+                          totals.voids > 0
+                            ? `No hay más capturas anulables en la página ${page} (${numberFormatter.format(totals.voids)} en total).`
+                            : "No hay capturas disponibles para anular."
+                        }
+                      />
+                    ) : (
+                      <ul className="grid gap-3 md:grid-cols-2">
+                        {successfulAttempts.map((attempt) => (
+                          <li
+                            key={attempt.id}
+                            className="rounded-xl border border-border bg-secondary/20 p-5"
+                          >
+                            <OrderNumberHeading
+                              orderId={attempt.order.id}
+                              orderNumber={attempt.order.orderNumber}
+                              canReadOrders={canReadOrders}
+                              suffix={labelFor(paymentProviderLabels, attempt.provider)}
+                            />
+                            <p className="mt-1 font-mono text-sm break-all text-muted-foreground">
+                              {formatCopCents(attempt.amountCents)} ·{" "}
+                              {maskIdentifier(attempt.reference)}
+                            </p>
+                            {canWrite ? <VoidPaymentForm paymentAttemptId={attempt.id} /> : null}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </AdminCard>
+                ) : null}
+              </div>
+            ),
+          },
+        ]}
+      />
 
       {maxQueueTotal > 0 ? (
         <nav
@@ -806,156 +876,183 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
         </nav>
       ) : null}
 
-      {canWrite ? (
-        <AdminCard
-          id="credito-tienda"
-          headingId="credit-adjustment"
-          title="Ajuste de crédito de tienda"
-          description="Abonos y retiros con libro consecutivo, bloqueos por cliente e idempotencia persistente."
-        >
-          <StoreCreditAdjustmentForm operationKey={creditOperationKey} />
-        </AdminCard>
-      ) : null}
-
-      <AdminCard
-        id="identidades-bloqueadas"
-        headingId="blocked-identities"
-        title="Identidades bloqueadas para COD"
-        badge={
-          <AdminStatusBadge label={numberFormatter.format(blockedPage.total)} tone="neutral" />
-        }
-      >
-        <div className="space-y-4">
-          {canWrite ? (
-            <div className="rounded-xl border border-border bg-secondary/20 p-5">
-              <BlockIdentityForm />
-            </div>
-          ) : null}
-
-          <AdminFilterBar
-            action="/admin/pagos"
-            formKey={`blocked|${q}|${estado}|${page}|${bloqueosEstado}`}
-            clearHref={
-              hasBlockedFilters
-                ? paymentsHref({
-                    q,
-                    estado,
-                    page,
-                    bloqueosEstado: "ALL",
-                    bloqueosPagina: 1,
-                  })
-                : undefined
-            }
-            clearLabel="Limpiar"
-          >
-            {q ? <input type="hidden" name="q" value={q} /> : null}
-            {estado !== "ALL" ? <input type="hidden" name="estado" value={estado} /> : null}
-            {page > 1 ? <input type="hidden" name="page" value={String(page)} /> : null}
-            <Select
-              name="bloqueosEstado"
-              defaultValue={bloqueosEstado}
-              aria-label="Filtrar identidades bloqueadas"
-              fullWidth={false}
-            >
-              <option value="ALL">Todos los bloqueos</option>
-              <option value="ACTIVE">Solo bloqueos activos</option>
-            </Select>
-            <Button type="submit" variant="outline">
-              Filtrar
-            </Button>
-          </AdminFilterBar>
-
-          {blockedPage.items.length === 0 ? (
-            <AdminEmptyState
-              title="Sin identidades bloqueadas"
-              description={
-                hasBlockedFilters
-                  ? "No hay identidades con bloqueos activos."
-                  : "No hay identidades bloqueadas."
-              }
-            />
-          ) : (
-            <ul className="space-y-3">
-              {blockedPage.items.map((identity) => (
-                <li
-                  key={identity.id}
-                  className="rounded-xl border border-border bg-secondary/20 p-5"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="font-semibold text-foreground">
-                          {identityKindLabels[identity.kind] ?? identity.kind}
-                        </h3>
-                        <AdminStatusBadge
-                          status={identity.active ? "BLOCKED" : "ARCHIVED"}
-                          label={identity.active ? "Bloqueo activo" : "Bloqueo histórico"}
-                          dot
-                        />
-                      </div>
-                      <p className="text-sm text-muted-foreground">{identity.reason}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {identity.expiresAt
-                          ? `Expira ${bogotaDateFormatter.format(identity.expiresAt)}`
-                          : "Sin expiración"}{" "}
-                        · El hash no se muestra.
-                      </p>
+      <AdminTabs
+        ariaLabel="Crédito de tienda y seguridad COD"
+        defaultTabId="credito"
+        tabs={[
+          {
+            id: "credito",
+            label: "Crédito de tienda",
+            content: canWrite ? (
+              <AdminCard
+                id="credito-tienda"
+                headingId="credit-adjustment"
+                title="Ajuste de crédito de tienda"
+                description="Abonos y retiros con libro consecutivo, bloqueos por cliente e idempotencia persistente."
+              >
+                <StoreCreditAdjustmentForm operationKey={creditOperationKey} />
+              </AdminCard>
+            ) : (
+              <AdminCard headingId="credit-readonly" title="Crédito de tienda">
+                <p className="text-sm text-muted-foreground">
+                  Tu rol permite consultar pagos, pero no ajustar saldos de clientes.
+                </p>
+              </AdminCard>
+            ),
+          },
+          {
+            id: "bloqueos",
+            label: "Bloqueos COD",
+            badge: (
+              <AdminStatusBadge label={numberFormatter.format(blockedPage.total)} tone="neutral" />
+            ),
+            content: (
+              <AdminCard
+                id="identidades-bloqueadas"
+                headingId="blocked-identities"
+                title="Identidades bloqueadas para COD"
+                badge={
+                  <AdminStatusBadge
+                    label={numberFormatter.format(blockedPage.total)}
+                    tone="neutral"
+                  />
+                }
+              >
+                <div className="space-y-4">
+                  {canWrite ? (
+                    <div className="rounded-xl border border-border bg-secondary/20 p-5">
+                      <BlockIdentityForm />
                     </div>
-                    {canWrite && identity.active ? (
-                      <UnblockIdentityForm blockedIdentityId={identity.id} />
-                    ) : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
+                  ) : null}
 
-          {blockedPage.total > 0 ? (
-            <nav
-              aria-label="Paginación de identidades bloqueadas"
-              className="flex flex-wrap items-center justify-between gap-3 pt-2"
-            >
-              <span className="text-sm text-muted-foreground">
-                Página {blockedPage.page} de {blockedPage.totalPages} ·{" "}
-                {numberFormatter.format(blockedPage.total)}{" "}
-                {blockedPage.total === 1 ? "identidad bloqueada" : "identidades bloqueadas"}
-              </span>
-              <div className="flex gap-2">
-                {blockedPage.page > 1 ? (
-                  <Button asChild variant="outline" size="sm">
-                    <Link
-                      href={paymentsHref({
-                        q,
-                        estado,
-                        page,
-                        bloqueosEstado,
-                        bloqueosPagina: blockedPage.page - 1,
-                      })}
+                  <AdminFilterBar
+                    action="/admin/pagos"
+                    formKey={`blocked|${q}|${estado}|${page}|${bloqueosEstado}`}
+                    clearHref={
+                      hasBlockedFilters
+                        ? paymentsHref({
+                            q,
+                            estado,
+                            page,
+                            bloqueosEstado: "ALL",
+                            bloqueosPagina: 1,
+                          })
+                        : undefined
+                    }
+                    clearLabel="Limpiar"
+                  >
+                    {q ? <input type="hidden" name="q" value={q} /> : null}
+                    {estado !== "ALL" ? <input type="hidden" name="estado" value={estado} /> : null}
+                    {page > 1 ? <input type="hidden" name="page" value={String(page)} /> : null}
+                    <Select
+                      name="bloqueosEstado"
+                      defaultValue={bloqueosEstado}
+                      aria-label="Filtrar identidades bloqueadas"
+                      fullWidth={false}
                     >
-                      Anterior
-                    </Link>
-                  </Button>
-                ) : null}
-                {blockedPage.page < blockedPage.totalPages ? (
-                  <Button asChild variant="outline" size="sm">
-                    <Link
-                      href={paymentsHref({
-                        q,
-                        estado,
-                        page,
-                        bloqueosEstado,
-                        bloqueosPagina: blockedPage.page + 1,
-                      })}
+                      <option value="ALL">Todos los bloqueos</option>
+                      <option value="ACTIVE">Solo bloqueos activos</option>
+                    </Select>
+                    <Button type="submit" variant="outline">
+                      Filtrar
+                    </Button>
+                  </AdminFilterBar>
+
+                  {blockedPage.items.length === 0 ? (
+                    <AdminEmptyState
+                      title="Sin identidades bloqueadas"
+                      description={
+                        hasBlockedFilters
+                          ? "No hay identidades con bloqueos activos."
+                          : "No hay identidades bloqueadas."
+                      }
+                    />
+                  ) : (
+                    <ul className="space-y-3">
+                      {blockedPage.items.map((identity) => (
+                        <li
+                          key={identity.id}
+                          className="rounded-xl border border-border bg-secondary/20 p-5"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="font-semibold text-foreground">
+                                  {identityKindLabels[identity.kind] ?? identity.kind}
+                                </h3>
+                                <AdminStatusBadge
+                                  status={identity.active ? "BLOCKED" : "ARCHIVED"}
+                                  label={identity.active ? "Bloqueo activo" : "Bloqueo histórico"}
+                                  dot
+                                />
+                              </div>
+                              <p className="text-sm text-muted-foreground">{identity.reason}</p>
+                              <p className="text-xs text-muted-foreground">
+                                {identity.expiresAt
+                                  ? `Expira ${bogotaDateFormatter.format(identity.expiresAt)}`
+                                  : "Sin expiración"}{" "}
+                                · El hash no se muestra.
+                              </p>
+                            </div>
+                            {canWrite && identity.active ? (
+                              <UnblockIdentityForm blockedIdentityId={identity.id} />
+                            ) : null}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {blockedPage.total > 0 ? (
+                    <nav
+                      aria-label="Paginación de identidades bloqueadas"
+                      className="flex flex-wrap items-center justify-between gap-3 pt-2"
                     >
-                      Siguiente
-                    </Link>
-                  </Button>
-                ) : null}
-              </div>
-            </nav>
-          ) : null}
-        </div>
-      </AdminCard>
+                      <span className="text-sm text-muted-foreground">
+                        Página {blockedPage.page} de {blockedPage.totalPages} ·{" "}
+                        {numberFormatter.format(blockedPage.total)}{" "}
+                        {blockedPage.total === 1 ? "identidad bloqueada" : "identidades bloqueadas"}
+                      </span>
+                      <div className="flex gap-2">
+                        {blockedPage.page > 1 ? (
+                          <Button asChild variant="outline" size="sm">
+                            <Link
+                              href={paymentsHref({
+                                q,
+                                estado,
+                                page,
+                                bloqueosEstado,
+                                bloqueosPagina: blockedPage.page - 1,
+                              })}
+                            >
+                              Anterior
+                            </Link>
+                          </Button>
+                        ) : null}
+                        {blockedPage.page < blockedPage.totalPages ? (
+                          <Button asChild variant="outline" size="sm">
+                            <Link
+                              href={paymentsHref({
+                                q,
+                                estado,
+                                page,
+                                bloqueosEstado,
+                                bloqueosPagina: blockedPage.page + 1,
+                              })}
+                            >
+                              Siguiente
+                            </Link>
+                          </Button>
+                        ) : null}
+                      </div>
+                    </nav>
+                  ) : null}
+                </div>
+              </AdminCard>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

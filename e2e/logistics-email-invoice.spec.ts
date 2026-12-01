@@ -375,17 +375,20 @@ test("DIAN wizard encrypts the trust anchor and accepts only cryptographically v
 test("Flex checkout and local fulfillment work end to end", async ({ page }) => {
   await authenticateAdmin(page);
   await page.goto("/admin/logistica");
-  await page.getByText("Crear una zona de entrega local", { exact: true }).click();
-  await page.getByLabel("Código", { exact: true }).fill(zoneCode);
-  await page.getByLabel("Nombre", { exact: true }).fill("Zona Flex E2E");
-  await page.getByLabel("Municipios DANE separados por coma").fill("11001");
+  await page.getByText("Crear una zona de entrega propia", { exact: true }).click();
+  await page.locator("#zone-code-new").fill(zoneCode);
+  await page.locator("#zone-name-new").fill("Zona Flex E2E");
+  const municipalities = page.locator("#zone-municipalities-new");
+  await municipalities.fill("bogota");
+  await municipalities.press("ArrowDown");
+  await municipalities.press("Enter");
   await page
-    .getByLabel(/Polígono/)
+    .locator("#zone-polygon-new")
     .fill("4.600000,-74.200000;4.600000,-74.000000;4.800000,-74.000000;4.800000,-74.200000");
-  await page.getByLabel("Tarifa base en centavos COP").fill("500000");
-  await page.getByLabel("Gratis desde centavos").fill("100000");
+  await page.locator("#zone-fee-new").fill("5000");
+  await page.locator("#zone-free-new").fill("1000");
   await page.getByRole("button", { name: "Crear zona", exact: true }).click();
-  await expect(page.getByText(/Zona Flex creada y disponible/)).toBeVisible();
+  await expect(page.getByText(/Zona de entrega propia creada y disponible/)).toBeVisible();
 
   await page.context().clearCookies();
   const email = `flex-${randomUUID()}@example.test`;
@@ -426,6 +429,7 @@ test("Flex checkout and local fulfillment work end to end", async ({ page }) => 
 
   await authenticateAdmin(page);
   await page.goto("/admin/logistica");
+  await page.getByRole("tab", { name: "Despachos y guías", exact: true }).click();
   const shipmentCard = page.locator("li").filter({ hasText: order.orderNumber });
   await shipmentCard.getByRole("button", { name: "Iniciar alistamiento" }).click();
   await expect(
@@ -436,10 +440,12 @@ test("Flex checkout and local fulfillment work end to end", async ({ page }) => 
   await shipmentCard.getByLabel("Ancho (mm)").fill("200");
   await shipmentCard.getByLabel("Alto (mm)").fill("100");
   await shipmentCard.getByRole("button", { name: "Sellar bultos y cuadrar contenido" }).click();
-  await expect(shipmentCard.getByRole("button", { name: "Despachar Flex" })).toBeVisible();
+  await expect(
+    shipmentCard.getByRole("button", { name: "Despachar entrega propia" }),
+  ).toBeVisible();
   await shipmentCard.getByLabel("Nombre verificado del conductor").fill("Conductor E2E");
   await shipmentCard.getByLabel("Teléfono E.164 del conductor").fill("+573001234567");
-  await shipmentCard.getByRole("button", { name: "Despachar Flex" }).click();
+  await shipmentCard.getByRole("button", { name: "Despachar entrega propia" }).click();
   await expect(shipmentCard.getByRole("button", { name: "Confirmar entrega" })).toBeVisible();
   await shipmentCard.getByRole("button", { name: "Confirmar entrega" }).click();
   await expect
@@ -618,6 +624,7 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
 
     await authenticateAdmin(page);
     await page.goto("/admin/logistica");
+    await page.getByRole("tab", { name: "Despachos y guías", exact: true }).click();
     const shipmentCard = page.locator("li").filter({ hasText: order.orderNumber });
     await shipmentCard.getByRole("button", { name: "Iniciar alistamiento" }).click();
     await shipmentCard.getByRole("button", { name: "Añadir bulto" }).click();

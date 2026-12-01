@@ -2,6 +2,8 @@
 
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
+import type { DeliveryZoneView } from "./logistics-delivery-zone-form";
+
 import { FormMessage } from "@/components/auth/form-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,7 +16,6 @@ import {
   packShipmentAction,
   processLabelAction,
   reconcileLabelAction,
-  saveDeliveryZoneAction,
   startPickingAction,
 } from "@/lib/actions/admin-logistics";
 import { initialActionState, type ActionState } from "@/lib/action-state";
@@ -449,8 +450,8 @@ export function DispatchShipmentForm({
             ? "Despachando…"
             : flex
               ? trackedItems.length
-                ? "Asignar seriales y despachar Flex"
-                : "Despachar Flex"
+                ? "Asignar seriales y despachar entrega propia"
+                : "Despachar entrega propia"
               : trackedItems.length
                 ? "Asignar seriales y confirmar despacho"
                 : "Confirmar despacho"}
@@ -507,200 +508,7 @@ export function DeliverShipmentForm({ shipmentId }: { shipmentId: string }) {
   );
 }
 
-export interface DeliveryZoneView {
-  readonly id: string;
-  readonly code: string;
-  readonly name: string;
-  readonly active: boolean;
-  readonly municipalityCodes: readonly string[];
-  readonly polygon: readonly { latitudeE6: number; longitudeE6: number }[];
-  readonly baseFeeCents: string;
-  readonly freeShippingThresholdCents: string | null;
-  readonly cutoffMinutes: number;
-  readonly deliveryPromiseMinutes: number;
-  readonly updatedAt: string;
-}
-
-export function DeliveryZoneForm({ zone }: { zone?: DeliveryZoneView }) {
-  const [code, setCode] = useState(zone?.code ?? "");
-  const [name, setName] = useState(zone?.name ?? "");
-  const [municipalityCodes, setMunicipalityCodes] = useState(
-    zone?.municipalityCodes.join(",") ?? "",
-  );
-  const [polygon, setPolygon] = useState(
-    zone?.polygon
-      .map((point) => `${point.latitudeE6 / 1_000_000},${point.longitudeE6 / 1_000_000}`)
-      .join(";") ?? "",
-  );
-  const [baseFeeCents, setBaseFeeCents] = useState(zone?.baseFeeCents ?? "0");
-  const [freeShippingThresholdCents, setFreeShippingThresholdCents] = useState(
-    zone?.freeShippingThresholdCents ?? "",
-  );
-  const [cutoffMinutes, setCutoffMinutes] = useState(String(zone?.cutoffMinutes ?? 720));
-  const [deliveryPromiseMinutes, setDeliveryPromiseMinutes] = useState(
-    String(zone?.deliveryPromiseMinutes ?? 120),
-  );
-  const [active, setActive] = useState(zone?.active ?? true);
-  const [state, action, pending] = useActionState(
-    async (previous: ActionState, formData: FormData) => {
-      const result = await saveDeliveryZoneAction(previous, formData);
-      if (result.status === "success" && !zone) {
-        setCode("");
-        setName("");
-        setMunicipalityCodes("");
-        setPolygon("");
-        setBaseFeeCents("0");
-        setFreeShippingThresholdCents("");
-        setCutoffMinutes("720");
-        setDeliveryPromiseMinutes("120");
-        setActive(true);
-      }
-      return result;
-    },
-    initialActionState,
-  );
-  return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
-      }}
-      aria-busy={pending}
-      className="space-y-4"
-    >
-      {zone ? <input type="hidden" name="zoneId" value={zone.id} /> : null}
-      {zone ? <input type="hidden" name="expectedUpdatedAt" value={zone.updatedAt} /> : null}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor={`zone-code-${zone?.id ?? "new"}`}>Código</Label>
-          <Input
-            id={`zone-code-${zone?.id ?? "new"}`}
-            name="code"
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-            pattern="[A-Za-z0-9_\-]{2,40}"
-            maxLength={40}
-            required
-            disabled={pending}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`zone-name-${zone?.id ?? "new"}`}>Nombre</Label>
-          <Input
-            id={`zone-name-${zone?.id ?? "new"}`}
-            name="name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            minLength={2}
-            maxLength={120}
-            required
-            disabled={pending}
-          />
-        </div>
-        <div className="space-y-2 sm:col-span-2">
-          <Label htmlFor={`zone-municipalities-${zone?.id ?? "new"}`}>
-            Municipios DANE separados por coma
-          </Label>
-          <Input
-            id={`zone-municipalities-${zone?.id ?? "new"}`}
-            name="municipalityCodes"
-            value={municipalityCodes}
-            onChange={(event) => setMunicipalityCodes(event.target.value)}
-            required
-            disabled={pending}
-          />
-        </div>
-        <div className="space-y-2 sm:col-span-2">
-          <Label htmlFor={`zone-polygon-${zone?.id ?? "new"}`}>
-            Polígono: latitud,longitud separados por punto y coma
-          </Label>
-          <textarea
-            id={`zone-polygon-${zone?.id ?? "new"}`}
-            name="polygon"
-            value={polygon}
-            onChange={(event) => setPolygon(event.target.value)}
-            rows={4}
-            className="flex min-h-28 w-full rounded-md border border-input bg-background px-3 py-2 text-base text-foreground outline-hidden placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
-            required
-            disabled={pending}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`zone-fee-${zone?.id ?? "new"}`}>Tarifa base en centavos COP</Label>
-          <Input
-            id={`zone-fee-${zone?.id ?? "new"}`}
-            name="baseFeeCents"
-            inputMode="numeric"
-            pattern="[0-9]+"
-            value={baseFeeCents}
-            onChange={(event) => setBaseFeeCents(event.target.value)}
-            required
-            disabled={pending}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`zone-free-${zone?.id ?? "new"}`}>Gratis desde centavos (opcional)</Label>
-          <Input
-            id={`zone-free-${zone?.id ?? "new"}`}
-            name="freeShippingThresholdCents"
-            inputMode="numeric"
-            pattern="[0-9]+"
-            value={freeShippingThresholdCents}
-            onChange={(event) => setFreeShippingThresholdCents(event.target.value)}
-            disabled={pending}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`zone-cutoff-${zone?.id ?? "new"}`}>
-            Corte en minutos desde medianoche
-          </Label>
-          <Input
-            id={`zone-cutoff-${zone?.id ?? "new"}`}
-            name="cutoffMinutes"
-            type="number"
-            min={0}
-            max={1439}
-            value={cutoffMinutes}
-            onChange={(event) => setCutoffMinutes(event.target.value)}
-            required
-            disabled={pending}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`zone-promise-${zone?.id ?? "new"}`}>Promesa en minutos</Label>
-          <Input
-            id={`zone-promise-${zone?.id ?? "new"}`}
-            name="deliveryPromiseMinutes"
-            type="number"
-            min={5}
-            max={10080}
-            value={deliveryPromiseMinutes}
-            onChange={(event) => setDeliveryPromiseMinutes(event.target.value)}
-            required
-            disabled={pending}
-          />
-        </div>
-      </div>
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          name="active"
-          checked={active}
-          onChange={(event) => setActive(event.target.checked)}
-          disabled={pending}
-          className="size-4 shrink-0 accent-primary"
-        />
-        Zona activa para nuevas cotizaciones
-      </label>
-      <Button type="submit" disabled={pending}>
-        {pending ? "Guardando…" : zone ? "Guardar zona" : "Crear zona"}
-      </Button>
-      <FormMessage state={state} />
-    </form>
-  );
-}
+export type { DeliveryZoneView } from "./logistics-delivery-zone-form";
 
 export function ArchiveDeliveryZoneForm({ zone }: { zone: DeliveryZoneView }) {
   const [state, action, pending] = useActionState(archiveDeliveryZoneAction, initialActionState);

@@ -3,6 +3,8 @@
 import { useActionState, useState } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
+import { CopCurrencyInput } from "@/components/forms";
+import { formatCopCurrency, MAX_INT8 } from "@/components/forms/numeric-utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,6 +20,92 @@ import {
   voidPaymentAction,
 } from "@/lib/actions/admin-payments";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+
+function parseSerializedPaymentCents(value: string): bigint | null {
+  const trimmed = value.trim();
+  if (!/^[0-9]+$/.test(trimmed)) return null;
+  const cents = BigInt(trimmed);
+  return cents <= MAX_INT8 ? cents : null;
+}
+
+export function isPositiveSerializedPaymentAmount(value: string): boolean {
+  const cents = parseSerializedPaymentCents(value);
+  return cents !== null && cents > 0n;
+}
+
+export interface CodRemittancePreview {
+  readonly status: "incomplete" | "reconciled" | "balanced-discrepancy" | "positive" | "negative";
+  readonly tone: "neutral" | "success" | "warning";
+  readonly differenceCents: bigint | null;
+  readonly formattedDifference: string | null;
+  readonly matchesExpected: boolean | null;
+  readonly guidance: string;
+}
+
+export function calculateCodRemittancePreview(
+  collectedValue: string,
+  remittedValue: string,
+  expectedValue: string,
+): CodRemittancePreview {
+  const collectedCents = parseSerializedPaymentCents(collectedValue);
+  const remittedCents = parseSerializedPaymentCents(remittedValue);
+  const expectedCents = parseSerializedPaymentCents(expectedValue);
+  if (collectedCents === null || remittedCents === null || expectedCents === null) {
+    return {
+      status: "incomplete",
+      tone: "neutral",
+      differenceCents: null,
+      formattedDifference: null,
+      matchesExpected: null,
+      guidance: "Ingresa valores válidos en recaudado y remitido para calcular la diferencia.",
+    };
+  }
+
+  const differenceCents = collectedCents - remittedCents;
+  const matchesExpected = collectedCents === expectedCents && remittedCents === expectedCents;
+  const formattedDifference = `${differenceCents < 0n ? "-" : ""}${formatCopCurrency(
+    differenceCents < 0n ? -differenceCents : differenceCents,
+  )}`;
+  if (differenceCents === 0n && matchesExpected) {
+    return {
+      status: "reconciled",
+      tone: "success",
+      differenceCents,
+      formattedDifference,
+      matchesExpected,
+      guidance:
+        "Los valores coinciden con el importe esperado del pedido. La remesa quedará conciliada y el pago se acreditará.",
+    };
+  }
+  if (differenceCents === 0n) {
+    return {
+      status: "balanced-discrepancy",
+      tone: "warning",
+      differenceCents,
+      formattedDifference,
+      matchesExpected,
+      guidance:
+        "Aunque no hay diferencia entre recaudado y remitido, al menos uno no coincide con el importe esperado del pedido. Se registrará una discrepancia y no se acreditará el pago.",
+    };
+  }
+  return {
+    status: differenceCents > 0n ? "positive" : "negative",
+    tone: "warning",
+    differenceCents,
+    formattedDifference,
+    matchesExpected,
+    guidance:
+      differenceCents > 0n
+        ? "El recaudado supera lo remitido. Revisa los soportes: se registrará una discrepancia y no se acreditará el pago."
+        : "Lo remitido supera el recaudado. Revisa los soportes: se registrará una discrepancia y no se acreditará el pago.",
+  };
+}
+
+const codPreviewToneClasses = {
+  neutral: "border-border bg-secondary/35 text-muted-foreground",
+  success: "border-success/40 bg-card text-success",
+  warning: "border-warning/40 bg-card text-warning",
+} as const;
 
 export function BankTransferConfirmationForm({ paymentAttemptId }: { paymentAttemptId: string }) {
   const [externalReference, setExternalReference] = useState("");
@@ -65,6 +153,7 @@ export function CodRemittanceForm({
   const [collectedCents, setCollectedCents] = useState(expectedCents);
   const [remittedCents, setRemittedCents] = useState(expectedCents);
   const [carrierReference, setCarrierReference] = useState("");
+  const [currencyResetKey, setCurrencyResetKey] = useState(0);
   const [state, action, pending] = useActionState(
     async (previous: ActionState, formData: FormData) => {
       const result = await reconcileCodAction(previous, formData);
@@ -74,15 +163,18 @@ export function CodRemittanceForm({
         setCollectedCents(expectedCents);
         setRemittedCents(expectedCents);
         setCarrierReference("");
+        setCurrencyResetKey((current) => current + 1);
       }
       return result;
     },
     initialActionState,
   );
+  const preview = calculateCodRemittancePreview(collectedCents, remittedCents, expectedCents);
+  const expectedAmount = parseSerializedPaymentCents(expectedCents);
   return (
-    <form action={action} aria-busy={pending} className="mt-4 space-y-3">
+    <form action={action} aria-busy={pending} className="mt-4 space-y-4">
       <input type="hidden" name="paymentAttemptId" value={paymentAttemptId} />
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor={`carrier-${paymentAttemptId}`}>Transportadora</Label>
           <Input
@@ -102,38 +194,59 @@ export function CodRemittanceForm({
             name="reference"
             value={reference}
             onChange={(event) => setReference(event.target.value)}
+            minLength={3}
             maxLength={128}
+            pattern="[A-Za-z0-9._:\-]{3,128}"
+            title="Usa de 3 a 128 letras, números, puntos, guiones, dos puntos o guiones bajos."
             required
             disabled={pending}
           />
         </div>
-        <div className="space-y-2">
-          <Label htmlFor={`collected-${paymentAttemptId}`}>Recaudado (centavos)</Label>
-          <Input
-            id={`collected-${paymentAttemptId}`}
-            name="collectedCents"
-            value={collectedCents}
-            onChange={(event) => setCollectedCents(event.target.value)}
-            inputMode="numeric"
-            pattern="[0-9]+"
-            required
-            disabled={pending}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`remitted-${paymentAttemptId}`}>Remitido (centavos)</Label>
-          <Input
-            id={`remitted-${paymentAttemptId}`}
-            name="remittedCents"
-            value={remittedCents}
-            onChange={(event) => setRemittedCents(event.target.value)}
-            inputMode="numeric"
-            pattern="[0-9]+"
-            required
-            disabled={pending}
-          />
-        </div>
+        <CopCurrencyInput
+          key={`collected-${paymentAttemptId}-${currencyResetKey}`}
+          id={`collected-${paymentAttemptId}`}
+          name="collectedCents"
+          label="Recaudado (COP)"
+          defaultValue={expectedCents}
+          description="Valor que la transportadora recaudó del cliente."
+          impact="Conciliación COD y acreditación del pago"
+          required
+          disabled={pending}
+          onValueChange={setCollectedCents}
+        />
+        <CopCurrencyInput
+          key={`remitted-${paymentAttemptId}-${currencyResetKey}`}
+          id={`remitted-${paymentAttemptId}`}
+          name="remittedCents"
+          label="Remitido (COP)"
+          defaultValue={expectedCents}
+          description="Valor que la transportadora consignó en la remesa."
+          impact="Diferencia de conciliación y trazabilidad de la remesa"
+          required
+          disabled={pending}
+          onValueChange={setRemittedCents}
+        />
       </div>
+      <section
+        aria-label="Diferencia de conciliación en vivo"
+        aria-live="polite"
+        aria-atomic="true"
+        className={`space-y-2 rounded-xl border p-4 ${codPreviewToneClasses[preview.tone]}`}
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h4 className="text-sm font-semibold text-foreground">Recaudado − remitido</h4>
+          <p className="text-lg font-semibold tabular-nums">
+            {preview.formattedDifference ?? "Pendiente de calcular"}
+          </p>
+        </div>
+        {expectedAmount !== null ? (
+          <p className="text-xs text-muted-foreground">
+            Importe esperado del pedido:{" "}
+            <strong className="text-foreground">{formatCopCurrency(expectedAmount)}</strong>
+          </p>
+        ) : null}
+        <p className="text-xs leading-relaxed">{preview.guidance}</p>
+      </section>
       <div className="space-y-2">
         <Label htmlFor={`carrier-ref-${paymentAttemptId}`}>Referencia del transportador</Label>
         <Input
@@ -147,7 +260,7 @@ export function CodRemittanceForm({
           disabled={pending}
         />
       </div>
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={pending || preview.status === "incomplete"}>
         {pending ? "Conciliando…" : "Registrar y conciliar remesa"}
       </Button>
       <FormMessage state={state} />
@@ -250,13 +363,14 @@ export function StoreCreditAdjustmentForm({ operationKey }: { operationKey: stri
   return (
     <form action={action} aria-busy={pending} className="space-y-4">
       <input type="hidden" name="operationKey" value={currentKey} />
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="credit-customer">Correo exacto del cliente</Label>
           <Input
             id="credit-customer"
             name="customerEmail"
             type="email"
+            autoComplete="email"
             value={customerEmail}
             onChange={(event) => setCustomerEmail(event.target.value)}
             maxLength={320}
@@ -277,19 +391,19 @@ export function StoreCreditAdjustmentForm({ operationKey }: { operationKey: stri
             <option value="WITHDRAWAL">Retirar saldo disponible</option>
           </Select>
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="credit-amount">Monto en centavos COP</Label>
-          <Input
-            id="credit-amount"
-            name="amountCents"
-            value={amountCents}
-            onChange={(event) => setAmountCents(event.target.value)}
-            inputMode="numeric"
-            pattern="[0-9]+"
-            required
-            disabled={pending}
-          />
-        </div>
+        <CopCurrencyInput
+          key={currentKey}
+          id="credit-amount"
+          name="amountCents"
+          label="Monto del ajuste (COP)"
+          description="Ingresa pesos colombianos con máximo dos decimales."
+          impact="Saldo disponible del cliente y libro auditable de crédito de tienda"
+          minCents={1n}
+          minCentsMessage="El monto del ajuste debe ser mayor que $ 0."
+          required
+          disabled={pending}
+          onValueChange={setAmountCents}
+        />
         <div className="space-y-2">
           <Label htmlFor="credit-reason">Motivo auditable</Label>
           <Input
@@ -303,10 +417,10 @@ export function StoreCreditAdjustmentForm({ operationKey }: { operationKey: stri
           />
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">
+      <p className="min-w-0 text-xs break-all text-muted-foreground">
         Clave idempotente de esta operación: <span className="font-mono">{currentKey}</span>
       </p>
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={pending || !isPositiveSerializedPaymentAmount(amountCents)}>
         {pending ? "Aplicando…" : "Aplicar ajuste de saldo"}
       </Button>
       <FormMessage state={state} />

@@ -426,6 +426,7 @@ test("admin moderates RMA, reviews and support with recent MFA and publishes onl
   await authenticate(page, admin, "admin");
   await page.goto("/admin/posventa");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Posventa, RMA y PQR");
+  await page.getByRole("tab", { name: /^Retractos/ }).click();
   const transitionSelect = page.locator('select[id^="return-transition-"]').first();
   const htmlId = (await transitionSelect.getAttribute("id"))!;
   const rmaId = htmlId.replace("return-transition-", "");
