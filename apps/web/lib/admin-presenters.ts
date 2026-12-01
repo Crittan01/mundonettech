@@ -61,13 +61,13 @@ export const fulfillmentStatusLabels: Record<FulfillmentStatus, string> = {
 
 export const fulfillmentMethodLabels: Record<OrderFulfillmentMethod, string> = {
   HOME_DELIVERY: "Envío nacional a domicilio",
-  LOCAL_DELIVERY: "Entrega local Flex",
+  LOCAL_DELIVERY: "Entrega propia en Bogotá",
   CLICK_COLLECT: "Recogida en sede",
 };
 
 export const shippingProviderLabels: Record<ShippingProviderCode, string> = {
   AVEONLINE: "Aveonline",
-  FLEX: "Entrega local Flex",
+  FLEX: "Entrega propia en Bogotá",
   PICKUP: "Recogida en sede",
 };
 

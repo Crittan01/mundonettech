@@ -270,6 +270,7 @@ test("operations, serialized dispatch, completed refund and finance work end to 
   await expectAccessible(page);
 
   await page.goto("/admin/logistica");
+  await page.getByRole("tab", { name: "Despachos y guías", exact: true }).click();
   const shipmentCard = page.locator("li").filter({ hasText: order.orderNumber }).first();
   await shipmentCard.getByRole("button", { name: "Iniciar alistamiento" }).click();
   await shipmentCard.getByLabel("Peso (g)").fill("1250");

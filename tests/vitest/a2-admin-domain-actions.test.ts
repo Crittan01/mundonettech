@@ -8,6 +8,7 @@ import * as db from "../../packages/db/dist/index.js";
 import * as integrations from "../../packages/integrations/dist/index.js";
 import * as legalCo from "../../packages/legal-co/dist/index.js";
 import * as media from "../../packages/media/dist/index.js";
+import * as numericUtils from "../../apps/web/components/forms/numeric-utils";
 import { loadActionModule } from "./a2-action-loader.js";
 
 interface ActionResult {
@@ -195,6 +196,7 @@ const mocks: Record<string, unknown> = {
   },
   "next/cache": { revalidatePath, updateTag },
   "next/navigation": { redirect: vi.fn() },
+  "@/components/forms/numeric-utils": numericUtils,
   "@/lib/action-state": actionState,
   "@/lib/admin-pricing-presenters": { bogotaInputValue: vi.fn(() => "") },
   "@/lib/db": { getDatabase },

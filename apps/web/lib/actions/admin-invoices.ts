@@ -63,7 +63,7 @@ function failure(error: unknown, values: Record<string, string>): ActionState {
     return actionError(
       error.code === "NOT_READY"
         ? "La orden, factura o resolución aún no está lista. Revisa su estado y configuración."
-        : "El documento cambió o tiene un claim activo. Recarga antes de continuar.",
+        : "El documento cambió o tiene una transmisión en curso. Recarga antes de continuar.",
       values,
     );
   if (error instanceof InvoiceProviderError)

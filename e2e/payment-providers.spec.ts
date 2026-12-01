@@ -269,6 +269,7 @@ test("enforces recent MFA on financial actions, blocks COD pre-checkout without 
 
   await authenticateAdmin(page, 900);
   await page.goto("/admin/pagos");
+  await page.getByRole("tab", { name: /^Bloqueos COD/ }).click();
   await page.getByLabel("Identidad a bloquear").fill(blockedEmail);
   await page.getByLabel("Motivo", { exact: true }).fill("Intento fallido reiterado");
   await page.getByRole("button", { name: "Bloquear para COD" }).click();
@@ -294,6 +295,7 @@ test("enforces recent MFA on financial actions, blocks COD pre-checkout without 
   });
 
   await page.goto("/admin/pagos");
+  await page.getByRole("tab", { name: /^Bloqueos COD/ }).click();
   await page.getByLabel("Identidad a bloquear").fill(blockedEmail);
   await page.getByLabel("Motivo", { exact: true }).fill("Fraude COD confirmado");
   await page.getByRole("button", { name: "Bloquear para COD" }).click();

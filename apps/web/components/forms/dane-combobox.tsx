@@ -147,7 +147,7 @@ export function DaneCombobox({
     setTouched(false);
     setQuery(multiple ? "" : daneOptionLabel(option));
     setActiveIndex(-1);
-    setOpen(multiple);
+    setOpen(false);
     inputRef.current?.focus();
   }
 
@@ -242,6 +242,9 @@ export function DaneCombobox({
           aria-invalid={visibleError ? true : undefined}
           aria-describedby={describedBy}
           onFocus={() => setOpen(true)}
+          onClick={() => {
+            if (!disabled) setOpen(true);
+          }}
           onInvalid={() => setTouched(true)}
           onChange={(event) => {
             const nextQuery = event.target.value;

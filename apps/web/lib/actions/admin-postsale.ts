@@ -148,9 +148,7 @@ export async function transitionReturnAction(
     revalidateAdmin(result.orderId);
     const label = returnStatusLabels[result.status] ?? result.status;
     return actionSuccess(
-      result.replayed
-        ? "La transición ya estaba aplicada."
-        : `Devolución actualizada a ${label} (${result.status}).`,
+      result.replayed ? "La transición ya estaba aplicada." : `Devolución actualizada a ${label}.`,
     );
   } catch (error) {
     return failure(error, values);
@@ -181,9 +179,7 @@ export async function transitionWarrantyAction(
     revalidateAdmin(result.orderId);
     const label = warrantyStatusLabels[result.status] ?? result.status;
     return actionSuccess(
-      result.replayed
-        ? "La transición ya estaba aplicada."
-        : `Garantía actualizada a ${label} (${result.status}).`,
+      result.replayed ? "La transición ya estaba aplicada." : `Garantía actualizada a ${label}.`,
     );
   } catch (error) {
     return failure(error, values);
@@ -264,7 +260,11 @@ export async function moderateReviewAction(
     const reviewId = z.string().uuid().parse(formString(formData, "reviewId"));
     const featuredRaw = formData.get("featured");
     const featured =
-      featuredRaw === null ? undefined : ["on", "true", "1"].includes(String(featuredRaw));
+      featuredRaw === null
+        ? undefined
+        : ["on", "true", "1"].includes(
+            z.enum(["true", "false", "on", "1", "0"]).parse(String(featuredRaw)),
+          );
     const result = await new PostSaleAdminService(getDatabase()).moderateReview({
       reviewId,
       status: z.enum(["PUBLISHED", "REJECTED"]).parse(formString(formData, "status")),
@@ -290,7 +290,7 @@ export async function moderateReviewAction(
     return actionSuccess(
       result.replayed
         ? "La moderación ya estaba aplicada."
-        : `Reseña ${result.status === "PUBLISHED" ? "publicada" : "rechazada"} (${result.status}) con auditoría.`,
+        : `Reseña ${result.status === "PUBLISHED" ? "publicada" : "rechazada"} con auditoría.`,
     );
   } catch (error) {
     return failure(error, values);
@@ -323,7 +323,6 @@ export async function toggleReviewFeaturedAction(
     updateTag("storefront:reviews");
     updateTag("storefront:home");
     updateTag(`reviews:${result.productSlug}`);
-    revalidatePath("/admin/resenas");
     return actionSuccess(
       result.replayed
         ? "El estado destacado ya estaba actualizado."

@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import { formatCopCents, normalizeEmail } from "@mundonettech/core";
+import { normalizeEmail } from "@mundonettech/core";
 import {
   OrderRefundService,
   RefundConflictError,
@@ -19,10 +19,11 @@ import {
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { formatCopCurrency } from "@/components/forms/numeric-utils";
 import {
   actionError,
   actionSuccess,
-  formEntries,
+  closedFormObject,
   formSnapshot,
   formString,
   type ActionState,
@@ -61,16 +62,9 @@ function safeSnapshot(formData: FormData): Record<string, string> {
 }
 
 function assertClosedForm(formData: FormData, allowedFields: readonly string[]): void {
-  const shape: Record<string, z.ZodOptional<z.ZodString>> = {};
-  const values: Record<string, string> = {};
-  for (const field of allowedFields) shape[field] = z.string().optional();
-  for (const [key, value] of formEntries(formData)) {
-    if (typeof value !== "string" || Object.hasOwn(values, key)) {
-      throw new TypeError("Form fields must be unique strings.");
-    }
-    values[key] = value;
+  if (closedFormObject(formData, allowedFields) === null) {
+    throw new TypeError("Form fields must match the allowed schema.");
   }
-  z.object(shape).strict().parse(values);
 }
 
 async function authorize(formData: FormData, allowedFields: readonly string[]) {
@@ -137,7 +131,7 @@ function failure(error: unknown, values: Record<string, string>): ActionState {
     error instanceof TypeError
   ) {
     return actionError(
-      "Revisa identificadores, referencias, montos enteros en centavos y campos obligatorios.",
+      "Revisa identificadores, referencias, importes en pesos colombianos y campos obligatorios.",
       values,
     );
   }
@@ -258,9 +252,19 @@ export async function executeRefundAction(
         values,
       );
     }
+    const refundStatusMessages: Record<string, string> = {
+      REQUESTED: "solicitado",
+      APPROVED: "aprobado",
+      PROCESSING: "en proceso",
+      COMPLETED: "completado",
+      FAILED: "fallido",
+      REJECTED: "rechazado",
+      CANCELLED: "cancelado",
+    };
+    const pendingCount = result.pendingTransactionIds.length;
     return actionSuccess(
-      result.pendingTransactionIds.length
-        ? `Reembolso ${result.status.toLowerCase()}: ${result.pendingTransactionIds.length} transacciones requieren conciliación.`
+      pendingCount
+        ? `Reembolso ${refundStatusMessages[result.status] ?? "en proceso"}: ${pendingCount} ${pendingCount === 1 ? "transacción requiere" : "transacciones requieren"} conciliación.`
         : "Reembolso completado y estado financiero actualizado.",
     );
   } catch (error) {
@@ -354,7 +358,7 @@ export async function adjustStoreCreditAction(
     });
     revalidatePath("/admin/pagos");
     return actionSuccess(
-      `Saldo actualizado: ${formatCopCents(result.availableCents)} disponibles y ${formatCopCents(result.heldCents)} retenidos.`,
+      `Saldo actualizado: ${formatCopCurrency(BigInt(result.availableCents))} disponibles y ${formatCopCurrency(BigInt(result.heldCents))} retenidos.`,
     );
   } catch (error) {
     return failure(error, values);
