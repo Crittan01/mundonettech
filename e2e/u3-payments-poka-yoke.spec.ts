@@ -3,6 +3,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
+test.describe.configure({ mode: "serial" });
+
 import { createTimeoutToken } from "../packages/core/dist/index.js";
 import {
   createDatabaseClient,
@@ -230,7 +232,10 @@ test.afterAll(async () => {
         const now = new Date();
         await db.$transaction(async (tx) => {
           await tx.codReconciliation.updateMany({
-            where: { paymentAttemptId: codAttemptId, status: "PENDING_COLLECTION" },
+            where: {
+              paymentAttemptId: codAttemptId,
+              status: { in: ["PENDING_COLLECTION", "DISCREPANCY"] },
+            },
             data: { status: "CANCELLED" },
           });
           await tx.paymentAttempt.updateMany({
@@ -380,7 +385,7 @@ test("U3 store credit persists exact BigInt, audit and idempotency through real 
   const grantOperationKey = await form.locator('input[name="operationKey"]').inputValue();
   await submit.click();
   await expect(form.getByRole("status")).toHaveText(
-    "Saldo actualizado: $ 1.235 disponibles y $ 0 retenidos.",
+    "Saldo actualizado: $ 1.234,56 disponibles y $ 0 retenidos.",
   );
   await expect(form.getByLabel("Correo exacto del cliente")).toHaveValue("");
   await expect(amount).toHaveValue("");
@@ -497,15 +502,77 @@ test("U3 payments preserves read-only RBAC, unauthorized redirects and recent MF
   await page.goto("/admin/pagos", { waitUntil: "domcontentloaded" });
   await page.getByRole("tab", { name: "Crédito de tienda", exact: true }).click();
   const form = page.locator("#credito-tienda").locator("form");
+  const creditAmountInput = form.getByLabel("Monto del ajuste (COP)");
+  const creditSubmit = form.getByRole("button", { name: "Aplicar ajuste de saldo", exact: true });
   await form.getByLabel("Correo exacto del cliente").fill(customer.email);
-  await form.getByLabel("Monto del ajuste (COP)").fill("1234,56");
+  await creditAmountInput.fill("1234,56");
   await form.getByLabel("Motivo auditable").fill("Debe exigir MFA reciente E2E U3");
   const staleOperationKey = await form.locator('input[name="operationKey"]').inputValue();
-  await form.getByRole("button", { name: "Aplicar ajuste de saldo", exact: true }).click();
+  await creditSubmit.click();
   await expect(
     page.getByText("Confirma tu autenticador antes de ejecutar esta operación financiera."),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Reautenticar aquí" })).toBeVisible();
+  await expect(form.locator('input[name="amountCents"]')).toHaveValue("123456");
+  await expect(creditSubmit).toBeEnabled();
   expect(await db.storeCreditEntry.count({ where: { operationKey: staleOperationKey } })).toBe(0);
   expect((await creditAccount())?.availableCents ?? 0n).toBe(0n);
+
+  await page.goto(`/admin/pagos?estado=COD&q=${encodeURIComponent(order.orderNumber)}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const codForm = page.locator(`form:has(input[name="paymentAttemptId"][value="${codAttemptId}"])`);
+  const codCollected = codForm.getByLabel("Recaudado (COP)");
+  const codRemitted = codForm.getByLabel("Remitido (COP)");
+  const codReference = `REM-DISC-${randomUUID()}`;
+  await codForm.getByLabel("Transportadora").fill("Transportadora Discrepancia U3");
+  await codForm.getByLabel("Referencia de remesa").fill(codReference);
+  await codForm.getByLabel("Referencia del transportador").fill(`GUIA-DISC-${randomUUID()}`);
+  await codCollected.fill("10000");
+  await codRemitted.fill("9000");
+  await codForm.getByRole("button", { name: "Registrar y conciliar remesa", exact: true }).click();
+  await expect(
+    codForm.getByText("Confirma tu autenticador antes de ejecutar esta operación financiera."),
+  ).toBeVisible();
+  await expect(codForm.locator('input[name="collectedCents"]')).toHaveValue("1000000");
+  await expect(codForm.locator('input[name="remittedCents"]')).toHaveValue("900000");
+  await expect(
+    codForm.getByRole("region", { name: "Diferencia de conciliación en vivo" }),
+  ).toContainText("$ 1.000");
+
+  await authenticateAdmin(page, 20, admin);
+  await page.goto(`/admin/pagos?estado=COD&q=${encodeURIComponent(order.orderNumber)}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const freshCodForm = page.locator(
+    `form:has(input[name="paymentAttemptId"][value="${codAttemptId}"])`,
+  );
+  await freshCodForm.getByLabel("Transportadora").fill("Transportadora Discrepancia U3");
+  await freshCodForm.getByLabel("Referencia de remesa").fill(codReference);
+  await freshCodForm.getByLabel("Referencia del transportador").fill(`GUIA-DISC-${randomUUID()}`);
+  await freshCodForm.getByLabel("Recaudado (COP)").fill("10000");
+  await freshCodForm.getByLabel("Remitido (COP)").fill("9000");
+  await freshCodForm
+    .getByRole("button", { name: "Registrar y conciliar remesa", exact: true })
+    .click();
+  await expect(
+    freshCodForm.getByText(
+      "Remesa registrada con discrepancia; no se acreditó el intento inconsistente.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  expect(
+    await db.codReconciliation.findUniqueOrThrow({ where: { paymentAttemptId: codAttemptId } }),
+  ).toMatchObject({
+    status: "DISCREPANCY",
+    collectedCents: 1000000n,
+    remittedCents: 900000n,
+  });
+  expect(
+    await db.remittanceBatch.findUniqueOrThrow({ where: { reference: codReference } }),
+  ).toMatchObject({ status: "DISCREPANCY" });
+  expect(await db.paymentTransaction.count({ where: { attemptId: codAttemptId } })).toBe(0);
+  expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).paymentStatus).toBe(
+    "UNPAID",
+  );
 });

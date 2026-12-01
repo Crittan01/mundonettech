@@ -444,7 +444,7 @@ test("Flex checkout and local fulfillment work end to end", async ({ page }) => 
     shipmentCard.getByRole("button", { name: "Despachar entrega propia" }),
   ).toBeVisible();
   await shipmentCard.getByLabel("Nombre verificado del conductor").fill("Conductor E2E");
-  await shipmentCard.getByLabel("Teléfono E.164 del conductor").fill("+573001234567");
+  await shipmentCard.getByLabel("Teléfono del conductor").fill("+573001234567");
   await shipmentCard.getByRole("button", { name: "Despachar entrega propia" }).click();
   await expect(shipmentCard.getByRole("button", { name: "Confirmar entrega" })).toBeVisible();
   await shipmentCard.getByRole("button", { name: "Confirmar entrega" }).click();

@@ -443,7 +443,11 @@ export async function saveDeliveryZoneAction(
           .filter(Boolean),
       )
       .map((pair) => {
-        const [latitude = "", longitude = ""] = pair.split(",");
+        const coordinates = pair.split(",");
+        if (coordinates.length !== 2) {
+          throw new TypeError("Polygon vertex must have latitude and longitude.");
+        }
+        const [latitude = "", longitude = ""] = coordinates;
         return {
           latitudeE6: coordinateE6(latitude, "latitudeE6", -90_000_000, 90_000_000),
           longitudeE6: coordinateE6(longitude, "longitudeE6", -180_000_000, 180_000_000),

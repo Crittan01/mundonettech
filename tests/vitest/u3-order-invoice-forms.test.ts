@@ -6,10 +6,15 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/components/auth/form-message", () => ({ FormMessage: () => null }));
 vi.mock("@/components/forms", async () => import("../../apps/web/components/forms/index"));
 vi.mock(
+  "@/components/forms/input-guards",
+  async () => import("../../apps/web/components/forms/input-guards"),
+);
+vi.mock(
   "@/components/forms/numeric-utils",
   async () => import("../../apps/web/components/forms/numeric-utils"),
 );
 vi.mock("@/lib/action-state", async () => import("../../apps/web/lib/action-state"));
+vi.mock("@/lib/use-hydrated", () => ({ useHydrated: () => true }));
 vi.mock("@/lib/admin-presenters", async () => import("../../apps/web/lib/admin-presenters"));
 vi.mock("@/lib/actions/admin-logistics", () => ({
   assignShipmentSerialsAction: vi.fn(),
@@ -37,6 +42,7 @@ import {
   RefundTransitionForm,
   RequestRefundForm,
   compensationExternalIdError,
+  dispatchDriverNameError,
   parseRefundQuantity,
   refundNoteError,
   refundShippingError,
@@ -90,10 +96,37 @@ describe("U3 serial and IMEI validation", () => {
     expect(html).toContain(`aria-describedby="serial-unit-${invalidUnitId}-error"`);
     expect(html).toContain('aria-invalid="true"');
     expect(html).toContain("Guardar asignación de seriales");
-    expect(html).toMatch(/Guardar asignación de seriales<\/button>/);
+    expect(html).toMatch(/disabled=""[^>]*>Guardar asignación de seriales<\/button>/);
     expect(html).toContain(
       "El IMEI debe tener 15 dígitos y un dígito de verificación Luhn válido.",
     );
+  });
+
+  it("flags duplicate serials/IMEIs, per-variant coverage mismatches and flex driver fields", () => {
+    expect(dispatchDriverNameError("Ana Pérez")).toBeUndefined();
+    expect(dispatchDriverNameError("   ")).toMatch(/nombre verificado/);
+    expect(dispatchDriverNameError("A")).toMatch(/2 y 200/);
+    expect(dispatchDriverNameError("Ana\nPérez")).toMatch(/caracteres de control/);
+
+    const shipmentId = randomUUID();
+    const variantId = randomUUID();
+    const html = renderToStaticMarkup(
+      createElement(OrderDispatchShipmentForm, {
+        shipmentId,
+        flex: true,
+        items: [{ variantId, title: "Teléfono Pro", quantity: 1, trackSerial: true }],
+        serialUnits: [
+          { id: randomUUID(), serial: "SN-DUP", imei: validImei, variantId, shipmentId },
+          { id: randomUUID(), serial: "SN-DUP", imei: validImei, variantId, shipmentId },
+        ],
+      }),
+    );
+
+    expect(html).toContain("Seleccionadas 2 de 1 unidad.");
+    expect(html).toContain("Este serial está duplicado en la selección del envío.");
+    expect(html).toContain("Teléfono del conductor");
+    expect(html).toContain("+57");
+    expect(html).toMatch(/disabled=""[^>]*>Asignar seriales y despachar entrega propia<\/button>/);
   });
 
   it("serializes only a complete valid preassignment without changing shipment or unit IDs", () => {

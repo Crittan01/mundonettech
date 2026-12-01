@@ -1,9 +1,22 @@
 "use client";
 
 import { isValidImei, normalizeSerial } from "@mundonettech/core";
-import { startTransition, useActionState, useState } from "react";
+import {
+  startTransition,
+  useActionState,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+} from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
+import { ColombianPhoneInput, TitleCaseInput } from "@/components/forms";
+import {
+  droppedText,
+  pastedText,
+  rejectInvalidKey,
+  valueWithInsertedText,
+} from "@/components/forms/input-guards";
 import { parseStrictInteger } from "@/components/forms/numeric-utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +30,7 @@ import {
 } from "@/lib/actions/admin-operations";
 import { completeCompensationAction } from "@/lib/actions/admin-payments";
 import { refundReasonLabels } from "@/lib/admin-presenters";
+import { useHydrated } from "@/lib/use-hydrated";
 
 const REFUND_NOTE_MAX_LENGTH = 500;
 
@@ -35,6 +49,18 @@ export function serialIdentityError(serial: string, imei: string | null): string
   }
   if (imei !== null && !isValidImei(imei)) {
     return "El IMEI debe tener 15 dígitos y un dígito de verificación Luhn válido.";
+  }
+  return undefined;
+}
+
+export function dispatchDriverNameError(value: string): string | undefined {
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    return "El nombre no puede contener caracteres de control.";
+  }
+  const trimmed = value.trim();
+  if (!trimmed) return "Ingresa el nombre verificado del conductor.";
+  if (trimmed.length < 2 || trimmed.length > 200) {
+    return "El nombre del conductor debe tener entre 2 y 200 caracteres.";
   }
   return undefined;
 }
@@ -99,6 +125,11 @@ function buildRefundSelection(
   return { invalid, selected, selectedQuantity, remainingQuantity };
 }
 
+function beforeInputText(event: React.FormEvent<HTMLInputElement>): string {
+  const nativeEvent = event.nativeEvent as InputEvent | undefined;
+  return typeof nativeEvent?.data === "string" ? nativeEvent.data : "";
+}
+
 function RefundQuantityField({
   id,
   label,
@@ -121,6 +152,14 @@ function RefundQuantityField({
       : undefined;
   const visibleError = value || touched ? localError : undefined;
   const errorId = `${id}-error`;
+
+  function validateInsertedCandidate(input: HTMLInputElement, rawText: string): boolean {
+    const trimmed = rawText.trim();
+    if (!trimmed || !/^[0-9]+$/.test(trimmed)) return false;
+    const candidate = valueWithInsertedText(input, trimmed);
+    return /^[0-9]+$/.test(candidate);
+  }
+
   return (
     <div className="min-w-0 space-y-2">
       <Label htmlFor={id}>{label}</Label>
@@ -134,15 +173,31 @@ function RefundQuantityField({
         value={value}
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key.length === 1 && !/^[0-9]$/.test(event.key)) event.preventDefault();
-        }}
-        onPaste={(event) => {
-          if (!/^[0-9]+$/.test(event.clipboardData.getData("text").trim())) {
+        onKeyDown={(event) => rejectInvalidKey(event, /^[0-9]$/)}
+        onBeforeInput={(event) => {
+          const data = beforeInputText(event);
+          if (data && !/^[0-9]+$/.test(data)) {
             event.preventDefault();
           }
         }}
-        onBlur={() => setTouched(true)}
+        onPaste={(event: ClipboardEvent<HTMLInputElement>) => {
+          if (!validateInsertedCandidate(event.currentTarget, pastedText(event))) {
+            event.preventDefault();
+          }
+        }}
+        onDrop={(event: DragEvent<HTMLInputElement>) => {
+          if (!validateInsertedCandidate(event.currentTarget, droppedText(event))) {
+            event.preventDefault();
+          }
+        }}
+        onBlur={() => {
+          setTouched(true);
+          const parsed = parseRefundQuantity(value, remaining);
+          if (parsed !== null) {
+            const normalized = String(parsed);
+            if (normalized !== value) onChange(normalized);
+          }
+        }}
         onInvalid={() => setTouched(true)}
         required
         aria-invalid={visibleError ? true : undefined}
@@ -214,6 +269,7 @@ export function RequestRefundForm({
   readonly idempotencyKey: string;
   readonly items: readonly RefundableItem[];
 }) {
+  const hydrated = useHydrated();
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [reason, setReason] = useState("CUSTOMER_SUPPORT");
   const [note, setNote] = useState("");
@@ -247,6 +303,7 @@ export function RequestRefundForm({
   const shippingErrorId = `${shippingId}-error`;
   return (
     <form
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
         if (pending || formInvalid) return;
@@ -263,9 +320,10 @@ export function RequestRefundForm({
       <fieldset
         aria-describedby={selectionHintId}
         aria-invalid={selection.invalid ? true : undefined}
+        className="min-w-0"
       >
         <legend className="font-semibold">Unidades a reembolsar</legend>
-        <p id={selectionHintId} className="mt-1 text-sm text-muted-foreground">
+        <p id={selectionHintId} className="mt-1 text-sm text-muted-foreground tabular-nums">
           {selection.selected.length === 0
             ? "Selecciona al menos una unidad. El importe se calcula en el servidor con los valores sellados del pedido."
             : `${selection.selectedQuantity} ${selection.selectedQuantity === 1 ? "unidad seleccionada" : "unidades seleccionadas"}. El servidor calcula el importe exacto antes de registrar la solicitud.`}
@@ -289,7 +347,7 @@ export function RequestRefundForm({
         </div>
       </fieldset>
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
+        <div className="min-w-0 space-y-2">
           <Label htmlFor={`refund-reason-${orderId}`}>Motivo</Label>
           <Select
             id={`refund-reason-${orderId}`}
@@ -334,7 +392,7 @@ export function RequestRefundForm({
           </p>
         ) : null}
       </div>
-      <Button type="submit" disabled={pending || formInvalid}>
+      <Button type="submit" disabled={!hydrated || pending || formInvalid}>
         {pending ? "Registrando…" : "Solicitar reembolso con MFA"}
       </Button>
       <FormMessage state={state} />
@@ -351,6 +409,7 @@ export function RefundTransitionForm({
   readonly refundId: string;
   readonly transition: "reject" | "cancel";
 }) {
+  const hydrated = useHydrated();
   const [note, setNote] = useState("");
   const [state, action, pending] = useActionState(async (prev: ActionState, formData: FormData) => {
     const result = await transitionOrderRefundAction(prev, formData);
@@ -360,6 +419,7 @@ export function RefundTransitionForm({
   const noteValidationError = refundNoteError(note);
   return (
     <form
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
         if (pending || noteValidationError) return;
@@ -383,7 +443,7 @@ export function RefundTransitionForm({
         type="submit"
         variant="outline"
         size="sm"
-        disabled={pending || Boolean(noteValidationError)}
+        disabled={!hydrated || pending || Boolean(noteValidationError)}
       >
         {pending
           ? "Aplicando…"
@@ -397,6 +457,7 @@ export function RefundTransitionForm({
 }
 
 export function OrderCompensationForm({ transactionId }: { readonly transactionId: string }) {
+  const hydrated = useHydrated();
   const [externalId, setExternalId] = useState("");
   const [touched, setTouched] = useState(false);
   const [state, action, pending] = useActionState(
@@ -417,9 +478,15 @@ export function OrderCompensationForm({ transactionId }: { readonly transactionI
   const errorId = `${inputId}-error`;
   return (
     <form
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending || localError) return;
+        if (pending) return;
+        setTouched(true);
+        if (localError) {
+          window.requestAnimationFrame(() => document.getElementById(inputId)?.focus());
+          return;
+        }
         const formData = new FormData(event.currentTarget);
         startTransition(() => action(formData));
       }}
@@ -452,7 +519,11 @@ export function OrderCompensationForm({ transactionId }: { readonly transactionI
           </p>
         ) : null}
       </div>
-      <Button type="submit" variant="outline" disabled={pending || Boolean(localError)}>
+      <Button
+        type="submit"
+        variant="outline"
+        disabled={!hydrated || pending || Boolean(localError)}
+      >
         {pending ? "Conciliando…" : "Conciliar"}
       </Button>
       <div className="w-full">
@@ -488,6 +559,7 @@ export function OrderDispatchShipmentForm({
   readonly serialUnits?: readonly DispatchSerialUnit[];
   readonly items?: readonly DispatchShipmentItem[];
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(dispatchShipmentAction, initialActionState);
   const [assignState, assignAction, assigning] = useActionState(
     assignShipmentSerialsAction,
@@ -514,22 +586,60 @@ export function OrderDispatchShipmentForm({
   );
   const [driverName, setDriverName] = useState("");
   const [driverPhoneE164, setDriverPhoneE164] = useState("");
-  const invalidSelection = selected.some((id) => {
-    const unit = availableUnits.find((candidate) => candidate.id === id);
-    return unit ? serialIdentityError(unit.serial, unit.imei) !== undefined : true;
-  });
+
+  const selectedUnits = selected
+    .map((id) => availableUnits.find((candidate) => candidate.id === id))
+    .filter((unit): unit is DispatchSerialUnit => unit !== undefined);
+
+  const serialCounts = new Map<string, number>();
+  const imeiCounts = new Map<string, number>();
+  for (const unit of selectedUnits) {
+    try {
+      const normalized = normalizeSerial(unit.serial);
+      serialCounts.set(normalized, (serialCounts.get(normalized) ?? 0) + 1);
+    } catch {
+      // Handled by serialIdentityError
+    }
+    if (unit.imei) {
+      imeiCounts.set(unit.imei, (imeiCounts.get(unit.imei) ?? 0) + 1);
+    }
+  }
+
+  function unitDuplicateError(unit: DispatchSerialUnit): string | undefined {
+    if (!selected.includes(unit.id)) return undefined;
+    try {
+      const normalized = normalizeSerial(unit.serial);
+      if ((serialCounts.get(normalized) ?? 0) > 1) {
+        return "Este serial está duplicado en la selección del envío.";
+      }
+    } catch {
+      return undefined;
+    }
+    if (unit.imei && (imeiCounts.get(unit.imei) ?? 0) > 1) {
+      return "Este IMEI está duplicado en la selección del envío.";
+    }
+    return undefined;
+  }
+
+  const totalRequiredSerials = trackedItems.reduce((sum, item) => sum + item.quantity, 0);
+  const invalidSelection =
+    selected.length !== selectedUnits.length ||
+    selectedUnits.some(
+      (unit) =>
+        serialIdentityError(unit.serial, unit.imei) !== undefined ||
+        unitDuplicateError(unit) !== undefined,
+    );
   const assignmentComplete =
     !invalidSelection &&
+    selected.length === totalRequiredSerials &&
     trackedItems.every(
       (item) =>
-        selected.filter((id) => {
-          const unit = availableUnits.find((candidate) => candidate.id === id);
-          return (
-            unit?.variantId === item.variantId &&
-            serialIdentityError(unit.serial, unit.imei) === undefined
-          );
-        }).length === item.quantity,
+        selectedUnits.filter((unit) => unit.variantId === item.variantId).length === item.quantity,
     );
+
+  const driverNameError = flex ? dispatchDriverNameError(driverName) : undefined;
+  const driverValid = !flex || (driverNameError === undefined && Boolean(driverPhoneE164));
+
   function toggle(unitId: string, checked: boolean) {
     const unit = availableUnits.find((candidate) => candidate.id === unitId);
     if (!unit || (checked && serialIdentityError(unit.serial, unit.imei))) return;
@@ -537,13 +647,23 @@ export function OrderDispatchShipmentForm({
       checked ? [...new Set([...current, unitId])] : current.filter((id) => id !== unitId),
     );
   }
+
   return (
     <div className="mt-3 space-y-3 border-t border-border pt-3">
       <form
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (pending || assigning || !assignmentComplete) return;
-          const formData = new FormData(event.currentTarget);
+          if (pending || assigning) return;
+          const form = event.currentTarget;
+          const nativeValid = form.checkValidity();
+          if (!assignmentComplete || !driverValid || !nativeValid) {
+            window.requestAnimationFrame(() => {
+              form.querySelector<HTMLElement>('[aria-invalid="true"], :invalid')?.focus();
+            });
+            return;
+          }
+          const formData = new FormData(form);
           startTransition(() => action(formData));
         }}
         aria-busy={pending}
@@ -556,31 +676,46 @@ export function OrderDispatchShipmentForm({
         ) : null}
         {trackedItems.map((item) => {
           const units = availableUnits.filter((unit) => unit.variantId === item.variantId);
+          const selectedCount = selectedUnits.filter(
+            (unit) => unit.variantId === item.variantId,
+          ).length;
+          const formatId = `serial-format-${shipmentId}-${item.variantId}`;
+          const coverageId = `serial-coverage-${shipmentId}-${item.variantId}`;
+          const coverageMismatch = selectedCount !== item.quantity;
           return (
             <fieldset
               key={item.variantId}
-              className="space-y-2 rounded-lg border border-border p-3"
-              aria-describedby={`serial-format-${shipmentId}-${item.variantId}`}
+              className="min-w-0 space-y-2 rounded-lg border border-border p-3"
+              aria-invalid={coverageMismatch || units.length === 0 ? true : undefined}
+              aria-describedby={`${formatId} ${coverageId}`}
             >
               <legend className="px-1 text-sm font-semibold">
                 {item.title}: selecciona {item.quantity}{" "}
                 {item.quantity === 1 ? "unidad" : "unidades"}
               </legend>
-              <p
-                id={`serial-format-${shipmentId}-${item.variantId}`}
-                className="text-xs text-muted-foreground"
-              >
+              <p id={formatId} className="text-xs text-muted-foreground">
                 Verifica el identificador físico. Los IMEI deben tener 15 dígitos y superar la
                 validación Luhn.
               </p>
-              {units.length === 0 ? (
-                <p className="text-sm text-destructive">
-                  No hay unidades vendidas disponibles para asignar a este envío.
-                </p>
-              ) : (
-                <ul className="grid gap-2 sm:grid-cols-2">
+              <p
+                id={coverageId}
+                role={coverageMismatch || units.length === 0 ? "alert" : "status"}
+                className={
+                  coverageMismatch || units.length === 0
+                    ? "text-xs font-medium text-destructive tabular-nums"
+                    : "text-xs font-medium text-success tabular-nums"
+                }
+              >
+                {units.length === 0
+                  ? "No hay unidades vendidas disponibles para asignar a este envío."
+                  : `Seleccionadas ${selectedCount} de ${item.quantity} ${item.quantity === 1 ? "unidad" : "unidades"}.`}
+              </p>
+              {units.length > 0 ? (
+                <ul className="grid min-w-0 gap-2 sm:grid-cols-2">
                   {units.map((unit) => {
                     const identityError = serialIdentityError(unit.serial, unit.imei);
+                    const duplicateError = unitDuplicateError(unit);
+                    const unitError = identityError ?? duplicateError;
                     const inputId = `serial-unit-${unit.id}`;
                     const errorId = `${inputId}-error`;
                     return (
@@ -600,23 +735,23 @@ export function OrderDispatchShipmentForm({
                               assigning ||
                               (identityError !== undefined && !selected.includes(unit.id))
                             }
-                            aria-invalid={identityError ? true : undefined}
-                            aria-describedby={identityError ? errorId : undefined}
+                            aria-invalid={unitError ? true : undefined}
+                            aria-describedby={unitError ? errorId : undefined}
                           />
                           <span className="min-w-0">
-                            <span className="block font-mono break-words">{unit.serial}</span>
+                            <span className="block font-mono break-all">{unit.serial}</span>
                             {unit.imei ? (
-                              <span className="block font-mono text-xs break-words text-muted-foreground">
+                              <span className="block font-mono text-xs break-all text-muted-foreground">
                                 IMEI {unit.imei}
                               </span>
                             ) : null}
-                            {identityError ? (
+                            {unitError ? (
                               <span
                                 id={errorId}
                                 role="alert"
                                 className="mt-1 block text-xs font-medium text-destructive"
                               >
-                                {identityError}
+                                {unitError}
                               </span>
                             ) : null}
                           </span>
@@ -625,48 +760,43 @@ export function OrderDispatchShipmentForm({
                     );
                   })}
                 </ul>
-              )}
+              ) : null}
             </fieldset>
           );
         })}
         {trackedItems.length && !assignmentComplete ? (
           <p className="text-sm text-muted-foreground" role="status">
-            Selecciona la cantidad exacta de unidades válidas para cada variante serializada.
+            Selecciona la cantidad exacta de unidades válidas y sin duplicados para cada variante
+            serializada.
           </p>
         ) : null}
         {flex ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1">
-              <Label htmlFor={`driver-name-${shipmentId}`}>Nombre verificado del conductor</Label>
-              <Input
-                id={`driver-name-${shipmentId}`}
-                name="driverName"
-                value={driverName}
-                onChange={(event) => setDriverName(event.target.value)}
-                minLength={2}
-                maxLength={200}
-                disabled={pending || assigning}
-                required
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor={`driver-phone-${shipmentId}`}>
-                Teléfono del conductor en formato internacional
-              </Label>
-              <Input
-                id={`driver-phone-${shipmentId}`}
-                name="driverPhoneE164"
-                value={driverPhoneE164}
-                onChange={(event) => setDriverPhoneE164(event.target.value)}
-                placeholder="+573001234567"
-                maxLength={16}
-                disabled={pending || assigning}
-                required
-              />
-            </div>
+          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+            <TitleCaseInput
+              id={`driver-name-${shipmentId}`}
+              name="driverName"
+              label="Nombre verificado del conductor"
+              maxLength={200}
+              required
+              disabled={pending || assigning}
+              error={driverName.trim().length > 0 ? driverNameError : undefined}
+              onValueChange={setDriverName}
+            />
+            <ColombianPhoneInput
+              id={`driver-phone-${shipmentId}`}
+              name="driverPhoneE164"
+              label="Teléfono del conductor"
+              description="Número celular o fijo colombiano de 10 dígitos del mensajero asignado."
+              required
+              disabled={pending || assigning}
+              onValueChange={setDriverPhoneE164}
+            />
           </div>
         ) : null}
-        <Button type="submit" disabled={pending || assigning || !assignmentComplete}>
+        <Button
+          type="submit"
+          disabled={!hydrated || pending || assigning || !assignmentComplete || !driverValid}
+        >
           {pending
             ? "Despachando…"
             : flex
@@ -697,7 +827,7 @@ export function OrderDispatchShipmentForm({
             type="submit"
             variant="outline"
             size="sm"
-            disabled={pending || assigning || !assignmentComplete}
+            disabled={!hydrated || pending || assigning || !assignmentComplete}
           >
             {assigning ? "Guardando seriales…" : "Guardar asignación de seriales"}
           </Button>

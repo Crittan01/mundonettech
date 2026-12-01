@@ -8,6 +8,7 @@ import * as core from "../../packages/core/dist/index.js";
 import * as cmsPackage from "../../packages/cms/dist/index.js";
 import * as dbPackage from "../../packages/db/dist/index.js";
 import * as integrations from "../../packages/integrations/dist/index.js";
+import * as numericUtils from "../../apps/web/components/forms/numeric-utils";
 import * as legalCo from "../../packages/legal-co/dist/index.js";
 import * as media from "../../packages/media/dist/index.js";
 import {
@@ -231,6 +232,7 @@ beforeAll(async () => {
     "@mundonettech/db": dbPackage,
     "@mundonettech/integrations": integrations,
     "next/cache": { revalidatePath: vi.fn(), updateTag: vi.fn() },
+    "@/components/forms/numeric-utils": numericUtils,
     "@/lib/action-state": {
       actionError,
       actionSuccess,
@@ -381,7 +383,7 @@ describe("A2 — regresiones de acciones administrativas con persistencia real",
     approve.set("note", "Retracto aprobado dentro de la ventana legal.");
     const approved = await required(adminPostSale, "transitionReturnAction")(idle, approve);
     expect(approved.status, diagnostics(approved)).toBe("success");
-    expect(approved.message).toContain("AWAITING_RETURN");
+    expect(approved.message).toContain("Esperando devolución");
     expect(
       (await database.returnRequest.findUniqueOrThrow({ where: { id: created.id } })).refundId,
     ).not.toBeNull();
@@ -393,7 +395,7 @@ describe("A2 — regresiones de acciones administrativas con persistencia real",
     receive.set("note", "Unidad recibida y serial verificado.");
     const received = await required(adminPostSale, "transitionReturnAction")(idle, receive);
     expect(received.status, diagnostics(received)).toBe("success");
-    expect(received.message).toContain("RECEIVED");
+    expect(received.message).toContain("Recibida en bodega");
   });
 
   it("confirma una transferencia y deja el pedido pagado", async () => {

@@ -9,24 +9,32 @@ import * as integrations from "../../packages/integrations/dist/index.js";
 import {
   actionError,
   actionSuccess,
-  formEntries,
+  closedFormObject,
   formSnapshot,
   formString,
   type ActionState,
 } from "../../apps/web/lib/action-state";
+import * as numericUtils from "../../apps/web/components/forms/numeric-utils";
 import {
+  BankTransferConfirmationForm,
+  BlockIdentityForm,
   calculateCodRemittancePreview,
   CodRemittanceForm,
+  CompensationForm,
   isPositiveSerializedPaymentAmount,
+  RefundExecutionForm,
   StoreCreditAdjustmentForm,
+  UnblockIdentityForm,
+  VoidPaymentForm,
 } from "../../apps/web/components/admin/payment-operations-forms";
 import { loadActionModule } from "./a2-action-loader";
 
 vi.mock("@/components/auth/form-message", () => ({ FormMessage: () => null }));
-vi.mock("@/components/forms", async () => {
-  const { CopCurrencyInput } = await import("../../apps/web/components/forms/numeric-inputs");
-  return { CopCurrencyInput };
-});
+vi.mock("@/components/forms", async () => import("../../apps/web/components/forms/index"));
+vi.mock(
+  "@/components/forms/input-guards",
+  async () => import("../../apps/web/components/forms/input-guards"),
+);
 vi.mock(
   "@/components/forms/numeric-utils",
   async () => import("../../apps/web/components/forms/numeric-utils"),
@@ -36,6 +44,7 @@ vi.mock(
   async () => import("../../apps/web/components/forms/use-native-validity"),
 );
 vi.mock("@/lib/action-state", async () => import("../../apps/web/lib/action-state"));
+vi.mock("@/lib/use-hydrated", () => ({ useHydrated: () => true }));
 vi.mock("@/lib/actions/admin-payments", () => ({
   adjustStoreCreditAction: vi.fn(),
   blockIdentityAction: vi.fn(),
@@ -102,7 +111,48 @@ describe("U3 payment currency serialization", () => {
     expect(html).toContain(`type="hidden" name="operationKey" value="${operationKey}"`);
     expect(html).toContain("Impacta en: ");
     expect(html).toContain("Saldo disponible del cliente y libro auditable de crédito de tienda");
+    expect(html).toContain("0/500");
+    expect(html).toContain('noValidate=""');
     expect(html).not.toMatch(/centavos|\bbps\b|puntos básicos/i);
+  });
+
+  it("renders remaining payment forms with inline validation contracts and zero raw units", () => {
+    const attemptId = randomUUID();
+    const txId = randomUUID();
+    const refundId = randomUUID();
+    const blockedId = randomUUID();
+
+    const bankHtml = renderToStaticMarkup(
+      createElement(BankTransferConfirmationForm, { paymentAttemptId: attemptId }),
+    );
+    expect(bankHtml).toContain(`name="paymentAttemptId" value="${attemptId}"`);
+    expect(bankHtml).toContain('name="externalReference"');
+    expect(bankHtml).toContain('noValidate=""');
+
+    const compHtml = renderToStaticMarkup(createElement(CompensationForm, { transactionId: txId }));
+    expect(compHtml).toContain(`name="transactionId" value="${txId}"`);
+    expect(compHtml).toContain('name="externalId"');
+
+    const blockHtml = renderToStaticMarkup(createElement(BlockIdentityForm));
+    expect(blockHtml).toContain('id="blocked-identity"');
+    expect(blockHtml).toContain('name="identity"');
+    expect(blockHtml).toContain("0/500");
+    expect(blockHtml).toContain('noValidate=""');
+
+    const refundHtml = renderToStaticMarkup(
+      createElement(RefundExecutionForm, { refundId, requiresApproval: true }),
+    );
+    expect(refundHtml).toContain("Aprobar y ejecutar reembolso");
+
+    const voidHtml = renderToStaticMarkup(
+      createElement(VoidPaymentForm, { paymentAttemptId: attemptId }),
+    );
+    expect(voidHtml).toContain("Solicitar anulación");
+
+    const unblockHtml = renderToStaticMarkup(
+      createElement(UnblockIdentityForm, { blockedIdentityId: blockedId }),
+    );
+    expect(unblockHtml).toContain("Desactivar bloqueo");
   });
 });
 
@@ -217,7 +267,8 @@ const actions = loadActionModule<
   "@mundonettech/db": dbModule,
   "@mundonettech/integrations": integrations,
   "next/cache": { revalidatePath },
-  "@/lib/action-state": { actionError, actionSuccess, formEntries, formSnapshot, formString },
+  "@/components/forms/numeric-utils": numericUtils,
+  "@/lib/action-state": { actionError, actionSuccess, closedFormObject, formSnapshot, formString },
   "@/lib/db": { getDatabase: () => database },
   "@/lib/integrations": {
     paymentService: () => ({}),
@@ -303,9 +354,49 @@ describe("U3 payment Server Action money boundaries", () => {
     );
 
     expect(result.status).toBe("success");
+    expect(result.message).toBe("Saldo actualizado: $ 1.234,56 disponibles y $ 0 retenidos.");
     expect(adjust).toHaveBeenCalledWith(
       expect.objectContaining({ amountCents: 123456n, operationKey, type: "GRANT" }),
     );
+  });
+
+  it("reports COD discrepancy without accrediting payment and propagates mfaStale", async () => {
+    reconcile.mockResolvedValueOnce({ status: "DISCREPANCY" });
+    const discrepancy = await actions.reconcileCodAction!(
+      { status: "idle", message: "" },
+      codForm("120000", "100000"),
+    );
+    expect(discrepancy.status).toBe("success");
+    expect(discrepancy.message).toContain("discrepancia");
+
+    getAdminSession.mockRejectedValueOnce(new TestAdminAuthorizationError("MFA_STALE"));
+    const stale = await actions.reconcileCodAction!(
+      { status: "idle", message: "" },
+      codForm("120000", "100000"),
+    );
+    expect(stale.status).toBe("error");
+    expect(stale.mfaStale).toBe(true);
+  });
+
+  it("rejects undeclared, duplicate and __proto__ fields in closed payment forms", async () => {
+    const extra = creditForm("1000");
+    extra.set("unexpected", "1");
+    expect(
+      (await actions.adjustStoreCreditAction!({ status: "idle", message: "" }, extra)).status,
+    ).toBe("error");
+
+    const duplicate = creditForm("1000");
+    duplicate.append("amountCents", "2000");
+    expect(
+      (await actions.adjustStoreCreditAction!({ status: "idle", message: "" }, duplicate)).status,
+    ).toBe("error");
+
+    const proto = creditForm("1000");
+    proto.set("__proto__", "polluted");
+    expect(
+      (await actions.adjustStoreCreditAction!({ status: "idle", message: "" }, proto)).status,
+    ).toBe("error");
+    expect(adjust).not.toHaveBeenCalled();
   });
 
   it.each(["0,01", "1.5", "1e3", "-1", "9223372036854775808"])(

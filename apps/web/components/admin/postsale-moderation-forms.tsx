@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, type FormEvent } from "react";
+import { startTransition, useActionState, useState, type FormEvent } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
 import { Button } from "@/components/ui/button";
@@ -79,13 +79,7 @@ export function characterCountLabel(value: string, maximum: number): string {
 
 function CharacterCounter({ id, value, maximum }: { id: string; value: string; maximum: number }) {
   return (
-    <p
-      id={id}
-      role="status"
-      aria-live="polite"
-      aria-atomic="true"
-      className="text-right text-xs text-muted-foreground tabular-nums"
-    >
+    <p id={id} className="text-right text-xs text-muted-foreground tabular-nums">
       {characterCountLabel(value, maximum)}
     </p>
   );
@@ -166,14 +160,23 @@ function ValidatedTextArea({
   );
 }
 
-function blockInvalidSubmission(
+function submitIfValid(
   event: FormEvent<HTMLFormElement>,
+  pending: boolean,
   error: string | undefined,
   markTouched: () => void,
+  focusFieldId: string,
+  dispatch: (formData: FormData) => void,
 ): void {
-  if (!error) return;
   event.preventDefault();
-  markTouched();
+  if (pending) return;
+  if (error) {
+    markTouched();
+    window.requestAnimationFrame(() => document.getElementById(focusFieldId)?.focus());
+    return;
+  }
+  const formData = new FormData(event.currentTarget);
+  startTransition(() => dispatch(formData));
 }
 
 export function ReturnModerationForm({
@@ -191,6 +194,7 @@ export function ReturnModerationForm({
   readonly canRefund: boolean;
   readonly transitions: readonly ReturnTransition[];
 }) {
+  const hydrated = useHydrated();
   const available = transitions.filter(
     (transition) =>
       (transition !== "APPROVE" || kind === "EXCHANGE" || canRefund) &&
@@ -219,10 +223,13 @@ export function ReturnModerationForm({
   if (available.length === 0) return null;
   const noteRequired = activeTransition === "COMPLETE";
   const noteError = moderationNoteError(note, noteRequired);
+  const noteId = `return-note-${id}`;
   return (
     <form
-      action={action}
-      onSubmit={(event) => blockInvalidSubmission(event, noteError, () => setNoteTouched(true))}
+      noValidate
+      onSubmit={(event) =>
+        submitIfValid(event, pending, noteError, () => setNoteTouched(true), noteId, action)
+      }
       aria-busy={pending}
       aria-label="Moderar devolución o cambio"
       className="space-y-4 rounded-xl border border-border bg-card p-4"
@@ -245,7 +252,6 @@ export function ReturnModerationForm({
             onChange={(event) => {
               const nextTransition = event.target.value as ReturnTransition;
               setSelectedTransition(nextTransition);
-              if (nextTransition === "COMPLETE") setNoteTouched(true);
             }}
             className="disabled:opacity-50"
             disabled={pending}
@@ -258,7 +264,7 @@ export function ReturnModerationForm({
           </Select>
         </div>
         <ValidatedTextArea
-          id={`return-note-${id}`}
+          id={noteId}
           name="note"
           label="Nota de resolución"
           value={note}
@@ -277,7 +283,11 @@ export function ReturnModerationForm({
           onBlur={() => setNoteTouched(true)}
         />
       </div>
-      <Button type="submit" size="sm" disabled={pending || (note.length > 0 && Boolean(noteError))}>
+      <Button
+        type="submit"
+        size="sm"
+        disabled={!hydrated || pending || (note.length > 0 && Boolean(noteError))}
+      >
         {pending ? "Aplicando…" : "Aplicar transición"}
       </Button>
       <FormMessage state={state} />
@@ -300,6 +310,7 @@ export function WarrantyModerationForm({
   readonly canRefund: boolean;
   readonly transitions: readonly WarrantyTransition[];
 }) {
+  const hydrated = useHydrated();
   const available = transitions.filter(
     (transition) =>
       (transition !== "APPROVE" || remedy !== "REFUND" || canRefund) &&
@@ -328,10 +339,13 @@ export function WarrantyModerationForm({
   if (available.length === 0) return null;
   const noteRequired = activeTransition === "RESOLVE";
   const noteError = moderationNoteError(note, noteRequired);
+  const noteId = `warranty-note-${id}`;
   return (
     <form
-      action={action}
-      onSubmit={(event) => blockInvalidSubmission(event, noteError, () => setNoteTouched(true))}
+      noValidate
+      onSubmit={(event) =>
+        submitIfValid(event, pending, noteError, () => setNoteTouched(true), noteId, action)
+      }
       aria-busy={pending}
       aria-label="Moderar garantía"
       className="space-y-4 rounded-xl border border-border bg-card p-4"
@@ -354,7 +368,6 @@ export function WarrantyModerationForm({
             onChange={(event) => {
               const nextTransition = event.target.value as WarrantyTransition;
               setSelectedTransition(nextTransition);
-              if (nextTransition === "RESOLVE") setNoteTouched(true);
             }}
             className="disabled:opacity-50"
             disabled={pending}
@@ -367,7 +380,7 @@ export function WarrantyModerationForm({
           </Select>
         </div>
         <ValidatedTextArea
-          id={`warranty-note-${id}`}
+          id={noteId}
           name="note"
           label="Nota de resolución"
           value={note}
@@ -386,7 +399,11 @@ export function WarrantyModerationForm({
           onBlur={() => setNoteTouched(true)}
         />
       </div>
-      <Button type="submit" size="sm" disabled={pending || (note.length > 0 && Boolean(noteError))}>
+      <Button
+        type="submit"
+        size="sm"
+        disabled={!hydrated || pending || (note.length > 0 && Boolean(noteError))}
+      >
         {pending ? "Aplicando…" : "Aplicar transición"}
       </Button>
       <FormMessage state={state} />
@@ -407,6 +424,7 @@ export function SupportAdminForm({
   readonly canReply?: boolean;
   readonly canClose: boolean;
 }) {
+  const hydrated = useHydrated();
   const [body, setBody] = useState("");
   const [bodyTouched, setBodyTouched] = useState(false);
   const [status, setStatus] = useState("IN_PROGRESS");
@@ -430,12 +448,15 @@ export function SupportAdminForm({
   );
   if (!canReply && !canClose) return null;
   const bodyError = supportReplyError(body);
+  const replyId = `admin-reply-${id}`;
   return (
     <div className="space-y-4 rounded-xl border border-border bg-card p-4">
       {canReply ? (
         <form
-          action={action}
-          onSubmit={(event) => blockInvalidSubmission(event, bodyError, () => setBodyTouched(true))}
+          noValidate
+          onSubmit={(event) =>
+            submitIfValid(event, pending, bodyError, () => setBodyTouched(true), replyId, action)
+          }
           aria-busy={pending}
           aria-label="Responder PQR"
           className="space-y-4"
@@ -444,7 +465,7 @@ export function SupportAdminForm({
           <input type="hidden" name="expectedVersion" value={version} />
           <input type="hidden" name="idempotencyKey" value={currentKey} />
           <ValidatedTextArea
-            id={`admin-reply-${id}`}
+            id={replyId}
             name="body"
             label="Respuesta al cliente"
             value={body}
@@ -476,7 +497,7 @@ export function SupportAdminForm({
           <Button
             type="submit"
             size="sm"
-            disabled={pending || (body.length > 0 && Boolean(bodyError))}
+            disabled={!hydrated || pending || (body.length > 0 && Boolean(bodyError))}
           >
             {pending ? "Respondiendo…" : "Responder con MFA"}
           </Button>
@@ -484,10 +505,19 @@ export function SupportAdminForm({
         </form>
       ) : null}
       {canClose ? (
-        <form action={closeAction} aria-busy={closePending} className="space-y-2">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (closePending) return;
+            const formData = new FormData(event.currentTarget);
+            startTransition(() => closeAction(formData));
+          }}
+          aria-busy={closePending}
+          className="space-y-2"
+        >
           <input type="hidden" name="ticketId" value={id} />
           <input type="hidden" name="expectedVersion" value={version} />
-          <Button type="submit" variant="outline" size="sm" disabled={closePending}>
+          <Button type="submit" variant="outline" size="sm" disabled={!hydrated || closePending}>
             {closePending ? "Cerrando…" : "Cerrar PQR resuelta"}
           </Button>
           <FormMessage state={closeState} />
@@ -535,19 +565,25 @@ export function ReviewModerationForm({
   );
   const noteRequired = status === "REJECTED";
   const noteError = moderationNoteError(note, noteRequired);
+  const noteId = `review-note-${id}`;
   const interactionPending = pending || featuredPending;
   return (
     <div className="space-y-4">
       {currentStatus === "PUBLISHED" ? (
         <form
-          action={featuredAction}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (interactionPending) return;
+            const formData = new FormData(event.currentTarget);
+            startTransition(() => featuredAction(formData));
+          }}
           aria-busy={interactionPending}
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/40 px-4 py-3"
+          className="flex flex-col gap-3 rounded-xl border border-border bg-secondary/40 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
         >
           <input type="hidden" name="reviewId" value={id} />
           <input type="hidden" name="expectedUpdatedAt" value={expectedUpdatedAt} />
           <input type="hidden" name="featured" value={currentFeatured ? "false" : "true"} />
-          <span className="min-w-0 flex-1 text-sm font-medium text-foreground">
+          <span className="min-w-0 text-sm font-medium text-foreground sm:flex-1">
             {currentFeatured
               ? "Esta reseña aparece destacada en el Home."
               : "Reseña publicada estándar. Puedes destacarla en el Home."}
@@ -556,6 +592,7 @@ export function ReviewModerationForm({
             type="submit"
             variant="outline"
             size="sm"
+            className="self-start sm:self-auto"
             disabled={!hydrated || interactionPending}
           >
             {featuredPending
@@ -571,8 +608,17 @@ export function ReviewModerationForm({
       ) : null}
 
       <form
-        action={action}
-        onSubmit={(event) => blockInvalidSubmission(event, noteError, () => setNoteTouched(true))}
+        noValidate
+        onSubmit={(event) =>
+          submitIfValid(
+            event,
+            interactionPending,
+            noteError,
+            () => setNoteTouched(true),
+            noteId,
+            action,
+          )
+        }
         aria-busy={interactionPending}
         aria-label="Moderar reseña"
         className="space-y-4 rounded-xl border border-border bg-card p-4"
@@ -602,7 +648,6 @@ export function ReviewModerationForm({
                 setStatus(nextStatus);
                 if (nextStatus === "REJECTED") {
                   setFeatured(false);
-                  setNoteTouched(true);
                 }
               }}
               className="disabled:opacity-50"
@@ -613,7 +658,7 @@ export function ReviewModerationForm({
             </Select>
           </div>
           <ValidatedTextArea
-            id={`review-note-${id}`}
+            id={noteId}
             name="note"
             label="Nota de moderación"
             value={note}

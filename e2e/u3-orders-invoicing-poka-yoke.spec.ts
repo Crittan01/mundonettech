@@ -3,6 +3,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
+test.describe.configure({ mode: "serial" });
+
 import { createTimeoutToken, isValidImei } from "../packages/core/dist/index.js";
 import {
   CatalogService,
@@ -411,10 +413,21 @@ test("U3 order sections preserve forms, WCAG 2.1 AA and both responsive widths",
   ]) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     const visibleText = await page.locator("#admin-content").innerText();
-    expect(visibleText).not.toMatch(/centavos|\bbps\b|puntos básicos/i);
+    expect(visibleText).not.toMatch(/centavos|\bbps\b|puntos básicos|entrega local flex/i);
     expect(visibleText).toContain(orderNumber);
     await expectAccessibleAndNoOverflow(page, `U3 order ${viewport.label}`);
     await capture(page, testInfo, `admin-pedido-detalle-${viewport.label}`);
+  }
+
+  await page.goto("/admin/pedidos", { waitUntil: "domcontentloaded" });
+  for (const viewport of [
+    { width: 375, height: 812, label: "375px" },
+    { width: 1440, height: 900, label: "1440px" },
+  ]) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    const visibleText = await page.locator("#admin-content").innerText();
+    expect(visibleText).not.toMatch(/centavos|\bbps\b|puntos básicos|entrega local flex/i);
+    await expectAccessibleAndNoOverflow(page, `U3 orders list ${viewport.label}`);
   }
 });
 
@@ -449,7 +462,7 @@ test("U3 invoicing sections preserve DIAN contracts, WCAG 2.1 AA and both respon
   ]) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     const visibleText = await page.locator("#admin-content").innerText();
-    expect(visibleText).not.toMatch(/centavos|\bbps\b|puntos básicos/i);
+    expect(visibleText).not.toMatch(/centavos|\bbps\b|puntos básicos|entrega local flex/i);
     await expectAccessibleAndNoOverflow(page, `U3 invoicing ${viewport.label}`);
     await capture(page, testInfo, `admin-facturacion-${viewport.label}`);
   }

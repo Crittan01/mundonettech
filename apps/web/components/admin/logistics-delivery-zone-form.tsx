@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { saveDeliveryZoneAction } from "@/lib/actions/admin-logistics";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { useHydrated } from "@/lib/use-hydrated";
 
 export interface DeliveryZoneView {
   readonly id: string;
@@ -131,6 +132,7 @@ export function DeliveryZoneForm({
   readonly zone?: DeliveryZoneView;
   readonly daneOptions: readonly DaneOption[];
 }) {
+  const hydrated = useHydrated();
   const formKey = zone?.id ?? "new";
   const [code, setCode] = useState(zone?.code ?? "");
   const [name, setName] = useState(zone?.name ?? "");
@@ -179,17 +181,11 @@ export function DeliveryZoneForm({
         if (pending) return;
         const form = event.currentTarget;
         setTouched({ code: true, name: true, polygon: true });
-        const firstPlainError = [
-          { id: codeId, error: codeError },
-          { id: nameId, error: nameError },
-          { id: polygonId, error: polygonError },
-        ].find((field) => field.error);
-        if (firstPlainError) {
-          window.requestAnimationFrame(() => document.getElementById(firstPlainError.id)?.focus());
-          return;
-        }
-        if (!form.checkValidity()) {
-          form.reportValidity();
+        const nativeValid = form.checkValidity();
+        if (codeError || nameError || polygonError || !nativeValid) {
+          window.requestAnimationFrame(() => {
+            form.querySelector<HTMLElement>('[aria-invalid="true"], :invalid')?.focus();
+          });
           return;
         }
         const formData = new FormData(form);
@@ -204,7 +200,10 @@ export function DeliveryZoneForm({
         <div className="grid min-w-0 gap-5 md:grid-cols-2">
           <div className="min-w-0 space-y-2">
             <Label htmlFor={codeId}>
-              Código de la zona <span aria-hidden="true">*</span>
+              Código de la zona{" "}
+              <span className="text-destructive" aria-hidden="true">
+                *
+              </span>
             </Label>
             <Input
               id={codeId}
@@ -236,7 +235,10 @@ export function DeliveryZoneForm({
 
           <div className="min-w-0 space-y-2">
             <Label htmlFor={nameId}>
-              Nombre visible <span aria-hidden="true">*</span>
+              Nombre visible{" "}
+              <span className="text-destructive" aria-hidden="true">
+                *
+              </span>
             </Label>
             <Input
               id={nameId}
@@ -323,7 +325,10 @@ export function DeliveryZoneForm({
 
           <div className="min-w-0 space-y-2 md:col-span-2">
             <Label htmlFor={polygonId}>
-              Polígono de cobertura <span aria-hidden="true">*</span>
+              Polígono de cobertura{" "}
+              <span className="text-destructive" aria-hidden="true">
+                *
+              </span>
             </Label>
             <textarea
               id={polygonId}
@@ -363,7 +368,7 @@ export function DeliveryZoneForm({
           />
           <span>Zona activa para nuevas cotizaciones</span>
         </label>
-        <Button type="submit" disabled={pending} className="w-full sm:w-auto">
+        <Button type="submit" disabled={!hydrated || pending} className="w-full sm:w-auto">
           {pending ? "Guardando…" : zone ? "Guardar zona" : "Crear zona"}
         </Button>
       </div>

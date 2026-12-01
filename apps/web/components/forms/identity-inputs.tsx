@@ -403,7 +403,7 @@ export function ColombianPhoneInput({
           disabled={disabled}
           inputMode="numeric"
           autoComplete="tel-national"
-          maxLength={12}
+          maxLength={16}
           placeholder="314 306 6212"
           className="min-w-0 rounded-l-none"
           aria-invalid={combinedError ? true : undefined}

@@ -360,6 +360,13 @@ test("U3 post-sale tabs block invalid notes and persist exact real transitions",
   const warrantiesTab = page.getByRole("tab", { name: /^Garantías/ });
   const ticketsTab = page.getByRole("tab", { name: /^PQR/ });
   await expect(returnsTab).toHaveAttribute("aria-selected", "true");
+  await returnsTab.focus();
+  await returnsTab.press("ArrowRight");
+  await expect(warrantiesTab).toHaveAttribute("aria-selected", "true");
+  await warrantiesTab.press("End");
+  await expect(ticketsTab).toHaveAttribute("aria-selected", "true");
+  await ticketsTab.press("Home");
+  await expect(returnsTab).toHaveAttribute("aria-selected", "true");
   const returnForm = page.locator(`form:has(#return-note-${returnRequest.id})`);
   const returnNote = page.locator(`#return-note-${returnRequest.id}`);
   await returnNote.fill("Retracto aprobado dentro de la ventana legal.");
@@ -452,13 +459,23 @@ test("U3 post-sale tabs block invalid notes and persist exact real transitions",
     "aria-selected",
     "true",
   );
+  await page.getByRole("tab", { name: /^Retractos/ }).click();
+  await expect(
+    page.getByRole("tabpanel", { name: /^Retractos/ }).getByText("Filtro activo en otra cola"),
+  ).toBeVisible();
+  await page.getByRole("tab", { name: /^Garantías/ }).click();
   const warrantyNote = page.locator(`#warranty-note-${warranty.id}`);
   const warrantyForm = page.locator(`form:has(#warranty-note-${warranty.id})`);
   await warrantyForm.getByRole("button", { name: "Aplicar transición" }).click();
   await expect(warrantyNote).toHaveAttribute("aria-invalid", "true");
+  await expect(warrantyNote).toBeFocused();
   await expect(page.locator(`#warranty-note-${warranty.id}-error`)).toContainText(
     "al menos 10 caracteres",
   );
+  await warrantyNote.fill("          ");
+  await expect(warrantyNote).toHaveAttribute("aria-invalid", "true");
+  await expect(warrantyForm.getByRole("button", { name: "Aplicar transición" })).toBeDisabled();
+  await warrantyForm.evaluate((element) => (element as HTMLFormElement).requestSubmit());
   expect((await db.warrantyClaim.findUniqueOrThrow({ where: { id: warranty.id } })).status).toBe(
     "APPROVED",
   );
@@ -552,6 +569,11 @@ test("U3 review moderation validates without mutation and publishes verified con
     waitUntil: "domcontentloaded",
   });
   const cleanupCard = page.locator(`article:has(input[name="reviewId"][value="${review.id}"])`);
+  await cleanupCard.getByRole("button", { name: "Quitar de destacadas (MFA)" }).click();
+  await expect(cleanupCard.getByRole("button", { name: "Destacar en Home (MFA)" })).toBeVisible();
+  await expect
+    .poll(async () => (await db.review.findUniqueOrThrow({ where: { id: review.id } })).featured)
+    .toBe(false);
   const cleanupSubmit = cleanupCard.getByRole("button", { name: "Aplicar decisión" });
   await expect(cleanupSubmit).toBeEnabled();
   const cleanupStatus = cleanupCard.locator('select[name="status"]');

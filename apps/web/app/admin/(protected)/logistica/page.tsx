@@ -228,6 +228,7 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
     await Promise.all([
       db.shipment.count({ where: shipmentWhere }),
       db.localDeliveryZone.findMany({
+        where: { deletedAt: null },
         select: {
           id: true,
           code: true,
@@ -408,9 +409,13 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
                 id="zonas-entrega-propia"
                 headingId="delivery-zones"
                 title="Cobertura y tarifas de entrega propia"
-                description="Define municipios, polígono, tarifa y promesa sin manipular las unidades internas de la base de datos."
+                description="Define municipios, polígono, tarifa en pesos, hora de corte y promesa de entrega."
                 badge={
-                  <AdminStatusBadge label={numberFormatter.format(zones.length)} tone="neutral" />
+                  <AdminStatusBadge
+                    label={numberFormatter.format(zones.length)}
+                    tone="neutral"
+                    className="tabular-nums"
+                  />
                 }
               >
                 <div className="space-y-4">
@@ -454,7 +459,7 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
                                   dot
                                 />
                               </div>
-                              <p className="text-sm break-words text-muted-foreground">
+                              <p className="text-sm break-words text-muted-foreground tabular-nums">
                                 Actualizada {dateFormatter.format(new Date(zone.updatedAt))} ·{" "}
                                 {formatCopCents(zone.baseFeeCents)} · corte{" "}
                                 {formatCutoff(zone.cutoffMinutes)} · promesa{" "}
@@ -505,7 +510,7 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
                     defaultValue={q}
                     maxLength={100}
                     placeholder="Número de pedido o guía"
-                    className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-56"
+                    className="w-full min-w-0 basis-full sm:w-auto sm:min-w-56 sm:flex-1 sm:basis-auto"
                   />
                   <Select
                     name="estado"
@@ -652,8 +657,9 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
                                       className="min-w-0 rounded-xl border border-border bg-card p-3.5 text-sm"
                                     >
                                       <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <span className="break-words">
-                                          Bulto {record.packageNumber} · {record.weightGrams} g ·{" "}
+                                        <span className="break-words tabular-nums">
+                                          Bulto {record.packageNumber} ·{" "}
+                                          {numberFormatter.format(record.weightGrams)} g ·{" "}
                                           {formatCopCents(record.declaredValueCents)}
                                         </span>
                                         <AdminStatusBadge
@@ -726,7 +732,7 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
                         aria-label="Paginación logística"
                         className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between"
                       >
-                        <span className="text-sm text-muted-foreground">
+                        <span className="text-sm text-muted-foreground tabular-nums">
                           Página {page} de {totalPages} · {total} {total === 1 ? "envío" : "envíos"}
                         </span>
                         <div className="flex flex-wrap gap-2">
@@ -787,7 +793,7 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
                     </li>
                   </ol>
                   <Button asChild>
-                    <Link href="/admin/logistica?tab=despachos&amp;proveedor=AVEONLINE">
+                    <Link href="/admin/logistica?tab=despachos&proveedor=AVEONLINE">
                       Abrir envíos de Aveonline
                     </Link>
                   </Button>

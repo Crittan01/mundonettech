@@ -32,6 +32,7 @@ import {
   type AdminDataTableRow,
   type AdminLinkTabItem,
 } from "@/components/admin/ui";
+import { formatPercentageBps } from "@/components/forms/numeric-utils";
 import { Button } from "@/components/ui/button";
 import {
   formatOrderEventReason,
@@ -97,7 +98,9 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
   const canReadPostSale = hasAdminPermission(session.profile.role, "postsale:read");
   const canDispatch = hasAdminPermission(session.profile.role, "fulfillment:write");
   const canRefund = canReadPayments && hasAdminPermission(session.profile.role, "payments:write");
-  const refundable = ["PARTIALLY_PAID", "PAID", "PARTIALLY_REFUNDED"].includes(order.paymentStatus);
+  const refundable =
+    ["PARTIALLY_PAID", "PAID", "PARTIALLY_REFUNDED"].includes(order.paymentStatus) &&
+    !["PENDING", "CANCELLED"].includes(order.orderStatus);
   const hasRemainingItems = order.items.some((item) => item.refundedQuantity < item.quantity);
   const encodedOrderNumber = encodeURIComponent(order.orderNumber);
 
@@ -137,8 +140,12 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
             {item.refundedQuantity}
           </span>
           {item.taxes.map((tax) => (
-            <span key={`${tax.code}-${tax.rule}`} className="block text-xs text-muted-foreground">
-              {tax.code} · {taxRuleLabels[tax.rule] ?? tax.rule} · {tax.rateBps / 100} %
+            <span
+              key={`${tax.code}-${tax.rule}`}
+              className="block text-xs text-muted-foreground tabular-nums"
+            >
+              {tax.code} · {taxRuleLabels[tax.rule] ?? tax.rule} ·{" "}
+              {formatPercentageBps(BigInt(tax.rateBps))}
             </span>
           ))}
         </div>
@@ -160,13 +167,13 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
     sortValues: {
       product: item.title,
       quantity: item.quantity,
-      unitPrice: Number(item.unitPriceCents),
-      discount: Number(item.discountCents),
-      tax: Number(item.taxCents),
+      unitPrice: BigInt(item.unitPriceCents),
+      discount: BigInt(item.discountCents),
+      tax: BigInt(item.taxCents),
       ...(canReadFinance && item.unitCostWacCents !== undefined
-        ? { wac: Number(item.unitCostWacCents) }
+        ? { wac: BigInt(item.unitCostWacCents) }
         : {}),
-      lineTotal: Number(item.lineTotalCents),
+      lineTotal: BigInt(item.lineTotalCents),
     },
     mobileTitle: item.title,
     mobileSubtitle: `${item.sku} · ${item.trackSerial ? "Requiere Serial/IMEI" : "Sin serial"} · Reembolsadas ${item.refundedQuantity}`,
@@ -607,9 +614,14 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
                             dot
                           />
                         </div>
-                        <p className="text-sm text-muted-foreground">
-                          {refund.items.map((item) => `${item.quantity} unidades`).join(" · ")} ·{" "}
-                          {dateFormatter.format(new Date(refund.createdAt))}
+                        <p className="text-sm text-muted-foreground tabular-nums">
+                          {refund.items
+                            .map(
+                              (item) =>
+                                `${item.quantity} ${item.quantity === 1 ? "unidad" : "unidades"}`,
+                            )
+                            .join(" · ")}{" "}
+                          · {dateFormatter.format(new Date(refund.createdAt))}
                         </p>
                       </div>
                       <p className="font-mono font-semibold tabular-nums">

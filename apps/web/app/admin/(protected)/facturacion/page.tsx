@@ -415,7 +415,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
               {pendingOrders.map((order) => (
                 <li key={order.id} className="rounded-xl border border-border bg-secondary/20 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
+                    <div className="min-w-0">
                       <h3 className="font-semibold text-foreground">
                         {canReadOrders ? (
                           <Link
@@ -586,7 +586,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
                   key={refund.id}
                   className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/20 p-4"
                 >
-                  <div>
+                  <div className="min-w-0">
                     <h3 className="font-semibold text-foreground">
                       {canReadOrders ? (
                         <Link
@@ -717,8 +717,11 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
       ) : null}
 
       {activeTotalPages > 1 ? (
-        <nav aria-label="Paginación de facturación" className="flex items-center justify-between">
-          <span className="text-sm text-muted-foreground">
+        <nav
+          aria-label="Paginación de facturación"
+          className="flex flex-wrap items-center justify-between gap-2"
+        >
+          <span className="text-sm text-muted-foreground tabular-nums">
             Página {page} de {activeTotalPages}
           </span>
           <div className="flex gap-2">

@@ -69,6 +69,9 @@ function postSaleHref(q: string, estado: QueueState, tipo: QueueKind, pagina: nu
   return qs ? `/admin/posventa?${qs}` : "/admin/posventa";
 }
 
+const allowedTabs = ["retractos", "garantias", "pqr"] as const;
+type PostSaleTab = (typeof allowedTabs)[number];
+
 export default async function PostSaleAdminPage({ searchParams }: PageProps<"/admin/posventa">) {
   const session = await requireAdminPage("postsale:read");
   const raw = await searchParams;
@@ -84,6 +87,17 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
   const tipo: QueueKind = allowedKinds.includes(rawTipo as QueueKind)
     ? (rawTipo as QueueKind)
     : "ALL";
+  const rawTab = single(raw.tab) ?? "";
+  const defaultTab: PostSaleTab =
+    tipo === "RETURNS"
+      ? "retractos"
+      : tipo === "WARRANTIES"
+        ? "garantias"
+        : tipo === "TICKETS"
+          ? "pqr"
+          : allowedTabs.includes(rawTab as PostSaleTab)
+            ? (rawTab as PostSaleTab)
+            : "retractos";
   const requestedPage = parsePositivePage(single(raw.pagina) ?? single(raw.page));
 
   const service = new PostSaleAdminService(getDatabase());
@@ -177,7 +191,7 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
           defaultValue={q}
           maxLength={120}
           placeholder="Pedido, radicado PQR, serial, producto o motivo"
-          className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-60"
+          className="w-full min-w-0 basis-full sm:w-auto sm:min-w-60 sm:flex-1 sm:basis-auto"
         />
         <Select
           name="tipo"
@@ -206,10 +220,9 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
       </AdminFilterBar>
 
       <AdminTabs
+        key={defaultTab}
         ariaLabel="Colas de posventa"
-        defaultTabId={
-          tipo === "WARRANTIES" ? "garantias" : tipo === "TICKETS" ? "pqr" : "retractos"
-        }
+        defaultTabId={defaultTab}
         tabs={[
           {
             id: "retractos",
@@ -218,6 +231,7 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
               <AdminStatusBadge
                 label={numberFormatter.format(queue.totals.returns)}
                 tone="neutral"
+                className="tabular-nums"
               />
             ),
             content: showReturns ? (
@@ -229,6 +243,7 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
                   <AdminStatusBadge
                     label={numberFormatter.format(queue.totals.returns)}
                     tone="neutral"
+                    className="tabular-nums"
                   />
                 }
                 description={
@@ -310,9 +325,10 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
                             {request.items.map((item) => (
                               <li
                                 key={item.id}
-                                className="rounded-lg border border-border bg-card p-3"
+                                className="min-w-0 rounded-lg border border-border bg-card p-3 break-words"
                               >
-                                {item.orderItem.titleSnapshot} · {item.quantity} unidades · entrega{" "}
+                                {item.orderItem.titleSnapshot} · {item.quantity}{" "}
+                                {item.quantity === 1 ? "unidad" : "unidades"} · entrega{" "}
                                 {dateFormatter.format(item.deliveredAt)}
                                 {item.replacementVariant ? (
                                   <span className="block text-xs font-medium text-foreground">
@@ -366,7 +382,24 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
                   </div>
                 )}
               </AdminCard>
-            ) : null,
+            ) : (
+              <AdminCard
+                id="devoluciones"
+                headingId="admin-returns"
+                title="Devoluciones y cambios"
+                description="Esta cola está oculta por el filtro de tipo seleccionado."
+              >
+                <AdminEmptyState
+                  title="Filtro activo en otra cola"
+                  description="Cambia el filtro para consultar las solicitudes de retracto y cambio."
+                  action={
+                    <Button asChild variant="outline" size="sm">
+                      <Link href={postSaleHref(q, estado, "RETURNS", 1)}>Ver retractos</Link>
+                    </Button>
+                  }
+                />
+              </AdminCard>
+            ),
           },
           {
             id: "garantias",
@@ -375,6 +408,7 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
               <AdminStatusBadge
                 label={numberFormatter.format(queue.totals.warranties)}
                 tone="neutral"
+                className="tabular-nums"
               />
             ),
             content: showWarranties ? (
@@ -386,6 +420,7 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
                   <AdminStatusBadge
                     label={numberFormatter.format(queue.totals.warranties)}
                     tone="neutral"
+                    className="tabular-nums"
                   />
                 }
                 description={
@@ -504,7 +539,24 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
                   </div>
                 )}
               </AdminCard>
-            ) : null,
+            ) : (
+              <AdminCard
+                id="garantias"
+                headingId="admin-warranties"
+                title="Garantías por serial"
+                description="Esta cola está oculta por el filtro de tipo seleccionado."
+              >
+                <AdminEmptyState
+                  title="Filtro activo en otra cola"
+                  description="Cambia el filtro para consultar las reclamaciones de garantía."
+                  action={
+                    <Button asChild variant="outline" size="sm">
+                      <Link href={postSaleHref(q, estado, "WARRANTIES", 1)}>Ver garantías</Link>
+                    </Button>
+                  }
+                />
+              </AdminCard>
+            ),
           },
           {
             id: "pqr",
@@ -513,6 +565,7 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
               <AdminStatusBadge
                 label={numberFormatter.format(queue.totals.tickets)}
                 tone="neutral"
+                className="tabular-nums"
               />
             ),
             content: showTickets ? (
@@ -524,6 +577,7 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
                   <AdminStatusBadge
                     label={numberFormatter.format(queue.totals.tickets)}
                     tone="neutral"
+                    className="tabular-nums"
                   />
                 }
                 description={
@@ -611,7 +665,24 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
                   </div>
                 )}
               </AdminCard>
-            ) : null,
+            ) : (
+              <AdminCard
+                id="pqr"
+                headingId="admin-support"
+                title="PQR y SLA"
+                description="Esta cola está oculta por el filtro de tipo seleccionado."
+              >
+                <AdminEmptyState
+                  title="Filtro activo en otra cola"
+                  description="Cambia el filtro para consultar las solicitudes PQR."
+                  action={
+                    <Button asChild variant="outline" size="sm">
+                      <Link href={postSaleHref(q, estado, "TICKETS", 1)}>Ver PQR</Link>
+                    </Button>
+                  }
+                />
+              </AdminCard>
+            ),
           },
         ]}
       />
@@ -621,7 +692,7 @@ export default async function PostSaleAdminPage({ searchParams }: PageProps<"/ad
           aria-label="Paginación de posventa"
           className="flex flex-wrap items-center justify-between gap-3"
         >
-          <span className="text-sm text-muted-foreground">
+          <span className="text-sm text-muted-foreground tabular-nums">
             Página {page} de {totalPages}
           </span>
           <div className="flex gap-2">

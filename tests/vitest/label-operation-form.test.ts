@@ -49,13 +49,24 @@ const logistics = loadLogisticsModule<{
     documentRef?: Document,
   ) => void;
 }>("components/admin/logistics-operations-forms.tsx", {
+  "@mundonettech/core": {
+    isValidImei: () => true,
+    normalizeSerial: (value: string) => value.trim(),
+  },
   "@/components/auth/form-message": { FormMessage: () => null },
+  "@/components/forms": {
+    ColombianPhoneInput: () => null,
+    StrictIntegerInput: () => null,
+    TitleCaseInput: () => null,
+  },
+  "@/components/forms/numeric-utils": {
+    parseStrictInteger: () => ({ ok: true, serializedValue: "1", integer: 1 }),
+  },
   "@/components/ui/button": {
     Button: (props: React.ComponentProps<"button">) => createElement("button", props),
   },
-  "@/components/ui/input": { Input: () => null },
-  "@/components/ui/label": { Label: () => null },
   "@/lib/action-state": { initialActionState: idle },
+  "@/lib/use-hydrated": { useHydrated: () => true },
   "@/lib/actions/admin-logistics": {
     archiveDeliveryZoneAction: action,
     assignShipmentSerialsAction: action,

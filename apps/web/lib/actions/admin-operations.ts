@@ -175,7 +175,7 @@ export async function requestOrderRefundAction(
         .enum(["RETRACT", "WARRANTY", "ADJUSTMENT", "CUSTOMER_SUPPORT"])
         .parse(formString(formData, "reason")),
       ...(note ? { note: z.string().max(500).parse(note) } : {}),
-      includeShipping: formString(formData, "includeShipping") === "on",
+      includeShipping: z.enum(["", "on"]).parse(formString(formData, "includeShipping")) === "on",
       items: refundItemsSchema.parse(
         JSON.parse(z.string().max(100_000).parse(formString(formData, "items"))),
       ),

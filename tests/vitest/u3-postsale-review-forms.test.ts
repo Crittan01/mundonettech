@@ -48,6 +48,7 @@ describe("U3 — validadores de notas y respuestas", () => {
 
   it("rechaza notas vacías, cortas, extensas o con controles no imprimibles", () => {
     expect(moderationNoteError("", true)).toContain("al menos 10 caracteres");
+    expect(moderationNoteError("          ", true)).toContain("al menos 10 caracteres");
     expect(moderationNoteError("  corta  ", true)).toContain("al menos 10 caracteres");
     expect(moderationNoteError("x".repeat(501))).toContain("no puede superar 500");
     expect(moderationNoteError("Nota\u0000oculta")).toContain("caracteres no permitidos");
@@ -56,6 +57,7 @@ describe("U3 — validadores de notas y respuestas", () => {
 
   it("rechaza respuestas PQR vacías, de un carácter, extensas o no imprimibles", () => {
     expect(supportReplyError("")).toContain("al menos 2 caracteres");
+    expect(supportReplyError("   ")).toContain("al menos 2 caracteres");
     expect(supportReplyError(" x ")).toContain("al menos 2 caracteres");
     expect(supportReplyError("x".repeat(5001))).toContain("no puede superar 5000");
     expect(supportReplyError("Respuesta\u0007oculta")).toContain("caracteres no permitidos");
@@ -139,7 +141,28 @@ describe("U3 — campos accesibles de moderación", () => {
     expect(html).toContain(`id="review-note-${id}-count"`);
     expect(html).toContain("0 de 500 caracteres");
     expect(html).toContain("Destacar en la sección de reseñas del Home");
+    expect(html).toContain('noValidate=""');
     expect(html).not.toMatch(/centavos|\bbps\b|puntos básicos/i);
+
+    const publishedHtml = renderToStaticMarkup(
+      createElement(ReviewModerationForm, {
+        id,
+        expectedUpdatedAt: new Date("2026-12-01T12:00:00.000Z").toISOString(),
+        currentStatus: "PUBLISHED",
+        currentFeatured: false,
+      }),
+    );
+    expect(publishedHtml).toContain("Destacar en Home (MFA)");
+
+    const featuredHtml = renderToStaticMarkup(
+      createElement(ReviewModerationForm, {
+        id,
+        expectedUpdatedAt: new Date("2026-12-01T12:00:00.000Z").toISOString(),
+        currentStatus: "PUBLISHED",
+        currentFeatured: true,
+      }),
+    );
+    expect(featuredHtml).toContain("Quitar de destacadas (MFA)");
   });
 });
 

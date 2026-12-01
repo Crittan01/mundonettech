@@ -155,7 +155,7 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
           defaultValue={q}
           maxLength={120}
           placeholder="Título, autor, producto o número de pedido"
-          className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-60"
+          className="w-full min-w-0 basis-full sm:w-auto sm:min-w-60 sm:flex-1 sm:basis-auto"
         />
         <Select
           name="estado"
@@ -195,7 +195,13 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
           id="cola-resenas"
           headingId="reviews-queue-heading"
           title="Cola de moderación"
-          badge={<AdminStatusBadge label={numberFormatter.format(result.total)} tone="neutral" />}
+          badge={
+            <AdminStatusBadge
+              label={numberFormatter.format(result.total)}
+              tone="neutral"
+              className="tabular-nums"
+            />
+          }
         >
           <div className="space-y-4">
             {reviews.map((review) => {
@@ -216,7 +222,11 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
                       >
                         {review.title}
                       </h3>
-                      <AdminStatusBadge label={`${review.rating} de 5 estrellas`} tone="warning" />
+                      <AdminStatusBadge
+                        label={`${review.rating} de 5 estrellas`}
+                        tone="warning"
+                        className="tabular-nums"
+                      />
                       <AdminStatusBadge status={review.status} label={statusLabel} dot />
                       <StorefrontVisibilityChip
                         state={visibilityState}
@@ -231,7 +241,7 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
                         <AdminStatusBadge tone="primary" label="Destacada en Home" dot />
                       ) : null}
                     </div>
-                    <p className="mt-1.5 text-sm text-muted-foreground">
+                    <p className="mt-1.5 text-sm break-words text-muted-foreground">
                       {review.product.status === "ACTIVE" ? (
                         <Link
                           href={`/producto/${review.product.slug}`}
@@ -319,7 +329,7 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
           aria-label="Paginación de reseñas"
           className="flex flex-wrap items-center justify-between gap-3"
         >
-          <span className="text-sm text-muted-foreground">
+          <span className="text-sm text-muted-foreground tabular-nums">
             Página {page} de {totalPages} · {numberFormatter.format(result.total)}{" "}
             {result.total === 1 ? "reseña" : "reseñas"}
           </span>

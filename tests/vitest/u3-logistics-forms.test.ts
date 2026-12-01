@@ -17,11 +17,26 @@ vi.mock(
   async () => import("../../apps/web/components/forms/input-guards"),
 );
 vi.mock(
+  "@/components/forms/numeric-utils",
+  async () => import("../../apps/web/components/forms/numeric-utils"),
+);
+vi.mock(
   "@/components/forms/use-native-validity",
   async () => import("../../apps/web/components/forms/use-native-validity"),
 );
 vi.mock("@/lib/action-state", async () => import("../../apps/web/lib/action-state"));
-vi.mock("@/lib/actions/admin-logistics", () => ({ saveDeliveryZoneAction: vi.fn() }));
+vi.mock("@/lib/use-hydrated", () => ({ useHydrated: () => true }));
+vi.mock("@/lib/actions/admin-logistics", () => ({
+  archiveDeliveryZoneAction: vi.fn(),
+  assignShipmentSerialsAction: vi.fn(),
+  deliverShipmentAction: vi.fn(),
+  dispatchShipmentAction: vi.fn(),
+  packShipmentAction: vi.fn(),
+  processLabelAction: vi.fn(),
+  reconcileLabelAction: vi.fn(),
+  saveDeliveryZoneAction: vi.fn(),
+  startPickingAction: vi.fn(),
+}));
 
 import {
   DeliveryZoneForm,
@@ -31,6 +46,10 @@ import {
   formatDeliveryCoordinate,
   type DeliveryZoneView,
 } from "../../apps/web/components/admin/logistics-delivery-zone-form";
+import {
+  DispatchShipmentForm,
+  PackShipmentForm,
+} from "../../apps/web/components/admin/logistics-operations-forms";
 
 const daneOptions: readonly DaneOption[] = [
   { code: "11001", name: "Bogotá, D.C.", departmentCode: "11", departmentName: "Bogotá, D.C." },
@@ -142,6 +161,68 @@ describe("U3 — formulario inteligente de zonas de entrega propia", () => {
     expect(html).toContain('name="deliveryPromiseMinutes" value=""');
     expect(html).toContain('name="municipalityCodes" value=""');
     expect(html).toContain('aria-invalid="true"');
+  });
+
+  it("emite exclusivamente nombres de campo únicos compatibles con saveDeliveryZoneAction", () => {
+    const allowedFields = new Set([
+      "zoneId",
+      "expectedUpdatedAt",
+      "code",
+      "name",
+      "active",
+      "municipalityCodes",
+      "polygon",
+      "baseFeeCents",
+      "freeShippingThresholdCents",
+      "cutoffMinutes",
+      "deliveryPromiseMinutes",
+    ]);
+    const html = renderZone(zone());
+    const names = Array.from(html.matchAll(/\bname="([^"]+)"/g), (match) => match[1]!);
+
+    expect(new Set(names).size).toBe(names.length);
+    for (const name of names) {
+      expect(allowedFields.has(name), `Campo inesperado en DeliveryZoneForm: ${name}`).toBe(true);
+    }
+  });
+
+  it("usa StrictIntegerInput en PackShipmentForm sin filtrar campos extra y muestra el cuadre", () => {
+    const shipmentId = randomUUID();
+    const html = renderToStaticMarkup(
+      createElement(PackShipmentForm, {
+        shipmentId,
+        items: [{ id: randomUUID(), title: "Audífonos Pro", quantity: 2 }],
+      }),
+    );
+    const names = Array.from(html.matchAll(/\bname="([^"]+)"/g), (match) => match[1]!);
+
+    expect(names).toEqual(["shipmentId", "packages"]);
+    expect(html).toContain("Peso (g)");
+    expect(html).toContain("Cuadre de contenido por artículo");
+    expect(html).toContain("2 / 2 unidades");
+    expect(html).not.toContain('type="number"');
+  });
+
+  it("usa ColombianPhoneInput y validación de duplicados en DispatchShipmentForm", () => {
+    const shipmentId = randomUUID();
+    const variantId = randomUUID();
+    const html = renderToStaticMarkup(
+      createElement(DispatchShipmentForm, {
+        shipmentId,
+        flex: true,
+        items: [{ variantId, title: "Router Wi-Fi", quantity: 1, trackSerial: true }],
+        serialUnits: [
+          { id: randomUUID(), serial: "SN-01", imei: null, variantId, shipmentId },
+          { id: randomUUID(), serial: "SN-01", imei: null, variantId, shipmentId },
+        ],
+      }),
+    );
+
+    expect(html).toContain("Teléfono del conductor");
+    expect(html).toContain("+57");
+    expect(html).not.toContain("Teléfono E.164");
+    expect(html).toContain("Este serial está duplicado en la selección del envío.");
+    expect(html).toContain("Seleccionadas 2 de 1 unidad.");
   });
 });
 

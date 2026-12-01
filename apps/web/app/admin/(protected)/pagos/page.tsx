@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { formatCopCents, hasAdminPermission, maskEmail, maskIdentifier } from "@mundonettech/core";
+import { hasAdminPermission, maskEmail, maskIdentifier } from "@mundonettech/core";
 import {
   assertAdminActorInTransaction,
   inInventoryTransaction,
@@ -28,6 +28,7 @@ import {
   AdminStatusBadge,
   AdminTabs,
 } from "@/components/admin/ui";
+import { formatCopCurrency } from "@/components/forms/numeric-utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -48,8 +49,11 @@ export const metadata = { title: "Operación de pagos" };
 
 const codStatusLabels: Record<string, string> = {
   PENDING_COLLECTION: "Pendiente de recaudo",
+  COLLECTED: "Recaudado",
+  REMITTED: "Remitido",
   DISCREPANCY: "Con discrepancia",
   RECONCILED: "Conciliado",
+  CANCELLED: "Cancelado",
 };
 
 const identityKindLabels: Record<string, string> = {
@@ -378,6 +382,10 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
   const creditOperationKey = `admin-credit:${randomUUID()}`;
   const hasFilters = Boolean(q || estado !== "ALL");
   const hasBlockedFilters = bloqueosEstado !== "ALL";
+  const queueTabId = ["REFUNDS", "COMPENSATIONS", "VOIDS"].includes(estado)
+    ? "compensaciones"
+    : "recaudo";
+  const secondaryTabId = hasBlockedFilters || blockedPage.page > 1 ? "bloqueos" : "credito";
 
   return (
     <div className="space-y-8">
@@ -451,7 +459,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
           defaultValue={q}
           maxLength={100}
           placeholder="Número de pedido o referencia"
-          className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-60"
+          className="w-full min-w-0 basis-full sm:w-auto sm:min-w-60 sm:flex-1 sm:basis-auto"
         />
         <Select
           name="estado"
@@ -472,10 +480,9 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
       </AdminFilterBar>
 
       <AdminTabs
+        key={queueTabId}
         ariaLabel="Colas de operación financiera"
-        defaultTabId={
-          ["REFUNDS", "COMPENSATIONS", "VOIDS"].includes(estado) ? "compensaciones" : "recaudo"
-        }
+        defaultTabId={queueTabId}
         tabs={[
           {
             id: "recaudo",
@@ -484,10 +491,38 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
               <AdminStatusBadge
                 label={numberFormatter.format(totals.bank + totals.cod)}
                 tone="neutral"
+                className="tabular-nums"
               />
             ),
             content: (
               <div className="space-y-6">
+                {!showBank && !showCod ? (
+                  <AdminCard
+                    headingId="recaudo-filtered"
+                    title="Recaudo y remesas"
+                    description="Esta pestaña está oculta por el filtro de cola seleccionado."
+                  >
+                    <AdminEmptyState
+                      title="Filtro activo en otra cola"
+                      description="Limpia el filtro para consultar transferencias pendientes y remesas COD."
+                      action={
+                        <Button asChild variant="outline" size="sm">
+                          <Link
+                            href={paymentsHref({
+                              q,
+                              estado: "ALL",
+                              page: 1,
+                              bloqueosEstado,
+                              bloqueosPagina: blockedPage.page,
+                            })}
+                          >
+                            Ver todas las colas
+                          </Link>
+                        </Button>
+                      }
+                    />
+                  </AdminCard>
+                ) : null}
                 {showBank ? (
                   <AdminCard
                     id="transferencias"
@@ -535,7 +570,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
                                 </p>
                               </div>
                               <p className="font-mono font-semibold tabular-nums">
-                                {formatCopCents(attempt.amountCents)}
+                                {formatCopCurrency(attempt.amountCents)}
                               </p>
                             </div>
                             <p className="mt-2 font-mono text-xs break-all text-muted-foreground">
@@ -605,7 +640,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
                                   </p>
                                 </div>
                                 <p className="font-mono font-semibold tabular-nums">
-                                  {formatCopCents(attempt.amountCents)}
+                                  {formatCopCurrency(attempt.amountCents)}
                                 </p>
                               </div>
                               {canWrite && attempt.codReconciliation ? (
@@ -631,10 +666,38 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
               <AdminStatusBadge
                 label={numberFormatter.format(totals.refunds + totals.compensations + totals.voids)}
                 tone="neutral"
+                className="tabular-nums"
               />
             ),
             content: (
               <div className="space-y-6">
+                {!showRefunds && !showCompensations && !showVoids ? (
+                  <AdminCard
+                    headingId="compensaciones-filtered"
+                    title="Reembolsos y anulaciones"
+                    description="Esta pestaña está oculta por el filtro de cola seleccionado."
+                  >
+                    <AdminEmptyState
+                      title="Filtro activo en otra cola"
+                      description="Limpia el filtro para consultar reembolsos, compensaciones y capturas anulables."
+                      action={
+                        <Button asChild variant="outline" size="sm">
+                          <Link
+                            href={paymentsHref({
+                              q,
+                              estado: "ALL",
+                              page: 1,
+                              bloqueosEstado,
+                              bloqueosPagina: blockedPage.page,
+                            })}
+                          >
+                            Ver todas las colas
+                          </Link>
+                        </Button>
+                      }
+                    />
+                  </AdminCard>
+                ) : null}
                 {showRefunds ? (
                   <AdminCard
                     id="refunds"
@@ -690,7 +753,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
                                 </p>
                               </div>
                               <p className="font-mono font-semibold tabular-nums">
-                                {formatCopCents(refund.totalCents)}
+                                {formatCopCurrency(refund.totalCents)}
                               </p>
                             </div>
                             {canWrite &&
@@ -766,7 +829,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
                                 </p>
                               </div>
                               <p className="font-mono font-semibold tabular-nums">
-                                {formatCopCents(transaction.amountCents)}
+                                {formatCopCurrency(transaction.amountCents)}
                               </p>
                             </div>
                             {canWrite ? <CompensationForm transactionId={transaction.id} /> : null}
@@ -808,7 +871,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
                         {successfulAttempts.map((attempt) => (
                           <li
                             key={attempt.id}
-                            className="rounded-xl border border-border bg-secondary/20 p-5"
+                            className="min-w-0 rounded-xl border border-border bg-secondary/20 p-5"
                           >
                             <OrderNumberHeading
                               orderId={attempt.order.id}
@@ -816,8 +879,8 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
                               canReadOrders={canReadOrders}
                               suffix={labelFor(paymentProviderLabels, attempt.provider)}
                             />
-                            <p className="mt-1 font-mono text-sm break-all text-muted-foreground">
-                              {formatCopCents(attempt.amountCents)} ·{" "}
+                            <p className="mt-1 font-mono text-sm break-all text-muted-foreground tabular-nums">
+                              {formatCopCurrency(attempt.amountCents)} ·{" "}
                               {maskIdentifier(attempt.reference)}
                             </p>
                             {canWrite ? <VoidPaymentForm paymentAttemptId={attempt.id} /> : null}
@@ -838,7 +901,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
           aria-label="Paginación de pagos"
           className="flex flex-wrap items-center justify-between gap-3"
         >
-          <span className="text-sm text-muted-foreground">
+          <span className="text-sm text-muted-foreground tabular-nums">
             Página {page} de {totalPages}
           </span>
           <div className="flex gap-2">
@@ -877,8 +940,9 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
       ) : null}
 
       <AdminTabs
+        key={secondaryTabId}
         ariaLabel="Crédito de tienda y seguridad COD"
-        defaultTabId="credito"
+        defaultTabId={secondaryTabId}
         tabs={[
           {
             id: "credito",
@@ -986,7 +1050,9 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
                                   dot
                                 />
                               </div>
-                              <p className="text-sm text-muted-foreground">{identity.reason}</p>
+                              <p className="text-sm break-words text-muted-foreground">
+                                {identity.reason}
+                              </p>
                               <p className="text-xs text-muted-foreground">
                                 {identity.expiresAt
                                   ? `Expira ${bogotaDateFormatter.format(identity.expiresAt)}`

@@ -1,13 +1,14 @@
 "use client";
 
+import { isValidImei, normalizeSerial } from "@mundonettech/core";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
 import type { DeliveryZoneView } from "./logistics-delivery-zone-form";
 
 import { FormMessage } from "@/components/auth/form-message";
+import { ColombianPhoneInput, StrictIntegerInput, TitleCaseInput } from "@/components/forms";
+import { parseStrictInteger } from "@/components/forms/numeric-utils";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   archiveDeliveryZoneAction,
   assignShipmentSerialsAction,
@@ -19,6 +20,39 @@ import {
   startPickingAction,
 } from "@/lib/actions/admin-logistics";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { useHydrated } from "@/lib/use-hydrated";
+
+const MAX_PACKAGE_WEIGHT_GRAMS = 10_000_000;
+const MAX_PACKAGE_DIMENSION_MM = 100_000;
+
+function driverNameValidationError(value: string): string | undefined {
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    return "El nombre no puede contener caracteres de control.";
+  }
+  const trimmed = value.trim();
+  if (!trimmed) return "Ingresa el nombre verificado del conductor.";
+  if (trimmed.length < 2 || trimmed.length > 200) {
+    return "El nombre del conductor debe tener entre 2 y 200 caracteres.";
+  }
+  return undefined;
+}
+
+function serialUnitValidationError(serial: string, imei: string | null): string | undefined {
+  try {
+    if (normalizeSerial(serial) !== serial) throw new TypeError("Serial must be trimmed.");
+  } catch {
+    return "El serial debe tener entre 1 y 120 caracteres imprimibles, sin espacios sobrantes ni caracteres de control.";
+  }
+  if (imei !== null && !isValidImei(imei)) {
+    return "El IMEI debe tener 15 dígitos y un dígito de verificación Luhn válido.";
+  }
+  return undefined;
+}
+
+function parsePackageInteger(value: string, min: number, max: number): number | null {
+  const parsed = parseStrictInteger(value, { min, max });
+  return parsed.ok && parsed.integer !== null ? parsed.integer : null;
+}
 
 export function StartPickingForm({ shipmentId }: { shipmentId: string }) {
   const [state, action, pending] = useActionState(startPickingAction, initialActionState);
@@ -45,21 +79,23 @@ export function StartPickingForm({ shipmentId }: { shipmentId: string }) {
 type ShipmentItem = { id: string; title: string; quantity: number };
 type PackageDraft = {
   key: number;
-  weightGrams: number;
-  lengthMillimeters: number;
-  widthMillimeters: number;
-  heightMillimeters: number;
-  quantities: Record<string, number>;
+  weightGrams: string;
+  lengthMillimeters: string;
+  widthMillimeters: string;
+  heightMillimeters: string;
+  quantities: Record<string, string>;
 };
 
 function draft(key: number, items: readonly ShipmentItem[], complete: boolean): PackageDraft {
   return {
     key,
-    weightGrams: 0,
-    lengthMillimeters: 0,
-    widthMillimeters: 0,
-    heightMillimeters: 0,
-    quantities: Object.fromEntries(items.map((item) => [item.id, complete ? item.quantity : 0])),
+    weightGrams: "",
+    lengthMillimeters: "",
+    widthMillimeters: "",
+    heightMillimeters: "",
+    quantities: Object.fromEntries(
+      items.map((item) => [item.id, complete ? String(item.quantity) : "0"]),
+    ),
   };
 }
 
@@ -70,30 +106,80 @@ export function PackShipmentForm({
   shipmentId: string;
   items: readonly ShipmentItem[];
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(packShipmentAction, initialActionState);
   const [packages, setPackages] = useState<PackageDraft[]>([draft(1, items, true)]);
-  const payload = packages.map((record) => ({
-    weightGrams: record.weightGrams,
-    lengthMillimeters: record.lengthMillimeters,
-    widthMillimeters: record.widthMillimeters,
-    heightMillimeters: record.heightMillimeters,
-    items: items
-      .filter((item) => record.quantities[item.id]! > 0)
-      .map((item) => ({
-        shipmentItemId: item.id,
-        quantity: record.quantities[item.id]!,
-      })),
+  const [attemptedSubmit, setAttemptedSubmit] = useState(false);
+
+  const packageSummaries = packages.map((record) => {
+    const weight = parsePackageInteger(record.weightGrams, 1, MAX_PACKAGE_WEIGHT_GRAMS);
+    const length = parsePackageInteger(record.lengthMillimeters, 1, MAX_PACKAGE_DIMENSION_MM);
+    const width = parsePackageInteger(record.widthMillimeters, 1, MAX_PACKAGE_DIMENSION_MM);
+    const height = parsePackageInteger(record.heightMillimeters, 1, MAX_PACKAGE_DIMENSION_MM);
+    let totalUnits = 0;
+    let quantityInvalid = false;
+    const itemEntries: { shipmentItemId: string; quantity: number }[] = [];
+    for (const item of items) {
+      const parsed = parsePackageInteger(record.quantities[item.id] ?? "", 0, item.quantity);
+      if (parsed === null) {
+        quantityInvalid = true;
+      } else {
+        totalUnits += parsed;
+        if (parsed > 0) {
+          itemEntries.push({ shipmentItemId: item.id, quantity: parsed });
+        }
+      }
+    }
+    return {
+      key: record.key,
+      weight,
+      length,
+      width,
+      height,
+      totalUnits,
+      quantityInvalid,
+      itemEntries,
+      dimensionsValid: weight !== null && length !== null && width !== null && height !== null,
+    };
+  });
+
+  const itemTotals = items.map((item) => {
+    const assigned = packages.reduce((sum, record) => {
+      const parsed = parsePackageInteger(record.quantities[item.id] ?? "", 0, item.quantity);
+      return sum + (parsed ?? 0);
+    }, 0);
+    return {
+      item,
+      assigned,
+      balanced: assigned === item.quantity,
+    };
+  });
+
+  const hasEmptyPackage = packageSummaries.some((summary) => summary.totalUnits === 0);
+  const hasInvalidDimensions = packageSummaries.some((summary) => !summary.dimensionsValid);
+  const hasInvalidQuantities = packageSummaries.some((summary) => summary.quantityInvalid);
+  const hasUnbalancedItems = itemTotals.some((entry) => !entry.balanced);
+  const formInvalid =
+    hasEmptyPackage || hasInvalidDimensions || hasInvalidQuantities || hasUnbalancedItems;
+
+  const payload = packageSummaries.map((summary) => ({
+    weightGrams: summary.weight ?? 0,
+    lengthMillimeters: summary.length ?? 0,
+    widthMillimeters: summary.width ?? 0,
+    heightMillimeters: summary.height ?? 0,
+    items: summary.itemEntries,
   }));
+
   function update(
     key: number,
     field: "weightGrams" | "lengthMillimeters" | "widthMillimeters" | "heightMillimeters",
-    value: number,
+    value: string,
   ) {
     setPackages((current) =>
       current.map((record) => (record.key === key ? { ...record, [field]: value } : record)),
     );
   }
-  function quantity(key: number, itemId: string, value: number) {
+  function quantity(key: number, itemId: string, value: string) {
     setPackages((current) =>
       current.map((record) =>
         record.key === key
@@ -102,12 +188,23 @@ export function PackShipmentForm({
       ),
     );
   }
+
   return (
     <form
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
         if (pending) return;
-        const formData = new FormData(event.currentTarget);
+        const form = event.currentTarget;
+        setAttemptedSubmit(true);
+        const nativeValid = form.checkValidity();
+        if (!nativeValid || formInvalid) {
+          window.requestAnimationFrame(() => {
+            form.querySelector<HTMLElement>('[aria-invalid="true"], :invalid')?.focus();
+          });
+          return;
+        }
+        const formData = new FormData(form);
         startTransition(() => action(formData));
       }}
       aria-busy={pending}
@@ -115,90 +212,108 @@ export function PackShipmentForm({
     >
       <input type="hidden" name="shipmentId" value={shipmentId} />
       <input type="hidden" name="packages" value={JSON.stringify(payload)} />
-      {packages.map((record, index) => (
-        <fieldset key={record.key} className="space-y-3 rounded-lg border border-border p-4">
-          <legend className="px-1 font-semibold">Bulto {index + 1}</legend>
-          <div className="grid gap-3 sm:grid-cols-4">
-            {(
-              [
-                ["weightGrams", "Peso (g)"],
-                ["lengthMillimeters", "Largo (mm)"],
-                ["widthMillimeters", "Ancho (mm)"],
-                ["heightMillimeters", "Alto (mm)"],
-              ] as const
-            ).map(([name, label]) => (
-              <div key={name} className="space-y-1">
-                <Label htmlFor={`${shipmentId}-${name}-${record.key}`}>{label}</Label>
-                <Input
-                  id={`${shipmentId}-${name}-${record.key}`}
-                  type="number"
+      {packages.map((record, index) => {
+        const summary = packageSummaries[index];
+        const emptyPackageError =
+          attemptedSubmit && summary && summary.totalUnits === 0
+            ? "Cada bulto debe incluir al menos 1 unidad."
+            : undefined;
+        return (
+          <fieldset
+            key={record.key}
+            className="min-w-0 space-y-3 rounded-lg border border-border p-4"
+            aria-invalid={emptyPackageError ? true : undefined}
+          >
+            <legend className="px-1 font-semibold">Bulto {index + 1}</legend>
+            <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {(
+                [
+                  ["weightGrams", "Peso (g)", MAX_PACKAGE_WEIGHT_GRAMS, "g"],
+                  ["lengthMillimeters", "Largo (mm)", MAX_PACKAGE_DIMENSION_MM, "mm"],
+                  ["widthMillimeters", "Ancho (mm)", MAX_PACKAGE_DIMENSION_MM, "mm"],
+                  ["heightMillimeters", "Alto (mm)", MAX_PACKAGE_DIMENSION_MM, "mm"],
+                ] as const
+              ).map(([field, label, max, suffix]) => (
+                <StrictIntegerInput
+                  key={`${record.key}-${field}`}
+                  id={`${shipmentId}-${field}-${record.key}`}
+                  label={label}
+                  defaultValue={record[field]}
                   min={1}
-                  max={name === "weightGrams" ? 10_000_000 : 100_000}
-                  value={record[name] || ""}
-                  onChange={(event) =>
-                    update(
-                      record.key,
-                      name,
-                      Number.isFinite(event.target.valueAsNumber)
-                        ? Math.max(0, Math.trunc(event.target.valueAsNumber))
-                        : 0,
-                    )
-                  }
-                  disabled={pending}
+                  max={max}
+                  suffix={suffix}
                   required
+                  disabled={pending}
+                  onValueChange={(value) => update(record.key, field, value)}
                 />
-              </div>
-            ))}
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {items.map((item) => (
-              <div key={item.id} className="space-y-1">
-                <Label htmlFor={`${shipmentId}-quantity-${record.key}-${item.id}`}>
-                  {item.title} · máximo {item.quantity}
-                </Label>
-                <Input
+              ))}
+            </div>
+            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+              {items.map((item) => (
+                <StrictIntegerInput
+                  key={`${record.key}-${item.id}`}
                   id={`${shipmentId}-quantity-${record.key}-${item.id}`}
-                  type="number"
+                  label={`${item.title} · máximo ${item.quantity}`}
+                  defaultValue={record.quantities[item.id] ?? "0"}
                   min={0}
                   max={item.quantity}
-                  value={record.quantities[item.id]}
-                  onChange={(event) =>
-                    quantity(
-                      record.key,
-                      item.id,
-                      Number.isFinite(event.target.valueAsNumber)
-                        ? Math.max(0, Math.trunc(event.target.valueAsNumber))
-                        : 0,
-                    )
-                  }
-                  disabled={pending}
                   required
+                  disabled={pending}
+                  onValueChange={(value) => quantity(record.key, item.id, value)}
                 />
-              </div>
-            ))}
-          </div>
-          {packages.length > 1 ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={pending}
-              onClick={() =>
-                setPackages((current) =>
-                  current.filter((candidate) => candidate.key !== record.key),
-                )
-              }
+              ))}
+            </div>
+            {emptyPackageError ? (
+              <p role="alert" className="text-xs font-medium text-destructive">
+                {emptyPackageError}
+              </p>
+            ) : null}
+            {packages.length > 1 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={pending}
+                onClick={() =>
+                  setPackages((current) =>
+                    current.filter((candidate) => candidate.key !== record.key),
+                  )
+                }
+              >
+                Eliminar bulto
+              </Button>
+            ) : null}
+          </fieldset>
+        );
+      })}
+      <div className="space-y-1.5 rounded-lg border border-border bg-secondary/20 p-3 text-xs">
+        <p className="font-medium text-foreground">Cuadre de contenido por artículo</p>
+        <ul className="space-y-1">
+          {itemTotals.map(({ item, assigned, balanced }) => (
+            <li
+              key={item.id}
+              className="flex flex-wrap items-center justify-between gap-2 tabular-nums"
             >
-              Eliminar bulto
-            </Button>
-          ) : null}
-        </fieldset>
-      ))}
+              <span className="min-w-0 break-words text-muted-foreground">{item.title}</span>
+              <span
+                className={balanced ? "font-medium text-success" : "font-medium text-destructive"}
+              >
+                {assigned} / {item.quantity} {item.quantity === 1 ? "unidad" : "unidades"}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {hasUnbalancedItems && attemptedSubmit ? (
+          <p role="alert" className="pt-1 font-medium text-destructive">
+            La suma de unidades entre bultos debe coincidir exactamente con cada artículo del envío.
+          </p>
+        ) : null}
+      </div>
       <div className="flex flex-wrap gap-3">
         <Button
           type="button"
           variant="outline"
-          disabled={pending}
+          disabled={!hydrated || pending}
           onClick={() =>
             setPackages((current) => [
               ...current,
@@ -208,7 +323,7 @@ export function PackShipmentForm({
         >
           Añadir bulto
         </Button>
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={!hydrated || pending}>
           {pending ? "Sellando…" : "Sellar bultos y cuadrar contenido"}
         </Button>
       </div>
@@ -258,7 +373,13 @@ export function LabelOperationForm({
       const container = formRef.current?.parentElement;
       if (container) publishLabelOperationMessage(container, packageId, initialActionState);
       const result = await operation(previous, formData);
-      if (container) publishLabelOperationMessage(container, packageId, result);
+      if (container) {
+        publishLabelOperationMessage(
+          container,
+          packageId,
+          result.status === "success" ? result : initialActionState,
+        );
+      }
       return result;
     },
     initialActionState,
@@ -266,7 +387,13 @@ export function LabelOperationForm({
   useEffect(() => {
     if (state.status === "idle") return;
     const container = formRef.current?.parentElement;
-    if (container) publishLabelOperationMessage(container, packageId, state);
+    if (container) {
+      publishLabelOperationMessage(
+        container,
+        packageId,
+        state.status === "success" ? state : initialActionState,
+      );
+    }
   }, [packageId, state]);
   return (
     <form
@@ -284,6 +411,7 @@ export function LabelOperationForm({
       <Button type="submit" variant="outline" size="sm" disabled={pending}>
         {labelOperationButtonLabel(pending, reconcile)}
       </Button>
+      {state.status === "error" ? <FormMessage state={state} /> : null}
     </form>
   );
 }
@@ -314,6 +442,7 @@ export function DispatchShipmentForm({
   readonly serialUnits?: readonly DispatchSerialUnit[];
   readonly items?: readonly DispatchShipmentItem[];
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(dispatchShipmentAction, initialActionState);
   const [assignState, assignAction, assigning] = useActionState(
     assignShipmentSerialsAction,
@@ -340,24 +469,84 @@ export function DispatchShipmentForm({
   );
   const [driverName, setDriverName] = useState("");
   const [driverPhoneE164, setDriverPhoneE164] = useState("");
-  const assignmentComplete = trackedItems.every(
-    (item) =>
-      selected.filter(
-        (id) => availableUnits.find((unit) => unit.id === id)?.variantId === item.variantId,
-      ).length === item.quantity,
-  );
+
+  const selectedUnits = selected
+    .map((id) => availableUnits.find((candidate) => candidate.id === id))
+    .filter((unit): unit is DispatchSerialUnit => unit !== undefined);
+
+  const serialCounts = new Map<string, number>();
+  const imeiCounts = new Map<string, number>();
+  for (const unit of selectedUnits) {
+    try {
+      const normalized = normalizeSerial(unit.serial);
+      serialCounts.set(normalized, (serialCounts.get(normalized) ?? 0) + 1);
+    } catch {
+      // Handled by serialUnitValidationError
+    }
+    if (unit.imei) {
+      imeiCounts.set(unit.imei, (imeiCounts.get(unit.imei) ?? 0) + 1);
+    }
+  }
+
+  function unitDuplicateError(unit: DispatchSerialUnit): string | undefined {
+    if (!selected.includes(unit.id)) return undefined;
+    try {
+      const normalized = normalizeSerial(unit.serial);
+      if ((serialCounts.get(normalized) ?? 0) > 1) {
+        return "Este serial está duplicado en la selección del envío.";
+      }
+    } catch {
+      return undefined;
+    }
+    if (unit.imei && (imeiCounts.get(unit.imei) ?? 0) > 1) {
+      return "Este IMEI está duplicado en la selección del envío.";
+    }
+    return undefined;
+  }
+
+  const totalRequiredSerials = trackedItems.reduce((sum, item) => sum + item.quantity, 0);
+  const invalidSelection =
+    selected.length !== selectedUnits.length ||
+    selectedUnits.some(
+      (unit) =>
+        serialUnitValidationError(unit.serial, unit.imei) !== undefined ||
+        unitDuplicateError(unit) !== undefined,
+    );
+  const assignmentComplete =
+    !invalidSelection &&
+    selected.length === totalRequiredSerials &&
+    trackedItems.every(
+      (item) =>
+        selectedUnits.filter((unit) => unit.variantId === item.variantId).length === item.quantity,
+    );
+
+  const driverNameError = flex ? driverNameValidationError(driverName) : undefined;
+  const driverValid = !flex || (driverNameError === undefined && Boolean(driverPhoneE164));
+
   function toggle(unitId: string, checked: boolean) {
+    const unit = availableUnits.find((candidate) => candidate.id === unitId);
+    if (!unit || (checked && serialUnitValidationError(unit.serial, unit.imei))) return;
     setSelected((current) =>
       checked ? [...new Set([...current, unitId])] : current.filter((id) => id !== unitId),
     );
   }
+
   return (
     <div className="mt-3 space-y-3 border-t border-border pt-3">
       <form
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (pending || assigning || !assignmentComplete) return;
-          const formData = new FormData(event.currentTarget);
+          if (pending || assigning) return;
+          const form = event.currentTarget;
+          const nativeValid = form.checkValidity();
+          if (!assignmentComplete || !driverValid || !nativeValid) {
+            window.requestAnimationFrame(() => {
+              form.querySelector<HTMLElement>('[aria-invalid="true"], :invalid')?.focus();
+            });
+            return;
+          }
+          const formData = new FormData(form);
           startTransition(() => action(formData));
         }}
         aria-busy={pending}
@@ -369,83 +558,122 @@ export function DispatchShipmentForm({
         ) : null}
         {trackedItems.map((item) => {
           const units = availableUnits.filter((unit) => unit.variantId === item.variantId);
+          const selectedCount = selectedUnits.filter(
+            (unit) => unit.variantId === item.variantId,
+          ).length;
+          const coverageId = `logistics-serial-coverage-${shipmentId}-${item.variantId}`;
+          const coverageMismatch = selectedCount !== item.quantity;
           return (
             <fieldset
               key={item.variantId}
-              className="space-y-2 rounded-lg border border-border p-3"
+              className="min-w-0 space-y-2 rounded-lg border border-border p-3"
+              aria-invalid={coverageMismatch || units.length === 0 ? true : undefined}
+              aria-describedby={coverageId}
             >
               <legend className="px-1 text-sm font-semibold">
                 {item.title}: selecciona {item.quantity}{" "}
                 {item.quantity === 1 ? "unidad" : "unidades"}
               </legend>
-              {units.length === 0 ? (
-                <p className="text-sm text-destructive">
-                  No hay unidades vendidas disponibles para asignar a este envío.
-                </p>
-              ) : (
-                <ul className="grid gap-2 sm:grid-cols-2">
-                  {units.map((unit) => (
-                    <li key={unit.id}>
-                      <label className="flex items-start gap-2 rounded-md bg-secondary/40 p-2 text-sm">
-                        <input
-                          type="checkbox"
-                          className="mt-1"
-                          checked={selected.includes(unit.id)}
-                          onChange={(event) => toggle(unit.id, event.target.checked)}
-                          disabled={pending || assigning}
-                        />
-                        <span>
-                          <span className="block font-mono">{unit.serial}</span>
-                          {unit.imei ? (
-                            <span className="block text-xs text-muted-foreground">
-                              IMEI {unit.imei}
-                            </span>
-                          ) : null}
-                        </span>
-                      </label>
-                    </li>
-                  ))}
+              <p
+                id={coverageId}
+                role={coverageMismatch || units.length === 0 ? "alert" : "status"}
+                className={
+                  coverageMismatch || units.length === 0
+                    ? "text-xs font-medium text-destructive tabular-nums"
+                    : "text-xs font-medium text-success tabular-nums"
+                }
+              >
+                {units.length === 0
+                  ? "No hay unidades vendidas disponibles para asignar a este envío."
+                  : `Seleccionadas ${selectedCount} de ${item.quantity} ${item.quantity === 1 ? "unidad" : "unidades"}.`}
+              </p>
+              {units.length > 0 ? (
+                <ul className="grid min-w-0 gap-2 sm:grid-cols-2">
+                  {units.map((unit) => {
+                    const unitError =
+                      serialUnitValidationError(unit.serial, unit.imei) ?? unitDuplicateError(unit);
+                    const inputId = `logistics-serial-unit-${unit.id}`;
+                    const errorId = `${inputId}-error`;
+                    return (
+                      <li key={unit.id} className="min-w-0">
+                        <label
+                          htmlFor={inputId}
+                          className="flex items-start gap-2 rounded-md bg-secondary/40 p-2 text-sm"
+                        >
+                          <input
+                            id={inputId}
+                            type="checkbox"
+                            className="mt-1 size-4 shrink-0 accent-primary"
+                            checked={selected.includes(unit.id)}
+                            onChange={(event) => toggle(unit.id, event.target.checked)}
+                            disabled={
+                              pending ||
+                              assigning ||
+                              (serialUnitValidationError(unit.serial, unit.imei) !== undefined &&
+                                !selected.includes(unit.id))
+                            }
+                            aria-invalid={unitError ? true : undefined}
+                            aria-describedby={unitError ? errorId : undefined}
+                          />
+                          <span className="min-w-0">
+                            <span className="block font-mono break-all">{unit.serial}</span>
+                            {unit.imei ? (
+                              <span className="block font-mono text-xs break-all text-muted-foreground">
+                                IMEI {unit.imei}
+                              </span>
+                            ) : null}
+                            {unitError ? (
+                              <span
+                                id={errorId}
+                                role="alert"
+                                className="mt-1 block text-xs font-medium text-destructive"
+                              >
+                                {unitError}
+                              </span>
+                            ) : null}
+                          </span>
+                        </label>
+                      </li>
+                    );
+                  })}
                 </ul>
-              )}
+              ) : null}
             </fieldset>
           );
         })}
         {trackedItems.length && !assignmentComplete ? (
           <p className="text-sm text-muted-foreground" role="status">
-            La cantidad seleccionada debe cubrir exactamente cada variante serializada.
+            Selecciona la cantidad exacta de unidades válidas y sin duplicados para cada variante
+            serializada.
           </p>
         ) : null}
         {flex ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1">
-              <Label htmlFor={`driver-name-${shipmentId}`}>Nombre verificado del conductor</Label>
-              <Input
-                id={`driver-name-${shipmentId}`}
-                name="driverName"
-                value={driverName}
-                onChange={(event) => setDriverName(event.target.value)}
-                minLength={2}
-                maxLength={200}
-                disabled={pending || assigning}
-                required
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor={`driver-phone-${shipmentId}`}>Teléfono E.164 del conductor</Label>
-              <Input
-                id={`driver-phone-${shipmentId}`}
-                name="driverPhoneE164"
-                value={driverPhoneE164}
-                onChange={(event) => setDriverPhoneE164(event.target.value)}
-                placeholder="+573001234567"
-                maxLength={16}
-                disabled={pending || assigning}
-                required
-              />
-            </div>
+          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+            <TitleCaseInput
+              id={`driver-name-${shipmentId}`}
+              name="driverName"
+              label="Nombre verificado del conductor"
+              maxLength={200}
+              required
+              disabled={pending || assigning}
+              error={driverName.trim().length > 0 ? driverNameError : undefined}
+              onValueChange={setDriverName}
+            />
+            <ColombianPhoneInput
+              id={`driver-phone-${shipmentId}`}
+              name="driverPhoneE164"
+              label="Teléfono del conductor"
+              description="Número celular o fijo colombiano de 10 dígitos del mensajero asignado."
+              required
+              disabled={pending || assigning}
+              onValueChange={setDriverPhoneE164}
+            />
           </div>
         ) : null}
-        <Button type="submit" disabled={pending || assigning || !assignmentComplete}>
+        <Button
+          type="submit"
+          disabled={!hydrated || pending || assigning || !assignmentComplete || !driverValid}
+        >
           {pending
             ? "Despachando…"
             : flex
@@ -475,7 +703,7 @@ export function DispatchShipmentForm({
             type="submit"
             variant="outline"
             size="sm"
-            disabled={pending || assigning || !assignmentComplete}
+            disabled={!hydrated || pending || assigning || !assignmentComplete}
           >
             {assigning ? "Guardando seriales…" : "Guardar asignación de seriales"}
           </Button>
@@ -507,8 +735,6 @@ export function DeliverShipmentForm({ shipmentId }: { shipmentId: string }) {
     </form>
   );
 }
-
-export type { DeliveryZoneView } from "./logistics-delivery-zone-form";
 
 export function ArchiveDeliveryZoneForm({ zone }: { zone: DeliveryZoneView }) {
   const [state, action, pending] = useActionState(archiveDeliveryZoneAction, initialActionState);

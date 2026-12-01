@@ -201,6 +201,13 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
     }
   }
 
+  const qInvalid = Boolean(parsedQ && !parsedQ.success);
+  const fromInvalid = Boolean(
+    (rawFrom !== undefined && !fromDate) || (fromDate && toDate && fromDate > toDate),
+  );
+  const toInvalid = Boolean(
+    (rawTo !== undefined && !toDate) || (fromDate && toDate && fromDate > toDate),
+  );
   const filterError =
     filterErrors.length > 0 ? `Revisa los filtros: ${filterErrors.join("; ")}.` : null;
 
@@ -282,7 +289,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
         orderStatus: orderStatusLabel,
         paymentStatus: paymentStatusLabel,
         fulfillmentStatus: fulfillmentStatusLabel,
-        total: Number(order.totalCents),
+        total: BigInt(order.totalCents),
       },
       mobileTitle: (
         <Link
@@ -326,6 +333,8 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
               minLength={3}
               maxLength={64}
               placeholder="Ej. MNT-2026-0001"
+              aria-invalid={qInvalid ? true : undefined}
+              aria-describedby={qInvalid && filterError ? "order-filter-error" : undefined}
             />
           </div>
           <div className="space-y-2">
@@ -372,11 +381,25 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
           </div>
           <div className="space-y-2">
             <Label htmlFor="order-from">Creado desde</Label>
-            <Input id="order-from" name="from" type="date" defaultValue={query.from ?? ""} />
+            <Input
+              id="order-from"
+              name="from"
+              type="date"
+              defaultValue={query.from ?? ""}
+              aria-invalid={fromInvalid ? true : undefined}
+              aria-describedby={fromInvalid && filterError ? "order-filter-error" : undefined}
+            />
           </div>
           <div className="space-y-2">
             <Label htmlFor="order-to">Creado hasta (inclusive)</Label>
-            <Input id="order-to" name="to" type="date" defaultValue={query.to ?? ""} />
+            <Input
+              id="order-to"
+              name="to"
+              type="date"
+              defaultValue={query.to ?? ""}
+              aria-invalid={toInvalid ? true : undefined}
+              aria-describedby={toInvalid && filterError ? "order-filter-error" : undefined}
+            />
           </div>
         </div>
         <Button type="submit">Aplicar filtros</Button>
@@ -384,6 +407,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
 
       {filterError ? (
         <p
+          id="order-filter-error"
           role="alert"
           className="rounded-2xl border border-destructive bg-card p-4 text-sm text-destructive"
         >

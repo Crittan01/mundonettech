@@ -255,6 +255,40 @@ test("U3 logistics validates inline and persists exact COP, minutes and DANE thr
     });
     expect(audit.requestId).not.toBeNull();
     await capture(page, testInfo, "admin-logistica-zone-persisted-1440px");
+
+    await page.reload({ waitUntil: "domcontentloaded" });
+    const zoneCard = page.locator("li").filter({ hasText: code }).first();
+    await zoneCard.getByText("Editar cobertura y tarifa", { exact: true }).click();
+    const editForm = zoneCard.locator("details form");
+    await expect(editForm.locator('input[name="zoneId"]')).toHaveValue(saved.id);
+    await expect(editForm.locator('input[name="municipalityCodes"]')).toHaveValue("11001");
+    await expect(editForm.getByRole("list", { name: "Municipios seleccionados" })).toContainText(
+      /Bogotá, D.C./i,
+    );
+    await editForm.locator(`#zone-fee-${saved.id}`).fill("15000");
+    await editForm.locator(`#zone-free-${saved.id}`).fill("");
+    await editForm.locator(`#zone-cutoff-${saved.id}`).fill("16:00");
+    await editForm.locator(`#zone-promise-${saved.id}-unit`).selectOption("hours");
+    await editForm.locator(`#zone-promise-${saved.id}`).fill("4");
+    await editForm.getByRole("button", { name: "Guardar zona", exact: true }).click();
+    await expect(
+      editForm.getByText("Zona de entrega propia actualizada con control optimista.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect
+      .poll(async () => {
+        const updated = await db.localDeliveryZone.findUniqueOrThrow({ where: { id: saved.id } });
+        return updated.baseFeeCents === 1500000n && updated.freeShippingThresholdCents === null;
+      })
+      .toBe(true);
+    const updatedZone = await db.localDeliveryZone.findUniqueOrThrow({ where: { id: saved.id } });
+    expect(updatedZone).toMatchObject({
+      baseFeeCents: 1500000n,
+      freeShippingThresholdCents: null,
+      cutoffMinutes: 960,
+      deliveryPromiseMinutes: 240,
+    });
   } finally {
     const created = await db.localDeliveryZone.findMany({ where: { code }, select: { id: true } });
     const ids = created.map((zone) => zone.id);
