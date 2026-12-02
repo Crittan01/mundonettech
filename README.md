@@ -8,7 +8,7 @@ Plataforma de comercio electrónico **100 % productiva** de tecnología, wearabl
 - **Monorepo:** `pnpm` workspaces + Turborepo (`apps/web`, `config/`, `packages/{db,core,media,cms,integrations,legal-co}`).
 - **Datos y Auth:** PostgreSQL 17 (Supabase) + Prisma multi-file (una única cadena de migraciones versionada), 100 % RLS *deny-by-default* con trigger DDL automático, Supabase Auth (OTP de 6 dígitos + MFA TOTP `aal2` obligatorio en `/admin`).
 - **Medios y Respaldos:** Cloudflare R2 (`$0` egress; derivados AVIF/WebP + Spin 360° + modelos 3D PBR/AR `.glb`/`.usdz` + respaldos diarios cifrados GPG AES-256 en streaming).
-- **Operación Comercial en Colombia:** Wompi + Contraentrega (COD) + Transferencia verificada con MFA + Crédito de tienda (`StoreCredit`), Aveonline + Mensajería Flex local, Resend (puerto `EmailProvider`), Mercado Libre `MCO` + Meta CAPI, cumplimiento Ley 1480/2439 + Ley 1581 + Motor Tributario Dual IVA / DIAN.
+- **Operación Comercial en Colombia:** Wompi + Contraentrega (COD) + Transferencia verificada con MFA + Crédito de tienda (`StoreCredit`), Aveonline + Entrega propia en Bogotá (`LocalDeliveryZone`), Resend (puerto `EmailProvider`), Mercado Libre `MCO` + Meta CAPI, cumplimiento Ley 1480/2439/2300/1581 + Motor Tributario Dual IVA / DIAN + formularios *Poka-Yoke* (`components/forms/`).
 
 ## Desarrollo local
 
@@ -30,7 +30,7 @@ pnpm test:k6
 
 El primer acceso administrativo se crea con `pnpm admin:bootstrap` y las variables documentadas en [`docs/SECURITY.md`](docs/SECURITY.md). El flujo exige contraseña validada por HIBP, correo confirmado y enrolamiento TOTP `aal2`; nunca uses semillas o credenciales de demostración.
 
-Los guardas de documentación, higiene Git, español de Colombia y fronteras del monorepo se ejecutan con `make guards`.
+Los 8 guardas automáticos (documentación, higiene Git, español de Colombia, fronteras, AST, superficie de seguridad, ergonomía *Poka-Yoke* y entorno de pruebas) se ejecutan con `make guards` (detalles en [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md)).
 
 ## Puertos de desarrollo local
 
