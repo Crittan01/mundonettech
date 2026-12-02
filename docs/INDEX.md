@@ -14,13 +14,15 @@
 
 | Archivo | Cuándo leerlo |
 | --- | --- |
-| [`PRODUCTION_CONTRACT.md`](PRODUCTION_CONTRACT.md) | Contrato vinculante de la Compuerta Producto (`P1`–`P7`): decisiones cerradas, tabla de estados, criterios de aceptación y contratos de apertura/cierre |
-| [`UX_POKA_YOKE_CONTRACT.md`](UX_POKA_YOKE_CONTRACT.md) | Contrato vinculante de la Compuerta UX & *Poka-Yoke* (`U1`–`U6`): kit `components/forms/`, eliminación de centavos/bps/minutos crudos, Tabs y ergonomía visual Admin + Cliente |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Al diseñar o modificar paquetes `packages/*`, rutas `apps/web`, esquemas Prisma, medios 360°/3D, inventario, impuestos, pagos, logística o seguridad |
-| [`DECISIONS.md`](DECISIONS.md) | Al consultar o actualizar decisiones arquitectónicas (`ADR-001`…`ADR-065`) |
+| [`CONVENTIONS.md`](CONVENTIONS.md) | Estándares TypeScript/BigInt/Next.js 16, caché `'use cache'`/`updateTag`, idioma `es-CO`, Git/PRs, pirámide de pruebas y los 8 guardas CI |
+| [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md) | Identidad «Titanium & Electric Sky», tokens semánticos, biblioteca `components/forms/` (16 controles *Poka-Yoke*), `components/admin/ui/`, gráficas SVG y WCAG 2.1 AA |
+| [`DECISIONS.md`](DECISIONS.md) | Al consultar o actualizar decisiones arquitectónicas (`ADR-001`…`ADR-071`) |
 | [`SECURITY.md`](SECURITY.md) | Modelo de amenazas OWASP/STRIDE, sesiones, RBAC 8 roles, MFA `aal2`, RLS y bóveda `AES-256-GCM` |
-| [`COMPLIANCE.md`](COMPLIANCE.md) | Ley 1480/2439, Ley 1581, documentos/SLA legales, régimen dual IVA/UVT/DIAN y SEO técnico |
-| [`OPERATIONS.md`](OPERATIONS.md) | Variables de entorno, Podman local, pruebas PG17/RLS/E2E, CI/CD y despliegue standalone |
+| [`COMPLIANCE.md`](COMPLIANCE.md) | Leyes 1480/2439/2300/1581, documentos/SLA legales, identidad legal en BD, régimen dual IVA/UVT/DIAN y SEO técnico |
+| [`INTEGRATIONS.md`](INTEGRATIONS.md) | Configuración operativa y playbook Sandbox (`LOCAL` → `STG` → `PRD`) para Cloudflare, Resend/Svix, Wompi, Aveonline, Mercado Libre `MCO`, Meta CAPI y DIAN |
+| [`OPERATIONS.md`](OPERATIONS.md) | Variables de entorno, Podman local, migraciones, suites PG17/RLS/E2E, CI/CD y despliegue standalone |
+| [`OBSERVABILITY.md`](OBSERVABILITY.md) | Sondas `/api/health/*`, `/admin/salud`, los 5 cron jobs, `DomainOutbox`, respaldos GPG + `dr:drill` y runbooks de incidentes |
 
 ## Nivel 2 — Documentación co-localizada con el código
 

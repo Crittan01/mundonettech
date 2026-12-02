@@ -18,7 +18,7 @@
 
 ## 2. Fase Activa — Sandbox Local y Compuerta Calle (`M2`–`M4`)
 
-> Contrato UX cerrado en [`UX_POKA_YOKE_CONTRACT.md`](UX_POKA_YOKE_CONTRACT.md); checklist operativo de ambientes y release en [`OPERATIONS.md`](OPERATIONS.md) y [`COMPLIANCE.md`](COMPLIANCE.md).
+> Playbook de integraciones sandbox en [`INTEGRATIONS.md`](INTEGRATIONS.md); checklist de ambientes y release en [`OPERATIONS.md`](OPERATIONS.md) y [`COMPLIANCE.md`](COMPLIANCE.md).
 
 - `[x]` ✅ **Fases 0–6 + Auditoría `A1`–`A10` + `M1`–`V3` (`ADR-001`..`058`):** plataforma base retail/mayorista PG 17 + Next 16, RLS, CI SHA-pinned e identidad «Titanium & Electric Sky».
 - `[x]` ✅ **Compuerta Producto (`P1`–`P7`, PRs `#57`–`#64`) + Cierre Legal CO (`#65`):** Storefront + 45 rutas `/admin` + cableado vivo + identidad legal en BD sin PII en Git (`112` E2E WCAG AA, OWASP, `k6`, Lighthouse `98–100`).
@@ -32,5 +32,5 @@
 ## 3. Handoff
 
 - **Siguiente:** **Sandbox local + Implementador `M2` (`STG`)** tras cerrar 100 % la Compuerta UX `U1`–`U6` (`#77`) en `develop`. Partir de `develop` limpio (`git checkout develop && git pull --ff-only origin develop`) y seguir [`OPERATIONS.md`](OPERATIONS.md) y [`COMPLIANCE.md`](COMPLIANCE.md) para validar proveedores sandbox en `LOCAL` y habilitar `M2` (`STG`).
-- **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/OPERATIONS.md`, `docs/COMPLIANCE.md`, `docs/SECURITY.md` y `docs/DECISIONS.md`.
+- **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/INTEGRATIONS.md`, `docs/OPERATIONS.md`, `docs/COMPLIANCE.md` y `docs/SECURITY.md`.
 - **Certificado (`U6`, `#77`, `ADR-071`):** `849` AST, `316` fuentes UI *Poka-Yoke*, `2.562` pruebas, `2.343` RLS (`135` tablas/`53` mig./`601` CHECK), `171` E2E WCAG 2.1 AA, standalone, OWASP, k6 (`997` checks/`76` inv./`0` deadlocks), Lighthouse `98–100`/`100`, `0` vulns y `:4010` (`375`/`1440 px`).

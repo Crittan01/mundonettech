@@ -1,0 +1,67 @@
+# Observabilidad, Salud, Schedulers y Runbooks — MundoNetTech
+
+> **Documento vivo de Nivel 1.** Documenta las sondas de salud, los 5 schedulers operativos, los registros de trazabilidad y auditoría, el esquema de respaldos GPG + simulacros DR y los procedimientos de respuesta ante incidentes.
+
+## 1. Sondas de salud y panel `/admin/salud`
+
+- **`GET /api/health/live`:** confirma que el proceso Node.js standalone responde (`200 OK`, cabeceras `no-store`, `nosniff`, `noindex`, sin exponer versiones ni detalles internos).
+- **`GET /api/health/ready`:** valida conectividad a PostgreSQL 17, cadena completa de migraciones Prisma aplicadas sin pasos fallidos/revertidos y presencia activa del event trigger `enforce_rls_on_new_table`. Devuelve `503` ante cualquier anomalía.
+- **Panel `/admin/salud`:** protegido por `aal2` + permiso `audit:read`. Presenta serie de disponibilidad (`HealthUptimeStrip`), estado de jobs, outbox, alertas `health.*`, último respaldo cifrado (`BackupRun`) y vigencia mensual del simulacro DR (`DrDrillRun`), sin exponer URLs de conexión, hashes ni nombres de objetos sensibles.
+
+## 2. Los 5 schedulers operativos (`/api/jobs/*`)
+
+Todos responden `no-store` con contadores agregados (cero PII), verifican `Authorization: Bearer <SECRET>` en tiempo constante y en `STG`/`PRD` deben enrutar por borde verificado (`VERCEL=1` o `TRUSTED_PROXY=cloudflare`):
+
+| Endpoint | Frecuencia sugerida | Secreto y actor | Responsabilidad principal |
+| --- | :---: | --- | --- |
+| `POST /api/jobs/orders` | Cada 5–10 min | `ORDER_CRON_SECRET` + `CRM_JOB_ACTOR_ID` (`crm:suppress`) | Expira carritos y reservas `UNPAID` vencidas (sin cancelar COD reportados ni pagos parciales), materializa `FiscalWatchSnapshot` diario (`3.500 UVT`), vence propuestas B2B, refresca segmentos/journeys, ejecuta retención CRM (24 meses), purga `IdempotencyKey`/`OperationRateLimit` y sincroniza notificaciones. |
+| `POST /api/jobs/cms-publish` | Cada 5 min | `CMS_CRON_SECRET` + `CMS_JOB_ACTOR_ID` (`content:write`) | Publica atómicamente versiones y páginas CMS vencidas usando reloj PG, difiere páginas sin bloques publicables e invalida tags `cms`, `seo`, `sitemap` y `cms:page:<slug>`. |
+| `POST /api/jobs/domain-events` | Cada 1–2 min | `DOMAIN_WORKER_CRON_SECRET` | Reclama lotes acotados de `DomainOutbox` (con lease, backoff y dead-letter), ejecuta fulfillments/guías Aveonline, correos Resend, transmisión DIAN y despacho Meta CAPI con consentimiento vigente. |
+| `POST /api/jobs/health` | Cada 5 min | `HEALTH_CRON_SECRET` | Captura estado agregado de salud, respaldo y DR; deduplica estados equivalentes y abre/resuelve alertas `health.*` sin mutar su identidad. |
+| `POST /api/jobs/channels` | Cada 5 min | `CHANNEL_CRON_SECRET` + `CHANNEL_JOB_ACTOR_ID` (`integrations:write`) | Renueva tokens OAuth Mercado Libre (sin reutilizar `refresh_token` incierto), procesa packs/órdenes/envíos y sincroniza publicaciones y stock. |
+
+## 3. Trazabilidad, auditoría y vigilancia de negocio
+
+- **`DomainOutbox` (0-PII):** desacopla efectos externos de las transacciones de pedido/pago. Ningún evento almacena nombres, correos, teléfonos ni direcciones; el worker consulta datos mínimos bajo demanda.
+- **`AdminActionLog`:** registro inmutable de toda mutación administrativa con actor, objetivo, `requestId`, hashes IP/UA, `before/after` saneado y bandera `selfDealing`.
+- **`SecurityEvent`:** eventos de autenticación fallida, bloqueos, abuso de cuotas, invalidación de sesiones y anomalías de webhook (deduplicados por minuto).
+- **Vigilancia fiscal `3.500 UVT` (`/admin/finanzas`):** `UvtThresholdMeter` y `FiscalWatchSnapshot` diario monitorean ingresos acumulados frente al tope de `NO_RESPONSABLE_IVA` para planear con anticipación la transición a `RESPONSABLE_IVA` + DIAN.
+- **Notificaciones operativas (`Notification` / `NotificationRead`):** contador vivo en el sidebar de `/admin` filtrado estrictamente por RBAC (fallos de outbox, pagos inciertos, stock bajo, SLA de PQR/retracto, alertas de salud).
+- **Embudo Storefront (`POST /api/metrics/funnel`):** telemetría *first-party* agregada, bloqueada por defecto hasta que el visitante acepte cookies *Analíticas*.
+
+## 4. Respaldos cifrados y simulacro DR
+
+- **Respaldo diario (`pnpm backup:create`, cada ≤ 24 h):** toma advisory lock por ambiente, verifica inventario de `R2_RECOVERY_BUCKETS`, ejecuta `pg_dump` custom → GPG AES-256 (`--passphrase-fd 3`) → subida multipart R2 de 8 MiB en streaming (sin acumular en memoria) y sella manifiesto SHA-256 en `BackupRun=SUCCEEDED`.
+- **Simulacro mensual (`pnpm dr:drill`):** toma el último respaldo exitoso `≤ 36 h`, valida manifiesto y lectura de todos los buckets, crea una base temporal `mnt_dr_*` en `DR_DATABASE_URL` (host aislado fuera de loopback), restaura por streaming, verifica todas las relaciones `public`/`auth` y migraciones aplicadas, elimina la base temporal y sella `DrDrillRun`. Usar `pnpm dr:drill -- --force` para ejercicios fuera de calendario.
+
+## 5. Runbooks operativos ante incidentes
+
+### Runbook 1 — Eventos atascados o dead-letter en `DomainOutbox`
+1. Revisa `/admin/salud` y las notificaciones `health.*` para identificar el tipo de evento fallido (correo, guía Aveonline, CAPI, DIAN).
+2. Verifica que el proveedor correspondiente tenga credencial vigente en `/admin/integraciones` y que el cron `POST /api/jobs/domain-events` esté recibiendo `200 OK`.
+3. Si hubo incertidumbre de red en un pago o despacho CAPI, ejecuta la conciliación explícita con step-up MFA desde `/admin/pagos` o `/admin/integraciones` antes de reintentar (nunca dupliques cobros ni guías manualmente).
+
+### Runbook 2 — Webhook rechazado o desincronizado (Wompi / Resend / Mercado Libre)
+1. Inspecciona `SecurityEvent` en `/admin/auditoria` buscando rechazos de firma o `401`/`403`.
+2. Confirma que `INTEGRATION_ENVIRONMENT` y la credencial activa en bóveda correspondan al ambiente exacto (`LOCAL`/`STG`/`PRD`) y que el secreto del webhook en el proveedor coincida con la bóveda.
+3. En Wompi o Mercado Libre, dispara conciliación activa desde el panel operativo (`/admin/pagos` o `/admin/canales`) para sincronizar estados faltantes sin perder idempotencia.
+
+### Runbook 3 — `/api/health/ready` devuelve `503` o falla una migración Prisma
+1. Conserva los logs completos del despliegue y **detén cualquier promoción** (`develop → production`).
+2. Verifica conectividad de `DATABASE_URL` y estado de migraciones (`pnpm db:validate`).
+3. **Nunca edites migraciones ya aplicadas ni ejecutes resets destructivos.** Si una migración quedó incompleta, corrige la causa raíz y despliega una nueva migración correctiva hacia adelante; si el fallo fue de aplicación, restaura el artefacto `standalone` previo.
+
+### Runbook 4 — Rotación de secretos o sospecha de compromiso
+1. Rota de inmediato el secreto afectado en el gestor del ambiente (`SESSION_TIMEOUT_SECRET`, `*_CRON_SECRET`, `R2_*`, `SUPABASE_SERVICE_ROLE_KEY`).
+2. Para credenciales en bóveda, añade una nueva versión en `INTEGRATION_CREDENTIAL_KEYS_<ENV>`, incrementa `INTEGRATION_CREDENTIAL_ACTIVE_KEY_VERSION_<ENV>` y rota las credenciales desde `/admin/integraciones` con MFA reciente.
+3. Revoca sesiones administrativas desde `/admin/seguridad`, audita `AdminActionLog` y `SecurityEvent`, y documenta la contención (Ley 1581).
+
+### Runbook 5 — Restauración ante desastre (DR)
+1. Confirma el último manifiesto `SUCCEEDED` en el bucket privado `R2_BACKUP_*` y su hash SHA-256.
+2. Verifica la integridad ejecutando `pnpm dr:drill -- --force` contra una instancia PostgreSQL 17 limpia en `DR_DATABASE_URL`.
+3. Restaura hacia la nueva base destino vía GPG streaming → `pg_restore`, valida `pnpm --filter @mundonettech/db verify-security-posture` y confirma `GET /api/health/ready` en `200 OK` antes de reabrir tráfico.
+
+### Runbook 6 — Proximidad al umbral `3.500 UVT` (transición a `RESPONSABLE_IVA`)
+1. Ante alerta en `/admin/finanzas` (`UvtThresholdMeter`), coordina con contador la actualización del RUT ante la DIAN y la habilitación del proveedor autorizado de facturación electrónica.
+2. Carga la credencial DIAN en `/admin/integraciones` y actualiza `taxRegime = RESPONSABLE_IVA` en `/admin/configuracion` (pestaña *Fiscal y Operación*, con step-up MFA).
+3. El cambio invalida `storefront:settings` y `legal` al instante: las nuevas órdenes aplican las reglas de IVA dual (`50`/`22 UVT`) y `/legal/terminos-y-condiciones` refleja automáticamente el nuevo régimen.
