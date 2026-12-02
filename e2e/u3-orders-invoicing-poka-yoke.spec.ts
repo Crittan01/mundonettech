@@ -349,7 +349,7 @@ test("U3 blocks invalid refunds and persists serial assignment and exact refund 
   expect(await db.orderRefund.count({ where: { orderId: order.id } })).toBe(0);
 
   await quantity.fill("");
-  await quantity.pressSequentially("1e.+-");
+  await quantity.pressSequentially("1e.a+-");
   await expect(quantity).toHaveValue("1");
   await expect(quantity).not.toHaveAttribute("aria-invalid", "true");
   await refundForm.getByLabel(/Incluir el flete restante/).check();

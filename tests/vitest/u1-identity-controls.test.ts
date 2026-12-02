@@ -1,4 +1,26 @@
-import { describe, expect, it } from "vitest";
+import {
+  createElement,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type ComponentProps,
+  type DragEvent,
+  type InputEvent,
+  type KeyboardEvent,
+  type ReactElement,
+} from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+const identityInputHarness = vi.hoisted(() => ({
+  inputs: [] as ComponentProps<"input">[],
+}));
+
+vi.mock("@/components/ui/input", () => ({
+  Input: (props: ComponentProps<"input">) => {
+    identityInputHarness.inputs.push(props);
+    return null;
+  },
+}));
 
 import {
   calculateNitVerificationDigit,
@@ -19,6 +41,64 @@ import {
   type ColombianDocumentType,
   type SocialPlatform,
 } from "../../apps/web/components/forms/identity-utils.js";
+import {
+  ColombianDocumentInput,
+  ColombianPhoneInput,
+} from "../../apps/web/components/forms/identity-inputs";
+
+function fakeInput(value = ""): HTMLInputElement {
+  return {
+    value,
+    selectionStart: value.length,
+    selectionEnd: value.length,
+  } as unknown as HTMLInputElement;
+}
+
+function keyEvent(key: string): KeyboardEvent<HTMLInputElement> {
+  return {
+    key,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    preventDefault: vi.fn(),
+  } as unknown as KeyboardEvent<HTMLInputElement>;
+}
+
+function beforeInputEvent(data: string | null): InputEvent<HTMLInputElement> {
+  return {
+    nativeEvent: { data },
+    preventDefault: vi.fn(),
+  } as unknown as InputEvent<HTMLInputElement>;
+}
+
+function changeEvent(value: string): ChangeEvent<HTMLInputElement> {
+  const input = fakeInput(value);
+  return { target: input, currentTarget: input } as unknown as ChangeEvent<HTMLInputElement>;
+}
+
+function pasteEvent(text: string): ClipboardEvent<HTMLInputElement> {
+  return {
+    currentTarget: fakeInput(),
+    clipboardData: { getData: () => text },
+    preventDefault: vi.fn(),
+  } as unknown as ClipboardEvent<HTMLInputElement>;
+}
+
+function dropEvent(text: string): DragEvent<HTMLInputElement> {
+  return {
+    currentTarget: fakeInput(),
+    dataTransfer: { getData: () => text },
+    preventDefault: vi.fn(),
+  } as unknown as DragEvent<HTMLInputElement>;
+}
+
+function renderIdentityInput(element: ReactElement, id: string) {
+  identityInputHarness.inputs.length = 0;
+  const html = renderToStaticMarkup(element);
+  const input = identityInputHarness.inputs.find((candidate) => candidate.id === id);
+  if (!input) throw new Error(`Expected input ${id}.`);
+  return { html, input };
+}
 
 describe("ColombianNitInput utilidades", () => {
   it.each([
@@ -584,5 +664,183 @@ describe("TitleCaseInput utilidades", () => {
     const platform: SocialPlatform = "linkedin";
     expect(documentType).toBe("NIT");
     expect(platform).toBe("linkedin");
+  });
+});
+
+describe("Controles de identidad: defensas de eventos", () => {
+  it("sanea CC en change, paste y drop sin cambiar su serialización", () => {
+    const onValueChange = vi.fn();
+    const { html, input } = renderIdentityInput(
+      createElement(ColombianDocumentInput, {
+        id: "document-events",
+        name: "documentNumber",
+        typeName: "documentType",
+        label: "Documento",
+        defaultType: "CC",
+        defaultValue: "12.345.678",
+        required: true,
+        onValueChange,
+      }),
+      "document-events",
+    );
+
+    expect(input.type).toBe("text");
+    expect(input.inputMode).toBe("numeric");
+    expect(input.value).toBe("12345678");
+    expect(html).toContain('name="documentNumber" value="12345678"');
+    for (const handler of [
+      input.onChange,
+      input.onKeyDown,
+      input.onBeforeInput,
+      input.onPaste,
+      input.onDrop,
+    ]) {
+      expect(handler).toBeTypeOf("function");
+    }
+
+    input.onChange?.(changeEvent("12a 34.567"));
+    expect(onValueChange).toHaveBeenLastCalledWith("1234567");
+    const validKey = keyEvent("7");
+    input.onKeyDown?.(validKey);
+    expect(validKey.preventDefault).not.toHaveBeenCalled();
+    const validBeforeInput = beforeInputEvent("123");
+    input.onBeforeInput?.(validBeforeInput);
+    expect(validBeforeInput.preventDefault).not.toHaveBeenCalled();
+    const deletion = beforeInputEvent(null);
+    input.onBeforeInput?.(deletion);
+    expect(deletion.preventDefault).not.toHaveBeenCalled();
+
+    const pasted = pasteEvent("12.345.678");
+    input.onPaste?.(pasted);
+    expect(pasted.preventDefault).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenLastCalledWith("12345678");
+    const dropped = dropEvent("123456789012");
+    input.onDrop?.(dropped);
+    expect(dropped.preventDefault).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenLastCalledWith("1234567890");
+  });
+
+  it("rechaza teclas y beforeInput no numéricos en CC e ignora portapapeles sin dígitos", () => {
+    const onValueChange = vi.fn();
+    const { input } = renderIdentityInput(
+      createElement(ColombianDocumentInput, {
+        id: "document-invalid",
+        name: "documentNumber",
+        typeName: "documentType",
+        label: "Documento",
+        defaultType: "TI",
+        required: true,
+        onValueChange,
+      }),
+      "document-invalid",
+    );
+
+    for (const key of ["a", "１"]) {
+      const event = keyEvent(key);
+      input.onKeyDown?.(event);
+      expect(event.preventDefault).toHaveBeenCalledTimes(1);
+    }
+    for (const data of ["12a", "１２３"]) {
+      const event = beforeInputEvent(data);
+      input.onBeforeInput?.(event);
+      expect(event.preventDefault).toHaveBeenCalledTimes(1);
+    }
+    const pasted = pasteEvent("abc");
+    input.onPaste?.(pasted);
+    expect(pasted.preventDefault).toHaveBeenCalledTimes(1);
+    const dropped = dropEvent("１２３");
+    input.onDrop?.(dropped);
+    expect(dropped.preventDefault).toHaveBeenCalledTimes(1);
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
+  it("mantiene el teléfono E.164 y defiende todos los canales de entrada", () => {
+    const onValueChange = vi.fn();
+    const { html, input } = renderIdentityInput(
+      createElement(ColombianPhoneInput, {
+        id: "phone-events",
+        name: "phoneE164",
+        label: "Teléfono",
+        defaultValue: "+573143066212",
+        required: true,
+        onValueChange,
+      }),
+      "phone-events",
+    );
+
+    expect(input.type).toBe("text");
+    expect(input.inputMode).toBe("numeric");
+    expect(input.value).toBe("314 306 6212");
+    expect(html).toContain('name="phoneE164" value="+573143066212"');
+    input.onChange?.(changeEvent("+57 (601) 234-5678"));
+    expect(onValueChange).toHaveBeenLastCalledWith("+576012345678");
+
+    const validKey = keyEvent("3");
+    input.onKeyDown?.(validKey);
+    expect(validKey.preventDefault).not.toHaveBeenCalled();
+    const validBeforeInput = beforeInputEvent("314");
+    input.onBeforeInput?.(validBeforeInput);
+    expect(validBeforeInput.preventDefault).not.toHaveBeenCalled();
+    const formattedBeforeInput = beforeInputEvent("+57 (601) 234-5678");
+    input.onBeforeInput?.(formattedBeforeInput);
+    expect(formattedBeforeInput.preventDefault).not.toHaveBeenCalled();
+    const pasted = pasteEvent("+57 314 306 6212");
+    input.onPaste?.(pasted);
+    expect(pasted.preventDefault).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenLastCalledWith("+573143066212");
+    const dropped = dropEvent("6012345678");
+    input.onDrop?.(dropped);
+    expect(dropped.preventDefault).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenLastCalledWith("+576012345678");
+
+    for (const key of ["a", "１"]) {
+      const event = keyEvent(key);
+      input.onKeyDown?.(event);
+      expect(event.preventDefault).toHaveBeenCalledTimes(1);
+    }
+    const invalidBeforeInput = beforeInputEvent("314a");
+    input.onBeforeInput?.(invalidBeforeInput);
+    expect(invalidBeforeInput.preventDefault).toHaveBeenCalledTimes(1);
+    input.onChange?.(changeEvent("abc"));
+    expect(onValueChange).toHaveBeenLastCalledWith("");
+    onValueChange.mockClear();
+    const invalidPaste = pasteEvent("abc");
+    input.onPaste?.(invalidPaste);
+    expect(invalidPaste.preventDefault).toHaveBeenCalledTimes(1);
+    const invalidDrop = dropEvent("１２３");
+    input.onDrop?.(invalidDrop);
+    expect(invalidDrop.preventDefault).toHaveBeenCalledTimes(1);
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
+  it("conserva la entrada alfanumérica de CE sin aplicar el filtro numérico", () => {
+    const onValueChange = vi.fn();
+    const { input } = renderIdentityInput(
+      createElement(ColombianDocumentInput, {
+        id: "foreign-document",
+        name: "documentNumber",
+        typeName: "documentType",
+        label: "Documento",
+        defaultType: "CE",
+        defaultValue: "AB123",
+        required: true,
+        onValueChange,
+      }),
+      "foreign-document",
+    );
+
+    expect(input.type).toBe("text");
+    expect(input.inputMode).toBe("text");
+    const validKey = keyEvent("Z");
+    input.onKeyDown?.(validKey);
+    expect(validKey.preventDefault).not.toHaveBeenCalled();
+    const validBeforeInput = beforeInputEvent("Z9");
+    input.onBeforeInput?.(validBeforeInput);
+    expect(validBeforeInput.preventDefault).not.toHaveBeenCalled();
+    const invalidBeforeInput = beforeInputEvent("-");
+    input.onBeforeInput?.(invalidBeforeInput);
+    expect(invalidBeforeInput.preventDefault).toHaveBeenCalledTimes(1);
+    input.onChange?.(changeEvent("ce-123 abc"));
+    expect(onValueChange).toHaveBeenLastCalledWith("CE123ABC");
   });
 });

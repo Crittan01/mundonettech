@@ -2,7 +2,14 @@
 
 import { MapPin, PenTool, ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { startTransition, useActionState, useMemo, useState, type ChangeEvent } from "react";
+import {
+  startTransition,
+  useActionState,
+  useMemo,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 
 import { FieldErrors, FormMessage } from "@/components/auth/form-message";
 import {
@@ -12,6 +19,12 @@ import {
   type ColombianDocumentType,
   type DaneOption,
 } from "@/components/forms";
+import {
+  droppedText,
+  pastedText,
+  rejectInvalidKey,
+  valueWithInsertedText,
+} from "@/components/forms/input-guards";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,6 +33,33 @@ import { Textarea } from "@/components/ui/textarea";
 import { acceptB2bProposalAction } from "@/lib/actions/b2b-public";
 import { initialActionState } from "@/lib/action-state";
 import { useHydrated } from "@/lib/use-hydrated";
+import { sanitizeStrictIntegerInput } from "../forms/numeric-utils";
+
+export function sanitizeProposalPostalCodeInput(value: string): string {
+  return sanitizeStrictIntegerInput(value).slice(0, 6);
+}
+
+export function proposalPostalCodeWithInsertedText(
+  input: HTMLInputElement,
+  text: string,
+): string | null {
+  const inserted = text.trim();
+  if (!/^[0-9]+$/.test(inserted)) return null;
+  const candidate = valueWithInsertedText(input, inserted);
+  return /^\d{1,6}$/.test(candidate) ? candidate : null;
+}
+
+function beforeInputText(event: FormEvent<HTMLInputElement>): string | null {
+  const native = event.nativeEvent;
+  return "data" in native && typeof native.data === "string" ? native.data : null;
+}
+
+function rejectInvalidProposalPostalCodeBeforeInput(event: FormEvent<HTMLInputElement>): void {
+  const text = beforeInputText(event);
+  if (text && proposalPostalCodeWithInsertedText(event.currentTarget, text) === null) {
+    event.preventDefault();
+  }
+}
 
 const initialTextValues = {
   recipientName: "",
@@ -170,6 +210,11 @@ export function ProposalAcceptanceForm({
       onBlur: () => setTouched((current) => ({ ...current, [name]: true })),
       onInvalid: () => setTouched((current) => ({ ...current, [name]: true })),
     };
+  }
+
+  function updatePostalCode(postalCode: string): void {
+    setValues((current) => ({ ...current, postalCode }));
+    markEdited("postalCode");
   }
 
   function textError(name: PlainTextField): string | undefined {
@@ -533,12 +578,28 @@ export function ProposalAcceptanceForm({
             <Label htmlFor="proposal-postal">Código postal (opcional)</Label>
             <Input
               {...field("postalCode")}
+              type="text"
               onChange={(event) =>
-                setValues((current) => ({
-                  ...current,
-                  postalCode: event.target.value.replace(/\D/g, "").slice(0, 6),
-                }))
+                updatePostalCode(sanitizeProposalPostalCodeInput(event.currentTarget.value))
               }
+              onKeyDown={(event) => rejectInvalidKey(event, /^[0-9]$/)}
+              onBeforeInput={rejectInvalidProposalPostalCodeBeforeInput}
+              onPaste={(event) => {
+                event.preventDefault();
+                const next = proposalPostalCodeWithInsertedText(
+                  event.currentTarget,
+                  pastedText(event),
+                );
+                if (next !== null) updatePostalCode(next);
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                const next = proposalPostalCodeWithInsertedText(
+                  event.currentTarget,
+                  droppedText(event),
+                );
+                if (next !== null) updatePostalCode(next);
+              }}
               id="proposal-postal"
               name="postalCode"
               inputMode="numeric"

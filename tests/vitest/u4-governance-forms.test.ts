@@ -317,6 +317,9 @@ describe("U4 — guías y contratos de la bóveda", () => {
     expect(html).toContain("Municipio y departamento DANE del emisor");
     expect(html).toContain('role="combobox"');
     expect(html).toContain("+57");
+    expect(html).toContain("Inicio del rango autorizado");
+    expect(html).toContain("Fin del rango autorizado");
+    expect(html).not.toContain('type="number"');
     expectUniqueNames(html, [
       "credentialId",
       "provider",

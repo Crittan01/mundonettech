@@ -1,6 +1,35 @@
-import { createElement } from "react";
+import {
+  createElement,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type ComponentProps,
+  type DragEvent,
+  type InputEvent,
+  type KeyboardEvent,
+} from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+
+const accountInputHarness = vi.hoisted(() => ({
+  inputs: [] as ComponentProps<"input">[],
+}));
+
+vi.mock(
+  "@/components/forms/input-guards",
+  async () => import("../../apps/web/components/forms/input-guards"),
+);
+vi.mock("@/components/ui/input", async () => {
+  const [{ createElement: createReactElement }, actual] = await Promise.all([
+    import("react"),
+    vi.importActual<typeof import("@/components/ui/input")>("@/components/ui/input"),
+  ]);
+  return {
+    Input: (props: ComponentProps<"input">) => {
+      accountInputHarness.inputs.push(props);
+      return createReactElement(actual.Input, props);
+    },
+  };
+});
 
 vi.mock("@/components/auth/form-message", () => ({
   FieldErrors: () => null,
@@ -670,5 +699,145 @@ describe("U5 — errores inline, límites y estado de posventa", () => {
     expect(referralHtml).toContain("0 de 12 caracteres");
     expect(referralHtml).toContain("referral-code-count");
     expect(referralHtml).toContain("noValidate");
+  });
+});
+
+describe("U5 — defensas de eventos en direcciones de Mi Cuenta", () => {
+  function fakeInput(value = ""): HTMLInputElement {
+    return {
+      value,
+      selectionStart: value.length,
+      selectionEnd: value.length,
+    } as unknown as HTMLInputElement;
+  }
+
+  function keyEvent(key: string): KeyboardEvent<HTMLInputElement> {
+    return {
+      key,
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      preventDefault: vi.fn(),
+    } as unknown as KeyboardEvent<HTMLInputElement>;
+  }
+
+  function beforeInputEvent(data: string | null): InputEvent<HTMLInputElement> {
+    return {
+      nativeEvent: { data },
+      preventDefault: vi.fn(),
+    } as unknown as InputEvent<HTMLInputElement>;
+  }
+
+  function pasteEvent(input: HTMLInputElement, text: string): ClipboardEvent<HTMLInputElement> {
+    return {
+      currentTarget: input,
+      clipboardData: { getData: () => text },
+      preventDefault: vi.fn(),
+    } as unknown as ClipboardEvent<HTMLInputElement>;
+  }
+
+  function dropEvent(input: HTMLInputElement, text: string): DragEvent<HTMLInputElement> {
+    return {
+      currentTarget: input,
+      dataTransfer: { getData: () => text },
+      preventDefault: vi.fn(),
+    } as unknown as DragEvent<HTMLInputElement>;
+  }
+
+  function renderAddressInputs() {
+    accountInputHarness.inputs.length = 0;
+    const html = renderToStaticMarkup(createElement(AddressForm, { departments }));
+    const postal = accountInputHarness.inputs.find((input) => input.id === "postal-new");
+    const label = accountInputHarness.inputs.find((input) => input.id === "label-new");
+    if (!postal || !label) throw new Error("Expected postal and label inputs.");
+    return { html, postal, label };
+  }
+
+  it("sanea y limita el código postal en change, paste y drop, y rechaza teclas inválidas", () => {
+    const { html, postal } = renderAddressInputs();
+    expect(postal.type).toBe("text");
+    expect(postal.inputMode).toBe("numeric");
+    expect(postal.name).toBe("postalCode");
+    expect(postal.maxLength).toBe(6);
+    expect(postal["aria-describedby"]).toBe("postal-new-hint");
+    expect(html).toContain('name="postalCode"');
+
+    const changedInput = fakeInput("11a02-3199");
+    postal.onChange?.({
+      target: changedInput,
+      currentTarget: changedInput,
+    } as unknown as ChangeEvent<HTMLInputElement>);
+    expect(changedInput.value).toBe("110231");
+    const invalidChange = fakeInput("abc");
+    postal.onChange?.({
+      target: invalidChange,
+      currentTarget: invalidChange,
+    } as unknown as ChangeEvent<HTMLInputElement>);
+    expect(invalidChange.value).toBe("");
+
+    const validKey = keyEvent("1");
+    postal.onKeyDown?.(validKey);
+    expect(validKey.preventDefault).not.toHaveBeenCalled();
+    for (const key of ["a", "１"]) {
+      const event = keyEvent(key);
+      postal.onKeyDown?.(event);
+      expect(event.preventDefault).toHaveBeenCalledTimes(1);
+    }
+    const validBeforeInput = beforeInputEvent("110231");
+    postal.onBeforeInput?.(validBeforeInput);
+    expect(validBeforeInput.preventDefault).not.toHaveBeenCalled();
+    const invalidBeforeInput = beforeInputEvent("110a");
+    postal.onBeforeInput?.(invalidBeforeInput);
+    expect(invalidBeforeInput.preventDefault).toHaveBeenCalledTimes(1);
+    const deletion = beforeInputEvent(null);
+    postal.onBeforeInput?.(deletion);
+    expect(deletion.preventDefault).not.toHaveBeenCalled();
+
+    const pasteInput = fakeInput("110");
+    const pasted = pasteEvent(pasteInput, "23a1");
+    postal.onPaste?.(pasted);
+    expect(pasted.preventDefault).toHaveBeenCalledTimes(1);
+    expect(pasteInput.value).toBe("110231");
+    const dropInput = fakeInput("");
+    const dropped = dropEvent(dropInput, "11a02-31");
+    postal.onDrop?.(dropped);
+    expect(dropped.preventDefault).toHaveBeenCalledTimes(1);
+    expect(dropInput.value).toBe("110231");
+    const invalidDropInput = fakeInput("110");
+    const invalidDrop = dropEvent(invalidDropInput, "abc");
+    postal.onDrop?.(invalidDrop);
+    expect(invalidDrop.preventDefault).toHaveBeenCalledTimes(1);
+    expect(invalidDropInput.value).toBe("110");
+  });
+
+  it("no intercepta ni sanea campos ValidatedTextInput sin inputMode numérico", () => {
+    const { label } = renderAddressInputs();
+    expect(label.type).toBe("text");
+    expect(label.inputMode).toBeUndefined();
+
+    const changedInput = fakeInput("Casa 2");
+    label.onChange?.({
+      target: changedInput,
+      currentTarget: changedInput,
+    } as unknown as ChangeEvent<HTMLInputElement>);
+    expect(changedInput.value).toBe("Casa 2");
+    for (const key of ["a", "á", "1"]) {
+      const event = keyEvent(key);
+      label.onKeyDown?.(event);
+      expect(event.preventDefault).not.toHaveBeenCalled();
+    }
+    const beforeInput = beforeInputEvent("Casa");
+    label.onBeforeInput?.(beforeInput);
+    expect(beforeInput.preventDefault).not.toHaveBeenCalled();
+    const pastedInput = fakeInput("Casa");
+    const pasted = pasteEvent(pastedInput, " familiar");
+    label.onPaste?.(pasted);
+    expect(pasted.preventDefault).not.toHaveBeenCalled();
+    expect(pastedInput.value).toBe("Casa");
+    const droppedInput = fakeInput("Casa");
+    const dropped = dropEvent(droppedInput, " familiar");
+    label.onDrop?.(dropped);
+    expect(dropped.preventDefault).not.toHaveBeenCalled();
+    expect(droppedInput.value).toBe("Casa");
   });
 });

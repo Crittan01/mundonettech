@@ -197,11 +197,10 @@ describe("U3 refund validation", () => {
     );
 
     expect(html).toContain(`id="refund-quantity-${itemId}"`);
-    expect(html).toMatch(new RegExp(`id="refund-quantity-${itemId}"[^>]*type="number"`));
+    expect(html).toMatch(new RegExp(`id="refund-quantity-${itemId}"[^>]*type="text"`));
     expect(html).toMatch(new RegExp(`id="refund-quantity-${itemId}"[^>]*inputMode="numeric"`));
-    expect(html).toMatch(new RegExp(`id="refund-quantity-${itemId}"[^>]*min="0"`));
-    expect(html).toMatch(new RegExp(`id="refund-quantity-${itemId}"[^>]*max="2"`));
-    expect(html).toMatch(new RegExp(`id="refund-quantity-${itemId}"[^>]*step="1"`));
+    expect(html).toContain('pattern="[0-9]*"');
+    expect(html).not.toMatch(new RegExp(`id="refund-quantity-${itemId}"[^>]*type="number"`));
     expect(html).toContain('name="items" value="[]"');
     expect(html).toContain('name="idempotencyKey" value="admin-refund:test-key"');
     expect(html).toContain("0/500");

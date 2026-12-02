@@ -58,7 +58,7 @@ type Field = {
   readonly secret?: boolean;
   readonly optional?: boolean;
   readonly defaultValue?: string;
-  readonly type?: "email" | "number" | "date" | "url";
+  readonly type?: "email" | "date" | "url";
   readonly section?: string;
   readonly multiline?: boolean;
   readonly minLength?: number;
@@ -67,7 +67,6 @@ type Field = {
   readonly max?: number;
   readonly pattern?: string;
   readonly patternMessage?: string;
-  readonly inputMode?: "email" | "numeric" | "text" | "url";
   readonly digitsOnly?: boolean;
   readonly counter?: boolean;
 };
@@ -196,7 +195,6 @@ const fields: Record<OperationalProvider, readonly Field[]> = {
       name: "pixelId",
       label: "ID numérico del píxel",
       description: "Contiene entre 5 y 32 dígitos, sin espacios ni guiones.",
-      inputMode: "numeric",
       digitsOnly: true,
       pattern: "[0-9]{5,32}",
       patternMessage: "Ingresa entre 5 y 32 dígitos para el píxel.",
@@ -269,7 +267,6 @@ const fields: Record<OperationalProvider, readonly Field[]> = {
       name: "issuerNit",
       label: "NIT del emisor",
       description: "Solo el número base, sin el dígito de verificación ni guiones.",
-      inputMode: "numeric",
       digitsOnly: true,
       pattern: "[0-9]{5,15}",
       patternMessage: "Ingresa el NIT base con 5 a 15 dígitos.",
@@ -279,7 +276,6 @@ const fields: Record<OperationalProvider, readonly Field[]> = {
       name: "issuerDv",
       label: "Dígito de verificación",
       description: "Un solo dígito, separado del NIT base.",
-      inputMode: "numeric",
       digitsOnly: true,
       pattern: "[0-9]",
       patternMessage: "Ingresa exactamente un dígito.",
@@ -307,7 +303,6 @@ const fields: Record<OperationalProvider, readonly Field[]> = {
     {
       name: "issuerPostalCode",
       label: "Código postal",
-      inputMode: "numeric",
       digitsOnly: true,
       pattern: "[0-9]{6}",
       patternMessage: "Ingresa los 6 dígitos del código postal.",
@@ -346,18 +341,14 @@ const fields: Record<OperationalProvider, readonly Field[]> = {
     {
       name: "invoiceResolutionStart",
       label: "Inicio del rango autorizado",
-      type: "number",
       min: 1,
       max: 2_147_483_647,
-      inputMode: "numeric",
     },
     {
       name: "invoiceResolutionEnd",
       label: "Fin del rango autorizado",
-      type: "number",
       min: 1,
       max: 2_147_483_647,
-      inputMode: "numeric",
     },
     { name: "invoiceResolutionDate", label: "Fecha de resolución", type: "date", maxLength: 10 },
     { name: "invoiceResolutionValidFrom", label: "Vigencia desde", type: "date", maxLength: 10 },
@@ -397,9 +388,6 @@ function nativeError(control: CredentialControl, field: Field): string | undefin
   if (validity.patternMismatch) {
     return field.patternMessage ?? "El valor no tiene el formato esperado.";
   }
-  if (validity.rangeUnderflow) return `Ingresa un valor mayor o igual que ${field.min ?? 1}.`;
-  if (validity.rangeOverflow) return `Ingresa un valor menor o igual que ${field.max ?? 0}.`;
-  if (validity.badInput || validity.stepMismatch) return "Ingresa un número entero válido.";
   return "Revisa el valor de este campo.";
 }
 
@@ -496,6 +484,12 @@ function OperationalField({
           inputMode="numeric"
           pattern={field.pattern}
           onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => rejectInvalidKey(event, /^[0-9]$/)}
+          onBeforeInput={(event) => {
+            const native = event.nativeEvent;
+            if ("data" in native && typeof native.data === "string" && /\D/.test(native.data)) {
+              event.preventDefault();
+            }
+          }}
           onPaste={(event: ClipboardEvent<HTMLInputElement>) => {
             event.preventDefault();
             applyInsertedDigits(event.currentTarget, pastedText(event));
@@ -522,11 +516,9 @@ function OperationalField({
             onEdit(event.currentTarget.value);
           }}
           type={field.secret ? "password" : (field.type ?? "text")}
-          inputMode={field.inputMode}
           pattern={field.pattern}
           min={field.min}
           max={field.max}
-          step={field.type === "number" ? 1 : undefined}
         />
       )}
       <FieldHelpHint id={`${id}-hint`} description={field.description} />

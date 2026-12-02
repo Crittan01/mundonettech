@@ -7,6 +7,13 @@ import { startTransition, useActionState, useEffect, useState } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
 import { TurnstileField } from "@/components/auth/turnstile-field";
+import { sanitizeOtpInput } from "@/components/forms/access-utils";
+import {
+  droppedText,
+  pastedText,
+  rejectInvalidKey,
+  valueWithInsertedText,
+} from "@/components/forms/input-guards";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,6 +30,27 @@ import { useHydrated } from "@/lib/use-hydrated";
 interface SecurityProps {
   siteKey: string;
   nonce: string;
+}
+
+function sanitizeTotpCode(value: string): string {
+  return sanitizeOtpInput(value).slice(0, 6);
+}
+
+function rejectInvalidBeforeInput(event: React.FormEvent<HTMLInputElement>): void {
+  const { nativeEvent } = event;
+  const data =
+    "data" in nativeEvent && typeof nativeEvent.data === "string" ? nativeEvent.data : null;
+  if (data && !/^[0-9]+$/.test(data)) event.preventDefault();
+}
+
+function writeTotpCode(input: HTMLInputElement, value: string): string {
+  const sanitized = sanitizeTotpCode(value);
+  input.value = sanitized;
+  return sanitized;
+}
+
+function insertTotpCode(input: HTMLInputElement, text: string): string {
+  return writeTotpCode(input, valueWithInsertedText(input, text));
 }
 
 export function AdminLoginForm({ siteKey, nonce }: SecurityProps) {
@@ -223,6 +251,7 @@ export function AdminMfaForm({
             <Input
               id="code"
               name="code"
+              type="text"
               inputMode="numeric"
               autoComplete="one-time-code"
               pattern="[0-9]{6}"
@@ -230,6 +259,17 @@ export function AdminMfaForm({
               required
               disabled={verifying}
               className="text-center text-2xl tracking-[0.4em]"
+              onChange={(event) => writeTotpCode(event.currentTarget, event.target.value)}
+              onKeyDown={(event) => rejectInvalidKey(event, /^[0-9]$/)}
+              onBeforeInput={rejectInvalidBeforeInput}
+              onPaste={(event) => {
+                event.preventDefault();
+                insertTotpCode(event.currentTarget, pastedText(event));
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                insertTotpCode(event.currentTarget, droppedText(event));
+              }}
             />
           </div>
           <FormMessage state={verification} />

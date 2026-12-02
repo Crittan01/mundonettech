@@ -109,10 +109,12 @@ function formatBoundedCopCents(cents: bigint): string {
 }
 
 function formatBoundedPercentageBps(bps: bigint): string {
-  if (bps < 0n || bps > MAX_PERCENTAGE_BPS) {
-    return `${bps.toString()} bps`;
-  }
-  return formatPercentageBps(bps);
+  if (bps >= 0n && bps <= MAX_PERCENTAGE_BPS) return formatPercentageBps(bps);
+  const negative = bps < 0n;
+  const absolute = negative ? -bps : bps;
+  const whole = (absolute / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const fraction = (absolute % 100n).toString().padStart(2, "0").replace(/0+$/, "");
+  return `${negative ? "-" : ""}${whole}${fraction ? `,${fraction}` : ""} %`;
 }
 
 type NumericParser = (value: string) => NumericParseSuccess | NumericParseFailure;

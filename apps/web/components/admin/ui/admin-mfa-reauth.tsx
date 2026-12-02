@@ -10,11 +10,19 @@ import {
   useId,
   useRef,
   useState,
+  type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
 
 import { FormMessage } from "@/components/auth/form-message";
+import { sanitizeOtpInput } from "@/components/forms/access-utils";
+import {
+  droppedText,
+  pastedText,
+  rejectInvalidKey,
+  valueWithInsertedText,
+} from "@/components/forms/input-guards";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,6 +34,27 @@ import { ADMIN_MFA_REAUTH_EVENT } from "../../../lib/admin-mfa-reauth-event";
 import { lockDocumentScroll } from "./scroll-lock";
 
 const STEP_UP_WINDOW_MS = 600_000;
+
+function sanitizeTotpCode(value: string): string {
+  return sanitizeOtpInput(value).slice(0, 6);
+}
+
+function rejectInvalidBeforeInput(event: FormEvent<HTMLInputElement>): void {
+  const { nativeEvent } = event;
+  const data =
+    "data" in nativeEvent && typeof nativeEvent.data === "string" ? nativeEvent.data : null;
+  if (data && !/^[0-9]+$/.test(data)) event.preventDefault();
+}
+
+function writeTotpCode(input: HTMLInputElement, value: string): string {
+  const sanitized = sanitizeTotpCode(value);
+  input.value = sanitized;
+  return sanitized;
+}
+
+function insertTotpCode(input: HTMLInputElement, text: string): string {
+  return writeTotpCode(input, valueWithInsertedText(input, text));
+}
 
 interface ServerSyncSnapshot {
   readonly checkedAtMs: number | undefined;
@@ -231,14 +260,17 @@ export function AdminMfaReauth({
   const modalOpenRef = useRef(false);
 
   function handleCodeKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.key.length === 1 && !/^[0-9]$/.test(event.key)) {
-      event.preventDefault();
-    }
+    rejectInvalidKey(event, /^[0-9]$/);
   }
 
-  function sanitizeTotpCode(value: string): string {
-    return value.replace(/[^0-9]/g, "").slice(0, 6);
+  function updateInlineCode(nextCode: string): void {
+    setInlineCode(nextCode);
+    if (inlineError) setInlineError(null);
+  }
+
+  function updateModalCode(nextCode: string): void {
+    setModalCode(nextCode);
+    if (modalError) setModalError(null);
   }
 
   const { expired, confirmedMessage, markConfirmed, markStale } = useStepUpDeadline({
@@ -420,6 +452,7 @@ export function AdminMfaReauth({
                 ref={inlineInputRef}
                 id={inlineCodeId}
                 name="code"
+                type="text"
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 pattern="[0-9]{6}"
@@ -427,9 +460,17 @@ export function AdminMfaReauth({
                 required
                 value={inlineCode}
                 onKeyDown={handleCodeKeyDown}
+                onBeforeInput={rejectInvalidBeforeInput}
                 onChange={(event) => {
-                  setInlineCode(sanitizeTotpCode(event.target.value));
-                  if (inlineError) setInlineError(null);
+                  updateInlineCode(writeTotpCode(event.currentTarget, event.target.value));
+                }}
+                onPaste={(event) => {
+                  event.preventDefault();
+                  updateInlineCode(insertTotpCode(event.currentTarget, pastedText(event)));
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  updateInlineCode(insertTotpCode(event.currentTarget, droppedText(event)));
                 }}
                 aria-invalid={inlineError ? true : undefined}
                 aria-describedby={inlineError ? inlineErrorId : undefined}
@@ -528,6 +569,7 @@ export function AdminMfaReauth({
                       ref={modalInputRef}
                       id={modalCodeId}
                       name="code"
+                      type="text"
                       inputMode="numeric"
                       autoComplete="one-time-code"
                       pattern="[0-9]{6}"
@@ -535,9 +577,17 @@ export function AdminMfaReauth({
                       required
                       value={modalCode}
                       onKeyDown={handleCodeKeyDown}
+                      onBeforeInput={rejectInvalidBeforeInput}
                       onChange={(event) => {
-                        setModalCode(sanitizeTotpCode(event.target.value));
-                        if (modalError) setModalError(null);
+                        updateModalCode(writeTotpCode(event.currentTarget, event.target.value));
+                      }}
+                      onPaste={(event) => {
+                        event.preventDefault();
+                        updateModalCode(insertTotpCode(event.currentTarget, pastedText(event)));
+                      }}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        updateModalCode(insertTotpCode(event.currentTarget, droppedText(event)));
                       }}
                       aria-invalid={modalError ? true : undefined}
                       aria-describedby={modalError ? modalErrorId : undefined}

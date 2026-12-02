@@ -11,6 +11,12 @@ import {
   type ColombianDocumentType,
   type DaneOption,
 } from "@/components/forms";
+import {
+  droppedText,
+  pastedText,
+  rejectInvalidKey,
+  valueWithInsertedText,
+} from "@/components/forms/input-guards";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,6 +31,17 @@ import {
 import { initialActionState, type ActionState } from "@/lib/action-state";
 
 export const ACCOUNT_CONFIRMATION = "ELIMINAR MI CUENTA";
+
+function sanitizeNumericValue(value: string, maximum: number): string {
+  return value.replace(/\D/g, "").slice(0, maximum);
+}
+
+function rejectInvalidBeforeInput(event: FormEvent<HTMLInputElement>): void {
+  const { nativeEvent } = event;
+  const data =
+    "data" in nativeEvent && typeof nativeEvent.data === "string" ? nativeEvent.data : null;
+  if (data && !/^[0-9]+$/.test(data)) event.preventDefault();
+}
 
 export function accountTextError(
   value: string,
@@ -189,6 +206,13 @@ function ValidatedTextInput({
   const counterId = showCounter ? `${id}-count` : null;
   const errorId = visibleError ? `${id}-error` : null;
   const describedBy = [hintId, errorId, counterId].filter(Boolean).join(" ") || undefined;
+
+  function applyNumericText(input: HTMLInputElement, rawText: string): void {
+    const nextValue = sanitizeNumericValue(valueWithInsertedText(input, rawText), maximum);
+    input.value = nextValue;
+    onChange(nextValue);
+  }
+
   return (
     <div className="min-w-0 space-y-2">
       <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
@@ -208,8 +232,32 @@ function ValidatedTextInput({
       <Input
         id={id}
         name={name}
+        type="text"
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => {
+          const nextValue =
+            inputMode === "numeric"
+              ? sanitizeNumericValue(event.target.value, maximum)
+              : event.target.value;
+          if (inputMode === "numeric") event.currentTarget.value = nextValue;
+          onChange(nextValue);
+        }}
+        onKeyDown={(event) => {
+          if (inputMode === "numeric") rejectInvalidKey(event, /^[0-9]$/);
+        }}
+        onBeforeInput={(event) => {
+          if (inputMode === "numeric") rejectInvalidBeforeInput(event);
+        }}
+        onPaste={(event) => {
+          if (inputMode !== "numeric") return;
+          event.preventDefault();
+          applyNumericText(event.currentTarget, pastedText(event));
+        }}
+        onDrop={(event) => {
+          if (inputMode !== "numeric") return;
+          event.preventDefault();
+          applyNumericText(event.currentTarget, droppedText(event));
+        }}
         onBlur={onBlur}
         onInvalid={onBlur}
         minLength={!optional && minimum > 0 ? minimum : undefined}

@@ -313,7 +313,7 @@ test("operations, serialized dispatch, completed refund and finance work end to 
   await expectAccessible(page);
 
   const refundFieldset = page.getByRole("group", { name: "Unidades a reembolsar" });
-  await refundFieldset.getByRole("spinbutton").fill("1");
+  await refundFieldset.getByRole("textbox").fill("1");
   await page.getByRole("button", { name: "Solicitar reembolso con MFA" }).click();
   await expect(page.getByRole("button", { name: "Aprobar y ejecutar reembolso" })).toBeVisible();
   await page.getByRole("button", { name: "Aprobar y ejecutar reembolso" }).click();

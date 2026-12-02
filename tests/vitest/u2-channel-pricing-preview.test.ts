@@ -1,5 +1,21 @@
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
 
+vi.mock("@/components/auth/form-message", () => ({ FormMessage: () => null }));
+vi.mock(
+  "@/components/forms/input-guards",
+  async () => import("../../apps/web/components/forms/input-guards"),
+);
+vi.mock("@/lib/actions/admin-channels", () => ({
+  startMercadoLibreConnectionAction: vi.fn(),
+}));
+
+import {
+  ChannelConnectionForm,
+  channelClientIdWithInsertedText,
+  sanitizeChannelClientIdDigits,
+} from "../../apps/web/components/admin/channel-connection-form";
 import {
   calculateChannelPricingPreview,
   formatChannelCopCents,
@@ -204,5 +220,57 @@ describe("U2 channel pricing preview", () => {
     expect(formatChannelPercentage(10_000)).toBe("100 %");
     expect(() => formatChannelPercentage(0.5)).toThrow(RangeError);
     expect(() => formatChannelCopCents(-1n)).toThrow(RangeError);
+  });
+});
+
+describe("U2 channel connection numeric defenses", () => {
+  function textInput(
+    value: string,
+    selectionStart = value.length,
+    selectionEnd = selectionStart,
+  ): HTMLInputElement {
+    return { value, selectionStart, selectionEnd } as HTMLInputElement;
+  }
+
+  it("renders Client ID as numeric text without changing credentials or redirect data", () => {
+    const redirectUri = "https://mundonettech.co/admin/canales/mercado-libre/callback";
+    const html = renderToStaticMarkup(
+      createElement(ChannelConnectionForm, { environment: "LOCAL", redirectUri }),
+    );
+    const clientId = html.match(/<input[^>]*id="channel-client-id-new"[^>]*>/)?.[0];
+
+    expect(clientId).toContain('type="text"');
+    expect(clientId).toContain('inputMode="numeric"');
+    expect(clientId).toContain('pattern="[0-9]{5,64}"');
+    expect(clientId).toContain('minLength="5"');
+    expect(clientId).toContain('maxLength="64"');
+    expect(html).toContain('name="clientSecret"');
+    expect(html).toContain('type="password"');
+    expect(html).toContain(redirectUri);
+  });
+
+  it("sanitizes fallback changes and caps Client ID at 64 ASCII digits", () => {
+    expect(sanitizeChannelClientIdDigits(" 123456789 ")).toBe("123456789");
+    expect(sanitizeChannelClientIdDigits("12a-34.5")).toBe("12345");
+    expect(sanitizeChannelClientIdDigits("１２3٤5")).toBe("35");
+    expect(sanitizeChannelClientIdDigits("9".repeat(70))).toHaveLength(64);
+  });
+
+  it("accepts valid pasted or dropped digits at the caret and when replacing a selection", () => {
+    expect(channelClientIdWithInsertedText(textInput("123"), " 456 ")).toBe("123456");
+    expect(channelClientIdWithInsertedText(textInput("99999", 0, 5), "12345")).toBe("12345");
+    expect(channelClientIdWithInsertedText(textInput(""), "9".repeat(64))).toHaveLength(64);
+  });
+
+  it.each(["12A45", "-12345", "12.345", "１２３４５", ""])(
+    "rejects an invalid Client ID insertion: %s",
+    (inserted) => {
+      expect(channelClientIdWithInsertedText(textInput(""), inserted)).toBeNull();
+    },
+  );
+
+  it("rejects Client ID insertions that exceed 64 digits", () => {
+    expect(channelClientIdWithInsertedText(textInput(""), "9".repeat(65))).toBeNull();
+    expect(channelClientIdWithInsertedText(textInput("9".repeat(64)), "0")).toBeNull();
   });
 });

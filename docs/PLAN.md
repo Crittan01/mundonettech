@@ -27,13 +27,13 @@
 - `[x]` ✅ **`U3` (`#73`, `ADR-068`):** Admin Operación 100 % (`/logistica` Tabs + zonas `$ COP`/`HH:MM`/`DaneCombobox` + bultos/despacho, `/pagos` COD/crédito exacto, `/pedidos`, `/facturacion`, `/posventa` Tabs y `/resenas`).
 - `[x]` ✅ **`U4` (`#74`, `ADR-069`):** Admin CRM/B2B/Venta asistida, CMS/Redirecciones/Comunicaciones, Crecimiento/RFM y Gobierno 100 % (Tabs, asistentes de tokens/bloques, DV DIAN, bóveda con guías, `AdminConfirmDialog` y CSP Zod `jitless`).
 - `[x]` ✅ **`U5` (`#76`, `ADR-070`, migración `53`):** Capa Cliente 100 % (Checkout DANE + documento/DV DIAN, Mi Cuenta con documento persistente, B2B `/empresas`/`/propuesta`, `/rastrear` + OTP 6 casillas, Auth ASCII, filtros `$ COP`, Reseñas/Newsletter/PQR).
-- `[ ]` **`U6` (`chore/u6-ux-poka-yoke-certification`):** guarda anti-«centavos»/«bps» en UI, E2E de controles inteligentes, 8 suites completas (`Lighthouse ≥ 95`) y rodaje visual `:4010` liberando sandbox + `M2`–`M4`.
+- `[R]` **`U6` (`chore/u6-ux-poka-yoke-certification`, `ADR-071`):** guarda AST sobre 315 fuentes UI, defensas numéricas completas, 4 E2E integrales, 2.559 pruebas, 171 E2E WCAG AA y rodaje `:4010`; pendiente de Auditor para liberar sandbox + `M2`–`M4`.
 - `[ ]` **Siguiente — Sandbox local + Compuerta Calle (`M2`–`M4`):** pruebas reales Cloudflare/Resend/Wompi/Aveonline/MeLi en `LOCAL` → `M2` `STG` → `M3` Go-Live `mundonettech.co` → `M4` Canales PRD → `Fase 7`.
 
 ---
 
 ## 3. Handoff
 
-- **Siguiente:** **Implementador `U6`** (desde `develop` limpio → rama `chore/u6-ux-poka-yoke-certification`): implementar guarda anti-«centavos»/«bps»/letras en UI, E2E integrales de controles inteligentes Admin + Cliente, aprobar las 8 suites (§5) + `:4010` (`375`/`1440 px`), marcar `[R]` sin abrir PR.
+- **Siguiente:** **Auditor `U6`** (rama `chore/u6-ux-poka-yoke-certification` ya `[R]`): auditar el 100 % de archivos y exactitud entera/seguridad, reejecutar §5 + `:4010` (`375`/`1440 px`); si certifica, subir, abrir PR contra `develop` y fusionar con CI verde. El Implementador no abrió PR ni tocó `develop`; `M2` sigue bloqueado hasta `[x]`.
 - **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/UX_POKA_YOKE_CONTRACT.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md` y `docs/DECISIONS.md`.
 - **Certificado (`U5`, `#76`, `ADR-070`):** `845` AST, `2.493` pruebas, `167` E2E WCAG 2.1 AA, `53` mig./`601` CHECK, standalone, OWASP, k6 (`991` checks/`76` inv./`0` deadlocks), Lighthouse `99–100`/`100`, `0` vulns y `:4010` (`375`/`1440 px`).
