@@ -1,11 +1,24 @@
 "use client";
 
-import { formatCopCents } from "@mundonettech/core";
+import { formatCopCents, parseCoordinateE6 } from "@mundonettech/core";
 import { Check, MapPin, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import { startTransition, useActionState, useEffect, useMemo, useRef, useState } from "react";
 
 import { FieldErrors, FormMessage } from "@/components/auth/form-message";
+import {
+  ColombianDocumentInput,
+  ColombianPhoneInput,
+  DaneCombobox,
+  ValidatedEmailInput,
+  type ColombianDocumentType,
+  type DaneOption,
+} from "../forms";
+import {
+  validateColombianPhone,
+  validateDocumentNumber,
+  validateEmail,
+} from "../forms/identity-utils";
 import { PaymentMethodBadges } from "@/components/layout/payment-method-badges";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,6 +40,221 @@ function describedBy(...ids: (string | false | null | undefined)[]): string | un
   const joined = ids.filter(Boolean).join(" ");
   return joined || undefined;
 }
+
+type CheckoutDocumentType = Extract<ColombianDocumentType, "CC" | "NIT" | "CE" | "TI">;
+type InlineErrors = Record<string, string[]>;
+
+const checkoutDocumentTypes = ["CC", "NIT", "CE", "TI"] as const;
+const documentTypeCodes: Readonly<Record<CheckoutDocumentType, string>> = {
+  CC: "13",
+  NIT: "31",
+  CE: "22",
+  TI: "12",
+};
+
+export function checkoutDocumentTypeCode(value: string): string {
+  return isCheckoutDocumentType(value) ? documentTypeCodes[value] : value;
+}
+
+function isCheckoutDocumentType(value: string): value is CheckoutDocumentType {
+  return (checkoutDocumentTypes as readonly string[]).includes(value);
+}
+
+export function checkoutDocumentTypeFromCode(value: string): CheckoutDocumentType {
+  const match = checkoutDocumentTypes.find((type) => documentTypeCodes[type] === value);
+  return match ?? "CC";
+}
+
+export function serializeCheckoutFormData(formData: FormData): FormData {
+  const serialized = new FormData();
+  for (const [key, value] of formData.entries()) {
+    serialized.append(
+      key,
+      key === "buyerDocumentType" && typeof value === "string"
+        ? checkoutDocumentTypeCode(value)
+        : value,
+    );
+  }
+  return serialized;
+}
+
+export interface CheckoutContactValidationInput {
+  readonly email: string;
+  readonly givenName: string;
+  readonly familyName: string;
+  readonly recipientName: string;
+  readonly phoneE164: string;
+  readonly buyerDocumentType: string;
+  readonly buyerDocumentNumber: string;
+  readonly buyerTaxRegime: string;
+  readonly storeTaxRegime: string;
+  readonly method: "HOME_DELIVERY" | "LOCAL_DELIVERY" | "CLICK_COLLECT";
+  readonly departmentCode: string;
+  readonly municipalityCode: string;
+  readonly municipalityDepartmentCode?: string | undefined;
+  readonly addressLine1: string;
+  readonly postalCode: string;
+}
+
+export function validateCheckoutContact(
+  input: CheckoutContactValidationInput,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const emailError = validateEmail(input.email, true);
+  if (emailError) errors.email = emailError;
+  if (input.givenName.trim().length < 2) {
+    errors.givenName = "Ingresa tu nombre (mínimo 2 caracteres).";
+  }
+  if (input.familyName.trim().length < 2) {
+    errors.familyName = "Ingresa tu apellido (mínimo 2 caracteres).";
+  }
+  if (input.recipientName.trim().length < 2) {
+    errors.recipientName = "Ingresa el nombre de quien recibe (mínimo 2 caracteres).";
+  }
+  const phoneError = validateColombianPhone(input.phoneE164, true);
+  if (phoneError) errors.phoneE164 = phoneError;
+
+  const documentRequired =
+    input.method !== "CLICK_COLLECT" ||
+    input.storeTaxRegime === "RESPONSABLE_IVA" ||
+    input.buyerTaxRegime !== "";
+  const documentType = checkoutDocumentTypeFromCode(input.buyerDocumentType);
+  const documentError = validateDocumentNumber(
+    documentType,
+    documentType === "NIT" && /^\d{6,10}$/.test(input.buyerDocumentNumber)
+      ? `${input.buyerDocumentNumber}-`
+      : input.buyerDocumentNumber,
+    documentRequired,
+  );
+  if (documentError) errors.buyerDocumentNumber = documentError;
+  if (input.storeTaxRegime === "RESPONSABLE_IVA" && !input.buyerTaxRegime) {
+    errors.buyerTaxRegime = "Selecciona el régimen de IVA del comprador.";
+  }
+
+  if (input.method !== "CLICK_COLLECT") {
+    if (!input.departmentCode) {
+      errors.departmentCode = "Selecciona un departamento para la entrega.";
+    }
+    if (!input.municipalityCode) {
+      errors.municipalityCode = "Selecciona un municipio para la entrega.";
+    } else if (input.municipalityDepartmentCode !== input.departmentCode) {
+      errors.municipalityCode = "Selecciona un municipio del departamento elegido.";
+    }
+    if (input.addressLine1.trim().length < 5) {
+      errors.addressLine1 = "Ingresa una dirección de entrega de al menos 5 caracteres.";
+    }
+    if (input.postalCode.trim() && !/^\d{6}$/.test(input.postalCode.trim())) {
+      errors.postalCode = "El código postal debe tener exactamente 6 dígitos.";
+    }
+  }
+  return errors;
+}
+
+export function validateCheckoutContactStep(
+  input: CheckoutContactValidationInput,
+  canPickup: boolean,
+): Record<string, string> {
+  const errors = validateCheckoutContact(input);
+  const canChoosePickupNext =
+    canPickup &&
+    input.method === "HOME_DELIVERY" &&
+    !input.departmentCode &&
+    !input.municipalityCode &&
+    !input.addressLine1.trim() &&
+    !input.postalCode.trim();
+  if (!canChoosePickupNext) return errors;
+  delete errors.departmentCode;
+  delete errors.municipalityCode;
+  delete errors.addressLine1;
+  if (
+    input.storeTaxRegime !== "RESPONSABLE_IVA" &&
+    !input.buyerTaxRegime &&
+    !input.buyerDocumentNumber.trim()
+  ) {
+    delete errors.buyerDocumentNumber;
+  }
+  return errors;
+}
+
+export interface CheckoutDeliveryValidationInput {
+  readonly method: "HOME_DELIVERY" | "LOCAL_DELIVERY" | "CLICK_COLLECT";
+  readonly hasAvailablePickupLocation: boolean;
+  readonly hasCurrentLocalQuote: boolean;
+  readonly deliveryLatitude: string;
+  readonly deliveryLongitude: string;
+  readonly requireCurrentQuote?: boolean;
+}
+
+export function validateCheckoutDelivery(
+  input: CheckoutDeliveryValidationInput,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (input.method === "CLICK_COLLECT" && !input.hasAvailablePickupLocation) {
+    errors.clickCollectLocationId = "Selecciona una sede con stock completo para tu pedido.";
+  }
+  if (input.method !== "LOCAL_DELIVERY") return errors;
+
+  try {
+    parseCoordinateE6(input.deliveryLatitude, "deliveryLatitude", -90_000_000, 90_000_000);
+  } catch {
+    errors.deliveryLatitude = "Ingresa una latitud válida, por ejemplo 4.711000.";
+  }
+  try {
+    parseCoordinateE6(input.deliveryLongitude, "deliveryLongitude", -180_000_000, 180_000_000);
+  } catch {
+    errors.deliveryLongitude = "Ingresa una longitud válida, por ejemplo -74.072100.";
+  }
+  if (
+    input.requireCurrentQuote !== false &&
+    !input.hasCurrentLocalQuote &&
+    !errors.deliveryLatitude &&
+    !errors.deliveryLongitude
+  ) {
+    errors.localDeliveryZoneId =
+      "Cotiza una zona de entrega local vigente para estas coordenadas antes de continuar.";
+  }
+  return errors;
+}
+
+export function validateCheckoutConfirmation(
+  termsAccepted: boolean,
+  dataProcessingAccepted: boolean,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (!termsAccepted) {
+    errors.termsAccepted = "Debes aceptar los términos y condiciones para confirmar tu pedido.";
+  }
+  if (!dataProcessingAccepted) {
+    errors.dataProcessingAccepted =
+      "Debes autorizar el tratamiento de datos personales para continuar.";
+  }
+  return errors;
+}
+
+function inlineErrors(errors: Record<string, string>): InlineErrors {
+  return Object.fromEntries(Object.entries(errors).map(([key, message]) => [key, [message]]));
+}
+
+const fieldFocusIds: Readonly<Record<string, string>> = {
+  email: "checkout-email",
+  givenName: "checkout-given-name",
+  familyName: "checkout-family-name",
+  recipientName: "checkout-recipient",
+  phoneE164: "checkout-phone",
+  buyerDocumentType: "checkout-document-number-type",
+  buyerDocumentNumber: "checkout-document-number",
+  buyerTaxRegime: "checkout-buyer-tax-regime",
+  departmentCode: "checkout-department",
+  municipalityCode: "checkout-municipality",
+  addressLine1: "checkout-address",
+  postalCode: "checkout-postal-code",
+  clickCollectLocationId: "checkout-pickup-locations",
+  localDeliveryZoneId: "checkout-local-delivery-quote",
+  deliveryLatitude: "delivery-latitude",
+  deliveryLongitude: "delivery-longitude",
+  termsAccepted: "checkout-terms",
+  dataProcessingAccepted: "checkout-data-processing",
+};
 
 const steps = [
   { number: 1, label: "Contacto y dirección" },
@@ -72,7 +300,7 @@ export function CheckoutForm({
   const hydrated = useHydrated();
   const [state, action, pending] = useActionState(confirmCheckoutAction, initialActionState);
   const [step, setStep] = useState(1);
-  const [localError, setLocalError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<InlineErrors>({});
   const values = state.values;
   const customer = preview.customer;
   const savedAddresses = useMemo(
@@ -175,7 +403,6 @@ export function CheckoutForm({
   const [wompiCredentialId, setWompiCredentialId] = useState(
     values?.wompiCredentialId ?? preview.paymentMethods.wompiAccounts[0]?.id ?? "",
   );
-  const sections = useRef<Record<number, HTMLElement | null>>({});
   const stepHeadingRefs = useRef<Record<number, HTMLHeadingElement | null>>({});
   const errorContainerRef = useRef<HTMLDivElement>(null);
   const checkoutForm = useRef<HTMLFormElement>(null);
@@ -186,6 +413,7 @@ export function CheckoutForm({
   const [prevState, setPrevState] = useState(state);
   if (prevState !== state) {
     setPrevState(state);
+    setFieldErrors(state.fieldErrors ?? {});
     if (state.status === "error") {
       const errorKeys = Object.keys(state.fieldErrors ?? {});
       const hasStepOneFieldError = errorKeys.some((key) => stepOneFieldKeys.has(key));
@@ -222,10 +450,26 @@ export function CheckoutForm({
     }
   }, [state, step]);
 
-  const municipalities = useMemo(
-    () => preview.municipalities.filter((entry) => entry.departmentCode === departmentCode),
-    [departmentCode, preview.municipalities],
+  const departmentOptions = useMemo<readonly DaneOption[]>(
+    () =>
+      preview.departments.map((department) => ({
+        code: department.code,
+        name: department.name,
+        departmentCode: department.code,
+        departmentName: department.name,
+        locationType: "DEPARTMENT",
+      })),
+    [preview.departments],
   );
+  const municipalityOptions = useMemo<readonly DaneOption[]>(() => {
+    const departmentNames = new Map(
+      preview.departments.map((department) => [department.code, department.name]),
+    );
+    return preview.municipalities.map((municipality) => ({
+      ...municipality,
+      departmentName: departmentNames.get(municipality.departmentCode) ?? "",
+    }));
+  }, [preview.departments, preview.municipalities]);
   const selectedLocation = preview.pickupLocations.find((location) => location.id === locationId);
   const flexQuotes = quoteState.quotes ?? [];
   const selectedZoneId = flexQuotes.some((quote) => quote.zoneId === flexZoneId)
@@ -270,6 +514,7 @@ export function CheckoutForm({
 
   function handleSelectSavedAddress(nextAddressId: string) {
     setSelectedAddressId(nextAddressId);
+    setFieldErrors({});
     if (!nextAddressId) {
       setRecipientName("");
       setPhoneE164("");
@@ -281,7 +526,7 @@ export function CheckoutForm({
       setPostalCode("");
       setDeliveryNotes("");
       setQuotesStale(true);
-      setLocalError("");
+
       return;
     }
     const chosen = savedAddresses.find((entry) => entry.id === nextAddressId);
@@ -296,16 +541,33 @@ export function CheckoutForm({
     setPostalCode(chosen.postalCode ?? "");
     setDeliveryNotes(chosen.deliveryNotes ?? "");
     setQuotesStale(true);
-    setLocalError("");
   }
 
   function quoteFlex() {
     const currentForm = checkoutForm.current;
     if (!currentForm) return;
-    setLocalError("");
+
     setGeoError("");
+    const contactErrors = contactValidationErrors();
+    const destinationErrors: Record<string, string> = {};
+    for (const key of ["departmentCode", "municipalityCode"]) {
+      const message = contactErrors[key];
+      if (message) destinationErrors[key] = message;
+    }
+    const errors = {
+      ...destinationErrors,
+      ...deliveryValidationErrors(false),
+    };
+    if (
+      !showInlineErrors(
+        errors,
+        destinationErrors.departmentCode || destinationErrors.municipalityCode ? 1 : 2,
+      )
+    ) {
+      return;
+    }
     setQuotesStale(false);
-    startTransition(() => quoteAction(new FormData(currentForm)));
+    startTransition(() => quoteAction(serializeCheckoutFormData(new FormData(currentForm))));
   }
 
   function locateForFlex() {
@@ -321,7 +583,7 @@ export function CheckoutForm({
     }
     setLocating(true);
     setGeoError("");
-    setLocalError("");
+
     navigator.geolocation.getCurrentPosition(
       (position) => {
         const { latitude, longitude } = position.coords;
@@ -364,84 +626,89 @@ export function CheckoutForm({
     );
   }
 
-  function validateVisibleSection(number: number): boolean {
-    const section = sections.current[number];
-    if (!section || section.hidden) return true;
-    const controls = Array.from(
-      section.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
-        "input, select, textarea",
-      ),
-    ).filter(
-      (control) =>
-        !control.disabled &&
-        control.type !== "hidden" &&
-        !control.closest("[hidden]") &&
-        (number !== 1 || !canPickup || !control.closest("[data-destination-fields]")),
-    );
-    for (const control of controls) {
-      if (!control.checkValidity()) {
-        control.reportValidity();
-        return false;
-      }
-    }
-    return true;
+  function contactValidationErrors(allowPickupChoice = false): Record<string, string> {
+    const input: CheckoutContactValidationInput = {
+      email,
+      givenName,
+      familyName,
+      recipientName,
+      phoneE164,
+      buyerDocumentType,
+      buyerDocumentNumber,
+      buyerTaxRegime,
+      storeTaxRegime: preview.taxRegime,
+      method,
+      departmentCode,
+      municipalityCode,
+      municipalityDepartmentCode: preview.municipalities.find(
+        (entry) => entry.code === municipalityCode,
+      )?.departmentCode,
+      addressLine1,
+      postalCode,
+    };
+    return allowPickupChoice
+      ? validateCheckoutContactStep(input, canPickup)
+      : validateCheckoutContact(input);
   }
 
-  function findMissingStepOneDeliveryFields(): string[] {
-    const missing: string[] = [];
-    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      missing.push("correo electrónico");
+  function deliveryValidationErrors(requireCurrentQuote = true): Record<string, string> {
+    return validateCheckoutDelivery({
+      method,
+      hasAvailablePickupLocation: Boolean(selectedLocation?.available && reviewFingerprint),
+      hasCurrentLocalQuote: Boolean(selectedFlexQuote && !quotesStale && reviewFingerprint),
+      deliveryLatitude,
+      deliveryLongitude,
+      requireCurrentQuote,
+    });
+  }
+
+  function confirmationValidationErrors(): Record<string, string> {
+    return validateCheckoutConfirmation(termsAccepted, dataProcessingAccepted);
+  }
+
+  function clearFieldErrors(...keys: string[]): void {
+    setFieldErrors((current) => {
+      if (!keys.some((key) => current[key])) return current;
+      const next = { ...current };
+      for (const key of keys) delete next[key];
+      return next;
+    });
+  }
+
+  function validateContactFieldOnBlur(key: string): void {
+    const message = contactValidationErrors()[key];
+    setFieldErrors((current) => {
+      const next = { ...current };
+      if (message) next[key] = [message];
+      else delete next[key];
+      return next;
+    });
+  }
+
+  function showInlineErrors(errors: Record<string, string>, targetStep: number): boolean {
+    setFieldErrors(inlineErrors(errors));
+    const firstInvalidField = Object.keys(errors)[0];
+    if (!firstInvalidField) return true;
+    if (step !== targetStep) setStep(targetStep);
+    const focusId = fieldFocusIds[firstInvalidField];
+    if (focusId) {
+      window.requestAnimationFrame(() => document.getElementById(focusId)?.focus());
     }
-    if (givenName.trim().length < 2) missing.push("nombres");
-    if (familyName.trim().length < 2) missing.push("apellidos");
-    if (recipientName.trim().length < 2) missing.push("persona que recibe");
-    if (phoneE164.trim().length < 8) missing.push("teléfono");
-    if (!buyerDocumentType) missing.push("tipo de documento");
-    if (!/^[A-Za-z0-9.-]{3,30}$/.test(buyerDocumentNumber.trim())) {
-      missing.push("número de documento");
-    }
-    if (preview.taxRegime === "RESPONSABLE_IVA" && !buyerTaxRegime) {
-      missing.push("régimen de IVA");
-    }
-    if (!departmentCode) missing.push("departamento");
-    if (!municipalityCode) missing.push("municipio");
-    if (addressLine1.trim().length < 5) missing.push("dirección (mínimo 5 caracteres)");
-    if (postalCode.trim() !== "" && !/^[0-9]{6}$/.test(postalCode.trim())) {
-      missing.push("código postal de 6 dígitos");
-    }
-    return missing;
+    return false;
   }
 
   function continueForward() {
-    setLocalError("");
-    if (!validateVisibleSection(step)) return;
-    if (step === 1 && postalCode.trim() !== "" && !/^[0-9]{6}$/.test(postalCode.trim())) {
-      setLocalError("El código postal opcional debe tener exactamente seis dígitos numéricos.");
+    if (step === 1) {
+      const errors = contactValidationErrors(true);
+      if (!showInlineErrors(errors, 1)) return;
+      setStep(2);
       return;
     }
-    if (step === 2 && method === "CLICK_COLLECT" && !selectedLocation?.available) {
-      setLocalError("Selecciona una sede con stock completo para tu pedido.");
-      return;
-    }
-    if (step === 2 && method !== "CLICK_COLLECT") {
-      const missingFields = findMissingStepOneDeliveryFields();
-      if (missingFields.length > 0) {
-        setLocalError(
-          `Para continuar con entrega a domicilio o Flex, completa en el paso 1: ${missingFields.join(", ")}.`,
-        );
-        setStep(1);
-        return;
-      }
-    }
-    if (step === 2 && method === "LOCAL_DELIVERY" && (!selectedFlexQuote || quotesStale)) {
-      setLocalError("Cotiza una zona Flex vigente para las coordenadas antes de continuar.");
-      return;
-    }
-    if (step === 2 && method === "CLICK_COLLECT" && !reviewFingerprint) {
-      setLocalError("La sede seleccionada cambió. Recarga esta página antes de continuar.");
-      return;
-    }
-    setStep((current) => Math.min(3, current + 1));
+    const contactErrors = contactValidationErrors();
+    const errors = { ...contactErrors, ...deliveryValidationErrors() };
+    const targetStep = Object.keys(contactErrors).length > 0 ? 1 : 2;
+    if (!showInlineErrors(errors, targetStep)) return;
+    setStep(3);
   }
 
   function completeCheckout() {
@@ -455,24 +722,25 @@ export function CheckoutForm({
     ) {
       return;
     }
-    setLocalError("");
-    if (method !== "CLICK_COLLECT") {
-      const missingFields = findMissingStepOneDeliveryFields();
-      if (missingFields.length > 0) {
-        setLocalError(`Revisa en el paso 1: ${missingFields.join(", ")}.`);
-        setStep(1);
-        return;
-      }
-    }
-    if (!validateVisibleSection(3)) return;
+
+    const contactErrors = contactValidationErrors();
+    const deliveryErrors = deliveryValidationErrors();
+    const confirmationErrors = confirmationValidationErrors();
+    const errors = { ...contactErrors, ...deliveryErrors, ...confirmationErrors };
+    const targetStep = Object.keys(contactErrors).length
+      ? 1
+      : Object.keys(deliveryErrors).length
+        ? 2
+        : 3;
+    if (!showInlineErrors(errors, targetStep)) return;
     const currentForm = checkoutForm.current;
     if (!currentForm) return;
     submittingRef.current = true;
-    startTransition(() => action(new FormData(currentForm)));
+    startTransition(() => action(serializeCheckoutFormData(new FormData(currentForm))));
   }
 
   return (
-    <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <div className="grid min-w-0 items-start gap-6 sm:gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
       <form
         ref={checkoutForm}
         action={action}
@@ -482,7 +750,7 @@ export function CheckoutForm({
           if (step < 3) continueForward();
           else completeCheckout();
         }}
-        className="space-y-6"
+        className="min-w-0 space-y-6"
         noValidate
         aria-busy={pending}
       >
@@ -545,12 +813,9 @@ export function CheckoutForm({
         </ol>
 
         <section
-          ref={(node) => {
-            sections.current[1] = node;
-          }}
           hidden={step !== 1}
           aria-labelledby="checkout-contact"
-          className="space-y-5 rounded-xl border border-border bg-card p-5"
+          className="min-w-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-6"
         >
           <div>
             <h2
@@ -587,31 +852,47 @@ export function CheckoutForm({
             </div>
           ) : null}
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="checkout-email">Correo electrónico</Label>
-              <Input
-                id="checkout-email"
-                name="email"
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                readOnly={customer?.authenticated === true}
-                aria-readonly={customer?.authenticated === true ? "true" : undefined}
-                aria-invalid={state.fieldErrors?.email ? true : undefined}
-                aria-describedby={describedBy(
-                  customer?.authenticated && "checkout-email-help",
-                  state.fieldErrors?.email && "checkout-email-error",
-                )}
-                maxLength={320}
-                required
-              />
+            <div className="min-w-0 space-y-2 sm:col-span-2">
               {customer?.authenticated ? (
-                <p id="checkout-email-help" className="text-xs text-muted-foreground">
-                  Compra vinculada a tu cuenta activa.
-                </p>
-              ) : null}
-              <FieldErrors id="checkout-email-error" messages={state.fieldErrors?.email} />
+                <>
+                  <Label htmlFor="checkout-email">Correo electrónico</Label>
+                  <Input
+                    id="checkout-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    readOnly
+                    aria-readonly="true"
+                    aria-invalid={fieldErrors.email ? true : undefined}
+                    aria-describedby={describedBy(
+                      "checkout-email-help",
+                      fieldErrors.email && "checkout-email-error",
+                    )}
+                    maxLength={320}
+                    required
+                  />
+                  <p id="checkout-email-help" className="text-xs text-muted-foreground">
+                    Compra vinculada a tu cuenta activa.
+                  </p>
+                  <FieldErrors id="checkout-email-error" messages={fieldErrors.email} />
+                </>
+              ) : (
+                <ValidatedEmailInput
+                  id="checkout-email"
+                  name="email"
+                  label="Correo electrónico"
+                  defaultValue={email}
+                  description="Te enviaremos el comprobante y las novedades de esta compra."
+                  required
+                  disabled={pending}
+                  error={fieldErrors.email?.[0]}
+                  onValueChange={(value) => {
+                    setEmail(value);
+                    clearFieldErrors("email");
+                  }}
+                />
+              )}
             </div>
             <div className="space-y-2">
               <Label htmlFor="checkout-given-name">Nombres</Label>
@@ -620,16 +901,18 @@ export function CheckoutForm({
                 name="givenName"
                 autoComplete="given-name"
                 value={givenName}
-                onChange={(event) => setGivenName(event.target.value)}
+                onChange={(event) => {
+                  setGivenName(event.target.value);
+                  clearFieldErrors("givenName");
+                }}
+                onBlur={() => validateContactFieldOnBlur("givenName")}
                 minLength={2}
                 maxLength={100}
                 required
-                aria-invalid={state.fieldErrors?.givenName ? true : undefined}
-                aria-describedby={describedBy(
-                  state.fieldErrors?.givenName && "checkout-given-name-error",
-                )}
+                aria-invalid={fieldErrors.givenName ? true : undefined}
+                aria-describedby={describedBy(fieldErrors.givenName && "checkout-given-name-error")}
               />
-              <FieldErrors id="checkout-given-name-error" messages={state.fieldErrors?.givenName} />
+              <FieldErrors id="checkout-given-name-error" messages={fieldErrors.givenName} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="checkout-family-name">Apellidos</Label>
@@ -638,19 +921,20 @@ export function CheckoutForm({
                 name="familyName"
                 autoComplete="family-name"
                 value={familyName}
-                onChange={(event) => setFamilyName(event.target.value)}
+                onChange={(event) => {
+                  setFamilyName(event.target.value);
+                  clearFieldErrors("familyName");
+                }}
+                onBlur={() => validateContactFieldOnBlur("familyName")}
                 minLength={2}
                 maxLength={100}
                 required
-                aria-invalid={state.fieldErrors?.familyName ? true : undefined}
+                aria-invalid={fieldErrors.familyName ? true : undefined}
                 aria-describedby={describedBy(
-                  state.fieldErrors?.familyName && "checkout-family-name-error",
+                  fieldErrors.familyName && "checkout-family-name-error",
                 )}
               />
-              <FieldErrors
-                id="checkout-family-name-error"
-                messages={state.fieldErrors?.familyName}
-              />
+              <FieldErrors id="checkout-family-name-error" messages={fieldErrors.familyName} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="checkout-recipient">Persona que recibe</Label>
@@ -662,107 +946,67 @@ export function CheckoutForm({
                 onChange={(event) => {
                   setRecipientName(event.target.value);
                   setSelectedAddressId("");
+                  clearFieldErrors("recipientName");
                 }}
+                onBlur={() => validateContactFieldOnBlur("recipientName")}
                 minLength={2}
                 maxLength={200}
                 required
-                aria-invalid={state.fieldErrors?.recipientName ? true : undefined}
+                aria-invalid={fieldErrors.recipientName ? true : undefined}
                 aria-describedby={describedBy(
-                  state.fieldErrors?.recipientName && "checkout-recipient-error",
+                  fieldErrors.recipientName && "checkout-recipient-error",
                 )}
               />
-              <FieldErrors
-                id="checkout-recipient-error"
-                messages={state.fieldErrors?.recipientName}
-              />
+              <FieldErrors id="checkout-recipient-error" messages={fieldErrors.recipientName} />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="checkout-phone">Teléfono</Label>
-              <Input
-                id="checkout-phone"
-                name="phoneE164"
-                type="tel"
-                autoComplete="tel"
-                value={phoneE164}
-                onChange={(event) => {
-                  setPhoneE164(event.target.value);
-                  setSelectedAddressId("");
-                }}
-                placeholder="3001234567"
-                minLength={8}
-                maxLength={24}
-                required
-                aria-invalid={state.fieldErrors?.phoneE164 ? true : undefined}
-                aria-describedby={describedBy(
-                  state.fieldErrors?.phoneE164 && "checkout-phone-error",
-                )}
-              />
-              <FieldErrors id="checkout-phone-error" messages={state.fieldErrors?.phoneE164} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="checkout-document-type">Tipo de documento</Label>
-              <Select
-                id="checkout-document-type"
-                name="buyerDocumentType"
-                value={buyerDocumentType}
-                onChange={(event) => setBuyerDocumentType(event.target.value)}
-                required={
-                  preview.taxRegime === "RESPONSABLE_IVA" ||
-                  (!canPickup && method !== "CLICK_COLLECT") ||
-                  (step !== 1 && method !== "CLICK_COLLECT")
+            <ColombianPhoneInput
+              key={`checkout-phone-${selectedAddressId}`}
+              id="checkout-phone"
+              name="phoneE164"
+              label="Teléfono"
+              defaultValue={phoneE164}
+              description="Móvil o fijo colombiano de 10 dígitos para coordinar la entrega."
+              required
+              disabled={pending}
+              error={fieldErrors.phoneE164?.[0]}
+              onValueChange={(value) => {
+                setPhoneE164(value);
+                setSelectedAddressId("");
+                clearFieldErrors("phoneE164");
+              }}
+            />
+            <div
+              className="min-w-0 sm:col-span-2"
+              onChangeCapture={(event) => {
+                if (
+                  event.target instanceof HTMLSelectElement &&
+                  event.target.id === "checkout-document-number-type"
+                ) {
+                  setBuyerDocumentType(checkoutDocumentTypeCode(event.target.value));
+                  clearFieldErrors("buyerDocumentType", "buyerDocumentNumber");
                 }
-                aria-invalid={state.fieldErrors?.buyerDocumentType ? true : undefined}
-                aria-describedby={describedBy(
-                  state.fieldErrors?.buyerDocumentType && "checkout-document-type-error",
-                )}
-              >
-                {preview.taxRegime !== "RESPONSABLE_IVA" && canPickup ? (
-                  <option value="">Sin especificar (solo recogida en sede)</option>
-                ) : null}
-                <option value="13">Cédula de ciudadanía</option>
-                <option value="31">NIT</option>
-                <option value="22">Documento de extranjería</option>
-                <option value="41">Pasaporte</option>
-                <option value="42">Documento de identificación extranjero</option>
-                <option value="11">Registro civil</option>
-                <option value="12">Tarjeta de identidad</option>
-                <option value="21">Carné de extranjería</option>
-                <option value="50">NIT de otro país</option>
-                <option value="91">NUIP</option>
-              </Select>
-              <FieldErrors
-                id="checkout-document-type-error"
-                messages={state.fieldErrors?.buyerDocumentType}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="checkout-document-number">Número de documento</Label>
-              <Input
+              }}
+            >
+              <ColombianDocumentInput
                 id="checkout-document-number"
                 name="buyerDocumentNumber"
-                autoComplete="off"
-                value={buyerDocumentNumber}
-                onChange={(event) => setBuyerDocumentNumber(event.target.value)}
-                pattern="[A-Za-z0-9.\-]{3,30}"
-                minLength={3}
-                maxLength={30}
+                typeName="buyerDocumentType"
+                label="Documento de identidad"
+                types={checkoutDocumentTypes}
+                defaultType={checkoutDocumentTypeFromCode(buyerDocumentType)}
+                defaultValue={buyerDocumentNumber}
+                description="Se usa para la guía de transporte y, cuando aplique, la factura electrónica."
                 required={
                   preview.taxRegime === "RESPONSABLE_IVA" ||
-                  (!canPickup && method !== "CLICK_COLLECT") ||
-                  (step !== 1 && method !== "CLICK_COLLECT")
+                  method !== "CLICK_COLLECT" ||
+                  buyerTaxRegime !== ""
                 }
-                aria-invalid={state.fieldErrors?.buyerDocumentNumber ? true : undefined}
-                aria-describedby={describedBy(
-                  "checkout-document-number-help",
-                  state.fieldErrors?.buyerDocumentNumber && "checkout-document-number-error",
-                )}
-              />
-              <p id="checkout-document-number-help" className="text-xs text-muted-foreground">
-                Se usa para la guía de transporte y, cuando aplique, la factura electrónica.
-              </p>
-              <FieldErrors
-                id="checkout-document-number-error"
-                messages={state.fieldErrors?.buyerDocumentNumber}
+                disabled={pending}
+                error={fieldErrors.buyerDocumentNumber?.[0] ?? fieldErrors.buyerDocumentType?.[0]}
+                onValueChange={(value) => {
+                  setBuyerDocumentNumber(value);
+                  clearFieldErrors("buyerDocumentNumber");
+                }}
               />
             </div>
             {preview.taxRegime === "RESPONSABLE_IVA" ? (
@@ -772,11 +1016,14 @@ export function CheckoutForm({
                   id="checkout-buyer-tax-regime"
                   name="buyerTaxRegime"
                   value={buyerTaxRegime}
-                  onChange={(event) => setBuyerTaxRegime(event.target.value)}
+                  onChange={(event) => {
+                    setBuyerTaxRegime(event.target.value);
+                    clearFieldErrors("buyerTaxRegime", "buyerDocumentNumber");
+                  }}
                   required
-                  aria-invalid={state.fieldErrors?.buyerTaxRegime ? true : undefined}
+                  aria-invalid={fieldErrors.buyerTaxRegime ? true : undefined}
                   aria-describedby={describedBy(
-                    state.fieldErrors?.buyerTaxRegime && "checkout-buyer-tax-regime-error",
+                    fieldErrors.buyerTaxRegime && "checkout-buyer-tax-regime-error",
                   )}
                 >
                   <option value="">Selecciona el régimen</option>
@@ -785,7 +1032,7 @@ export function CheckoutForm({
                 </Select>
                 <FieldErrors
                   id="checkout-buyer-tax-regime-error"
-                  messages={state.fieldErrors?.buyerTaxRegime}
+                  messages={fieldErrors.buyerTaxRegime}
                 />
               </div>
             ) : null}
@@ -795,67 +1042,46 @@ export function CheckoutForm({
             hidden={method === "CLICK_COLLECT"}
             className="grid gap-4 border-t border-border pt-5 sm:grid-cols-2"
           >
-            <div className="space-y-2">
-              <Label htmlFor="checkout-department">Departamento</Label>
-              <Select
-                id="checkout-department"
-                name="departmentCode"
-                value={departmentCode}
-                onChange={(event) => {
-                  setDepartmentCode(event.target.value);
-                  setMunicipalityCode("");
-                  setSelectedAddressId("");
-                  setQuotesStale(true);
-                }}
-                required={method !== "CLICK_COLLECT"}
-                aria-invalid={state.fieldErrors?.departmentCode ? true : undefined}
-                aria-describedby={describedBy(
-                  state.fieldErrors?.departmentCode && "checkout-department-error",
-                )}
-              >
-                <option value="">Selecciona un departamento</option>
-                {preview.departments.map((department) => (
-                  <option key={department.code} value={department.code}>
-                    {department.name}
-                  </option>
-                ))}
-              </Select>
-              <FieldErrors
-                id="checkout-department-error"
-                messages={state.fieldErrors?.departmentCode}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="checkout-municipality">Municipio o territorio</Label>
-              <Select
-                id="checkout-municipality"
-                name="municipalityCode"
-                key={departmentCode}
-                value={municipalityCode}
-                onChange={(event) => {
-                  setMunicipalityCode(event.target.value);
-                  setSelectedAddressId("");
-                  setQuotesStale(true);
-                }}
-                disabled={!departmentCode}
-                required={method !== "CLICK_COLLECT"}
-                aria-invalid={state.fieldErrors?.municipalityCode ? true : undefined}
-                aria-describedby={describedBy(
-                  state.fieldErrors?.municipalityCode && "checkout-municipality-error",
-                )}
-              >
-                <option value="">Selecciona un municipio</option>
-                {municipalities.map((municipality) => (
-                  <option key={municipality.code} value={municipality.code}>
-                    {municipality.name} · {municipality.code}
-                  </option>
-                ))}
-              </Select>
-              <FieldErrors
-                id="checkout-municipality-error"
-                messages={state.fieldErrors?.municipalityCode}
-              />
-            </div>
+            <DaneCombobox
+              key={`checkout-department-${selectedAddressId}`}
+              id="checkout-department"
+              name="departmentCode"
+              label="Departamento"
+              options={departmentOptions}
+              defaultValue={departmentCode}
+              description="Busca por nombre o código y selecciona una opción de la lista."
+              placeholder="Busca por departamento o código DANE"
+              listboxLabel="Departamentos DANE"
+              required={method !== "CLICK_COLLECT"}
+              disabled={pending}
+              error={fieldErrors.departmentCode?.[0]}
+              onValueChange={(value) => {
+                setDepartmentCode(value);
+                setMunicipalityCode("");
+                setSelectedAddressId("");
+                setQuotesStale(true);
+                clearFieldErrors("departmentCode", "municipalityCode", "localDeliveryZoneId");
+              }}
+            />
+            <DaneCombobox
+              key={`checkout-municipality-${selectedAddressId}-${departmentCode}`}
+              id="checkout-municipality"
+              name="municipalityCode"
+              label="Municipio o territorio"
+              options={municipalityOptions}
+              departmentCode={departmentCode}
+              defaultValue={municipalityCode}
+              description="La búsqueda ignora acentos y solo muestra opciones del departamento elegido."
+              required={method !== "CLICK_COLLECT"}
+              disabled={pending || !departmentCode}
+              error={fieldErrors.municipalityCode?.[0]}
+              onValueChange={(value) => {
+                setMunicipalityCode(value);
+                setSelectedAddressId("");
+                setQuotesStale(true);
+                clearFieldErrors("municipalityCode", "localDeliveryZoneId");
+              }}
+            />
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="checkout-address">Dirección</Label>
               <Input
@@ -866,16 +1092,16 @@ export function CheckoutForm({
                 onChange={(event) => {
                   setAddressLine1(event.target.value);
                   setSelectedAddressId("");
+                  clearFieldErrors("addressLine1");
                 }}
+                onBlur={() => validateContactFieldOnBlur("addressLine1")}
                 minLength={method !== "CLICK_COLLECT" ? 5 : undefined}
                 maxLength={200}
                 required={method !== "CLICK_COLLECT"}
-                aria-invalid={state.fieldErrors?.addressLine1 ? true : undefined}
-                aria-describedby={describedBy(
-                  state.fieldErrors?.addressLine1 && "checkout-address-error",
-                )}
+                aria-invalid={fieldErrors.addressLine1 ? true : undefined}
+                aria-describedby={describedBy(fieldErrors.addressLine1 && "checkout-address-error")}
               />
-              <FieldErrors id="checkout-address-error" messages={state.fieldErrors?.addressLine1} />
+              <FieldErrors id="checkout-address-error" messages={fieldErrors.addressLine1} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="checkout-address-2">Complemento (opcional)</Label>
@@ -889,15 +1115,12 @@ export function CheckoutForm({
                   setSelectedAddressId("");
                 }}
                 maxLength={200}
-                aria-invalid={state.fieldErrors?.addressLine2 ? true : undefined}
+                aria-invalid={fieldErrors.addressLine2 ? true : undefined}
                 aria-describedby={describedBy(
-                  state.fieldErrors?.addressLine2 && "checkout-address-2-error",
+                  fieldErrors.addressLine2 && "checkout-address-2-error",
                 )}
               />
-              <FieldErrors
-                id="checkout-address-2-error"
-                messages={state.fieldErrors?.addressLine2}
-              />
+              <FieldErrors id="checkout-address-2-error" messages={fieldErrors.addressLine2} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="checkout-neighborhood">Barrio (opcional)</Label>
@@ -911,15 +1134,12 @@ export function CheckoutForm({
                   setSelectedAddressId("");
                 }}
                 maxLength={120}
-                aria-invalid={state.fieldErrors?.neighborhood ? true : undefined}
+                aria-invalid={fieldErrors.neighborhood ? true : undefined}
                 aria-describedby={describedBy(
-                  state.fieldErrors?.neighborhood && "checkout-neighborhood-error",
+                  fieldErrors.neighborhood && "checkout-neighborhood-error",
                 )}
               />
-              <FieldErrors
-                id="checkout-neighborhood-error"
-                messages={state.fieldErrors?.neighborhood}
-              />
+              <FieldErrors id="checkout-neighborhood-error" messages={fieldErrors.neighborhood} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="checkout-postal-code">Código postal (opcional)</Label>
@@ -930,35 +1150,31 @@ export function CheckoutForm({
                 autoComplete="postal-code"
                 value={postalCode}
                 onChange={(event) => {
-                  setPostalCode(event.target.value);
+                  setPostalCode(event.target.value.replace(/\D/g, "").slice(0, 6));
                   setSelectedAddressId("");
+                  clearFieldErrors("postalCode");
                 }}
+                onBlur={() => validateContactFieldOnBlur("postalCode")}
                 pattern={postalCode.trim().length > 0 ? "[0-9]{6}" : undefined}
                 maxLength={6}
-                aria-invalid={state.fieldErrors?.postalCode ? true : undefined}
+                aria-invalid={fieldErrors.postalCode ? true : undefined}
                 aria-describedby={describedBy(
                   "checkout-postal-code-help",
-                  state.fieldErrors?.postalCode && "checkout-postal-code-error",
+                  fieldErrors.postalCode && "checkout-postal-code-error",
                 )}
               />
               <p id="checkout-postal-code-help" className="text-xs text-muted-foreground">
                 Seis dígitos numéricos (ej. 110231).
               </p>
-              <FieldErrors
-                id="checkout-postal-code-error"
-                messages={state.fieldErrors?.postalCode}
-              />
+              <FieldErrors id="checkout-postal-code-error" messages={fieldErrors.postalCode} />
             </div>
           </div>
         </section>
 
         <section
-          ref={(node) => {
-            sections.current[2] = node;
-          }}
           hidden={step !== 2}
           aria-labelledby="checkout-delivery"
-          className="space-y-5 rounded-xl border border-border bg-card p-5"
+          className="min-w-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-6"
         >
           <div>
             <h2
@@ -1034,7 +1250,7 @@ export function CheckoutForm({
                     required
                   />
                   <span>
-                    <span className="block font-semibold">Entrega Flex local</span>
+                    <span className="block font-semibold">Entrega propia en Bogotá</span>
                     <span className="mt-1 block text-sm text-muted-foreground">
                       Cotización por cobertura y horario de corte
                     </span>
@@ -1068,8 +1284,15 @@ export function CheckoutForm({
             </div>
           </fieldset>
           {method === "LOCAL_DELIVERY" ? (
-            <fieldset className="space-y-4 rounded-xl border border-border p-4">
-              <legend className="px-1 text-sm font-medium">Cotización Flex por coordenadas</legend>
+            <fieldset
+              aria-describedby={describedBy(
+                fieldErrors.localDeliveryZoneId && "checkout-local-delivery-error",
+              )}
+              className="space-y-4 rounded-xl border border-border p-4"
+            >
+              <legend className="px-1 text-sm font-medium">
+                Cotización de entrega propia por coordenadas
+              </legend>
               <p className="text-sm text-muted-foreground">
                 Usa tu ubicación actual o escribe coordenadas con hasta seis decimales. La tarifa y
                 la promesa se validan nuevamente en el servidor.
@@ -1087,18 +1310,19 @@ export function CheckoutForm({
                       setDeliveryLatitude(event.target.value);
                       setGeoError("");
                       setQuotesStale(true);
+                      clearFieldErrors("deliveryLatitude", "localDeliveryZoneId");
                     }}
                     placeholder="4.711000"
                     maxLength={24}
                     required
-                    aria-invalid={state.fieldErrors?.deliveryLatitude ? true : undefined}
+                    aria-invalid={fieldErrors.deliveryLatitude ? true : undefined}
                     aria-describedby={describedBy(
-                      state.fieldErrors?.deliveryLatitude && "delivery-latitude-error",
+                      fieldErrors.deliveryLatitude && "delivery-latitude-error",
                     )}
                   />
                   <FieldErrors
                     id="delivery-latitude-error"
-                    messages={state.fieldErrors?.deliveryLatitude}
+                    messages={fieldErrors.deliveryLatitude}
                   />
                 </div>
                 <div className="space-y-2">
@@ -1113,18 +1337,19 @@ export function CheckoutForm({
                       setDeliveryLongitude(event.target.value);
                       setGeoError("");
                       setQuotesStale(true);
+                      clearFieldErrors("deliveryLongitude", "localDeliveryZoneId");
                     }}
                     placeholder="-74.072100"
                     maxLength={24}
                     required
-                    aria-invalid={state.fieldErrors?.deliveryLongitude ? true : undefined}
+                    aria-invalid={fieldErrors.deliveryLongitude ? true : undefined}
                     aria-describedby={describedBy(
-                      state.fieldErrors?.deliveryLongitude && "delivery-longitude-error",
+                      fieldErrors.deliveryLongitude && "delivery-longitude-error",
                     )}
                   />
                   <FieldErrors
                     id="delivery-longitude-error"
-                    messages={state.fieldErrors?.deliveryLongitude}
+                    messages={fieldErrors.deliveryLongitude}
                   />
                 </div>
               </div>
@@ -1139,14 +1364,22 @@ export function CheckoutForm({
                   {locating ? "Obteniendo ubicación…" : "Usar mi ubicación"}
                 </Button>
                 <Button
+                  id="checkout-local-delivery-quote"
                   type="button"
                   onClick={quoteFlex}
                   disabled={quotePending || locating}
                   aria-busy={quotePending}
+                  aria-describedby={describedBy(
+                    fieldErrors.localDeliveryZoneId && "checkout-local-delivery-error",
+                  )}
                 >
-                  {quotePending ? "Cotizando…" : "Cotizar Flex"}
+                  {quotePending ? "Cotizando…" : "Cotizar entrega"}
                 </Button>
               </div>
+              <FieldErrors
+                id="checkout-local-delivery-error"
+                messages={fieldErrors.localDeliveryZoneId}
+              />
               {geoError ? (
                 <p role="alert" className="text-sm text-destructive">
                   {geoError}
@@ -1178,8 +1411,10 @@ export function CheckoutForm({
                 </p>
               ) : null}
               {flexQuotes.length ? (
-                <fieldset aria-label="Zonas Flex disponibles" className="space-y-3">
-                  <legend className="text-sm font-medium">Zonas Flex disponibles</legend>
+                <fieldset aria-label="Zonas de entrega propia disponibles" className="space-y-3">
+                  <legend className="text-sm font-medium">
+                    Zonas de entrega propia disponibles
+                  </legend>
                   {flexQuotes.map((quote) => (
                     <label
                       key={quote.zoneId}
@@ -1208,7 +1443,14 @@ export function CheckoutForm({
             </fieldset>
           ) : null}
           {method === "CLICK_COLLECT" ? (
-            <fieldset className="space-y-3">
+            <fieldset
+              id="checkout-pickup-locations"
+              tabIndex={-1}
+              aria-describedby={describedBy(
+                fieldErrors.clickCollectLocationId && "checkout-pickup-error",
+              )}
+              className="space-y-3 outline-hidden"
+            >
               <legend className="text-sm font-medium">Sede de recogida</legend>
               {preview.pickupLocations.map((location) => (
                 <label
@@ -1220,7 +1462,10 @@ export function CheckoutForm({
                     name="clickCollectLocationId"
                     value={location.id}
                     checked={locationId === location.id}
-                    onChange={() => setLocationId(location.id)}
+                    onChange={() => {
+                      setLocationId(location.id);
+                      clearFieldErrors("clickCollectLocationId");
+                    }}
                     disabled={!location.available}
                     required={method === "CLICK_COLLECT"}
                     className="mt-1 size-4 shrink-0 accent-primary"
@@ -1239,6 +1484,10 @@ export function CheckoutForm({
                   </span>
                 </label>
               ))}
+              <FieldErrors
+                id="checkout-pickup-error"
+                messages={fieldErrors.clickCollectLocationId}
+              />
             </fieldset>
           ) : (
             <input type="hidden" name="clickCollectLocationId" value="" />
@@ -1255,22 +1504,17 @@ export function CheckoutForm({
               }}
               maxLength={500}
               rows={3}
-              aria-invalid={state.fieldErrors?.deliveryNotes ? true : undefined}
-              aria-describedby={describedBy(
-                state.fieldErrors?.deliveryNotes && "checkout-notes-error",
-              )}
+              aria-invalid={fieldErrors.deliveryNotes ? true : undefined}
+              aria-describedby={describedBy(fieldErrors.deliveryNotes && "checkout-notes-error")}
             />
-            <FieldErrors id="checkout-notes-error" messages={state.fieldErrors?.deliveryNotes} />
+            <FieldErrors id="checkout-notes-error" messages={fieldErrors.deliveryNotes} />
           </div>
         </section>
 
         <section
-          ref={(node) => {
-            sections.current[3] = node;
-          }}
           hidden={step !== 3}
           aria-labelledby="checkout-review"
-          className="space-y-5 rounded-xl border border-border bg-card p-5"
+          className="min-w-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-6"
         >
           <div>
             <h2
@@ -1411,7 +1655,7 @@ export function CheckoutForm({
                 {method === "HOME_DELIVERY"
                   ? "Envío a domicilio"
                   : method === "LOCAL_DELIVERY"
-                    ? `Entrega Flex ${selectedFlexQuote?.zoneCode ?? ""}`
+                    ? `Entrega propia en Bogotá ${selectedFlexQuote?.zoneCode ?? ""}`
                     : `Recogida en sede (${selectedLocation?.name ?? "por confirmar"})`}
               </dd>
             </div>
@@ -1469,64 +1713,89 @@ export function CheckoutForm({
             </div>
           </div>
           <div className="space-y-3 border-t border-border pt-5">
-            <label className="flex items-start gap-3 text-sm">
-              <input
-                type="checkbox"
-                name="termsAccepted"
-                value="true"
-                checked={termsAccepted}
-                onChange={(event) => setTermsAccepted(event.target.checked)}
-                className="mt-1 size-4 shrink-0 accent-primary"
-                required
+            <div className="space-y-1.5">
+              <label className="flex items-start gap-3 text-sm">
+                <input
+                  id="checkout-terms"
+                  type="checkbox"
+                  name="termsAccepted"
+                  value="true"
+                  checked={termsAccepted}
+                  onChange={(event) => {
+                    setTermsAccepted(event.target.checked);
+                    clearFieldErrors("termsAccepted");
+                  }}
+                  className="mt-1 size-4 shrink-0 accent-primary"
+                  required
+                  aria-invalid={fieldErrors.termsAccepted ? true : undefined}
+                  aria-describedby={describedBy(
+                    fieldErrors.termsAccepted && "checkout-terms-error",
+                  )}
+                />
+                <span>
+                  Acepto los{" "}
+                  <Link
+                    href="/legal/terminos-y-condiciones"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary underline underline-offset-4"
+                  >
+                    términos y condiciones de compra
+                    <span className="sr-only"> (se abre en una nueva pestaña)</span>
+                  </Link>{" "}
+                  y la promesa de entrega informada.
+                </span>
+              </label>
+              <FieldErrors id="checkout-terms-error" messages={fieldErrors.termsAccepted} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="flex items-start gap-3 text-sm">
+                <input
+                  id="checkout-data-processing"
+                  type="checkbox"
+                  name="dataProcessingAccepted"
+                  value="true"
+                  checked={dataProcessingAccepted}
+                  onChange={(event) => {
+                    setDataProcessingAccepted(event.target.checked);
+                    clearFieldErrors("dataProcessingAccepted");
+                  }}
+                  className="mt-1 size-4 shrink-0 accent-primary"
+                  required
+                  aria-invalid={fieldErrors.dataProcessingAccepted ? true : undefined}
+                  aria-describedby={describedBy(
+                    fieldErrors.dataProcessingAccepted && "checkout-data-processing-error",
+                  )}
+                />
+                <span>
+                  Autorizo el tratamiento necesario de mis datos según el{" "}
+                  <Link
+                    href="/legal/privacidad"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary underline underline-offset-4"
+                  >
+                    aviso de privacidad
+                    <span className="sr-only"> (se abre en una nueva pestaña)</span>
+                  </Link>{" "}
+                  y la{" "}
+                  <Link
+                    href="/legal/tratamiento-datos-personales"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary underline underline-offset-4"
+                  >
+                    política de tratamiento de datos personales
+                    <span className="sr-only"> (se abre en una nueva pestaña)</span>
+                  </Link>
+                  . No se activa mercadeo por esta compra.
+                </span>
+              </label>
+              <FieldErrors
+                id="checkout-data-processing-error"
+                messages={fieldErrors.dataProcessingAccepted}
               />
-              <span>
-                Acepto los{" "}
-                <Link
-                  href="/legal/terminos-y-condiciones"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary underline underline-offset-4"
-                >
-                  términos y condiciones de compra
-                  <span className="sr-only"> (se abre en una nueva pestaña)</span>
-                </Link>{" "}
-                y la promesa de entrega informada.
-              </span>
-            </label>
-            <label className="flex items-start gap-3 text-sm">
-              <input
-                type="checkbox"
-                name="dataProcessingAccepted"
-                value="true"
-                checked={dataProcessingAccepted}
-                onChange={(event) => setDataProcessingAccepted(event.target.checked)}
-                className="mt-1 size-4 shrink-0 accent-primary"
-                required
-              />
-              <span>
-                Autorizo el tratamiento necesario de mis datos según el{" "}
-                <Link
-                  href="/legal/privacidad"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary underline underline-offset-4"
-                >
-                  aviso de privacidad
-                  <span className="sr-only"> (se abre en una nueva pestaña)</span>
-                </Link>{" "}
-                y la{" "}
-                <Link
-                  href="/legal/tratamiento-datos-personales"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary underline underline-offset-4"
-                >
-                  política de tratamiento de datos personales
-                  <span className="sr-only"> (se abre en una nueva pestaña)</span>
-                </Link>
-                . No se activa mercadeo por esta compra.
-              </span>
-            </label>
+            </div>
             <label className="flex items-start gap-3 text-sm">
               <input
                 type="checkbox"
@@ -1544,11 +1813,6 @@ export function CheckoutForm({
           </div>
         </section>
 
-        {localError ? (
-          <p role="alert" className="text-sm text-destructive">
-            {localError}
-          </p>
-        ) : null}
         <div ref={errorContainerRef} id="checkout-error" tabIndex={-1} className="outline-hidden">
           <FormMessage state={state} />
         </div>
@@ -1558,7 +1822,6 @@ export function CheckoutForm({
             variant="outline"
             disabled={step === 1 || pending}
             onClick={() => {
-              setLocalError("");
               setStep((current) => Math.max(1, current - 1));
             }}
           >
@@ -1588,7 +1851,7 @@ export function CheckoutForm({
         </p>
       </form>
 
-      <aside className="space-y-5 rounded-xl border border-border bg-card p-5 lg:sticky lg:top-6">
+      <aside className="min-w-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-6 lg:sticky lg:top-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-xl font-bold">Tu pedido</h2>
           {preview.cart.coupon ? (

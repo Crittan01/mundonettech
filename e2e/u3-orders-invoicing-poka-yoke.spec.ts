@@ -229,16 +229,16 @@ test("U3 blocks invalid refunds and persists serial assignment and exact refund 
   const email = `u3-checkout-${randomUUID()}@example.test`;
   await refreshCatalogInventoryCache(page);
   await page.goto("/producto/macbook-air-m3-13-256gb");
-  await page.getByLabel("Cantidad", { exact: true }).fill("1");
+  await page.getByLabel("Cantidad").fill("1");
   await page.getByRole("button", { name: "Añadir al carrito" }).click();
   await expect(page.getByText(/Producto añadido/)).toBeVisible();
   await page.goto("/checkout");
   await page.getByLabel("Correo electrónico").fill(email);
-  await page.getByLabel("Nombres", { exact: true }).fill("Laura");
-  await page.getByLabel("Apellidos", { exact: true }).fill("Rodríguez");
+  await page.getByLabel("Nombres").fill("Laura");
+  await page.getByLabel("Apellidos").fill("Rodríguez");
   await page.getByLabel("Persona que recibe").fill("Laura Rodríguez");
-  await page.getByLabel("Teléfono", { exact: true }).fill("3001234567");
-  await page.getByLabel("Número de documento").fill("1020304050");
+  await page.getByLabel("Teléfono").fill("3001234567");
+  await page.getByLabel("Documento de identidad").fill("1020304050");
   await page.getByRole("button", { name: "Continuar al paso 2" }).click();
   await page.getByRole("radio", { name: /Click & Collect/ }).check();
   await page.getByRole("radio", { name: new RegExp(`Punto U3 ${runSuffix}`) }).check();
@@ -308,7 +308,7 @@ test("U3 blocks invalid refunds and persists serial assignment and exact refund 
   });
   await page.goto(`/admin/pedidos/${order.id}`, { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(order.orderNumber);
-  await expect(page.getByText(email, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(email)).toHaveCount(0);
   await page.locator(`#serial-unit-${soldUnit.id}`).check();
   await page.getByRole("button", { name: "Guardar asignación de seriales" }).click();
   await expect
@@ -355,14 +355,14 @@ test("U3 blocks invalid refunds and persists serial assignment and exact refund 
   await refundForm.getByLabel(/Incluir el flete restante/).check();
   const note = `Solicitud U3 ${runSuffix}: revisión y persistencia exacta.`;
   await refundForm.getByLabel("Nota auditable (opcional)").fill(note);
-  await expect(refundForm.getByText(`${note.length}/500`, { exact: true })).toBeVisible();
+  await expect(refundForm.getByText(`${note.length}/500`)).toBeVisible();
   await expect(refundForm.locator('input[name="items"]')).toHaveValue(
     JSON.stringify([{ orderItemId, quantity: 1 }]),
   );
   await expect(submit).toBeEnabled();
   await submit.click();
   await expect.poll(async () => db.orderRefund.count({ where: { orderId: order.id } })).toBe(1);
-  await expect(page.getByText(note, { exact: true })).toBeVisible();
+  await expect(page.getByText(note)).toBeVisible();
 
   const refund = await db.orderRefund.findFirstOrThrow({
     where: { orderId: order.id },
@@ -405,7 +405,7 @@ test("U3 order sections preserve forms, WCAG 2.1 AA and both responsive widths",
     await expect(page.locator(`#${section.id}`)).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`#${section.id}$`));
   }
-  await expect(page.getByText("0/500", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("0/500").first()).toBeVisible();
 
   for (const viewport of [
     { width: 375, height: 812, label: "375px" },

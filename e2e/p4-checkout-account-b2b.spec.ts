@@ -223,7 +223,7 @@ test.beforeAll(async () => {
 
   const orderId = randomUUID();
   const orderItemId = randomUUID();
-  const numericOrderCode = String(100_000 + (parseInt(runSuffix.slice(0, 5), 16) % 899_999));
+  const numericOrderCode = String(1000 + (parseInt(runSuffix.slice(0, 5), 16) % 9000));
   const orderNumber = `MNT-2026-${numericOrderCode}`;
   const guestEmail = customer.email;
   await db.order.create({
@@ -395,9 +395,9 @@ test("P4 Cart 2+1 steppers, real cross-sell, focused Checkout (COD + Ley 1480 re
   // Increment stepper (+) to 2, then decrement (-) back to 1
   await cardA.getByRole("button", { name: `Aumentar cantidad de ${seededProductA.name}` }).click();
   await expect(page.getByText(/Cantidad actualizada/)).toBeVisible();
-  await expect(cardA.getByLabel("Cantidad", { exact: true })).toHaveValue("2");
+  await expect(cardA.getByLabel(/^Cantidad(?:\s*\*)?$/)).toHaveValue("2");
   await cardA.getByRole("button", { name: `Disminuir cantidad de ${seededProductA.name}` }).click();
-  await expect(cardA.getByLabel("Cantidad", { exact: true })).toHaveValue("1");
+  await expect(cardA.getByLabel(/^Cantidad(?:\s*\*)?$/)).toHaveValue("1");
 
   // Add cross-sell product B deterministically (no silent skip)
   const crossSellBtnB = page.getByTestId(`cart-cross-sell-add-${seededProductB.variantId}`);
@@ -415,15 +415,19 @@ test("P4 Cart 2+1 steppers, real cross-sell, focused Checkout (COD + Ley 1480 re
   await expect(page.getByTestId("store-footer")).toHaveCount(0);
   await expect(page.getByTestId("whatsapp-floating-button")).toHaveCount(0);
 
-  await page.getByLabel("Correo electrónico").fill("p4-checkout@example.test");
-  await page.getByLabel("Nombres", { exact: true }).fill("Sofía");
-  await page.getByLabel("Apellidos", { exact: true }).fill("Giraldo");
+  await page.getByLabel(/^Correo electrónico(?:\s*\*)?$/).fill("p4-checkout@example.test");
+  await page.getByLabel("Nombres").fill("Sofía");
+  await page.getByLabel("Apellidos").fill("Giraldo");
   await page.getByLabel("Persona que recibe").fill("Sofía Giraldo");
-  await page.getByLabel("Teléfono", { exact: true }).fill("3105550199");
-  await page.getByLabel("Número de documento").fill("1020304050");
-  await page.getByLabel("Departamento", { exact: true }).selectOption("11");
-  await page.getByLabel("Municipio o territorio").selectOption("11001");
-  await page.getByLabel("Dirección", { exact: true }).fill("Calle 100 # 15-20");
+  await page.getByLabel(/^Teléfono/).fill("3105550199");
+  await page.getByLabel("Documento de identidad").fill("1020304050");
+  const department = page.getByLabel("Departamento");
+  await department.fill("bogota");
+  await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
+  const municipality = page.getByLabel("Municipio o territorio");
+  await municipality.fill("bogota");
+  await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
+  await page.getByLabel("Dirección").fill("Calle 100 # 15-20");
 
   await page.getByRole("button", { name: "Continuar al paso 2" }).click();
   await expect(page.getByText(/Destino DANE:/)).toBeVisible();
@@ -524,21 +528,21 @@ test("P4 Account 7 tabs, visual timeline, quick reorder, and public /rastrear OT
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Rastrea tu pedido");
   await expectAccessibleResponsive(page, "Rastrear Sin Sesion");
 
-  await page.getByLabel("Número de pedido", { exact: true }).fill("MNT-2026-999999");
-  await page.getByLabel("Correo electrónico", { exact: true }).fill("nadie@example.test");
+  await page.getByLabel("Número de pedido").fill("MNT-2026-9999");
+  await page.getByLabel(/^Correo electrónico(?:\s*\*)?$/).fill("nadie@example.test");
   await page.getByRole("button", { name: "Enviar código de seguimiento" }).click();
   await expect(
     page.getByText(/Si el número de pedido y el correo coinciden con una compra activa/),
   ).toBeVisible();
 
   // Verify with seeded OTP on Step 2
-  await page.getByLabel("Número de pedido", { exact: true }).fill(seededOrder.orderNumber);
-  await page.getByLabel("Correo electrónico", { exact: true }).fill(seededOrder.guestEmail);
-  await page.getByLabel("Código de seis dígitos").fill("000000");
+  await page.getByLabel("Número de pedido").fill(seededOrder.orderNumber);
+  await page.getByLabel(/^Correo electrónico(?:\s*\*)?$/).fill(seededOrder.guestEmail);
+  await page.getByLabel("Dígito 1 de 6").fill("000000");
   await page.getByRole("button", { name: "Consultar pedido" }).click();
   await expect(page.getByText(/No pudimos validar el código/)).toBeVisible();
 
-  await page.getByLabel("Código de seis dígitos").fill(trackGuestCode);
+  await page.getByLabel("Dígito 1 de 6").fill(trackGuestCode);
   await page.getByRole("button", { name: "Consultar pedido" }).click();
 
   await expect(page.getByText(`Pedido ${seededOrder.orderNumber}`)).toBeVisible();

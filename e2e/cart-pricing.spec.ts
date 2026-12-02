@@ -199,7 +199,7 @@ test("PDP, wholesale, coupon, quantities and stock work through real Server Acti
   const browserErrors: string[] = [];
   page.on("pageerror", (error) => browserErrors.push(error.message));
   await page.goto(`/producto/${productSlug}`);
-  await page.getByLabel("Cantidad", { exact: true }).fill("2");
+  await page.getByLabel(/^Cantidad(?:\s*\*)?$/).fill("2");
   await page.getByRole("button", { name: "Añadir al carrito" }).click();
   await expect(page.getByText(/Producto añadido/)).toBeVisible();
   await page.goto("/carrito");
@@ -221,16 +221,19 @@ test("PDP, wholesale, coupon, quantities and stock work through real Server Acti
   expect(snapshot.couponDiscountCents).toBe("26000000");
   expect(snapshot.totalCents).toBe("234000000");
 
-  await page.getByLabel("Cantidad", { exact: true }).fill("3");
+  await page.getByLabel(/^Cantidad(?:\s*\*)?$/).fill("3");
   await page.getByRole("button", { name: "Actualizar", exact: true }).click();
   await expect(page.getByText(/Cantidad actualizada/)).toBeVisible();
   snapshot = await currentBrowserCart(page);
   expect(snapshot.items[0]?.quantity).toBe(3);
   expect(snapshot.totalCents).toBe("351000000");
 
-  await page.getByLabel("Cantidad", { exact: true }).fill("7");
+  const excessiveQuantity = page.getByLabel(/^Cantidad(?:\s*\*)?$/);
+  await excessiveQuantity.fill("7");
+  await expect(excessiveQuantity).toHaveAttribute("aria-invalid", "true");
+  const excessiveQuantityId = await excessiveQuantity.getAttribute("id");
+  await expect(page.locator(`#${excessiveQuantityId}-error`)).toBeVisible();
   await page.getByRole("button", { name: "Actualizar", exact: true }).click();
-  await expect(page.getByText(/supera el stock efectivo/)).toBeVisible();
   expect((await currentBrowserCart(page)).items[0]?.quantity).toBe(3);
 
   const accessibility = await new AxeBuilder({ page })
@@ -312,7 +315,7 @@ test("pricing admin writes BigInt tiers, refreshes existing carts and preserves 
 
   await authenticateAdmin(page);
   await page.goto(`/producto/${productSlug}`);
-  await page.getByLabel("Cantidad", { exact: true }).fill("3");
+  await page.getByLabel(/^Cantidad(?:\s*\*)?$/).fill("3");
   await page.getByRole("button", { name: "Añadir al carrito" }).click();
   await expect(page.getByText(/Producto añadido/)).toBeVisible();
   await page.goto("/carrito");

@@ -130,6 +130,19 @@ export default async function AssistedPaymentPage({ params }: PageProps<"/pagar/
           </div>
         </dl>
       </section>
+      <section
+        aria-labelledby="assisted-next-step"
+        className="rounded-xl border border-border bg-secondary/30 p-5"
+      >
+        <h2 id="assisted-next-step" className="font-semibold">
+          Después de aceptar: completa tus datos en el checkout
+        </h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Revisa el carrito y continúa a «Finalizar compra». Allí podrás buscar el departamento y el
+          municipio sin preocuparte por los acentos, ingresar tu documento con validación de NIT y
+          confirmar tu teléfono colombiano y correo antes de pagar.
+        </p>
+      </section>
       {!cart.canContinue ? (
         <section role="alert" className="space-y-3 rounded-xl border border-warning bg-card p-5">
           <h2 className="font-semibold">La venta necesita una nueva revisión del asesor</h2>

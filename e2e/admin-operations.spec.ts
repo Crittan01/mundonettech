@@ -182,16 +182,16 @@ test("operations, serialized dispatch, completed refund and finance work end to 
   test.setTimeout(180_000);
   const email = `operations-${randomUUID()}@example.test`;
   await page.goto("/producto/macbook-air-m3-13-256gb");
-  await page.getByLabel("Cantidad", { exact: true }).fill("1");
+  await page.getByLabel("Cantidad").fill("1");
   await page.getByRole("button", { name: "Añadir al carrito" }).click();
   await expect(page.getByText(/Producto añadido/)).toBeVisible();
   await page.goto("/checkout");
   await page.getByLabel("Correo electrónico").fill(email);
-  await page.getByLabel("Nombres", { exact: true }).fill("Laura");
-  await page.getByLabel("Apellidos", { exact: true }).fill("Rodríguez");
+  await page.getByLabel("Nombres").fill("Laura");
+  await page.getByLabel("Apellidos").fill("Rodríguez");
   await page.getByLabel("Persona que recibe").fill("Laura Rodríguez");
-  await page.getByLabel("Teléfono", { exact: true }).fill("3001234567");
-  await page.getByLabel("Número de documento").fill("1020304050");
+  await page.getByLabel("Teléfono").fill("3001234567");
+  await page.getByLabel("Documento de identidad").fill("1020304050");
   await page.getByRole("button", { name: "Continuar al paso 2" }).click();
   await page.getByRole("radio", { name: /Click & Collect/ }).check();
   await page.getByRole("radio", { name: /Punto operación E2E/ }).check();
@@ -291,7 +291,7 @@ test("operations, serialized dispatch, completed refund and finance work end to 
 
   await page.goto(`/admin/pedidos/${order.id}`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(order.orderNumber);
-  await expect(page.getByText(email, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(email)).toHaveCount(0);
   await page
     .getByRole("group", { name: /MacBook Air M3.*selecciona 1 unidad/ })
     .getByRole("checkbox")

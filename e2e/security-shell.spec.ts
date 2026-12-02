@@ -153,7 +153,7 @@ test("customer and admin authentication forms expose labelled keyboard-accessibl
   await email.fill("persona@example.test");
   await expect(email).toHaveValue("persona@example.test");
   await email.press("Tab");
-  await expect(page.getByLabel("Contraseña", { exact: true })).toBeFocused();
+  await expect(page.getByLabel(/^Contraseña/)).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(email).toBeFocused();
 
@@ -236,13 +236,13 @@ test("customer registration and recovery connect server field errors to their co
     });
     await page.getByLabel("Correo electrónico").fill("correo-invalido");
     await page.getByRole("button", { name: "Crear cuenta" }).click();
-    await expectFieldError("#email", "registration-email-error", "Ingresa un correo válido.");
+    await expectFieldError("#email", "email-error", "Ingresa un correo válido.");
     await expect(
       page.getByRole("alert").filter({ hasText: "Revisa los datos ingresados." }),
     ).toHaveText("Revisa los datos ingresados.");
 
     await page.getByLabel("Correo electrónico").fill("persona@example.test");
-    await page.getByLabel("Contraseña", { exact: true }).fill("ClaveSegura123!");
+    await page.getByLabel(/^Contraseña/).fill("ClaveSegura123!");
     await page.getByLabel("Confirma la contraseña").fill("ClaveSegura124!");
     await passChallenge("customer_register");
     await page.getByRole("button", { name: "Crear cuenta" }).click();
@@ -251,23 +251,20 @@ test("customer registration and recovery connect server field errors to their co
       "registration-confirmation-error",
       "Las contraseñas no coinciden.",
     );
-    await expect(page.locator("#registration-password-error")).toHaveCount(0);
+    await expect(page.locator("#password-error")).toHaveCount(0);
 
-    await page.getByLabel("Contraseña", { exact: true }).fill("password123!");
+    await page.getByLabel(/^Contraseña/).fill("password123!");
     await page.getByLabel("Confirma la contraseña").fill("password123!");
     await passChallenge("customer_register");
     await page.getByRole("button", { name: "Crear cuenta" }).click();
-    const policyError = page.locator("#registration-password-error");
+    const policyError = page.locator("#password-error");
     await expect(policyError).toBeVisible();
-    await expect(policyError.locator("li")).not.toHaveCount(0);
-    await expect(page.getByLabel("Contraseña", { exact: true })).toHaveAttribute(
+    await expect(policyError).toContainText(/contraseña/i);
+    await expect(page.getByLabel(/^Contraseña/)).toHaveAttribute(
       "aria-describedby",
-      "registration-password-help registration-password-error",
+      "password-hint password-error password-criteria",
     );
-    await expect(page.getByLabel("Contraseña", { exact: true })).toHaveAttribute(
-      "aria-invalid",
-      "true",
-    );
+    await expect(page.getByLabel(/^Contraseña/)).toHaveAttribute("aria-invalid", "true");
     await expect(
       page
         .getByRole("alert")
@@ -283,7 +280,7 @@ test("customer registration and recovery connect server field errors to their co
     });
     await page.getByLabel("Correo electrónico").fill("correo-invalido");
     await page.getByRole("button", { name: "Solicitar recuperación" }).click();
-    await expectFieldError("#email", "recovery-request-email-error", "Ingresa un correo válido.");
+    await expectFieldError("#email", "email-error", "Ingresa un correo válido.");
 
     await page.goto("/recuperar?code=1");
     await expect(
@@ -304,8 +301,8 @@ test("customer registration and recovery connect server field errors to their co
     await reset.evaluate((form) => {
       (form as HTMLFormElement).noValidate = true;
     });
-    await page.getByLabel("Código de recuperación").fill("123456");
-    await page.getByLabel("Contraseña", { exact: true }).fill("ClaveSegura123!");
+    await page.getByLabel("Dígito 1 de 6", { exact: true }).fill("123456");
+    await page.getByLabel(/^Contraseña/).fill("ClaveSegura123!");
     await page.getByLabel("Confirma la contraseña").fill("ClaveSegura124!");
     await passChallenge("customer_reset");
     await page.getByRole("button", { name: "Actualizar contraseña e ingresar" }).click();
@@ -318,23 +315,20 @@ test("customer registration and recovery connect server field errors to their co
     await reset.evaluate((form) => {
       (form as HTMLFormElement).noValidate = true;
     });
-    await page.getByLabel("Código de recuperación").fill("123456");
-    await page.getByLabel("Contraseña", { exact: true }).fill("password123!");
+    await page.getByLabel("Dígito 1 de 6", { exact: true }).fill("123456");
+    await page.getByLabel(/^Contraseña/).fill("password123!");
     await page.getByLabel("Confirma la contraseña").fill("password123!");
-    await expect(page.getByLabel("Código de recuperación")).toHaveValue("123456");
-    await expect(page.getByLabel("Contraseña", { exact: true })).toHaveValue("password123!");
+    await expect(page.locator('input[name="code"]')).toHaveValue("123456");
+    await expect(page.getByLabel(/^Contraseña/)).toHaveValue("password123!");
     await expect(page.getByLabel("Confirma la contraseña")).toHaveValue("password123!");
     await passChallenge("customer_reset");
     await page.getByRole("button", { name: "Actualizar contraseña e ingresar" }).click();
-    await expect(page.locator("#recovery-reset-password-error")).toBeVisible();
-    await expect(page.getByLabel("Contraseña", { exact: true })).toHaveAttribute(
+    await expect(page.locator("#password-error")).toBeVisible();
+    await expect(page.getByLabel(/^Contraseña/)).toHaveAttribute(
       "aria-describedby",
-      "recovery-reset-password-help recovery-reset-password-error",
+      "password-hint password-error password-criteria",
     );
-    await expect(page.getByLabel("Contraseña", { exact: true })).toHaveAttribute(
-      "aria-invalid",
-      "true",
-    );
+    await expect(page.getByLabel(/^Contraseña/)).toHaveAttribute("aria-invalid", "true");
   } finally {
     turnstile.closeAllConnections();
     await new Promise<void>((resolve, reject) => {

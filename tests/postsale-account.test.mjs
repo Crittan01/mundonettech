@@ -416,6 +416,159 @@ describe("F4A.2 — account profile, DANE and privacy", () => {
     assert.ok(orders.some((order) => order.id === checkout.orderId));
     assert.ok(orders.every((order) => order.customerId === catalog.customerId));
   });
+
+  it("persists every supported document pair with replay, optimistic conflict and canonical clearing", async () => {
+    const customerId = randomUUID();
+    const context = { ipHash: bytes(), userAgentHash: bytes() };
+    const customer = await db.customer.create({
+      data: {
+        id: customerId,
+        email: `documents-${randomUUID()}@example.test`,
+        status: "ACTIVE",
+        givenName: "Documentos",
+        familyName: "Persistentes",
+      },
+    });
+    const baseInput = {
+      givenName: "Documentos",
+      familyName: "Persistentes",
+      phoneE164: "+573001234567",
+      marketingEmail: false,
+      advertising: false,
+    };
+    const cases = [
+      ["13", "123456"],
+      ["31", "800197268-4"],
+      ["22", "CE123ABC"],
+      ["12", "1234567890"],
+      ["41", "PP12345"],
+    ];
+    let expectedUpdatedAt = customer.updatedAt;
+    let lastInput;
+    for (const [documentType, documentNumber] of cases) {
+      lastInput = { ...baseInput, documentType, documentNumber };
+      const updated = await accounts.updateProfile(
+        customerId,
+        lastInput,
+        expectedUpdatedAt,
+        context,
+      );
+      const persisted = await db.customer.findUniqueOrThrow({ where: { id: customerId } });
+      assert.equal(persisted.documentType, documentType);
+      assert.equal(persisted.documentNumber, documentNumber);
+      const profile = await accounts.getProfile(customerId);
+      assert.equal(profile.documentType, documentType);
+      assert.equal(profile.documentNumber, documentNumber);
+      expectedUpdatedAt = updated.updatedAt;
+    }
+    assert.ok(lastInput);
+    const eventCount = await db.securityEvent.count({
+      where: { customerId, eventType: "CUSTOMER_PROFILE_UPDATED" },
+    });
+    const replay = await accounts.updateProfile(
+      customerId,
+      lastInput,
+      new Date("2000-01-01T00:00:00.000Z"),
+      context,
+    );
+    assert.equal(replay.updatedAt.getTime(), expectedUpdatedAt.getTime());
+    assert.equal(
+      await db.securityEvent.count({
+        where: { customerId, eventType: "CUSTOMER_PROFILE_UPDATED" },
+      }),
+      eventCount,
+    );
+    const event = await db.securityEvent.findFirstOrThrow({
+      where: { customerId, eventType: "CUSTOMER_PROFILE_UPDATED" },
+    });
+    assert.deepEqual(event.metadata, { marketingEmail: false, advertising: false });
+    assert.equal(JSON.stringify(event.metadata).includes(lastInput.documentNumber), false);
+    await assert.rejects(
+      accounts.updateProfile(
+        customerId,
+        { ...lastInput, documentType: "13", documentNumber: "123456" },
+        new Date("2000-01-01T00:00:00.000Z"),
+        context,
+      ),
+      (error) => error instanceof AccountError && error.code === "CONFLICT",
+    );
+    const cleared = await accounts.updateProfile(
+      customerId,
+      { ...baseInput, documentType: null, documentNumber: null },
+      expectedUpdatedAt,
+      context,
+    );
+    assert.equal(cleared.documentType, null);
+    assert.equal(cleared.documentNumber, null);
+    for (const invalid of [
+      { documentType: "31", documentNumber: "800197268-0" },
+      { documentType: "13", documentNumber: null },
+      { documentType: null, documentNumber: "123456" },
+      { documentType: "22", documentNumber: "ce123" },
+    ]) {
+      await assert.rejects(
+        accounts.updateProfile(
+          customerId,
+          { ...baseInput, ...invalid },
+          cleared.updatedAt,
+          context,
+        ),
+        (error) => error instanceof AccountError && error.code === "VALIDATION",
+      );
+    }
+  });
+
+  it("enforces document CHECK constraints and requires document erasure in the anonymization trigger", async () => {
+    for (const [documentType, documentNumber] of [
+      ["13", null],
+      [null, "123456"],
+      ["91", "123456"],
+      ["13", "12345"],
+      ["31", "800197268"],
+      ["22", "ce123"],
+    ]) {
+      await assert.rejects(
+        sql.query(
+          `INSERT INTO "Customer" ("email", "status", "documentType", "documentNumber")
+           VALUES ($1, 'ACTIVE', $2, $3)`,
+          [`invalid-document-${randomUUID()}@example.test`, documentType, documentNumber],
+        ),
+        (error) => error.code === "23514",
+      );
+    }
+    const customerId = randomUUID();
+    await db.customer.create({
+      data: {
+        id: customerId,
+        email: `trigger-document-${randomUUID()}@example.test`,
+        status: "ACTIVE",
+        documentType: "31",
+        documentNumber: "800197268-4",
+      },
+    });
+    await assert.rejects(
+      db.customer.update({
+        where: { id: customerId },
+        data: {
+          email: `anon-${customerId.replaceAll("-", "")}@anonymized.invalid`,
+          givenName: null,
+          familyName: null,
+          phoneE164: null,
+          loyaltyPoints: 0,
+          status: "ANONYMIZED",
+          deletedAt: new Date(),
+        },
+      }),
+      /direct identifier/,
+    );
+    await accounts.anonymize(customerId, "ELIMINAR MI CUENTA", {
+      ipHash: bytes(),
+      userAgentHash: bytes(),
+    });
+    const anonymized = await db.customer.findUniqueOrThrow({ where: { id: customerId } });
+    assert.equal(anonymized.documentType, null);
+    assert.equal(anonymized.documentNumber, null);
+  });
 });
 
 describe("F4A.2 — guest order two-factor access", () => {

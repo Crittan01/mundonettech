@@ -313,7 +313,7 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
             {receipt.fulfillmentMethod === "CLICK_COLLECT"
               ? "Recogida en sede"
               : receipt.fulfillmentMethod === "LOCAL_DELIVERY"
-                ? "Entrega Flex local"
+                ? "Entrega propia en Bogotá"
                 : "Dirección de entrega"}
           </h2>
           {receipt.pickupLocationName ? (

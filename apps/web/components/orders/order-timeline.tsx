@@ -74,7 +74,7 @@ const bogotaDateFormatter = new Intl.DateTimeFormat("es-CO", {
 
 const fulfillmentMethodLabels: Record<OrderFulfillmentMethod, string> = {
   HOME_DELIVERY: "Envío nacional a domicilio",
-  LOCAL_DELIVERY: "Entrega local Flex",
+  LOCAL_DELIVERY: "Entrega propia en Bogotá",
   CLICK_COLLECT: "Recogida en sede",
 };
 
@@ -167,7 +167,7 @@ const statusEventReasonLabels: Readonly<Record<string, string>> = {
   RESERVATION_EXPIRED: "Reserva vencida por falta de pago",
   ORDER_CANCELLED: "Pedido cancelado",
   REFUND_COMPLETED: "Reembolso completado",
-  "Carrier or Flex dispatch confirmed": "Despacho confirmado por transportador o entrega Flex",
+  "Carrier or Flex dispatch confirmed": "Despacho confirmado por transportador o entrega propia",
   "Delivery confirmed": "Entrega confirmada en destino",
 };
 

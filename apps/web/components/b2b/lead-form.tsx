@@ -6,6 +6,7 @@ import { startTransition, useActionState, useRef, useState, type ChangeEvent } f
 
 import { FieldErrors, FormMessage } from "@/components/auth/form-message";
 import { TurnstileField } from "@/components/auth/turnstile-field";
+import { ColombianNitInput, ColombianPhoneInput, ValidatedEmailInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,22 +25,60 @@ const initialTextValues = {
   phoneE164: "",
   requirements: "",
 };
-type TextField = keyof typeof initialTextValues;
+type PlainTextField = Exclude<keyof typeof initialTextValues, "taxId" | "email" | "phoneE164">;
+
+export function b2bLeadTextError(field: PlainTextField, value: string): string | undefined {
+  const length = value.trim().length;
+  const rules = {
+    legalName: { label: "la razón social", minimum: 2, maximum: 200, required: true },
+    commercialName: { label: "el nombre comercial", minimum: 0, maximum: 200, required: false },
+    givenName: { label: "tus nombres", minimum: 2, maximum: 100, required: true },
+    familyName: { label: "tus apellidos", minimum: 2, maximum: 100, required: true },
+    requirements: {
+      label: "la necesidad de compra",
+      minimum: 10,
+      maximum: 5000,
+      required: true,
+    },
+  } as const;
+  const rule = rules[field];
+  if (!length) return rule.required ? `Ingresa ${rule.label}.` : undefined;
+  if (length < rule.minimum || length > rule.maximum) {
+    return rule.minimum
+      ? `Usa entre ${rule.minimum} y ${rule.maximum} caracteres para ${rule.label}.`
+      : `Usa máximo ${rule.maximum} caracteres para ${rule.label}.`;
+  }
+  return undefined;
+}
 
 export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string }) {
   const hydrated = useHydrated();
   const [state, action, pending] = useActionState(captureB2bOpportunityAction, initialActionState);
   const submissionIdRef = useRef<string | null>(null);
   const [values, setValues] = useState(initialTextValues);
+  const [touched, setTouched] = useState<Partial<Record<PlainTextField, boolean>>>({});
   const [dataProcessingAccepted, setDataProcessingAccepted] = useState(false);
+  const [dataProcessingTouched, setDataProcessingTouched] = useState(false);
 
-  function field(name: TextField) {
+  function field(name: PlainTextField) {
     return {
       value: values[name],
       onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
         setValues((current) => ({ ...current, [name]: event.target.value })),
+      onBlur: () => setTouched((current) => ({ ...current, [name]: true })),
+      onInvalid: () => setTouched((current) => ({ ...current, [name]: true })),
     };
   }
+
+  function textError(name: PlainTextField): string | undefined {
+    return touched[name] ? b2bLeadTextError(name, values[name]) : state.fieldErrors?.[name]?.[0];
+  }
+
+  const dataProcessingError = dataProcessingTouched
+    ? dataProcessingAccepted
+      ? undefined
+      : "Autoriza el tratamiento de datos para enviar la solicitud."
+    : state.fieldErrors?.dataProcessingAccepted?.[0];
 
   if (state.status === "success") {
     return (
@@ -73,7 +112,7 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
         formData.set("submissionId", submissionIdRef.current);
         startTransition(() => action(formData));
       }}
-      className="space-y-6"
+      className="min-w-0 space-y-6"
       aria-busy={pending}
     >
       <div aria-hidden="true" className="absolute -left-[10000px]">
@@ -81,7 +120,7 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
         <input id="b2b-website" name="website" type="text" tabIndex={-1} autoComplete="off" />
       </div>
       <fieldset
-        className="space-y-4 rounded-xl border border-border bg-secondary/25 p-4 sm:p-5"
+        className="min-w-0 space-y-4 rounded-xl border border-border bg-secondary/25 p-4 sm:p-5"
         disabled={pending}
       >
         <legend className="flex items-center gap-2 px-1 text-base font-semibold text-foreground">
@@ -89,7 +128,7 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
           <span>Datos de la empresa</span>
         </legend>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             <Label htmlFor="b2b-legal-name">Razón social</Label>
             <Input
               {...field("legalName")}
@@ -99,48 +138,48 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
               maxLength={200}
               autoComplete="organization"
               required
-              aria-invalid={state.fieldErrors?.legalName ? true : undefined}
-              aria-describedby={state.fieldErrors?.legalName ? "b2b-legal-name-error" : undefined}
+              aria-invalid={textError("legalName") ? true : undefined}
+              aria-describedby={textError("legalName") ? "b2b-legal-name-error" : undefined}
             />
-            <FieldErrors id="b2b-legal-name-error" messages={state.fieldErrors?.legalName} />
+            <FieldErrors
+              id="b2b-legal-name-error"
+              messages={textError("legalName") ? [textError("legalName")!] : undefined}
+            />
           </div>
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             <Label htmlFor="b2b-commercial-name">Nombre comercial (opcional)</Label>
             <Input
               {...field("commercialName")}
               id="b2b-commercial-name"
               name="commercialName"
               maxLength={200}
-              aria-invalid={state.fieldErrors?.commercialName ? true : undefined}
+              aria-invalid={textError("commercialName") ? true : undefined}
               aria-describedby={
-                state.fieldErrors?.commercialName ? "b2b-commercial-name-error" : undefined
+                textError("commercialName") ? "b2b-commercial-name-error" : undefined
               }
             />
             <FieldErrors
               id="b2b-commercial-name-error"
-              messages={state.fieldErrors?.commercialName}
+              messages={textError("commercialName") ? [textError("commercialName")!] : undefined}
             />
           </div>
-          <div className="space-y-2 sm:col-span-2">
-            <Label htmlFor="b2b-tax-id">NIT o identificador fiscal</Label>
-            <Input
-              {...field("taxId")}
-              id="b2b-tax-id"
-              name="taxId"
-              minLength={5}
-              maxLength={30}
-              pattern="[A-Za-z0-9.\-]{5,30}"
-              required
-              aria-invalid={state.fieldErrors?.taxId ? true : undefined}
-              aria-describedby={state.fieldErrors?.taxId ? "b2b-tax-id-error" : undefined}
-            />
-            <FieldErrors id="b2b-tax-id-error" messages={state.fieldErrors?.taxId} />
-          </div>
+          <ColombianNitInput
+            id="b2b-tax-id"
+            name="taxId"
+            label="NIT con dígito de verificación"
+            defaultValue={values.taxId}
+            description="Escribe el NIT y valida el dígito de verificación calculado con el módulo 11 de la DIAN."
+            impact="Identificación tributaria de la organización"
+            required
+            disabled={pending}
+            error={state.fieldErrors?.taxId?.[0]}
+            onValueChange={(taxId) => setValues((current) => ({ ...current, taxId }))}
+          />
         </div>
       </fieldset>
 
       <fieldset
-        className="space-y-4 rounded-xl border border-border bg-secondary/25 p-4 sm:p-5"
+        className="min-w-0 space-y-4 rounded-xl border border-border bg-secondary/25 p-4 sm:p-5"
         disabled={pending}
       >
         <legend className="flex items-center gap-2 px-1 text-base font-semibold text-foreground">
@@ -148,7 +187,7 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
           <span>Contacto comercial</span>
         </legend>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             <Label htmlFor="b2b-given-name">Nombres</Label>
             <Input
               {...field("givenName")}
@@ -158,12 +197,15 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
               maxLength={100}
               autoComplete="given-name"
               required
-              aria-invalid={state.fieldErrors?.givenName ? true : undefined}
-              aria-describedby={state.fieldErrors?.givenName ? "b2b-given-name-error" : undefined}
+              aria-invalid={textError("givenName") ? true : undefined}
+              aria-describedby={textError("givenName") ? "b2b-given-name-error" : undefined}
             />
-            <FieldErrors id="b2b-given-name-error" messages={state.fieldErrors?.givenName} />
+            <FieldErrors
+              id="b2b-given-name-error"
+              messages={textError("givenName") ? [textError("givenName")!] : undefined}
+            />
           </div>
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             <Label htmlFor="b2b-family-name">Apellidos</Label>
             <Input
               {...field("familyName")}
@@ -173,47 +215,40 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
               maxLength={100}
               autoComplete="family-name"
               required
-              aria-invalid={state.fieldErrors?.familyName ? true : undefined}
-              aria-describedby={state.fieldErrors?.familyName ? "b2b-family-name-error" : undefined}
+              aria-invalid={textError("familyName") ? true : undefined}
+              aria-describedby={textError("familyName") ? "b2b-family-name-error" : undefined}
             />
-            <FieldErrors id="b2b-family-name-error" messages={state.fieldErrors?.familyName} />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="b2b-email">Correo de trabajo</Label>
-            <Input
-              {...field("email")}
-              id="b2b-email"
-              name="email"
-              type="email"
-              maxLength={320}
-              autoComplete="email"
-              required
-              aria-invalid={state.fieldErrors?.email ? true : undefined}
-              aria-describedby={state.fieldErrors?.email ? "b2b-email-error" : undefined}
+            <FieldErrors
+              id="b2b-family-name-error"
+              messages={textError("familyName") ? [textError("familyName")!] : undefined}
             />
-            <FieldErrors id="b2b-email-error" messages={state.fieldErrors?.email} />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="b2b-phone">Teléfono</Label>
-            <Input
-              {...field("phoneE164")}
-              id="b2b-phone"
-              name="phoneE164"
-              type="tel"
-              minLength={8}
-              maxLength={24}
-              autoComplete="tel"
-              placeholder="+57 300 123 4567"
-              required
-              aria-invalid={state.fieldErrors?.phoneE164 ? true : undefined}
-              aria-describedby={state.fieldErrors?.phoneE164 ? "b2b-phone-error" : undefined}
-            />
-            <FieldErrors id="b2b-phone-error" messages={state.fieldErrors?.phoneE164} />
-          </div>
+          <ValidatedEmailInput
+            id="b2b-email"
+            name="email"
+            label="Correo de trabajo"
+            defaultValue={values.email}
+            description="Usa un correo completo; se normaliza a minúsculas y sin espacios."
+            required
+            disabled={pending}
+            error={state.fieldErrors?.email?.[0]}
+            onValueChange={(email) => setValues((current) => ({ ...current, email }))}
+          />
+          <ColombianPhoneInput
+            id="b2b-phone"
+            name="phoneE164"
+            label="Teléfono"
+            defaultValue={values.phoneE164}
+            description="Ingresa 10 dígitos de un móvil que inicie en 3 o un fijo colombiano que inicie en 60."
+            required
+            disabled={pending}
+            error={state.fieldErrors?.phoneE164?.[0]}
+            onValueChange={(phoneE164) => setValues((current) => ({ ...current, phoneE164 }))}
+          />
         </div>
       </fieldset>
 
-      <div className="space-y-2 rounded-xl border border-border bg-secondary/25 p-4 sm:p-5">
+      <div className="min-w-0 space-y-2 rounded-xl border border-border bg-secondary/25 p-4 sm:p-5">
         <Label
           htmlFor="b2b-requirements"
           className="flex items-center gap-2 text-base font-semibold"
@@ -231,17 +266,23 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
           placeholder="Cuéntanos productos, cantidades, referencias y fecha estimada de compra."
           disabled={pending}
           required
-          aria-invalid={state.fieldErrors?.requirements ? true : undefined}
-          aria-describedby={
-            state.fieldErrors?.requirements
-              ? "b2b-requirements-help b2b-requirements-error"
-              : "b2b-requirements-help"
-          }
+          aria-invalid={textError("requirements") ? true : undefined}
+          aria-describedby={`b2b-requirements-help b2b-requirements-count${
+            textError("requirements") ? " b2b-requirements-error" : ""
+          }`}
         />
-        <FieldErrors id="b2b-requirements-error" messages={state.fieldErrors?.requirements} />
-        <p id="b2b-requirements-help" className="text-xs text-muted-foreground">
-          No incluyas contraseñas, datos de tarjetas ni información sensible innecesaria.
-        </p>
+        <FieldErrors
+          id="b2b-requirements-error"
+          messages={textError("requirements") ? [textError("requirements")!] : undefined}
+        />
+        <div className="flex flex-wrap items-start justify-between gap-2 text-xs text-muted-foreground">
+          <p id="b2b-requirements-help">
+            No incluyas contraseñas, datos de tarjetas ni información sensible innecesaria.
+          </p>
+          <span id="b2b-requirements-count" className="shrink-0 tabular-nums">
+            {values.requirements.length}/5000<span className="sr-only"> caracteres</span>
+          </span>
+        </div>
       </div>
 
       <div className="space-y-2">
@@ -251,14 +292,16 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
             name="dataProcessingAccepted"
             value="true"
             checked={dataProcessingAccepted}
-            onChange={(event) => setDataProcessingAccepted(event.target.checked)}
+            onChange={(event) => {
+              setDataProcessingAccepted(event.target.checked);
+              setDataProcessingTouched(true);
+            }}
+            onInvalid={() => setDataProcessingTouched(true)}
             className="mt-1 size-4 shrink-0 accent-primary"
             disabled={pending}
             required
-            aria-invalid={state.fieldErrors?.dataProcessingAccepted ? true : undefined}
-            aria-describedby={
-              state.fieldErrors?.dataProcessingAccepted ? "b2b-data-processing-error" : undefined
-            }
+            aria-invalid={dataProcessingError ? true : undefined}
+            aria-describedby={dataProcessingError ? "b2b-data-processing-error" : undefined}
           />
           <span>
             Autorizo el tratamiento de datos para gestionar esta solicitud según la{" "}
@@ -286,7 +329,7 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
         </label>
         <FieldErrors
           id="b2b-data-processing-error"
-          messages={state.fieldErrors?.dataProcessingAccepted}
+          messages={dataProcessingError ? [dataProcessingError] : undefined}
         />
       </div>
 

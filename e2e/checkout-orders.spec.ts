@@ -19,7 +19,7 @@ let variantId: string;
 
 async function addProduct(page: import("@playwright/test").Page) {
   await page.goto(`/producto/${productSlug}`);
-  await page.getByLabel("Cantidad", { exact: true }).fill("1");
+  await page.getByLabel("Cantidad").fill("1");
   await page.getByRole("button", { name: "Añadir al carrito" }).click();
   await expect(page.getByText(/Producto añadido/)).toBeVisible();
   await page.goto("/checkout");
@@ -29,15 +29,19 @@ async function addProduct(page: import("@playwright/test").Page) {
 async function fillContact(page: import("@playwright/test").Page, homeDelivery: boolean) {
   const suffix = randomUUID();
   await page.getByLabel("Correo electrónico").fill(`checkout-${suffix}@example.test`);
-  await page.getByLabel("Nombres", { exact: true }).fill("Laura");
-  await page.getByLabel("Apellidos", { exact: true }).fill("Rodríguez");
+  await page.getByLabel("Nombres").fill("Laura");
+  await page.getByLabel("Apellidos").fill("Rodríguez");
   await page.getByLabel("Persona que recibe").fill("Laura Rodríguez");
-  await page.getByLabel("Teléfono", { exact: true }).fill("3001234567");
-  await page.getByLabel("Número de documento").fill("1020304050");
+  await page.getByLabel("Teléfono").fill("3001234567");
+  await page.getByLabel("Documento de identidad").fill("1020304050");
   if (homeDelivery) {
-    await page.getByLabel("Departamento", { exact: true }).selectOption("11");
-    await page.getByLabel("Municipio o territorio").selectOption("11001");
-    await page.getByLabel("Dirección", { exact: true }).fill("Carrera 7 # 71-21");
+    const department = page.getByLabel("Departamento");
+    await department.fill("bogota");
+    await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
+    const municipality = page.getByLabel("Municipio o territorio");
+    await municipality.fill("bogota");
+    await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
+    await page.getByLabel("Dirección").fill("Carrera 7 # 71-21");
     await page.getByLabel("Complemento (opcional)").fill("Apartamento 802");
     await page.getByLabel("Barrio (opcional)").fill("Chapinero");
     await page.getByLabel("Código postal (opcional)").fill("110231");
@@ -138,7 +142,7 @@ test("home delivery checkout persists DANE, totals, receipt and an accessible th
   await fillContact(page, true);
   await expect(page.getByRole("radio", { name: /Envío a domicilio/ })).toBeChecked();
   await acceptAndConfirm(page);
-  await expect(page.getByText("Pago pendiente", { exact: true })).toBeVisible();
+  await expect(page.getByText("Pago pendiente")).toBeVisible();
   const order = await db.order.findFirstOrThrow({
     where: { orderStatus: "CONFIRMED", cart: { items: { some: { variantId } } } },
     include: { receipt: true, items: { include: { taxLines: true } }, shipments: true },
@@ -199,7 +203,7 @@ test("Click & Collect reserves only showroom stock and emits a zero-shipping rec
   await page.getByRole("radio", { name: /Click & Collect/ }).check();
   await page.getByRole("radio", { name: /Punto de experiencia/ }).check();
   await acceptAndConfirm(page);
-  await expect(page.getByText("Recogida en sede", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recogida en sede", exact: true })).toBeVisible();
   const order = await db.order.findFirstOrThrow({
     where: { fulfillmentMethod: "CLICK_COLLECT" },
     include: { shipments: true, receipt: true },
@@ -435,7 +439,7 @@ test("checkout and reservation expiry refresh every inventory-tagged public surf
 
   await expectPublicInventory(1);
   await page.goto(`/producto/${product.slug}`);
-  await page.getByLabel("Cantidad", { exact: true }).fill("1");
+  await page.getByLabel("Cantidad").fill("1");
   await page.getByRole("button", { name: "Añadir al carrito" }).click();
   await expect(page.getByText(/Producto añadido/)).toBeVisible();
   await page.goto("/checkout");

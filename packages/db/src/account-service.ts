@@ -286,13 +286,23 @@ export interface AccountAudit {
   readonly userAgentHash: Uint8Array | null;
 }
 
+export const customerDocumentTypes = ["12", "13", "22", "31", "41"] as const;
+export type CustomerDocumentType = (typeof customerDocumentTypes)[number];
+
 export interface ProfileInput {
   readonly givenName: string | null;
   readonly familyName: string | null;
   readonly phoneE164: string | null;
+  readonly documentType?: CustomerDocumentType | null | undefined;
+  readonly documentNumber?: string | null | undefined;
   readonly marketingEmail: boolean;
   readonly advertising: boolean;
 }
+
+type NormalizedProfileInput = ProfileInput & {
+  readonly documentType: CustomerDocumentType | null;
+  readonly documentNumber: string | null;
+};
 
 export interface AddressInput {
   readonly label: string;
@@ -352,18 +362,82 @@ function optionalText(value: unknown, field: string, maximum: number): string | 
 }
 
 function phone(value: unknown, nullable = false): string | null {
-  if (nullable && (value === null || value === "")) return null;
+  if (nullable && (value === null || value === undefined || value === "")) return null;
   if (typeof value !== "string" || !phonePattern.test(value)) {
     throw new AccountError("VALIDATION", "phoneE164 must use a valid international format.");
   }
   return value;
 }
 
-function profileInput(input: ProfileInput): ProfileInput {
+const nitWeights = [71, 67, 59, 53, 47, 43, 41, 37, 29, 23, 19, 17, 13, 7, 3] as const;
+
+function customerNitVerificationDigit(base: string): string | null {
+  if (!/^\d{6,10}$/.test(base)) return null;
+  const weights = nitWeights.slice(-base.length);
+  let sum = 0;
+  for (const [index, digit] of Array.from(base).entries()) {
+    const weight = weights[index];
+    if (weight === undefined) return null;
+    sum += Number(digit) * weight;
+  }
+  const remainder = sum % 11;
+  return String(remainder > 1 ? 11 - remainder : remainder);
+}
+
+function isCustomerDocumentType(value: unknown): value is CustomerDocumentType {
+  return (
+    typeof value === "string" &&
+    customerDocumentTypes.some((documentType) => documentType === value)
+  );
+}
+
+function profileDocument(
+  typeValue: unknown,
+  numberValue: unknown,
+): Pick<NormalizedProfileInput, "documentType" | "documentNumber"> {
+  const documentType =
+    typeValue === null || typeValue === undefined || typeValue === "" ? null : typeValue;
+  const documentNumber =
+    numberValue === null || numberValue === undefined || numberValue === "" ? null : numberValue;
+  if (documentType !== null && !isCustomerDocumentType(documentType)) {
+    throw new AccountError("VALIDATION", "documentType is not supported.");
+  }
+  if (documentNumber !== null && typeof documentNumber !== "string") {
+    throw new AccountError("VALIDATION", "documentNumber must be a string.");
+  }
+  if ((documentType === null) !== (documentNumber === null)) {
+    throw new AccountError(
+      "VALIDATION",
+      "documentType and documentNumber must be provided together.",
+    );
+  }
+  if (documentType === null || documentNumber === null) {
+    return { documentType: null, documentNumber: null };
+  }
+  const validFormat =
+    documentType === "12" || documentType === "13"
+      ? /^\d{6,10}$/.test(documentNumber)
+      : documentType === "31"
+        ? /^\d{6,10}-\d$/.test(documentNumber)
+        : /^[A-Z0-9]{3,30}$/.test(documentNumber);
+  if (!validFormat) {
+    throw new AccountError("VALIDATION", "documentNumber has an invalid canonical format.");
+  }
+  if (documentType === "31") {
+    const [base, verificationDigit] = documentNumber.split("-");
+    if (!base || !verificationDigit || customerNitVerificationDigit(base) !== verificationDigit) {
+      throw new AccountError("VALIDATION", "The NIT verification digit is invalid.");
+    }
+  }
+  return { documentType, documentNumber };
+}
+
+function profileInput(input: ProfileInput): NormalizedProfileInput {
   return {
     givenName: optionalText(input.givenName, "givenName", 100),
     familyName: optionalText(input.familyName, "familyName", 100),
     phoneE164: phone(input.phoneE164, true),
+    ...profileDocument(input.documentType, input.documentNumber),
     marketingEmail:
       typeof input.marketingEmail === "boolean"
         ? input.marketingEmail
@@ -547,6 +621,8 @@ export class AccountService {
         customer.givenName === values.givenName &&
         customer.familyName === values.familyName &&
         customer.phoneE164 === values.phoneE164 &&
+        customer.documentType === values.documentType &&
+        customer.documentNumber === values.documentNumber &&
         currentlyGranted === values.marketingEmail &&
         !(hasActiveAnonNewsletterGrant && !values.marketingEmail) &&
         currentlyAdvertisingGranted === values.advertising
@@ -563,6 +639,8 @@ export class AccountService {
             givenName: values.givenName,
             familyName: values.familyName,
             phoneE164: values.phoneE164,
+            documentType: values.documentType,
+            documentNumber: values.documentNumber,
             marketingEmail: values.marketingEmail,
             advertising: values.advertising,
             policyVersion: this.options.privacyPolicyVersion,
@@ -575,6 +653,8 @@ export class AccountService {
           givenName: values.givenName,
           familyName: values.familyName,
           phoneE164: values.phoneE164,
+          documentType: values.documentType,
+          documentNumber: values.documentNumber,
         },
       });
       if (currentlyGranted !== values.marketingEmail) {
@@ -1371,6 +1451,8 @@ export class AccountService {
         givenName: null,
         familyName: null,
         phoneE164: null,
+        documentType: null,
+        documentNumber: null,
         loyaltyPoints: 0,
         status: "ANONYMIZED",
         deletedAt: now,

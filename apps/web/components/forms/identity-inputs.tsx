@@ -37,11 +37,11 @@ import type { SmartFieldProps } from "./types";
 import { useNativeValidity } from "./use-native-validity";
 
 const documentTypeLabels: Readonly<Record<ColombianDocumentType, string>> = {
-  CC: "CC — Cédula de ciudadanía",
-  NIT: "NIT — Número de identificación tributaria",
-  CE: "CE — Cédula de extranjería",
-  TI: "TI — Tarjeta de identidad",
-  PP: "PP — Pasaporte",
+  CC: "CC",
+  NIT: "NIT",
+  CE: "CE",
+  TI: "TI",
+  PP: "PP",
 };
 
 function isColombianDocumentType(value: string): value is ColombianDocumentType {

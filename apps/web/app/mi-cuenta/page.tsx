@@ -19,6 +19,23 @@ const dateFormatter = new Intl.DateTimeFormat("es-CO", {
 });
 const numberFormatter = new Intl.NumberFormat("es-CO");
 
+function profileDocumentType(value: string | null) {
+  switch (value) {
+    case "13":
+      return "CC";
+    case "31":
+      return "NIT";
+    case "22":
+      return "CE";
+    case "12":
+      return "TI";
+    case "41":
+      return "PP";
+    default:
+      return null;
+  }
+}
+
 const orderStatusLabels: Record<OrderStatus, string> = {
   PENDING: "Pendiente",
   CONFIRMED: "Confirmado",
@@ -219,6 +236,8 @@ export default async function AccountPage() {
             givenName: account.givenName ?? "",
             familyName: account.familyName ?? "",
             phoneE164: account.phoneE164 ?? "",
+            documentType: profileDocumentType(account.documentType),
+            documentNumber: account.documentNumber ?? "",
             marketingEmail,
             advertising,
           }}

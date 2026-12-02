@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 
 import { FieldErrors, FormMessage } from "@/components/auth/form-message";
 import { TurnstileField } from "@/components/auth/turnstile-field";
+import { OtpCodeInput, PasswordStrengthInput, ValidatedEmailInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,34 +30,24 @@ function EmailInput({
   value,
   onChange,
   state,
-  errorId,
   disabled,
 }: {
   value: string;
   onChange: (value: string) => void;
   state: ActionState;
-  errorId: string;
   disabled?: boolean;
 }) {
-  const errors = state.fieldErrors?.email;
   return (
-    <div className="space-y-2">
-      <Label htmlFor="email">Correo electrónico</Label>
-      <Input
-        id="email"
-        name="email"
-        type="email"
-        autoComplete="email"
-        maxLength={320}
-        required
-        disabled={disabled}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        aria-describedby={errors?.length ? errorId : undefined}
-        aria-invalid={errors?.length ? true : undefined}
-      />
-      <FieldErrors id={errorId} messages={errors} />
-    </div>
+    <ValidatedEmailInput
+      id="email"
+      name="email"
+      label="Correo electrónico"
+      defaultValue={value}
+      required
+      disabled={disabled}
+      error={state.fieldErrors?.email?.join(" ")}
+      onValueChange={onChange}
+    />
   );
 }
 
@@ -69,35 +60,44 @@ function PasswordFields({
   idPrefix: string;
   disabled?: boolean;
 }) {
+  const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [confirmationTouched, setConfirmationTouched] = useState(false);
+  const confirmationRef = useRef<HTMLInputElement>(null);
   const passwordErrors = state.fieldErrors?.password;
   const confirmationErrors = state.fieldErrors?.confirmation;
-  const passwordHelpId = `${idPrefix}-password-help`;
-  const passwordErrorId = `${idPrefix}-password-error`;
   const confirmationErrorId = `${idPrefix}-confirmation-error`;
+  const localConfirmationError =
+    confirmation || confirmationTouched
+      ? !confirmation
+        ? "Confirma la contraseña."
+        : confirmation !== password
+          ? "Las contraseñas no coinciden."
+          : undefined
+      : undefined;
+  const confirmationError = confirmationErrors?.join(" ") ?? localConfirmationError;
+
+  useEffect(() => {
+    confirmationRef.current?.setCustomValidity(localConfirmationError ?? "");
+  }, [localConfirmationError]);
+
   return (
     <>
-      <div className="space-y-2">
-        <Label htmlFor="password">Contraseña</Label>
-        <Input
-          id="password"
-          name="password"
-          type="password"
-          autoComplete="new-password"
-          minLength={12}
-          maxLength={128}
-          required
-          disabled={disabled}
-          aria-describedby={`${passwordHelpId}${passwordErrors?.length ? ` ${passwordErrorId}` : ""}`}
-          aria-invalid={passwordErrors?.length ? true : undefined}
-        />
-        <p id={passwordHelpId} className="text-xs leading-5 text-muted-foreground">
-          Usa 12 a 128 caracteres, con mayúscula, minúscula, número y símbolo.
-        </p>
-        <FieldErrors id={passwordErrorId} messages={passwordErrors} />
-      </div>
+      <PasswordStrengthInput
+        id="password"
+        name="password"
+        label="Contraseña"
+        description="Los criterios se actualizan mientras escribes. También verificamos que la contraseña no aparezca en filtraciones conocidas."
+        required
+        minLength={12}
+        disabled={disabled}
+        error={passwordErrors?.join(" ")}
+        onValueChange={setPassword}
+      />
       <div className="space-y-2">
         <Label htmlFor="confirmation">Confirma la contraseña</Label>
         <Input
+          ref={confirmationRef}
           id="confirmation"
           name="confirmation"
           type="password"
@@ -106,10 +106,17 @@ function PasswordFields({
           maxLength={128}
           required
           disabled={disabled}
-          aria-describedby={confirmationErrors?.length ? confirmationErrorId : undefined}
-          aria-invalid={confirmationErrors?.length ? true : undefined}
+          value={confirmation}
+          onChange={(event) => setConfirmation(event.target.value)}
+          onBlur={() => setConfirmationTouched(true)}
+          onInvalid={() => setConfirmationTouched(true)}
+          aria-describedby={confirmationError ? confirmationErrorId : undefined}
+          aria-invalid={confirmationError ? true : undefined}
         />
-        <FieldErrors id={confirmationErrorId} messages={confirmationErrors} />
+        <FieldErrors
+          id={confirmationErrorId}
+          messages={confirmationError ? [confirmationError] : undefined}
+        />
       </div>
     </>
   );
@@ -159,13 +166,7 @@ export function RegistrationForm({
       aria-busy={pending}
     >
       {next ? <input type="hidden" name="next" value={next} /> : null}
-      <EmailInput
-        value={email}
-        onChange={setEmail}
-        state={state}
-        errorId="registration-email-error"
-        disabled={pending}
-      />
+      <EmailInput value={email} onChange={setEmail} state={state} disabled={pending} />
       <PasswordFields state={state} idPrefix="registration" disabled={pending} />
       <TurnstileField siteKey={siteKey} nonce={nonce} action="customer_register" state={state} />
       <FormMessage state={state} />
@@ -202,13 +203,7 @@ export function CustomerLoginForm({
       aria-busy={pending}
     >
       {next ? <input type="hidden" name="next" value={next} /> : null}
-      <EmailInput
-        value={email}
-        onChange={setEmail}
-        state={state}
-        errorId="login-email-error"
-        disabled={pending}
-      />
+      <EmailInput value={email} onChange={setEmail} state={state} disabled={pending} />
       <TurnstileField siteKey={siteKey} nonce={nonce} action="customer_login" state={state} />
       <FormMessage state={state} />
       {state.status === "success" ? (
@@ -242,13 +237,7 @@ export function RecoveryRequestForm({ siteKey, nonce }: SecurityProps) {
       className="space-y-5"
       aria-busy={pending}
     >
-      <EmailInput
-        value={email}
-        onChange={setEmail}
-        state={state}
-        errorId="recovery-request-email-error"
-        disabled={pending}
-      />
+      <EmailInput value={email} onChange={setEmail} state={state} disabled={pending} />
       <TurnstileField siteKey={siteKey} nonce={nonce} action="customer_recovery" state={state} />
       <FormMessage state={state} />
       {state.status === "success" ? (
@@ -265,9 +254,7 @@ export function RecoveryRequestForm({ siteKey, nonce }: SecurityProps) {
 
 export function OtpVerificationForm({ siteKey, nonce }: SecurityProps) {
   const [state, action, pending] = useActionState(verifyCustomerOtpAction, initialActionState);
-  const [code, setCode] = useState("");
   const hydrated = useHydrated();
-  const codeErrors = state.fieldErrors?.code;
   return (
     <div className="space-y-3">
       <form
@@ -285,25 +272,15 @@ export function OtpVerificationForm({ siteKey, nonce }: SecurityProps) {
           Ingresa el código enviado al correo asociado a esta solicitud. Tu correo permanece
           protegido de forma privada y no se incluye en el enlace.
         </p>
-        <div className="space-y-2">
-          <Label htmlFor="code">Código de seis dígitos</Label>
-          <Input
-            id="code"
-            name="code"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="[0-9]{6}"
-            maxLength={6}
-            required
-            disabled={pending}
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-            aria-invalid={codeErrors?.length ? true : undefined}
-            aria-describedby={codeErrors?.length ? "otp-code-error" : undefined}
-            className="text-center text-2xl tracking-[0.4em]"
-          />
-          <FieldErrors id="otp-code-error" messages={codeErrors} />
-        </div>
+        <OtpCodeInput
+          id="otp-code"
+          name="code"
+          label="Código de seis dígitos"
+          description="Puedes pegar el código completo en cualquier casilla."
+          required
+          disabled={pending}
+          error={state.fieldErrors?.code?.join(" ")}
+        />
         <TurnstileField siteKey={siteKey} nonce={nonce} action="customer_verify" state={state} />
         <FormMessage state={state} />
         <Button
@@ -322,9 +299,7 @@ export function OtpVerificationForm({ siteKey, nonce }: SecurityProps) {
 
 export function PasswordResetForm({ siteKey, nonce }: SecurityProps) {
   const [state, action, pending] = useActionState(resetCustomerPasswordAction, initialActionState);
-  const [code, setCode] = useState("");
   const hydrated = useHydrated();
-  const codeErrors = state.fieldErrors?.code;
   return (
     <div className="space-y-3">
       <form
@@ -342,25 +317,15 @@ export function PasswordResetForm({ siteKey, nonce }: SecurityProps) {
           Tu correo de recuperación permanece protegido de forma privada y con vencimiento de diez
           minutos mientras defines tu nueva contraseña.
         </p>
-        <div className="space-y-2">
-          <Label htmlFor="code">Código de recuperación</Label>
-          <Input
-            id="code"
-            name="code"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="[0-9]{6}"
-            maxLength={6}
-            required
-            disabled={pending}
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-            aria-invalid={codeErrors?.length ? true : undefined}
-            aria-describedby={codeErrors?.length ? "reset-code-error" : undefined}
-            className="text-center font-mono text-2xl tracking-[0.4em]"
-          />
-          <FieldErrors id="reset-code-error" messages={codeErrors} />
-        </div>
+        <OtpCodeInput
+          id="reset-code"
+          name="code"
+          label="Código de recuperación"
+          description="Puedes pegar el código completo en cualquier casilla."
+          required
+          disabled={pending}
+          error={state.fieldErrors?.code?.join(" ")}
+        />
         <PasswordFields state={state} idPrefix="recovery-reset" disabled={pending} />
         <TurnstileField siteKey={siteKey} nonce={nonce} action="customer_reset" state={state} />
         <FormMessage state={state} />

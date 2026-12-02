@@ -4,6 +4,7 @@ import { Minus, Plus, ShoppingCart } from "lucide-react";
 import { useActionState, useEffect, useRef, useState } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
+import { StrictIntegerInput } from "@/components/forms";
 import { dispatchCartUpdated } from "@/components/layout/header-cart-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -64,88 +65,103 @@ export function CartQuantityForm({
   const hydrated = useHydrated();
   const formRef = useRef<HTMLFormElement>(null);
   const submittingRef = useRef(false);
+  const queuedStepRef = useRef(false);
   const [draftValue, setDraftValue] = useState(String(quantity));
+  const [stepRevision, setStepRevision] = useState(0);
   const [prevQuantity, setPrevQuantity] = useState(quantity);
   if (prevQuantity !== quantity) {
     setPrevQuantity(quantity);
     setDraftValue(String(quantity));
+    setStepRevision((current) => current + 1);
   }
   useEffect(() => {
     if (!pending) {
       submittingRef.current = false;
     }
   }, [pending]);
+  useEffect(() => {
+    if (!queuedStepRef.current) return;
+    queuedStepRef.current = false;
+    formRef.current?.requestSubmit();
+  }, [stepRevision]);
 
   const id = bundleId ? `bundle-${bundleId}` : `item-${itemId}`;
   const contextId = `context-${id}`;
-  const stockHintId = available !== undefined ? `stock-hint-${id}` : undefined;
-  const parsedDraft = Number.parseInt(draftValue, 10);
-  const currentNumeric = Number.isFinite(parsedDraft) ? parsedDraft : quantity;
+  const parsedDraft = /^\d{1,7}$/.test(draftValue) ? Number(draftValue) : Number.NaN;
+  const currentNumeric = Number.isSafeInteger(parsedDraft) ? parsedDraft : quantity;
   const maxStock = available !== undefined ? Math.max(0, available) : undefined;
+  const quantityMax =
+    maxStock !== undefined && maxStock > 0 ? Math.min(maxStock, 1_000_000) : 1_000_000;
   const canDecrement =
     hydrated && !pending && currentNumeric > 1 && (maxStock === undefined || maxStock > 0);
   const canIncrement =
     hydrated && !pending && (maxStock === undefined || currentNumeric < maxStock);
+  const stockHint =
+    maxStock === undefined
+      ? undefined
+      : maxStock === 0
+        ? "Sin inventario disponible actualmente."
+        : maxStock === 1
+          ? bundleId
+            ? "1 paquete disponible."
+            : "1 unidad disponible."
+          : `Máx. ${maxStock} ${bundleId ? "paquetes" : "unidades"} disponibles.`;
 
   function submitSteppedQuantity(nextQty: number) {
     if (!hydrated || pending || submittingRef.current) return;
     if (maxStock === 0) return;
     submittingRef.current = true;
     const bounded = Math.max(1, maxStock !== undefined ? Math.min(nextQty, maxStock) : nextQty);
-    const input = formRef.current?.elements.namedItem("quantity") as HTMLInputElement | null;
-    if (input) input.value = String(bounded);
+    queuedStepRef.current = true;
     setDraftValue(String(bounded));
-    formRef.current?.requestSubmit();
+    setStepRevision((current) => current + 1);
   }
 
   return (
-    <form ref={formRef} action={action} noValidate className="space-y-2" aria-busy={pending}>
+    <form ref={formRef} action={action} className="space-y-2" aria-busy={pending}>
       <input type="hidden" name="itemId" value={itemId} />
       <input type="hidden" name="bundleId" value={bundleId ?? ""} />
       <span id={contextId} className="sr-only">
         {bundleId ? `Paquete ${itemName}` : `Producto ${itemName}`}
       </span>
-      <Label htmlFor={`quantity-${id}`}>{bundleId ? "Cantidad de paquetes" : "Cantidad"}</Label>
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex items-center rounded-lg border border-input bg-background">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={!canDecrement}
-            aria-label={`Disminuir cantidad de ${itemName}`}
-            onClick={() => submitSteppedQuantity(currentNumeric - 1)}
-            className="size-9 rounded-r-none px-0"
-          >
-            <Minus className="size-3.5" aria-hidden="true" />
-          </Button>
-          <Input
+      <div className="flex min-w-0 flex-wrap items-start gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={!canDecrement}
+          aria-label={`Disminuir cantidad de ${itemName}`}
+          onClick={() => submitSteppedQuantity(currentNumeric - 1)}
+          className="mt-6 size-9 px-0"
+        >
+          <Minus className="size-3.5" aria-hidden="true" />
+        </Button>
+        <div className="w-24 min-w-0 flex-1">
+          <StrictIntegerInput
+            key={stepRevision}
             id={`quantity-${id}`}
             name="quantity"
-            type="number"
-            inputMode="numeric"
-            min="0"
-            max="1000000"
-            step="1"
-            value={draftValue}
-            onChange={(event) => setDraftValue(event.target.value)}
+            label={bundleId ? "Cantidad de paquetes" : "Cantidad"}
+            defaultValue={draftValue}
+            description={stockHint}
+            min={0}
+            max={quantityMax}
             required
             disabled={pending}
-            aria-describedby={stockHintId ? `${contextId} ${stockHintId}` : contextId}
-            className="h-9 w-16 rounded-none border-0 text-center tabular-nums shadow-none focus-visible:ring-inset"
+            onValueChange={setDraftValue}
           />
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={!canIncrement}
-            aria-label={`Aumentar cantidad de ${itemName}`}
-            onClick={() => submitSteppedQuantity(currentNumeric + 1)}
-            className="size-9 rounded-l-none px-0"
-          >
-            <Plus className="size-3.5" aria-hidden="true" />
-          </Button>
         </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={!canIncrement}
+          aria-label={`Aumentar cantidad de ${itemName}`}
+          onClick={() => submitSteppedQuantity(currentNumeric + 1)}
+          className="mt-6 size-9 px-0"
+        >
+          <Plus className="size-3.5" aria-hidden="true" />
+        </Button>
         <Button
           type="submit"
           variant="outline"
@@ -153,21 +169,11 @@ export function CartQuantityForm({
           disabled={pending}
           aria-busy={pending}
           aria-describedby={contextId}
+          className="mt-6"
         >
           {pending ? "Actualizando…" : "Actualizar"}
         </Button>
       </div>
-      {maxStock !== undefined ? (
-        <p id={stockHintId} className="text-xs text-muted-foreground tabular-nums">
-          {maxStock === 0
-            ? "Sin inventario disponible actualmente."
-            : maxStock === 1
-              ? bundleId
-                ? "1 paquete disponible."
-                : "1 unidad disponible."
-              : `Máx. ${maxStock} ${bundleId ? "paquetes" : "unidades"} disponibles.`}
-        </p>
-      ) : null}
       <FormMessage state={state} />
     </form>
   );
@@ -251,6 +257,15 @@ export function ClearCartForm() {
   );
 }
 
+export function cartCouponCodeError(value: string): string | undefined {
+  const normalized = value.trim().toUpperCase();
+  if (!normalized) return "Ingresa el código de tu cupón.";
+  if (!/^[A-Z0-9][A-Z0-9_-]{1,63}$/.test(normalized)) {
+    return "Usa de 2 a 64 letras, números, guiones o guiones bajos, sin espacios.";
+  }
+  return undefined;
+}
+
 export function CouponForm({ appliedCode }: { appliedCode: string | null }) {
   const [applyState, applyAction, applying] = useActionState(
     applyCartCouponAction,
@@ -261,6 +276,7 @@ export function CouponForm({ appliedCode }: { appliedCode: string | null }) {
     initialActionState,
   );
   const [code, setCode] = useState(applyState.values?.code ?? "");
+  const [couponTouched, setCouponTouched] = useState(false);
   const [lastAction, setLastAction] = useState<"apply" | "remove" | null>(null);
   const [prevApplyState, setPrevApplyState] = useState(applyState);
   const [prevRemoveState, setPrevRemoveState] = useState(removeState);
@@ -275,12 +291,14 @@ export function CouponForm({ appliedCode }: { appliedCode: string | null }) {
     setLastAction("remove");
     if (removeState.status === "success") {
       setCode("");
+      setCouponTouched(false);
     }
   }
   if (prevAppliedCode !== appliedCode) {
     setPrevAppliedCode(appliedCode);
     if (appliedCode === null) {
       setCode("");
+      setCouponTouched(false);
     }
   }
 
@@ -290,12 +308,14 @@ export function CouponForm({ appliedCode }: { appliedCode: string | null }) {
       : lastAction === "apply"
         ? applyState
         : initialActionState;
+  const couponError = cartCouponCodeError(code);
+  const visibleCouponError = couponTouched || code ? couponError : undefined;
 
   return (
     <div className="space-y-3">
       {appliedCode ? (
         <form action={removeAction} className="space-y-2" aria-busy={removing}>
-          <p className="text-sm">
+          <p className="text-sm break-words">
             Cupón aplicado: <span className="font-mono font-semibold">{appliedCode}</span>
           </p>
           <Button
@@ -310,23 +330,60 @@ export function CouponForm({ appliedCode }: { appliedCode: string | null }) {
           <FormMessage state={activeMessageState} />
         </form>
       ) : (
-        <form action={applyAction} className="space-y-2" aria-busy={applying}>
+        <form
+          action={applyAction}
+          noValidate
+          onSubmit={(event) => {
+            setCouponTouched(true);
+            if (couponError) event.preventDefault();
+          }}
+          className="space-y-2"
+          aria-busy={applying}
+        >
           <Label htmlFor="coupon-code">Código de descuento</Label>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Input
-              id="coupon-code"
-              name="code"
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-              minLength={2}
-              maxLength={64}
-              autoCapitalize="characters"
-              autoComplete="off"
-              required
+          <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <Input
+                id="coupon-code"
+                name="code"
+                value={code}
+                onChange={(event) => {
+                  setCode(event.target.value.toUpperCase());
+                  setCouponTouched(true);
+                }}
+                onBlur={() => setCode((current) => current.trim())}
+                minLength={2}
+                maxLength={64}
+                autoCapitalize="characters"
+                autoComplete="off"
+                required
+                disabled={applying}
+                placeholder="Ingresa tu cupón"
+                aria-invalid={visibleCouponError ? true : undefined}
+                aria-describedby={`coupon-code-count${visibleCouponError ? " coupon-code-error" : ""}`}
+              />
+              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                <p id="coupon-code-count" className="text-xs text-muted-foreground tabular-nums">
+                  {code.trim().length}/64 caracteres
+                </p>
+                {visibleCouponError ? (
+                  <p
+                    id="coupon-code-error"
+                    role="alert"
+                    className="text-xs font-medium text-destructive"
+                  >
+                    {visibleCouponError}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+            <Button
+              type="submit"
+              variant="outline"
               disabled={applying}
-              placeholder="Ingresa tu cupón"
-            />
-            <Button type="submit" variant="outline" disabled={applying} aria-busy={applying}>
+              aria-busy={applying}
+              className="w-full sm:w-auto"
+            >
               {applying ? "Validando…" : "Aplicar"}
             </Button>
           </div>

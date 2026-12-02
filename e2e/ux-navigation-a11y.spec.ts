@@ -904,8 +904,8 @@ test("all 29 customer routes pass WCAG 2.1 AA axe, navigation completeness and z
 
   await savedAddressSelector.selectOption(fixtureIds.savedAddressId);
   await expect(page.locator("#checkout-recipient")).toHaveValue("Camila A9");
-  await expect(page.locator("#checkout-department")).toHaveValue("11");
-  await expect(page.locator("#checkout-municipality")).toHaveValue("11001");
+  await expect(page.locator('input[name="departmentCode"]')).toHaveValue("11");
+  await expect(page.locator('input[name="municipalityCode"]')).toHaveValue("11001");
   await expect(page.locator("#checkout-address")).toHaveValue("Carrera 11 # 82-01");
   await expect(page.locator("#checkout-neighborhood")).toHaveValue("Chicó");
   await expectWcagAndNoOverflow(page, "Desktop /checkout Step 1");

@@ -223,15 +223,19 @@ test("P7 Integral Admin ↔ Storefront: live settings, catalog stock, focused CO
     await expect(page.getByTestId("home-promo-banner")).toHaveCount(0);
     await expectCertifiedSurface(page, "P7 Focused Checkout 1440px");
 
-    await page.getByLabel("Correo electrónico").fill(buyerEmail);
-    await page.getByLabel("Nombres", { exact: true }).fill("Camila");
-    await page.getByLabel("Apellidos", { exact: true }).fill("Restrepo");
+    await page.getByLabel(/^Correo electrónico(?:\s*\*)?$/).fill(buyerEmail);
+    await page.getByLabel("Nombres").fill("Camila");
+    await page.getByLabel("Apellidos").fill("Restrepo");
     await page.getByLabel("Persona que recibe").fill("Camila Restrepo");
-    await page.getByLabel("Teléfono", { exact: true }).fill("3155550142");
-    await page.getByLabel("Número de documento").fill("1030405060");
-    await page.getByLabel("Departamento", { exact: true }).selectOption("11");
-    await page.getByLabel("Municipio o territorio").selectOption("11001");
-    await page.getByLabel("Dirección", { exact: true }).fill("Carrera 7 # 71-21");
+    await page.getByLabel(/^Teléfono/).fill("3155550142");
+    await page.getByLabel("Documento de identidad").fill("1030405060");
+    const department = page.getByLabel("Departamento");
+    await department.fill("bogota");
+    await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
+    const municipality = page.getByLabel("Municipio o territorio");
+    await municipality.fill("bogota");
+    await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
+    await page.getByLabel("Dirección").fill("Carrera 7 # 71-21");
 
     await page.getByRole("button", { name: "Continuar al paso 2" }).click();
     await expect(page.getByText(/Destino DANE:/)).toBeVisible();
@@ -267,8 +271,8 @@ test("P7 Integral Admin ↔ Storefront: live settings, catalog stock, focused CO
 
     // 6. Public /rastrear OTP request + verification
     await page.goto("/rastrear", { waitUntil: "domcontentloaded" });
-    await page.getByLabel("Número de pedido", { exact: true }).fill(createdOrderNumber);
-    await page.getByLabel("Correo electrónico", { exact: true }).fill(buyerEmail);
+    await page.getByLabel("Número de pedido").fill(createdOrderNumber);
+    await page.getByLabel(/^Correo electrónico(?:\s*\*)?$/).fill(buyerEmail);
     await page.getByRole("button", { name: "Enviar código de seguimiento" }).click();
     await expect(
       page.getByText(/Si el número de pedido y el correo coinciden con una compra activa/),
@@ -306,7 +310,7 @@ test("P7 Integral Admin ↔ Storefront: live settings, catalog stock, focused CO
       },
     });
 
-    await page.getByLabel("Código de seis dígitos").fill(trackGuestCode);
+    await page.getByLabel("Dígito 1 de 6").fill(trackGuestCode);
     await page.getByRole("button", { name: "Consultar pedido" }).click();
     await expect(page.getByText(`Pedido ${createdOrderNumber}`)).toBeVisible();
     await expect(page.getByTestId("order-timeline")).toBeVisible();

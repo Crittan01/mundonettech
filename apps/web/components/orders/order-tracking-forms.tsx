@@ -5,9 +5,8 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 
 import { FormMessage } from "@/components/auth/form-message";
+import { OrderCodeInput, OtpCodeInput, ValidatedEmailInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { initialActionState } from "@/lib/action-state";
 import {
   requestOrderTrackingCodeAction,
@@ -42,6 +41,17 @@ export function OrderTrackingSignOutForm() {
   );
 }
 
+function orderCodeOptions(orderNumberPattern: string): {
+  readonly prefix: string;
+  readonly sequenceLength: number;
+} {
+  const match = /^([A-Z][A-Z0-9-]{0,11})-YYYY-(N{1,12})$/.exec(orderNumberPattern);
+  return {
+    prefix: match?.[1] ?? "MNT",
+    sequenceLength: match?.[2]?.length ?? 4,
+  };
+}
+
 export function OrderTrackingForms({
   idempotencyKey,
   orderNumberPattern,
@@ -59,14 +69,18 @@ export function OrderTrackingForms({
     initialActionState,
   );
 
-  const [step, setStep] = useState<"request" | "verify">("request");
+  const startsAtVerification =
+    requestState.status === "success" && requestState.values?.step === "verify";
+  const [step, setStep] = useState<"request" | "verify">(
+    startsAtVerification ? "verify" : "request",
+  );
   const [requestKey, setRequestKey] = useState(idempotencyKey);
-  const [orderNumber, setOrderNumber] = useState("");
-  const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
-  const [showRequestFeedback, setShowRequestFeedback] = useState(false);
+  const [orderNumber, setOrderNumber] = useState(requestState.values?.orderNumber ?? "");
+  const [email, setEmail] = useState(requestState.values?.email ?? "");
+  const [showRequestFeedback, setShowRequestFeedback] = useState(Boolean(requestState.message));
   const headingRef = useRef<HTMLHeadingElement>(null);
   const previousStepRef = useRef(step);
+  const codeOptions = orderCodeOptions(orderNumberPattern);
 
   const [prevRequestState, setPrevRequestState] = useState(requestState);
   if (prevRequestState !== requestState) {
@@ -74,7 +88,6 @@ export function OrderTrackingForms({
     setShowRequestFeedback(true);
     if (requestState.status === "success" && requestState.values?.step === "verify") {
       setStep("verify");
-      setCode("");
       if (requestState.values.orderNumber) {
         setOrderNumber(requestState.values.orderNumber);
       }
@@ -100,7 +113,7 @@ export function OrderTrackingForms({
   return (
     <section
       aria-labelledby="track-guest-form-heading"
-      className="flex flex-col justify-between rounded-2xl border border-border bg-card p-6 shadow-xs"
+      className="flex flex-col justify-between rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-6"
     >
       <div className="space-y-4">
         <div className="flex items-start justify-between gap-3">
@@ -140,40 +153,27 @@ export function OrderTrackingForms({
             data-testid="order-tracking-request-form"
           >
             <input type="hidden" name="idempotencyKey" value={requestKey} />
-            <div className="space-y-2">
-              <Label htmlFor="track-order-number">Número de pedido</Label>
-              <Input
-                id="track-order-number"
-                name="orderNumber"
-                value={orderNumber}
-                onChange={(event) => setOrderNumber(event.target.value.toUpperCase())}
-                placeholder={orderNumberPattern}
-                maxLength={30}
-                autoCapitalize="characters"
-                autoComplete="off"
-                spellCheck={false}
-                required
-                disabled={requestPending}
-                className="font-mono uppercase"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="track-email">Correo electrónico</Label>
-              <div className="relative">
-                <Input
-                  id="track-email"
-                  name="email"
-                  type="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  placeholder="tu@correo.com"
-                  maxLength={320}
-                  autoComplete="email"
-                  required
-                  disabled={requestPending}
-                />
-              </div>
-            </div>
+            <OrderCodeInput
+              id="track-order-number"
+              name="orderNumber"
+              label="Número de pedido"
+              description={`Usa el formato ${orderNumberPattern}.`}
+              defaultValue={orderNumber}
+              prefix={codeOptions.prefix}
+              sequenceLength={codeOptions.sequenceLength}
+              required
+              disabled={requestPending}
+              onValueChange={setOrderNumber}
+            />
+            <ValidatedEmailInput
+              id="track-email"
+              name="email"
+              label="Correo electrónico"
+              defaultValue={email}
+              required
+              disabled={requestPending}
+              onValueChange={setEmail}
+            />
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Button
                 type="submit"
@@ -217,58 +217,37 @@ export function OrderTrackingForms({
             ) : null}
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="track-verify-order-number">Número de pedido</Label>
-                <Input
-                  id="track-verify-order-number"
-                  name="orderNumber"
-                  value={orderNumber}
-                  onChange={(event) => setOrderNumber(event.target.value.toUpperCase())}
-                  placeholder={orderNumberPattern}
-                  maxLength={30}
-                  autoCapitalize="characters"
-                  autoComplete="off"
-                  spellCheck={false}
-                  required
-                  disabled={verifyPending}
-                  className="font-mono uppercase"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="track-verify-email">Correo electrónico</Label>
-                <Input
-                  id="track-verify-email"
-                  name="email"
-                  type="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  placeholder="tu@correo.com"
-                  maxLength={320}
-                  autoComplete="email"
-                  required
-                  disabled={verifyPending}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="track-verify-code">Código de seis dígitos</Label>
-              <Input
-                id="track-verify-code"
-                name="code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]{6}"
-                minLength={6}
-                maxLength={6}
-                value={code}
-                onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
-                placeholder="000000"
+              <OrderCodeInput
+                id="track-verify-order-number"
+                name="orderNumber"
+                label="Número de pedido"
+                description={`Usa el formato ${orderNumberPattern}.`}
+                defaultValue={orderNumber}
+                prefix={codeOptions.prefix}
+                sequenceLength={codeOptions.sequenceLength}
                 required
                 disabled={verifyPending}
-                className="font-mono tracking-[0.25em] tabular-nums"
+                onValueChange={setOrderNumber}
+              />
+              <ValidatedEmailInput
+                id="track-verify-email"
+                name="email"
+                label="Correo electrónico"
+                defaultValue={email}
+                required
+                disabled={verifyPending}
+                onValueChange={setEmail}
               />
             </div>
+
+            <OtpCodeInput
+              id="track-verify-code"
+              name="code"
+              label="Código de seis dígitos"
+              description="Puedes pegar el código completo en cualquier casilla."
+              required
+              disabled={verifyPending}
+            />
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Button

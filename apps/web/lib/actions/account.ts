@@ -7,6 +7,7 @@ import {
   CartStockError,
   CartValidationError,
   CatalogEngagementError,
+  type CustomerDocumentType,
 } from "@mundonettech/db";
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
@@ -38,6 +39,8 @@ const profileFields = [
   "givenName",
   "familyName",
   "phoneE164",
+  "documentType",
+  "documentNumber",
   "marketingEmail",
   "advertising",
 ] as const;
@@ -91,14 +94,98 @@ const optionalPhoneSchema = z
     return parsed.data;
   });
 
-const profileSchema = z.object({
-  expectedUpdatedAt: z.string().max(64),
-  givenName: z.string().trim().max(100, "Máximo 100 caracteres."),
-  familyName: z.string().trim().max(100, "Máximo 100 caracteres."),
-  phoneE164: optionalPhoneSchema,
-  marketingEmail: z.boolean(),
-  advertising: z.boolean(),
-});
+type ProfileDocumentType = "CC" | "NIT" | "CE" | "TI" | "PP";
+const profileDocumentTypeCodes = {
+  CC: "13",
+  NIT: "31",
+  CE: "22",
+  TI: "12",
+  PP: "41",
+} as const satisfies Record<ProfileDocumentType, CustomerDocumentType>;
+
+const nitWeights = [71, 67, 59, 53, 47, 43, 41, 37, 29, 23, 19, 17, 13, 7, 3] as const;
+
+function profileNitVerificationDigit(base: string): string | null {
+  if (!/^\d{6,10}$/.test(base)) return null;
+  const weights = nitWeights.slice(-base.length);
+  let sum = 0;
+  for (const [index, digit] of Array.from(base).entries()) {
+    const weight = weights[index];
+    if (weight === undefined) return null;
+    sum += Number(digit) * weight;
+  }
+  const remainder = sum % 11;
+  return String(remainder > 1 ? 11 - remainder : remainder);
+}
+
+const profileSchema = z
+  .object({
+    expectedUpdatedAt: z.string().max(64),
+    givenName: z.string().trim().max(100, "Máximo 100 caracteres."),
+    familyName: z.string().trim().max(100, "Máximo 100 caracteres."),
+    phoneE164: optionalPhoneSchema,
+    documentType: z.enum(["", "CC", "NIT", "CE", "TI", "PP"], {
+      error: "Selecciona un tipo de documento válido.",
+    }),
+    documentNumber: z.string().trim().max(30, "Máximo 30 caracteres."),
+    marketingEmail: z.boolean(),
+    advertising: z.boolean(),
+  })
+  .superRefine((value, ctx) => {
+    if (!value.documentType && !value.documentNumber) return;
+    if (!value.documentType) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["documentType"],
+        message: "Selecciona el tipo de documento.",
+      });
+    }
+    if (!value.documentNumber) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["documentNumber"],
+        message: "Ingresa el número de documento o deja ambos campos vacíos.",
+      });
+    }
+    if (!value.documentType || !value.documentNumber) return;
+    if (value.documentType === "CC" || value.documentType === "TI") {
+      if (!/^\d{6,10}$/.test(value.documentNumber)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["documentNumber"],
+          message: "Ingresa entre 6 y 10 dígitos, sin espacios ni símbolos.",
+        });
+      }
+      return;
+    }
+    if (value.documentType === "CE" || value.documentType === "PP") {
+      if (!/^[A-Z0-9]{3,30}$/.test(value.documentNumber)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["documentNumber"],
+          message: "Usa de 3 a 30 letras o números, sin espacios ni símbolos.",
+        });
+      }
+      return;
+    }
+    const match = /^(\d{6,10})-(\d)$/.exec(value.documentNumber);
+    if (!match?.[1] || !match[2]) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["documentNumber"],
+        message: "Ingresa un NIT de 6 a 10 dígitos y su dígito de verificación.",
+      });
+      return;
+    }
+    const expectedDigit = profileNitVerificationDigit(match[1]);
+    if (expectedDigit !== match[2]) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["documentNumber"],
+        message: `El dígito de verificación esperado es ${expectedDigit}.`,
+      });
+    }
+  });
 
 const addressSchema = z.object({
   addressId: z.union([z.literal(""), z.string().uuid()]),
@@ -193,11 +280,18 @@ export async function updateProfileAction(
     const { profile } = await requireCustomerPage();
     const raw = closedFormObject(formData, profileFields);
     if (!raw) throw new z.ZodError([]);
+    const rawDocumentType = raw.documentType ?? "";
+    const rawDocumentNumber = (raw.documentNumber ?? "").trim();
     const input = profileSchema.parse({
       expectedUpdatedAt: raw.expectedUpdatedAt ?? "",
       givenName: raw.givenName ?? "",
       familyName: raw.familyName ?? "",
       phoneE164: raw.phoneE164 ?? "",
+      documentType: rawDocumentType,
+      documentNumber:
+        rawDocumentType === "CE" || rawDocumentType === "PP"
+          ? rawDocumentNumber.toUpperCase()
+          : rawDocumentNumber,
       marketingEmail: raw.marketingEmail === "on",
       advertising: raw.advertising === "on",
     });
@@ -210,6 +304,9 @@ export async function updateProfileAction(
         givenName: input.givenName || null,
         familyName: input.familyName || null,
         phoneE164: input.phoneE164 || null,
+        documentType:
+          input.documentType === "" ? null : profileDocumentTypeCodes[input.documentType],
+        documentNumber: input.documentNumber || null,
         marketingEmail: input.marketingEmail,
         advertising: input.advertising,
       },

@@ -120,7 +120,7 @@ test("operational vault, communications and fiscal views stay accessible with MF
   const credentialRegion = page.getByRole("region", {
     name: "Conectar logística, correo, facturación, Gemini o Meta",
   });
-  const provider = credentialRegion.getByLabel("Proveedor", { exact: true });
+  const provider = credentialRegion.getByLabel("Proveedor");
   const submitCredential = credentialRegion.getByRole("button", {
     name: "Cifrar y guardar credencial",
   });
@@ -171,11 +171,11 @@ test("operational vault, communications and fiscal views stay accessible with MF
   const newCredential = page.getByRole("region", {
     name: "Conectar logística, correo, facturación, Gemini o Meta",
   });
-  await newCredential.getByLabel("Proveedor", { exact: true }).selectOption("resend");
+  await newCredential.getByLabel("Proveedor").selectOption("resend");
   await newCredential
     .getByLabel("Endpoint de envío")
     .fill("https://api.resend.com/emails?origen=posterior");
-  await newCredential.getByLabel("Proveedor", { exact: true }).selectOption("gemini");
+  await newCredential.getByLabel("Proveedor").selectOption("gemini");
   await expect(newCredential.getByLabel("Base oficial de modelos")).toHaveValue(
     "https://generativelanguage.googleapis.com/v1beta/models",
   );
@@ -293,7 +293,7 @@ test("DIAN wizard encrypts the trust anchor and accepts only cryptographically v
   const region = page.getByRole("region", {
     name: "Conectar logística, correo, facturación, Gemini o Meta",
   });
-  await region.getByLabel("Proveedor", { exact: true }).selectOption("dian");
+  await region.getByLabel("Proveedor").selectOption("dian");
   await region.getByLabel("Nombre operativo de la integración").fill(accountName);
   const dane = region.getByLabel("Municipio y departamento DANE del emisor");
   await dane.fill("bogota");
@@ -387,7 +387,7 @@ test("DIAN wizard encrypts the trust anchor and accepts only cryptographically v
 test("Flex checkout and local fulfillment work end to end", async ({ page }) => {
   await authenticateAdmin(page);
   await page.goto("/admin/logistica");
-  await page.getByText("Crear una zona de entrega propia", { exact: true }).click();
+  await page.getByText("Crear una zona de entrega propia").click();
   await page.locator("#zone-code-new").fill(zoneCode);
   await page.locator("#zone-name-new").fill("Zona Flex E2E");
   const municipalities = page.locator("#zone-municipalities-new");
@@ -405,27 +405,33 @@ test("Flex checkout and local fulfillment work end to end", async ({ page }) => 
   await page.context().clearCookies();
   const email = `flex-${randomUUID()}@example.test`;
   await page.goto("/producto/sony-wh-1000xm5");
-  await page.getByLabel("Cantidad", { exact: true }).fill("1");
+  await page.getByLabel("Cantidad").fill("1");
   await page.getByRole("button", { name: "Añadir al carrito" }).click();
   await expect(page.getByText(/Producto añadido/)).toBeVisible();
   await page.goto("/checkout");
   await page.getByLabel("Correo electrónico").fill(email);
-  await page.getByLabel("Nombres", { exact: true }).fill("Laura");
-  await page.getByLabel("Apellidos", { exact: true }).fill("Rodríguez");
+  await page.getByLabel("Nombres").fill("Laura");
+  await page.getByLabel("Apellidos").fill("Rodríguez");
   await page.getByLabel("Persona que recibe").fill("Laura Rodríguez");
-  await page.getByLabel("Teléfono", { exact: true }).fill("3001234567");
-  await page.getByLabel("Número de documento").fill("1020304050");
-  await page.getByLabel("Departamento", { exact: true }).selectOption("11");
-  await page.getByLabel("Municipio o territorio").selectOption("11001");
-  await page.getByLabel("Dirección", { exact: true }).fill("Carrera 7 # 71-21");
+  await page.getByLabel("Teléfono").fill("3001234567");
+  await page.getByLabel("Documento de identidad").fill("1020304050");
+  const department = page.getByLabel("Departamento");
+  await department.fill("bogota");
+  await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
+  const municipality = page.getByLabel("Municipio o territorio");
+  await municipality.fill("bogota");
+  await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
+  await page.getByLabel("Dirección").fill("Carrera 7 # 71-21");
   await page.getByRole("button", { name: "Continuar al paso 2" }).click();
-  await page.getByLabel("Entrega Flex local").check();
+  await page.getByLabel("Entrega propia en Bogotá").check();
   await page.getByLabel("Latitud").fill("4.711000");
   await page.getByLabel("Longitud").fill("-74.072100");
-  await page.getByRole("button", { name: "Cotizar Flex", exact: true }).click();
-  await expect(page.getByText("Cotizaciones Flex actualizadas.")).toBeVisible();
+  await page.getByRole("button", { name: "Cotizar entrega", exact: true }).click();
+  await expect(page.getByText("Cotizaciones de entrega propia actualizadas.")).toBeVisible();
   await expect(
-    page.locator("[aria-label='Zonas Flex disponibles']").getByText(new RegExp(zoneCode)),
+    page
+      .locator("[aria-label='Zonas de entrega propia disponibles']")
+      .getByText(new RegExp(zoneCode)),
   ).toBeVisible();
   await page.getByRole("button", { name: "Continuar al paso 3" }).click();
   await page.getByLabel(/Acepto los términos/).check();
@@ -607,19 +613,23 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     await page.context().clearCookies();
     const email = `aveonline-${randomUUID()}@example.test`;
     await page.goto("/producto/sony-wh-1000xm5");
-    await page.getByLabel("Cantidad", { exact: true }).fill("2");
+    await page.getByLabel("Cantidad").fill("2");
     await page.getByRole("button", { name: "Añadir al carrito" }).click();
     await expect(page.getByText(/Producto añadido/)).toBeVisible();
     await page.goto("/checkout");
     await page.getByLabel("Correo electrónico").fill(email);
-    await page.getByLabel("Nombres", { exact: true }).fill("Laura");
-    await page.getByLabel("Apellidos", { exact: true }).fill("Rodríguez");
+    await page.getByLabel("Nombres").fill("Laura");
+    await page.getByLabel("Apellidos").fill("Rodríguez");
     await page.getByLabel("Persona que recibe").fill("Laura Rodríguez");
-    await page.getByLabel("Teléfono", { exact: true }).fill("3001234567");
-    await page.getByLabel("Número de documento").fill("1020304050");
-    await page.getByLabel("Departamento", { exact: true }).selectOption("11");
-    await page.getByLabel("Municipio o territorio").selectOption("11001");
-    await page.getByLabel("Dirección", { exact: true }).fill("Carrera 7 # 71-21");
+    await page.getByLabel("Teléfono").fill("3001234567");
+    await page.getByLabel("Documento de identidad").fill("1020304050");
+    const department = page.getByLabel("Departamento");
+    await department.fill("bogota");
+    await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
+    const municipality = page.getByLabel("Municipio o territorio");
+    await municipality.fill("bogota");
+    await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
+    await page.getByLabel("Dirección").fill("Carrera 7 # 71-21");
     await page.getByRole("button", { name: "Continuar al paso 2" }).click();
     await page.getByLabel(/Envío a domicilio/).check();
     await page.getByRole("button", { name: "Continuar al paso 3" }).click();

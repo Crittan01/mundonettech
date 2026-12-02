@@ -150,10 +150,16 @@ const submissionSchema = z
       .trim()
       .refine(
         (value) => value === "" || z.string().uuid().safeParse(value).success,
-        "Selecciona una zona Flex válida.",
+        "Selecciona una zona de entrega propia válida.",
       ),
-    deliveryLatitude: z.string().trim().max(24, "La latitud de entrega Flex no es válida."),
-    deliveryLongitude: z.string().trim().max(24, "La longitud de entrega Flex no es válida."),
+    deliveryLatitude: z
+      .string()
+      .trim()
+      .max(24, "La latitud de entrega propia en Bogotá no es válida."),
+    deliveryLongitude: z
+      .string()
+      .trim()
+      .max(24, "La longitud de entrega propia en Bogotá no es válida."),
     deliveryNotes: z
       .string()
       .trim()
@@ -220,14 +226,14 @@ const submissionSchema = z
         context.addIssue({
           code: "custom",
           path: ["localDeliveryZoneId"],
-          message: "Selecciona una zona Flex disponible antes de confirmar.",
+          message: "Selecciona una zona de entrega propia disponible antes de confirmar.",
         });
       }
       if (!value.deliveryLatitude) {
         context.addIssue({
           code: "custom",
           path: ["deliveryLatitude"],
-          message: "Ingresa la latitud de entrega Flex.",
+          message: "Ingresa la latitud de entrega propia en Bogotá.",
         });
       } else {
         try {
@@ -236,7 +242,7 @@ const submissionSchema = z
           context.addIssue({
             code: "custom",
             path: ["deliveryLatitude"],
-            message: "La latitud de entrega Flex no es válida.",
+            message: "La latitud de entrega propia en Bogotá no es válida.",
           });
         }
       }
@@ -244,7 +250,7 @@ const submissionSchema = z
         context.addIssue({
           code: "custom",
           path: ["deliveryLongitude"],
-          message: "Ingresa la longitud de entrega Flex.",
+          message: "Ingresa la longitud de entrega propia en Bogotá.",
         });
       } else {
         try {
@@ -253,7 +259,7 @@ const submissionSchema = z
           context.addIssue({
             code: "custom",
             path: ["deliveryLongitude"],
-            message: "La longitud de entrega Flex no es válida.",
+            message: "La longitud de entrega propia en Bogotá no es válida.",
           });
         }
       }
@@ -542,7 +548,7 @@ export async function quoteLocalDeliveryAction(
     if (!/^[0-9]{5}$/.test(municipalityCode)) {
       return {
         status: "error",
-        message: "Selecciona departamento y municipio antes de cotizar Flex.",
+        message: "Selecciona departamento y municipio antes de cotizar la entrega propia.",
         quotes: [],
       };
     }
@@ -564,14 +570,14 @@ export async function quoteLocalDeliveryAction(
     return {
       status: "success",
       message: quotes.length
-        ? "Cotizaciones Flex actualizadas."
-        : "No hay cobertura Flex activa para estas coordenadas.",
+        ? "Cotizaciones de entrega propia actualizadas."
+        : "No hay cobertura de entrega propia activa para estas coordenadas.",
       quotes,
     };
   } catch {
     return {
       status: "error",
-      message: "No pudimos cotizar Flex. Revisa las coordenadas e inténtalo de nuevo.",
+      message: "No pudimos cotizar la entrega propia. Revisa las coordenadas e inténtalo de nuevo.",
       quotes: [],
     };
   }

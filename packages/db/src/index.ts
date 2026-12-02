@@ -413,7 +413,7 @@ export type {
 } from "./generated/client.js";
 export { FiscalWatchStatus, NotificationSeverity } from "./generated/client.js";
 
-export { AccountError, AccountService } from "./account-service.js";
+export { AccountError, AccountService, customerDocumentTypes } from "./account-service.js";
 export { CookieConsentError, CookieConsentService } from "./cookie-consent-service.js";
 export type {
   CookieConsentSubject,
@@ -433,6 +433,7 @@ export type {
   AccountAudit,
   AccountErrorCode,
   AddressInput,
+  CustomerDocumentType,
   ProfileInput,
 } from "./account-service.js";
 export { CatalogEngagementError, CatalogEngagementService } from "./catalog-engagement-service.js";

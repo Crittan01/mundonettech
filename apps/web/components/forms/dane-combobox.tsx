@@ -25,6 +25,8 @@ export interface DaneComboboxProps extends SmartFieldProps {
   readonly defaultValues?: readonly string[] | undefined;
   readonly departmentCode?: string | undefined;
   readonly valueMode?: DaneValueMode | undefined;
+  readonly placeholder?: string | undefined;
+  readonly listboxLabel?: string | undefined;
 }
 
 export function DaneCombobox({
@@ -45,6 +47,8 @@ export function DaneCombobox({
   multiple = false,
   departmentCode,
   valueMode = "code",
+  placeholder,
+  listboxLabel = "Municipios DANE",
 }: DaneComboboxProps) {
   const [initialResolution] = useState(() =>
     resolveDaneDefaults(options, { defaultValue, defaultValues, multiple, departmentCode }),
@@ -226,7 +230,7 @@ export function DaneCombobox({
           placeholder={
             multiple
               ? "Busca y agrega municipios por nombre, departamento o código DANE"
-              : "Busca por municipio, departamento o código DANE"
+              : (placeholder ?? "Busca por municipio, departamento o código DANE")
           }
           autoComplete="off"
           spellCheck={false}
@@ -284,7 +288,7 @@ export function DaneCombobox({
             <ul
               id={listboxId}
               role="listbox"
-              aria-label="Municipios DANE"
+              aria-label={listboxLabel}
               aria-multiselectable={multiple || undefined}
               className="space-y-1"
             >
