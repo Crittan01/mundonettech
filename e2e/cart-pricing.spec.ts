@@ -232,8 +232,20 @@ test("PDP, wholesale, coupon, quantities and stock work through real Server Acti
   await excessiveQuantity.fill("7");
   await expect(excessiveQuantity).toHaveAttribute("aria-invalid", "true");
   const excessiveQuantityId = await excessiveQuantity.getAttribute("id");
-  await expect(page.locator(`#${excessiveQuantityId}-error`)).toBeVisible();
+  await expect(page.locator(`#${excessiveQuantityId}-error`)).toContainText("entre 0 y 6");
   await page.getByRole("button", { name: "Actualizar", exact: true }).click();
+  expect((await currentBrowserCart(page)).items[0]?.quantity).toBe(3);
+
+  await excessiveQuantity.evaluate((input) => {
+    const form = (input as HTMLInputElement).form;
+    if (!form) throw new Error("Missing cart quantity form");
+    form.noValidate = true;
+    const hidden = form.querySelector<HTMLInputElement>('input[type="hidden"][name="quantity"]');
+    if (!hidden) throw new Error("Missing hidden quantity input");
+    hidden.value = "7";
+  });
+  await page.getByRole("button", { name: "Actualizar", exact: true }).click();
+  await expect(page.getByText(/supera el stock efectivo/)).toBeVisible();
   expect((await currentBrowserCart(page)).items[0]?.quantity).toBe(3);
 
   const accessibility = await new AxeBuilder({ page })

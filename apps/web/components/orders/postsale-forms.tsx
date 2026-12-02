@@ -4,7 +4,7 @@ import { startTransition, useActionState, useState, type FormEvent } from "react
 import { useFormStatus } from "react-dom";
 
 import { FormMessage } from "@/components/auth/form-message";
-import { OtpCodeInput } from "@/components/forms";
+import { OtpCodeInput, StrictIntegerInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,6 +20,7 @@ import {
   verifyGuestCodeAction,
 } from "@/lib/actions/postsale";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { useHydrated } from "@/lib/use-hydrated";
 
 export const POST_SALE_TEXT_LIMITS = {
   returnReason: { minimum: 10, maximum: 2000 },
@@ -243,9 +244,16 @@ export interface OrderActionChannel {
 }
 
 export function GuestOrderSignOutButton() {
+  const hydrated = useHydrated();
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" variant="outline" size="sm" disabled={pending} aria-busy={pending}>
+    <Button
+      type="submit"
+      variant="outline"
+      size="sm"
+      disabled={!hydrated || pending}
+      aria-busy={pending}
+    >
       {pending ? "Cerrando acceso…" : "Cerrar acceso de invitado"}
     </Button>
   );
@@ -350,9 +358,11 @@ export function ReturnRequestForm({
   readonly deliveries: readonly ReturnDeliveryOption[];
   readonly idempotencyKey: string;
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(requestReturnAction, initialActionState);
   const [kind, setKind] = useState<"REFUND" | "EXCHANGE">("REFUND");
   const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [resetRevision, setResetRevision] = useState(0);
   const [replacements, setReplacements] = useState<Record<string, string>>({});
   const [serials, setSerials] = useState<Record<string, string[]>>({});
   const [reason, setReason] = useState("");
@@ -363,6 +373,7 @@ export function ReturnRequestForm({
     setPrevState(state);
     if (state.status === "success") {
       setQuantities({});
+      setResetRevision((current) => current + 1);
       setReplacements({});
       setSerials({});
       setReason("");
@@ -470,32 +481,30 @@ export function ReturnRequestForm({
                 </p>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor={`quantity-${delivery.shipmentItemId}`}>Cantidad</Label>
-                  <Input
-                    id={`quantity-${delivery.shipmentItemId}`}
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    max={delivery.maximum}
-                    step={1}
-                    value={quantity}
-                    aria-describedby={`quantity-help-${delivery.shipmentItemId}`}
-                    onChange={(event) => {
-                      const next = normalizeReturnQuantity(
-                        event.target.valueAsNumber,
-                        delivery.maximum,
-                      );
-                      setQuantities((current) => ({ ...current, [delivery.shipmentItemId]: next }));
-                      setSerials((current) => {
-                        const existing = current[delivery.shipmentItemId] ?? [];
-                        if (existing.length <= next) return current;
-                        return { ...current, [delivery.shipmentItemId]: existing.slice(0, next) };
-                      });
-                    }}
-                    disabled={pending || (kind === "EXCHANGE" && !canExchange)}
-                  />
-                </div>
+                <StrictIntegerInput
+                  key={`quantity-${delivery.shipmentItemId}-${resetRevision}-${kind === "EXCHANGE" && !canExchange ? "blocked" : "active"}`}
+                  id={`quantity-${delivery.shipmentItemId}`}
+                  name=""
+                  label="Cantidad"
+                  defaultValue={String(quantity)}
+                  min={0}
+                  max={delivery.maximum}
+                  suffix="unidades"
+                  optional
+                  disabled={pending || (kind === "EXCHANGE" && !canExchange)}
+                  onValueChange={(serialized) => {
+                    const next = normalizeReturnQuantity(
+                      serialized === "" ? 0 : Number(serialized),
+                      delivery.maximum,
+                    );
+                    setQuantities((current) => ({ ...current, [delivery.shipmentItemId]: next }));
+                    setSerials((current) => {
+                      const existing = current[delivery.shipmentItemId] ?? [];
+                      if (existing.length <= next) return current;
+                      return { ...current, [delivery.shipmentItemId]: existing.slice(0, next) };
+                    });
+                  }}
+                />
                 {kind === "EXCHANGE" && canExchange ? (
                   <div className="space-y-2">
                     <Label htmlFor={`replacement-${delivery.shipmentItemId}`}>
@@ -608,7 +617,7 @@ export function ReturnRequestForm({
       ) : null}
       <Button
         type="submit"
-        disabled={pending || Boolean(selectionError)}
+        disabled={!hydrated || pending || Boolean(selectionError)}
         aria-busy={pending}
         aria-describedby={selectionError ? `return-submit-hint-${channel.orderId}` : undefined}
       >
@@ -628,6 +637,7 @@ export function WarrantyClaimForm({
   readonly units: readonly { id: string; label: string }[];
   readonly idempotencyKey: string;
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(requestWarrantyAction, initialActionState);
   const [serializedUnitId, setSerializedUnitId] = useState(units[0]?.id ?? "");
   const [remedy, setRemedy] = useState("REPAIR");
@@ -720,7 +730,11 @@ export function WarrantyClaimForm({
         onChange={setIssueDescription}
         onBlur={() => setTouched(true)}
       />
-      <Button type="submit" disabled={pending || units.length === 0} aria-busy={pending}>
+      <Button
+        type="submit"
+        disabled={!hydrated || pending || units.length === 0}
+        aria-busy={pending}
+      >
         {pending ? "Radicando…" : "Radicar garantía"}
       </Button>
       <FormMessage state={state} />
@@ -737,6 +751,7 @@ export function ReviewForm({
   readonly orderItemId: string;
   readonly idempotencyKey: string;
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(createReviewAction, initialActionState);
   const [rating, setRating] = useState("5");
   const [authorDisplayName, setAuthorDisplayName] = useState("");
@@ -855,7 +870,7 @@ export function ReviewForm({
         onChange={setBody}
         onBlur={() => touch(bodyId)}
       />
-      <Button type="submit" disabled={pending} aria-busy={pending}>
+      <Button type="submit" disabled={!hydrated || pending} aria-busy={pending}>
         {pending ? "Enviando…" : "Enviar reseña a moderación"}
       </Button>
       <FormMessage state={state} />
@@ -870,6 +885,7 @@ export function SupportTicketForm({
   readonly channel: OrderActionChannel;
   readonly idempotencyKey: string;
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(createSupportTicketAction, initialActionState);
   const [kind, setKind] = useState("QUERY");
   const [subject, setSubject] = useState("");
@@ -970,7 +986,7 @@ export function SupportTicketForm({
         onChange={setMessage}
         onBlur={() => touch(messageId)}
       />
-      <Button type="submit" disabled={pending} aria-busy={pending}>
+      <Button type="submit" disabled={!hydrated || pending} aria-busy={pending}>
         {pending ? "Radicando…" : "Radicar PQR con constancia"}
       </Button>
       <FormMessage state={state} />
@@ -989,6 +1005,7 @@ export function SupportReplyForm({
   readonly expectedVersion: number;
   readonly idempotencyKey: string;
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(replySupportTicketAction, initialActionState);
   const [body, setBody] = useState("");
   const [touched, setTouched] = useState(false);
@@ -1036,7 +1053,13 @@ export function SupportReplyForm({
         onChange={setBody}
         onBlur={() => setTouched(true)}
       />
-      <Button type="submit" variant="outline" size="sm" disabled={pending} aria-busy={pending}>
+      <Button
+        type="submit"
+        variant="outline"
+        size="sm"
+        disabled={!hydrated || pending}
+        aria-busy={pending}
+      >
         {pending ? "Enviando…" : "Responder PQR"}
       </Button>
       <FormMessage state={state} />
@@ -1051,6 +1074,7 @@ export function GuestOrderAccessForms({
   readonly token: string;
   readonly idempotencyKey: string;
 }) {
+  const hydrated = useHydrated();
   const [requestState, requestAction, requestPending] = useActionState(
     requestGuestCodeAction,
     initialActionState,
@@ -1062,9 +1086,14 @@ export function GuestOrderAccessForms({
   const [requestKey, setRequestKey] = useState(idempotencyKey);
   const [code, setCode] = useState("");
   const requestedChallengeId = requestState.values?.challengeId ?? "";
-  const [prevRequestedChallengeId, setPrevRequestedChallengeId] = useState(requestedChallengeId);
-  if (prevRequestedChallengeId !== requestedChallengeId) {
-    setPrevRequestedChallengeId(requestedChallengeId);
+  const [prevRequestState, setPrevRequestState] = useState(requestState);
+  if (prevRequestState !== requestState) {
+    setPrevRequestState(requestState);
+    if (requestState.status !== "idle") {
+      if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+        setRequestKey(crypto.randomUUID());
+      }
+    }
     if (requestedChallengeId) {
       setCode("");
     }
@@ -1074,7 +1103,6 @@ export function GuestOrderAccessForms({
     <div className="mx-auto grid w-full max-w-4xl gap-6 lg:grid-cols-2">
       <form
         action={requestAction}
-        onSubmit={() => setRequestKey(crypto.randomUUID())}
         aria-busy={requestPending}
         className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-6"
       >
@@ -1085,13 +1113,20 @@ export function GuestOrderAccessForms({
           Enviaremos un código al correo registrado en la compra. El enlace por sí solo no permite
           ver ni modificar la posventa.
         </p>
-        <Button type="submit" disabled={requestPending} aria-busy={requestPending}>
+        <Button type="submit" disabled={!hydrated || requestPending} aria-busy={requestPending}>
           {requestPending ? "Solicitando…" : "Enviar código de acceso"}
         </Button>
         <FormMessage state={requestState} />
       </form>
       <form
         action={verifyAction}
+        noValidate
+        onSubmit={(event) => {
+          const form = event.currentTarget;
+          if (form.checkValidity()) return;
+          event.preventDefault();
+          form.querySelector<HTMLElement>(":invalid")?.focus();
+        }}
         aria-busy={verifyPending}
         className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-6"
       >
@@ -1114,7 +1149,11 @@ export function GuestOrderAccessForms({
               : "Solicita primero el código en el paso 1 para habilitar este campo."
           }
         />
-        <Button type="submit" disabled={verifyPending || !challengeId} aria-busy={verifyPending}>
+        <Button
+          type="submit"
+          disabled={!hydrated || verifyPending || !challengeId}
+          aria-busy={verifyPending}
+        >
           {verifyPending ? "Verificando…" : "Acceder a posventa"}
         </Button>
         <FormMessage state={verifyState} />

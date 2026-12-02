@@ -15,6 +15,11 @@ vi.mock("@/lib/actions/account", () => ({
   saveAddressAction: vi.fn(),
   updateProfileAction: vi.fn(),
 }));
+vi.mock("@/lib/actions/growth", () => ({
+  attributeReferralAction: vi.fn(),
+  createReferralCodeAction: vi.fn(),
+}));
+vi.mock("@/lib/use-hydrated", () => ({ useHydrated: () => true }));
 vi.mock("@/lib/actions/postsale", () => ({
   createReviewAction: vi.fn(),
   createSupportTicketAction: vi.fn(),
@@ -37,6 +42,11 @@ import {
   type DaneDepartmentOption,
   ProfileForm,
 } from "../../apps/web/components/account/account-forms";
+import {
+  AttributeReferralForm,
+  normalizeReferralCodeInput,
+  validateReferralCodeInput,
+} from "../../apps/web/components/account/growth-forms";
 import {
   buildReturnSelection,
   normalizeReturnQuantity,
@@ -195,7 +205,8 @@ describe("U5 — validadores y contadores de Mi Cuenta", () => {
   });
 
   it("exige número al elegir tipo y valida el formato canónico CE/PP antes de enviar", () => {
-    expect(accountDocumentPairError("CC", "", false)).toBeUndefined();
+    expect(accountDocumentPairError("", "", false)).toBeUndefined();
+    expect(accountDocumentPairError("", "123456", false)).toContain("tipo de documento");
     expect(accountDocumentPairError("CC", "", true)).toContain("número de documento");
     expect(accountDocumentPairError("CE", "AB", false)).toContain("3 a 30");
     expect(accountDocumentPairError("CE", "AB-123", false)).toContain("sin espacios ni símbolos");
@@ -275,7 +286,7 @@ describe("U5 — render y serialización de Mi Cuenta", () => {
     expect(html).toContain('aria-describedby="phoneE164-hint phoneE164-error"');
     expect(html).toContain('name="phoneE164" value=""');
     expect(html).toContain('name="documentNumber" value=""');
-    expect(html).toContain('<option value="CC" selected="">');
+    expect(html).toContain('<option value="" selected="">Sin documento</option>');
     expect(html).toContain("10 dígitos");
   });
 
@@ -610,5 +621,54 @@ describe("U5 — errores inline, límites y estado de posventa", () => {
     expect(html).toContain('aria-label="Dígito 6 de 6"');
     expect(html).toContain('autoComplete="one-time-code"');
     expect(html).toContain("Solicita primero el código en el paso 1");
+  });
+
+  it("ofrece opción Sin documento en ProfileForm, usa StrictIntegerInput en ReturnRequestForm y valida referidos", () => {
+    const profileHtml = renderToStaticMarkup(
+      createElement(ProfileForm, {
+        initial: {
+          updatedAt: "2026-12-01T00:00:00.000Z",
+          givenName: "Laura",
+          familyName: "Gómez",
+          phoneE164: "",
+          documentType: null,
+          documentNumber: "",
+          marketingEmail: false,
+          advertising: false,
+        },
+      }),
+    );
+    expect(profileHtml).toContain("Sin documento");
+
+    const returnHtml = renderToStaticMarkup(
+      createElement(ReturnRequestForm, {
+        channel,
+        deliveries: [
+          {
+            shipmentItemId: "ship-item-1",
+            orderItemId,
+            title: "Teclado Mecánico",
+            sku: "TEC-01",
+            maximum: 2,
+            trackSerial: false,
+            serials: [],
+            replacements: [],
+          },
+        ],
+        idempotencyKey: "ret-1",
+      }),
+    );
+    expect(returnHtml).not.toContain('type="number"');
+    expect(returnHtml).toContain('inputMode="numeric"');
+
+    expect(normalizeReferralCodeInput(" abcd-2345 01io efgh ")).toBe("ABCD2345EFGH");
+    expect(validateReferralCodeInput("ABCD2345EFGH")).toBeUndefined();
+    expect(validateReferralCodeInput("SHORT")).toContain("12 caracteres");
+    const referralHtml = renderToStaticMarkup(
+      createElement(AttributeReferralForm, { initialCode: "" }),
+    );
+    expect(referralHtml).toContain("0 de 12 caracteres");
+    expect(referralHtml).toContain("referral-code-count");
+    expect(referralHtml).toContain("noValidate");
   });
 });

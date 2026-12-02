@@ -19,6 +19,7 @@ import {
   validateDocumentNumber,
   validateEmail,
 } from "../forms/identity-utils";
+import { isEditingKey, rejectInvalidKey, valueWithInsertedText } from "../forms/input-guards";
 import { PaymentMethodBadges } from "@/components/layout/payment-method-badges";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,16 +42,44 @@ function describedBy(...ids: (string | false | null | undefined)[]): string | un
   return joined || undefined;
 }
 
-type CheckoutDocumentType = Extract<ColombianDocumentType, "CC" | "NIT" | "CE" | "TI">;
+type CheckoutDocumentType = Extract<ColombianDocumentType, "CC" | "NIT" | "CE" | "TI" | "PP">;
 type InlineErrors = Record<string, string[]>;
 
-const checkoutDocumentTypes = ["CC", "NIT", "CE", "TI"] as const;
+const checkoutDocumentTypes = ["CC", "NIT", "CE", "TI", "PP"] as const;
 const documentTypeCodes: Readonly<Record<CheckoutDocumentType, string>> = {
   CC: "13",
   NIT: "31",
   CE: "22",
   TI: "12",
+  PP: "41",
 };
+
+export function sanitizeCoordinateInput(value: string): string {
+  const replaced = value.replace(/,/g, ".");
+  let result = "";
+  let hasDot = false;
+  for (const char of replaced) {
+    if (char === "-" && result.length === 0) {
+      result += char;
+    } else if (char === "." && !hasDot) {
+      hasDot = true;
+      result += char;
+    } else if (char >= "0" && char <= "9") {
+      result += char;
+    }
+  }
+  return result.slice(0, 24);
+}
+
+function handleCoordinateKeyDown(event: React.KeyboardEvent<HTMLInputElement>): void {
+  rejectInvalidKey(event, /^[0-9.,-]$/);
+  if (event.defaultPrevented || isEditingKey(event) || event.key.length !== 1) return;
+  const key = event.key === "," ? "." : event.key;
+  const candidate = valueWithInsertedText(event.currentTarget, key);
+  if (!/^-?\d*\.?\d*$/.test(candidate)) {
+    event.preventDefault();
+  }
+}
 
 export function checkoutDocumentTypeCode(value: string): string {
   return isCheckoutDocumentType(value) ? documentTypeCodes[value] : value;
@@ -315,6 +344,7 @@ export function CheckoutForm({
       : "");
 
   const [selectedAddressId, setSelectedAddressId] = useState(defaultSavedAddress?.id ?? "");
+  const [savedAddressRevision, setSavedAddressRevision] = useState(0);
   const [email, setEmail] = useState(values?.email ?? customer?.email ?? "");
   const [givenName, setGivenName] = useState(values?.givenName ?? customer?.givenName ?? "");
   const [familyName, setFamilyName] = useState(values?.familyName ?? customer?.familyName ?? "");
@@ -322,8 +352,12 @@ export function CheckoutForm({
   const [phoneE164, setPhoneE164] = useState(
     values?.phoneE164 ?? defaultSavedAddress?.phoneE164 ?? customer?.phoneE164 ?? "",
   );
-  const [buyerDocumentType, setBuyerDocumentType] = useState(values?.buyerDocumentType ?? "13");
-  const [buyerDocumentNumber, setBuyerDocumentNumber] = useState(values?.buyerDocumentNumber ?? "");
+  const [buyerDocumentType, setBuyerDocumentType] = useState(
+    values?.buyerDocumentType ?? customer?.documentType ?? "13",
+  );
+  const [buyerDocumentNumber, setBuyerDocumentNumber] = useState(
+    values?.buyerDocumentNumber ?? customer?.documentNumber ?? "",
+  );
   const [buyerTaxRegime, setBuyerTaxRegime] = useState(values?.buyerTaxRegime ?? "");
   const [departmentCode, setDepartmentCode] = useState(
     values?.departmentCode ?? defaultSavedAddress?.departmentCode ?? "",
@@ -526,6 +560,7 @@ export function CheckoutForm({
       setPostalCode("");
       setDeliveryNotes("");
       setQuotesStale(true);
+      setSavedAddressRevision((current) => current + 1);
 
       return;
     }
@@ -541,11 +576,11 @@ export function CheckoutForm({
     setPostalCode(chosen.postalCode ?? "");
     setDeliveryNotes(chosen.deliveryNotes ?? "");
     setQuotesStale(true);
+    setSavedAddressRevision((current) => current + 1);
   }
 
   function quoteFlex() {
-    const currentForm = checkoutForm.current;
-    if (!currentForm) return;
+    if (!checkoutForm.current) return;
 
     setGeoError("");
     const contactErrors = contactValidationErrors();
@@ -567,7 +602,11 @@ export function CheckoutForm({
       return;
     }
     setQuotesStale(false);
-    startTransition(() => quoteAction(serializeCheckoutFormData(new FormData(currentForm))));
+    const quotePayload = new FormData();
+    quotePayload.set("municipalityCode", municipalityCode);
+    quotePayload.set("deliveryLatitude", deliveryLatitude);
+    quotePayload.set("deliveryLongitude", deliveryLongitude);
+    startTransition(() => quoteAction(quotePayload));
   }
 
   function locateForFlex() {
@@ -676,7 +715,7 @@ export function CheckoutForm({
   }
 
   function validateContactFieldOnBlur(key: string): void {
-    const message = contactValidationErrors()[key];
+    const message = contactValidationErrors(step === 1 && canPickup)[key];
     setFieldErrors((current) => {
       const next = { ...current };
       if (message) next[key] = [message];
@@ -756,11 +795,13 @@ export function CheckoutForm({
       >
         <input type="hidden" name="submissionId" value={submissionId} />
         <input type="hidden" name="reviewFingerprint" value={reviewFingerprint} />
-        <input
-          type="hidden"
-          name="localDeliveryZoneId"
-          value={method === "LOCAL_DELIVERY" ? selectedZoneId : ""}
-        />
+        {method !== "LOCAL_DELIVERY" || flexQuotes.length === 0 ? (
+          <input
+            type="hidden"
+            name="localDeliveryZoneId"
+            value={method === "LOCAL_DELIVERY" ? selectedZoneId : ""}
+          />
+        ) : null}
         {method !== "LOCAL_DELIVERY" ? (
           <>
             <input type="hidden" name="deliveryLatitude" value="" />
@@ -960,7 +1001,7 @@ export function CheckoutForm({
               <FieldErrors id="checkout-recipient-error" messages={fieldErrors.recipientName} />
             </div>
             <ColombianPhoneInput
-              key={`checkout-phone-${selectedAddressId}`}
+              key={`checkout-phone-${savedAddressRevision}`}
               id="checkout-phone"
               name="phoneE164"
               label="Teléfono"
@@ -975,18 +1016,7 @@ export function CheckoutForm({
                 clearFieldErrors("phoneE164");
               }}
             />
-            <div
-              className="min-w-0 sm:col-span-2"
-              onChangeCapture={(event) => {
-                if (
-                  event.target instanceof HTMLSelectElement &&
-                  event.target.id === "checkout-document-number-type"
-                ) {
-                  setBuyerDocumentType(checkoutDocumentTypeCode(event.target.value));
-                  clearFieldErrors("buyerDocumentType", "buyerDocumentNumber");
-                }
-              }}
-            >
+            <div className="min-w-0 sm:col-span-2">
               <ColombianDocumentInput
                 id="checkout-document-number"
                 name="buyerDocumentNumber"
@@ -1003,6 +1033,10 @@ export function CheckoutForm({
                 }
                 disabled={pending}
                 error={fieldErrors.buyerDocumentNumber?.[0] ?? fieldErrors.buyerDocumentType?.[0]}
+                onTypeChange={(nextType) => {
+                  setBuyerDocumentType(checkoutDocumentTypeCode(nextType));
+                  clearFieldErrors("buyerDocumentType", "buyerDocumentNumber");
+                }}
                 onValueChange={(value) => {
                   setBuyerDocumentNumber(value);
                   clearFieldErrors("buyerDocumentNumber");
@@ -1043,7 +1077,7 @@ export function CheckoutForm({
             className="grid gap-4 border-t border-border pt-5 sm:grid-cols-2"
           >
             <DaneCombobox
-              key={`checkout-department-${selectedAddressId}`}
+              key={`checkout-department-${savedAddressRevision}`}
               id="checkout-department"
               name="departmentCode"
               label="Departamento"
@@ -1052,6 +1086,8 @@ export function CheckoutForm({
               description="Busca por nombre o código y selecciona una opción de la lista."
               placeholder="Busca por departamento o código DANE"
               listboxLabel="Departamentos DANE"
+              missingSelectionMessage="Selecciona un departamento de la lista."
+              emptyMessage="No hay departamentos disponibles en el catálogo."
               required={method !== "CLICK_COLLECT"}
               disabled={pending}
               error={fieldErrors.departmentCode?.[0]}
@@ -1064,7 +1100,7 @@ export function CheckoutForm({
               }}
             />
             <DaneCombobox
-              key={`checkout-municipality-${selectedAddressId}-${departmentCode}`}
+              key={`checkout-municipality-${savedAddressRevision}-${departmentCode}`}
               id="checkout-municipality"
               name="municipalityCode"
               label="Municipio o territorio"
@@ -1149,6 +1185,7 @@ export function CheckoutForm({
                 inputMode="numeric"
                 autoComplete="postal-code"
                 value={postalCode}
+                onKeyDown={(event) => rejectInvalidKey(event, /^[0-9]$/)}
                 onChange={(event) => {
                   setPostalCode(event.target.value.replace(/\D/g, "").slice(0, 6));
                   setSelectedAddressId("");
@@ -1306,8 +1343,9 @@ export function CheckoutForm({
                     inputMode="decimal"
                     autoComplete="off"
                     value={deliveryLatitude}
+                    onKeyDown={handleCoordinateKeyDown}
                     onChange={(event) => {
-                      setDeliveryLatitude(event.target.value);
+                      setDeliveryLatitude(sanitizeCoordinateInput(event.target.value));
                       setGeoError("");
                       setQuotesStale(true);
                       clearFieldErrors("deliveryLatitude", "localDeliveryZoneId");
@@ -1333,8 +1371,9 @@ export function CheckoutForm({
                     inputMode="decimal"
                     autoComplete="off"
                     value={deliveryLongitude}
+                    onKeyDown={handleCoordinateKeyDown}
                     onChange={(event) => {
-                      setDeliveryLongitude(event.target.value);
+                      setDeliveryLongitude(sanitizeCoordinateInput(event.target.value));
                       setGeoError("");
                       setQuotesStale(true);
                       clearFieldErrors("deliveryLongitude", "localDeliveryZoneId");
@@ -1422,7 +1461,8 @@ export function CheckoutForm({
                     >
                       <input
                         type="radio"
-                        name="localDeliveryZoneOption"
+                        name="localDeliveryZoneId"
+                        value={quote.zoneId}
                         checked={selectedZoneId === quote.zoneId}
                         onChange={() => setFlexZoneId(quote.zoneId)}
                         className="mt-1 size-4 shrink-0 accent-primary"

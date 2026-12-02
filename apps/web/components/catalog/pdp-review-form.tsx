@@ -176,8 +176,16 @@ export function PdpReviewForm({
       noValidate
       onSubmit={(event) => {
         setTouched({ authorDisplayName: true, title: true, body: true });
-        if (Object.values(errors).some((error) => error !== undefined)) {
+        const invalidTarget = errors.authorDisplayName
+          ? "pdp-review-author"
+          : errors.title
+            ? "pdp-review-title"
+            : errors.body
+              ? "pdp-review-body"
+              : null;
+        if (invalidTarget) {
           event.preventDefault();
+          document.getElementById(invalidTarget)?.focus();
           return;
         }
         lastSubmittedRef.current = selectedItem.orderItemId;

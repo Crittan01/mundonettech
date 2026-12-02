@@ -1,9 +1,8 @@
 "use client";
 
-import { startTransition, useActionState, useState, type FormEvent } from "react";
+import { startTransition, useActionState, useMemo, useState, type FormEvent } from "react";
 
 import { FieldErrors, FormMessage } from "@/components/auth/form-message";
-import { resetWishlistStore } from "@/components/catalog/wishlist-button";
 import {
   ColombianDocumentInput,
   ColombianPhoneInput,
@@ -43,17 +42,19 @@ export function accountTextError(
 
 const accountDocumentTypes = ["CC", "NIT", "CE", "TI", "PP"] as const;
 
-function asAccountDocumentType(value: string): ColombianDocumentType | null {
-  return accountDocumentTypes.find((type) => type === value) ?? null;
-}
-
 export function accountDocumentPairError(
-  documentType: ColombianDocumentType,
+  documentType: ColombianDocumentType | "",
   documentNumber: string,
   typeTouched: boolean,
 ): string | undefined {
+  if (!documentType && !documentNumber) return undefined;
+  if (!documentType && documentNumber) {
+    return "Selecciona el tipo de documento.";
+  }
   if (!documentNumber) {
-    return typeTouched ? "Ingresa el número de documento o deja ambos campos vacíos." : undefined;
+    return typeTouched || documentType
+      ? "Ingresa el número de documento o deja ambos campos vacíos."
+      : undefined;
   }
   if (
     (documentType === "CE" || documentType === "PP") &&
@@ -98,30 +99,51 @@ function CharacterCounter({ id, value, maximum }: { id: string; value: string; m
   );
 }
 
+function firstInvalidControlInDom(
+  form: HTMLFormElement,
+  customInvalidIds: readonly string[],
+): HTMLElement | null {
+  const candidates: HTMLElement[] = [];
+  for (const id of customInvalidIds) {
+    const element = document.getElementById(id);
+    if (element && form.contains(element)) candidates.push(element);
+  }
+  const nativeInvalid = form.querySelector<HTMLElement>(":invalid");
+  if (nativeInvalid && !candidates.includes(nativeInvalid)) {
+    candidates.push(nativeInvalid);
+  }
+  if (candidates.length <= 1) return candidates[0] ?? null;
+  candidates.sort((left, right) => {
+    const position = left.compareDocumentPosition(right);
+    if (position & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
+    if (position & Node.DOCUMENT_POSITION_PRECEDING) return 1;
+    return 0;
+  });
+  return candidates[0] ?? null;
+}
+
 function submitValidatedForm(
   event: FormEvent<HTMLFormElement>,
   pending: boolean,
   errors: Readonly<Record<string, string | undefined>>,
   dispatch: (formData: FormData) => void,
   markTouched?: () => void,
-  beforeDispatch?: (formData: FormData) => void,
 ): void {
   event.preventDefault();
   if (pending) return;
   const form = event.currentTarget;
-  const invalidId = Object.entries(errors).find(([, error]) => error)?.[0];
-  if (invalidId || !form.checkValidity()) {
+  const nativeValid = form.checkValidity();
+  const customInvalidIds = Object.entries(errors)
+    .filter(([, error]) => Boolean(error))
+    .map(([id]) => id);
+  if (customInvalidIds.length > 0 || !nativeValid) {
     markTouched?.();
     window.requestAnimationFrame(() => {
-      const target = invalidId
-        ? document.getElementById(invalidId)
-        : form.querySelector<HTMLElement>(":invalid");
-      target?.focus();
+      firstInvalidControlInDom(form, customInvalidIds)?.focus();
     });
     return;
   }
   const formData = new FormData(form);
-  beforeDispatch?.(formData);
   startTransition(() => dispatch(formData));
 }
 
@@ -232,8 +254,8 @@ export function ProfileForm({
   const [givenName, setGivenName] = useState(initial.givenName);
   const [familyName, setFamilyName] = useState(initial.familyName);
   const [phoneE164, setPhoneE164] = useState(initial.phoneE164);
-  const [documentType, setDocumentType] = useState<ColombianDocumentType>(
-    initial.documentType ?? "CC",
+  const [documentType, setDocumentType] = useState<ColombianDocumentType | "">(
+    initial.documentType ?? "",
   );
   const [documentNumber, setDocumentNumber] = useState(initial.documentNumber);
   const [documentTypeTouched, setDocumentTypeTouched] = useState(false);
@@ -255,36 +277,16 @@ export function ProfileForm({
     <form
       action={action}
       noValidate
-      onChangeCapture={(event) => {
-        const target = event.target;
-        if (target instanceof HTMLSelectElement && target.name === "documentType") {
-          const nextType = asAccountDocumentType(target.value);
-          if (nextType) {
-            setDocumentType(nextType);
-            setDocumentTypeTouched(true);
-          }
-        }
-      }}
       onSubmit={(event) =>
-        submitValidatedForm(
-          event,
-          pending,
-          { documentNumber: documentError },
-          action,
-          undefined,
-          (formData) => {
-            if (!documentNumber) {
-              formData.set("documentType", "");
-              formData.set("documentNumber", "");
-            }
-          },
-        )
+        submitValidatedForm(event, pending, { documentNumber: documentError }, action, () => {
+          if (documentType) setDocumentTypeTouched(true);
+        })
       }
       aria-busy={pending}
       className="space-y-6 rounded-xl border border-border bg-card p-4 sm:p-6"
     >
       <input type="hidden" name="expectedUpdatedAt" value={expectedUpdatedAt} />
-      <fieldset className="space-y-4">
+      <fieldset className="min-w-0 space-y-4">
         <legend className="text-base font-semibold">Datos personales</legend>
         <p className="text-sm text-muted-foreground">
           Usa tus nombres como quieres que aparezcan en los pedidos. El teléfono y el documento son
@@ -333,17 +335,22 @@ export function ProfileForm({
           typeName="documentType"
           label="Número de documento"
           types={accountDocumentTypes}
-          defaultType={initial.documentType ?? "CC"}
+          allowEmptyType
+          defaultType={initial.documentType ?? ""}
           defaultValue={initial.documentNumber}
+          onTypeChange={(nextType) => {
+            setDocumentType(nextType);
+            setDocumentTypeTouched(nextType !== "");
+          }}
           onValueChange={setDocumentNumber}
           optional
           disabled={pending}
           error={visibleDocumentError}
-          description="Tipo y número se guardan juntos. Para NIT, validamos el dígito de verificación DIAN."
+          description="Tipo y número se guardan juntos; elige «Sin documento» para dejarlo vacío. Para NIT, validamos el dígito de verificación DIAN."
           impact="Identificación del comprador en tus pedidos"
         />
       </fieldset>
-      <fieldset className="space-y-4 border-t border-border pt-5">
+      <fieldset className="min-w-0 space-y-4 border-t border-border pt-5">
         <legend className="px-0 text-base font-semibold">Autorizaciones opcionales</legend>
         <label className="flex items-start gap-3 text-sm">
           <input
@@ -438,13 +445,17 @@ export function AddressForm({
 
   const department = departments.find((item) => item.code === departmentCode) ?? departments[0];
   const municipalities = department?.municipalities ?? [];
-  const daneOptions: readonly DaneOption[] = departments.flatMap((item) =>
-    item.municipalities.map((municipality) => ({
-      code: municipality.code,
-      name: municipality.name,
-      departmentCode: item.code,
-      departmentName: item.name,
-    })),
+  const daneOptions = useMemo<readonly DaneOption[]>(
+    () =>
+      departments.flatMap((item) =>
+        item.municipalities.map((municipality) => ({
+          code: municipality.code,
+          name: municipality.name,
+          departmentCode: item.code,
+          departmentName: item.name,
+        })),
+      ),
+    [departments],
   );
   const formId = initial?.id ?? "new";
   const ids = {
@@ -532,7 +543,7 @@ export function AddressForm({
     >
       <input type="hidden" name="addressId" value={initial?.id ?? ""} />
       <input type="hidden" name="expectedUpdatedAt" value={initial?.updatedAt ?? ""} />
-      <fieldset className="space-y-4">
+      <fieldset className="min-w-0 space-y-4">
         <legend className="text-base font-semibold">Contacto y ubicación</legend>
         <div className="grid gap-4 sm:grid-cols-2">
           <ValidatedTextInput
@@ -550,20 +561,19 @@ export function AddressForm({
             onChange={setLabelText}
             onBlur={() => touch(ids.label)}
           />
-          <ValidatedTextInput
+          <TitleCaseInput
+            key={`recipient-${formId}-${identityRevision}`}
             id={ids.recipient}
             name="recipientName"
             label="Persona que recibe"
-            value={recipientName}
-            minimum={2}
-            maximum={200}
+            defaultValue={initial?.recipientName ?? ""}
+            onValueChange={setRecipientName}
+            minLength={2}
+            maxLength={200}
             autoComplete="name"
-            touched={fieldTouched(ids.recipient)}
+            required
             disabled={pending}
-            error={errors[ids.recipient]}
-            serverError={firstServerError(state, "recipientName", recipientName)}
-            onChange={setRecipientName}
-            onBlur={() => touch(ids.recipient)}
+            error={firstServerError(state, "recipientName", recipientName)}
           />
           <ColombianPhoneInput
             key={`${formId}-${identityRevision}`}
@@ -590,17 +600,19 @@ export function AddressForm({
               name="departmentCode"
               value={departmentCode}
               onChange={(event) => {
-                const nextCode = event.target.value;
-                setDepartmentCode(nextCode);
-                const nextDept = departments.find((item) => item.code === nextCode);
-                setMunicipalityCode(nextDept?.municipalities[0]?.code ?? "");
+                setDepartmentCode(event.target.value);
+                setMunicipalityCode("");
               }}
               className="disabled:opacity-50"
               required
               disabled={pending}
-              aria-invalid={state.fieldErrors?.departmentCode ? true : undefined}
+              aria-invalid={
+                firstServerError(state, "departmentCode", departmentCode) ? true : undefined
+              }
               aria-describedby={
-                state.fieldErrors?.departmentCode ? `department-error-${formId}` : undefined
+                firstServerError(state, "departmentCode", departmentCode)
+                  ? `department-error-${formId}`
+                  : undefined
               }
             >
               {departments.map((item) => (
@@ -611,7 +623,11 @@ export function AddressForm({
             </Select>
             <FieldErrors
               id={`department-error-${formId}`}
-              messages={state.fieldErrors?.departmentCode}
+              messages={
+                firstServerError(state, "departmentCode", departmentCode)
+                  ? [firstServerError(state, "departmentCode", departmentCode)!]
+                  : undefined
+              }
             />
           </div>
           <DaneCombobox
@@ -646,7 +662,7 @@ export function AddressForm({
           />
         </div>
       </fieldset>
-      <fieldset className="space-y-4 border-t border-border pt-5">
+      <fieldset className="min-w-0 space-y-4 border-t border-border pt-5">
         <legend className="px-0 text-base font-semibold">Datos de entrega</legend>
         <ValidatedTextInput
           id={ids.line1}
@@ -772,14 +788,7 @@ export function AnonymizeAccountForm() {
       action={action}
       noValidate
       onSubmit={(event) =>
-        submitValidatedForm(
-          event,
-          pending,
-          { confirmation: error },
-          action,
-          () => setTouched(true),
-          () => resetWishlistStore(),
-        )
+        submitValidatedForm(event, pending, { confirmation: error }, action, () => setTouched(true))
       }
       aria-busy={pending}
       className="space-y-4 rounded-xl border border-destructive bg-card p-4 sm:p-6"

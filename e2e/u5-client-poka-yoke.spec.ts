@@ -45,8 +45,8 @@ test("U5 auth and tracking normalize input and expose live accessible guidance",
   await page.goto("/rastrear", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("button", { name: "Enviar código de seguimiento" })).toBeEnabled();
   const orderCode = page.getByLabel("Número de pedido");
-  await orderCode.fill("mnt20260001");
-  await expect(orderCode).toHaveValue("MNT-2026-0001");
+  await orderCode.fill("mnt2026100001");
+  await expect(orderCode).toHaveValue("MNT-2026-100001");
   const trackingEmail = page.getByLabel(/^Correo electrónico(?:\s*\*)?$/);
   await trackingEmail.fill("correo-invalido");
   await trackingEmail.blur();
@@ -56,10 +56,13 @@ test("U5 auth and tracking normalize input and expose live accessible guidance",
 
   await page.getByRole("button", { name: "Ya tengo un código" }).click();
   const firstOtpDigit = page.getByLabel("Dígito 1 de 6");
+  await firstOtpDigit.pressSequentially("ab");
+  await expect(firstOtpDigit).toHaveValue("");
   await firstOtpDigit.fill("482913");
   for (const [index, digit] of [..."482913"].entries()) {
     await expect(page.getByLabel(`Dígito ${index + 1} de 6`)).toHaveValue(digit);
   }
+  await expect(page.locator('input[type="hidden"][name="code"]')).toHaveValue("482913");
   await expectAccessibleResponsive(page, "U5 rastreo");
 });
 
@@ -90,11 +93,15 @@ test("U5 checkout blocks invalid steps and supports NIT plus dependent DANE sear
 }) => {
   test.setTimeout(90_000);
   await page.goto("/producto/sony-wh-1000xm5", { waitUntil: "domcontentloaded" });
-  await page.getByLabel("Cantidad").fill("1");
+  const pdpQuantity = page.getByLabel(/^Cantidad(?:\s*\*)?$/);
+  await pdpQuantity.fill("");
+  await pdpQuantity.pressSequentially("abc1");
+  await expect(pdpQuantity).toHaveValue("1");
   await page.getByRole("button", { name: "Añadir al carrito" }).click();
   await expect(page.getByText(/Producto añadido/)).toBeVisible();
   await page.goto("/checkout", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("button", { name: "Continuar al paso 2" })).toBeEnabled();
+  await expectAccessibleResponsive(page, "U5 checkout paso 1");
 
   const email = page.getByLabel(/^Correo electrónico(?:\s*\*)?$/);
   await email.fill("correo-invalido");
@@ -103,8 +110,8 @@ test("U5 checkout blocks invalid steps and supports NIT plus dependent DANE sear
   await expect(page.getByRole("button", { name: "Continuar al paso 2" })).toBeVisible();
 
   await email.fill(`u5-${randomUUID()}@example.test`);
-  await page.getByLabel("Nombres").fill("laura");
-  await page.getByLabel("Apellidos").fill("rodríguez");
+  await page.getByLabel("Nombres").fill("Laura");
+  await page.getByLabel("Apellidos").fill("Rodríguez");
   await page.getByLabel("Persona que recibe").fill("Laura Rodríguez");
   await page.getByLabel("Teléfono").fill("3001234567");
   await page.getByLabel("Tipo de documento").selectOption("NIT");
@@ -114,13 +121,15 @@ test("U5 checkout blocks invalid steps and supports NIT plus dependent DANE sear
   await expect(document).toHaveValue("800197268-4");
   await page.getByLabel("Tipo de documento").selectOption("CC");
   await document.fill("1020304050");
-  const department = page.getByLabel("Departamento");
+  const department = page.getByRole("combobox", { name: /^Departamento/ });
   await department.fill("bogota");
   await expect(page.getByRole("listbox", { name: "Departamentos DANE" })).toBeVisible();
-  await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
-  const municipality = page.getByLabel("Municipio o territorio");
+  await department.press("ArrowDown");
+  await department.press("Enter");
+  const municipality = page.getByRole("combobox", { name: /^Municipio o territorio/ });
   await municipality.fill("bogota");
-  await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
+  await municipality.press("ArrowDown");
+  await municipality.press("Enter");
   await expect(municipality).toHaveValue(/Bogotá, D\.C\./i);
   await page.getByLabel("Dirección").fill("Carrera 7 # 71-21");
   await page.getByRole("button", { name: "Continuar al paso 2" }).click();
@@ -128,25 +137,36 @@ test("U5 checkout blocks invalid steps and supports NIT plus dependent DANE sear
   await expectAccessibleResponsive(page, "U5 checkout paso 2");
 });
 
-test("U5 catalog filters block letters and serialize exact COP values", async ({ page }) => {
-  await page.goto("/productos", { waitUntil: "networkidle" });
-  const minimum = page.getByLabel(/Precio mínimo/).first();
-  await minimum.fill("abc");
+test("U5 catalog filters block letters, validate range and serialize exact COP query params", async ({
+  page,
+}) => {
+  await page.goto("/productos", { waitUntil: "domcontentloaded" });
+  const filterForm = page.getByRole("search", { name: "Filtros del catálogo" }).first();
+  const minimum = filterForm.getByLabel(/Precio mínimo/);
+  await expect(minimum).toBeVisible();
+  await minimum.click();
+  await minimum.pressSequentially("abc");
   await expect(minimum).toHaveValue("");
+  await minimum.fill("150000");
+  await minimum.blur();
+  await expect(minimum).toHaveValue("150.000");
+
+  const maximum = filterForm.getByLabel(/Precio máximo/);
+  await maximum.fill("50000");
+  await maximum.blur();
+  await expect(maximum).toHaveAttribute("aria-invalid", "true");
+  await expect(filterForm.getByText(/igual o mayor que el mínimo/)).toBeVisible();
+
   await minimum.fill("50000");
   await minimum.blur();
-  await expect(minimum).toHaveValue("50.000");
-  await expect(minimum.locator("xpath=../..").locator('input[type="hidden"]')).toHaveValue(
-    "5000000",
-  );
-
-  const maximum = page.getByLabel(/Precio máximo/).first();
   await maximum.fill("150000");
   await maximum.blur();
+  await expect(minimum).toHaveValue("50.000");
   await expect(maximum).toHaveValue("150.000");
-  await expect(maximum.locator("xpath=../..").locator('input[type="hidden"]')).toHaveValue(
-    "15000000",
-  );
+  await expect(filterForm.locator('input[name="precioMin"]')).toHaveValue("50000");
+  await expect(filterForm.locator('input[name="precioMax"]')).toHaveValue("150000");
+  await filterForm.getByRole("button", { name: "Aplicar filtros" }).click();
+  await page.waitForURL(/precioMin=50000.*precioMax=150000|precioMax=150000.*precioMin=50000/);
   await expectAccessibleResponsive(page, "U5 filtros de catálogo");
 });
 

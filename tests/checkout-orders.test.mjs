@@ -896,6 +896,8 @@ describe("F3.2 — atomic checkout, receipt and inventory snapshots", () => {
       givenName: null,
       familyName: null,
       phoneE164: null,
+      documentType: null,
+      documentNumber: null,
       authenticated: true,
     });
     await assert.rejects(

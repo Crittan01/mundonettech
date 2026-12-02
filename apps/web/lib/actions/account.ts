@@ -1,5 +1,6 @@
 "use server";
 
+import { calculateColombianNitVerificationDigit } from "@mundonettech/core";
 import {
   AccountError,
   CartService,
@@ -103,21 +104,6 @@ const profileDocumentTypeCodes = {
   PP: "41",
 } as const satisfies Record<ProfileDocumentType, CustomerDocumentType>;
 
-const nitWeights = [71, 67, 59, 53, 47, 43, 41, 37, 29, 23, 19, 17, 13, 7, 3] as const;
-
-function profileNitVerificationDigit(base: string): string | null {
-  if (!/^\d{6,10}$/.test(base)) return null;
-  const weights = nitWeights.slice(-base.length);
-  let sum = 0;
-  for (const [index, digit] of Array.from(base).entries()) {
-    const weight = weights[index];
-    if (weight === undefined) return null;
-    sum += Number(digit) * weight;
-  }
-  const remainder = sum % 11;
-  return String(remainder > 1 ? 11 - remainder : remainder);
-}
-
 const profileSchema = z
   .object({
     expectedUpdatedAt: z.string().max(64),
@@ -177,7 +163,7 @@ const profileSchema = z
       });
       return;
     }
-    const expectedDigit = profileNitVerificationDigit(match[1]);
+    const expectedDigit = calculateColombianNitVerificationDigit(match[1]);
     if (expectedDigit !== match[2]) {
       ctx.addIssue({
         code: "custom",

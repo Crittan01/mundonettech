@@ -131,3 +131,18 @@ export function formatCrmMatchReasons(value: unknown): string {
     .map((reason) => crmMatchReasonLabels[reason] ?? reason)
     .join(", ");
 }
+
+const colombianNitWeights = [71, 67, 59, 53, 47, 43, 41, 37, 29, 23, 19, 17, 13, 7, 3] as const;
+
+export function calculateColombianNitVerificationDigit(base: string): string | null {
+  if (!/^\d{6,10}$/.test(base)) return null;
+  const weights = colombianNitWeights.slice(-base.length);
+  let sum = 0;
+  for (const [index, digit] of Array.from(base).entries()) {
+    const weight = weights[index];
+    if (weight === undefined) return null;
+    sum += Number(digit) * weight;
+  }
+  const remainder = sum % 11;
+  return String(remainder > 1 ? 11 - remainder : remainder);
+}

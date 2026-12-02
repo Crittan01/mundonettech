@@ -492,6 +492,16 @@ describe("F4A.2 — account profile, DANE and privacy", () => {
       ),
       (error) => error instanceof AccountError && error.code === "CONFLICT",
     );
+    assert.equal((await accounts.getProfile(customerId)).documentNumber, lastInput.documentNumber);
+    const preserved = await accounts.updateProfile(
+      customerId,
+      { ...baseInput, givenName: "Nombre Preservado" },
+      expectedUpdatedAt,
+      context,
+    );
+    assert.equal(preserved.documentType, lastInput.documentType);
+    assert.equal(preserved.documentNumber, lastInput.documentNumber);
+    expectedUpdatedAt = preserved.updatedAt;
     const cleared = await accounts.updateProfile(
       customerId,
       { ...baseInput, documentType: null, documentNumber: null },
@@ -504,6 +514,9 @@ describe("F4A.2 — account profile, DANE and privacy", () => {
       { documentType: "31", documentNumber: "800197268-0" },
       { documentType: "13", documentNumber: null },
       { documentType: null, documentNumber: "123456" },
+      { documentType: "13", documentNumber: "12345678901" },
+      { documentType: "22", documentNumber: "AB" },
+      { documentType: "22", documentNumber: "A".repeat(31) },
       { documentType: "22", documentNumber: "ce123" },
     ]) {
       await assert.rejects(

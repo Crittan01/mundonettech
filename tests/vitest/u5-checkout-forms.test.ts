@@ -34,6 +34,7 @@ import {
   CheckoutForm,
   checkoutDocumentTypeCode,
   checkoutDocumentTypeFromCode,
+  sanitizeCoordinateInput,
   serializeCheckoutFormData,
   validateCheckoutContact,
   validateCheckoutContactStep,
@@ -199,7 +200,7 @@ describe("U5 checkout: render e integración de controles", () => {
     expect(html).toContain('value="NIT"');
     expect(html).toContain('value="CE"');
     expect(html).toContain('value="TI"');
-    expect(html).not.toContain('value="PP"');
+    expect(html).toContain('value="PP"');
     expect(html).toContain(`name="submissionId" value="${submissionId}"`);
     expect(html).toContain(`name="reviewFingerprint" value="${reviewFingerprint}"`);
     expect(html).toContain('name="localDeliveryZoneId"');
@@ -220,6 +221,8 @@ describe("U5 checkout: render e integración de controles", () => {
         givenName: "Camila",
         familyName: "Núñez",
         phoneE164: "+573143066212",
+        documentType: null,
+        documentNumber: null,
         authenticated: true,
       },
       savedAddresses: [
@@ -656,5 +659,35 @@ describe("U5 recibo: pagos conservados y verificación accesible", () => {
     expect(html).toContain("Instrucciones para transferir");
     expect(html).toContain("wrap-anywhere");
     expect(html).toContain("MNT-2026-0001");
+  });
+
+  it("sanea coordenadas sin letras ni múltiples puntos y precarga documento del perfil en Checkout", () => {
+    expect(sanitizeCoordinateInput("abc-74,072.100")).toBe("-74.072100");
+    expect(sanitizeCoordinateInput("4.711000--")).toBe("4.711000");
+    expect(checkoutDocumentTypeCode("PP")).toBe("41");
+    expect(checkoutDocumentTypeFromCode("41")).toBe("PP");
+
+    const basePreview = checkoutPreview();
+    const previewWithDoc: StorefrontCheckoutPreview = {
+      ...basePreview,
+      customer: {
+        id: "cust-1",
+        email: "cliente@example.test",
+        givenName: "Laura",
+        familyName: "Gómez",
+        phoneE164: "+573143066212",
+        documentType: "41",
+        documentNumber: "AB123456",
+        authenticated: true,
+      },
+    };
+    const html = renderToStaticMarkup(
+      createElement(CheckoutForm, {
+        preview: previewWithDoc,
+        submissionId,
+      }),
+    );
+    expect(html).toContain('name="buyerDocumentNumber" value="AB123456"');
+    expect(html).toContain("PP — Pasaporte");
   });
 });

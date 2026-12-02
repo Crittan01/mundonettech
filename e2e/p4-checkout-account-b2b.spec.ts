@@ -223,7 +223,7 @@ test.beforeAll(async () => {
 
   const orderId = randomUUID();
   const orderItemId = randomUUID();
-  const numericOrderCode = String(1000 + (parseInt(runSuffix.slice(0, 5), 16) % 9000));
+  const numericOrderCode = String(100_000 + (parseInt(runSuffix.slice(0, 6), 16) % 900_000));
   const orderNumber = `MNT-2026-${numericOrderCode}`;
   const guestEmail = customer.email;
   await db.order.create({
@@ -528,7 +528,7 @@ test("P4 Account 7 tabs, visual timeline, quick reorder, and public /rastrear OT
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Rastrea tu pedido");
   await expectAccessibleResponsive(page, "Rastrear Sin Sesion");
 
-  await page.getByLabel("Número de pedido").fill("MNT-2026-9999");
+  await page.getByLabel("Número de pedido").fill("MNT-2026-999999");
   await page.getByLabel(/^Correo electrónico(?:\s*\*)?$/).fill("nadie@example.test");
   await page.getByRole("button", { name: "Enviar código de seguimiento" }).click();
   await expect(

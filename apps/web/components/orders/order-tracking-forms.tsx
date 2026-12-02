@@ -1,7 +1,7 @@
 "use client";
 
 import { KeyRound, LogOut, Mail, PackageSearch, Send, ShieldCheck } from "lucide-react";
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState, type FormEvent } from "react";
 import { useFormStatus } from "react-dom";
 
 import { FormMessage } from "@/components/auth/form-message";
@@ -78,6 +78,7 @@ export function OrderTrackingForms({
   const [orderNumber, setOrderNumber] = useState(requestState.values?.orderNumber ?? "");
   const [email, setEmail] = useState(requestState.values?.email ?? "");
   const [showRequestFeedback, setShowRequestFeedback] = useState(Boolean(requestState.message));
+  const [showVerifyFeedback, setShowVerifyFeedback] = useState(Boolean(verifyState.message));
   const headingRef = useRef<HTMLHeadingElement>(null);
   const previousStepRef = useRef(step);
   const codeOptions = orderCodeOptions(orderNumberPattern);
@@ -87,6 +88,7 @@ export function OrderTrackingForms({
     setPrevRequestState(requestState);
     setShowRequestFeedback(true);
     if (requestState.status === "success" && requestState.values?.step === "verify") {
+      setShowVerifyFeedback(false);
       setStep("verify");
       if (requestState.values.orderNumber) {
         setOrderNumber(requestState.values.orderNumber);
@@ -95,6 +97,20 @@ export function OrderTrackingForms({
         setEmail(requestState.values.email);
       }
     }
+  }
+
+  const [prevVerifyState, setPrevVerifyState] = useState(verifyState);
+  if (prevVerifyState !== verifyState) {
+    setPrevVerifyState(verifyState);
+    setShowVerifyFeedback(true);
+  }
+
+  function validateFormBeforeSubmit(event: FormEvent<HTMLFormElement>): void {
+    const form = event.currentTarget;
+    if (form.checkValidity()) return;
+    event.preventDefault();
+    const firstInvalid = form.querySelector<HTMLElement>(":invalid");
+    firstInvalid?.focus();
   }
 
   useEffect(() => {
@@ -148,6 +164,8 @@ export function OrderTrackingForms({
         {step === "request" ? (
           <form
             action={requestAction}
+            noValidate
+            onSubmit={validateFormBeforeSubmit}
             aria-busy={requestPending}
             className="space-y-4"
             data-testid="order-tracking-request-form"
@@ -200,6 +218,8 @@ export function OrderTrackingForms({
         ) : (
           <form
             action={verifyAction}
+            noValidate
+            onSubmit={validateFormBeforeSubmit}
             aria-busy={verifyPending}
             className="space-y-4"
             data-testid="order-tracking-verify-form"
@@ -207,7 +227,7 @@ export function OrderTrackingForms({
             {showRequestFeedback &&
             requestState.status === "success" &&
             requestState.message &&
-            verifyState.status !== "error" ? (
+            !(showVerifyFeedback && verifyState.status === "error") ? (
               <div className="rounded-xl border border-primary/30 bg-accent/50 p-3 text-sm text-accent-foreground">
                 <p role="status" className="flex items-start gap-2">
                   <Mail className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
@@ -266,6 +286,7 @@ export function OrderTrackingForms({
                 onClick={() => {
                   rotateRequestKey();
                   setShowRequestFeedback(false);
+                  setShowVerifyFeedback(false);
                   setStep("request");
                 }}
                 disabled={verifyPending}
@@ -273,7 +294,7 @@ export function OrderTrackingForms({
                 Solicitar otro código
               </Button>
             </div>
-            <FormMessage state={verifyState} />
+            {showVerifyFeedback ? <FormMessage state={verifyState} /> : null}
           </form>
         )}
       </div>

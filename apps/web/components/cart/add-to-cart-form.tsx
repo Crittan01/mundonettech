@@ -1,24 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useEffect, useSyncExternalStore } from "react";
+import { useActionState, useEffect } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
+import { StrictIntegerInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { initialActionState, type ActionState } from "@/lib/action-state";
 import { addCartBundleAction, addCartVariantAction } from "@/lib/actions/cart";
-
-const hydrationSubscribe = () => () => {};
-
-function useHydrated() {
-  return useSyncExternalStore(
-    hydrationSubscribe,
-    () => true,
-    () => false,
-  );
-}
+import { useHydrated } from "@/lib/use-hydrated";
 
 function useCartMetric(state: ActionState) {
   useEffect(() => {
@@ -56,30 +46,40 @@ export function AddToCartForm({
   const [state, action, pending] = useActionState(addCartVariantAction, initialActionState);
   const hydrated = useHydrated();
   useCartMetric(state);
+  const maxQuantity = Math.max(1, Math.min(available, 1_000_000));
   return (
     <form
       action={action}
+      noValidate
+      onSubmit={(event) => {
+        const form = event.currentTarget;
+        if (form.checkValidity()) return;
+        event.preventDefault();
+        form.querySelector<HTMLElement>(":invalid")?.focus();
+      }}
       aria-busy={pending}
       className={showTopBorder ? "space-y-3 border-t border-border pt-4" : "space-y-3"}
     >
       <input type="hidden" name="variantId" value={variantId} />
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="w-28 space-y-2">
-          <Label htmlFor={`quantity-${variantId}`}>Cantidad</Label>
-          <Input
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="w-32 min-w-0">
+          <StrictIntegerInput
             id={`quantity-${variantId}`}
             name="quantity"
-            type="number"
-            min="1"
-            max={String(Math.max(1, Math.min(available, 1_000_000)))}
-            step="1"
+            label="Cantidad"
             defaultValue="1"
-            disabled={available < 1}
+            min={1}
+            max={maxQuantity}
             required
-            inputMode="numeric"
+            disabled={available < 1 || pending}
           />
         </div>
-        <Button type="submit" size="lg" disabled={!hydrated || pending || available < 1}>
+        <Button
+          type="submit"
+          size="lg"
+          disabled={!hydrated || pending || available < 1}
+          className="sm:mt-6"
+        >
           {pending ? "Añadiendo…" : "Añadir al carrito"}
         </Button>
       </div>

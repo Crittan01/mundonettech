@@ -265,7 +265,7 @@ describe("U5 Auth + tracking form rendering", () => {
     );
     expect(request).toMatch(/<input[^>]*id="track-order-number"[^>]*name="orderNumber"/);
     expect(request).toContain('placeholder="MNT-YYYY-NNNN"');
-    expect(request).toContain('pattern="MNT-[0-9]{4}-[0-9]{4}"');
+    expect(request).toContain('pattern="MNT-[0-9]{4}-[0-9]{4,12}"');
     expect(request).toMatch(/<input[^>]*id="track-email"[^>]*type="email"[^>]*name="email"/);
     expect(request).toContain('name="idempotencyKey" value="u5-request-key"');
     expect(request).not.toContain('name="code"');

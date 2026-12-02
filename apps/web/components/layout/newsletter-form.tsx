@@ -64,7 +64,7 @@ export function NewsletterForm({
   const emailError = emailTouched || email ? validateEmail(email) : undefined;
   const consentError =
     consentTouched && !consentAccepted
-      ? "Debes autorizar el tratamiento de datos para continuar."
+      ? "Autoriza el tratamiento de datos personales para suscribirte al boletín."
       : undefined;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -73,10 +73,10 @@ export function NewsletterForm({
 
     setEmailTouched(true);
     setConsentTouched(true);
+    const emailValidationError = validateEmail(email);
     const validationError = newsletterFormError(email, consentAccepted);
     if (validationError) {
-      setStatus("error");
-      setMessage(validationError);
+      document.getElementById(emailValidationError ? emailId : consentId)?.focus();
       return;
     }
 
@@ -147,7 +147,7 @@ export function NewsletterForm({
       </div>
 
       <div className="flex min-w-0 flex-col gap-2.5 sm:flex-row sm:items-start">
-        <div className="min-w-0 flex-1 [&_input]:border-brand-surface-input [&_input]:bg-brand-surface [&_input]:text-brand-surface-foreground [&_input]:placeholder:text-brand-surface-muted [&_input]:focus-visible:ring-brand-cyan [&_label]:text-brand-surface-foreground [&_p]:text-brand-surface-foreground">
+        <div className="min-w-0 flex-1 [&_input]:border-brand-surface-input [&_input]:bg-brand-surface [&_input]:text-brand-surface-foreground [&_input]:placeholder:text-brand-surface-muted [&_input]:focus-visible:ring-brand-cyan [&_input[aria-invalid='true']]:border-destructive [&_label]:text-brand-surface-foreground [&_p]:text-brand-surface-foreground">
           <ValidatedEmailInput
             key={emailResetKey}
             id={emailId}
@@ -223,6 +223,7 @@ export function NewsletterForm({
           <p
             id={`${consentId}-error`}
             role="alert"
+            data-testid={status !== "error" ? "newsletter-error" : undefined}
             className="text-xs font-medium text-brand-surface-foreground"
           >
             {consentError}

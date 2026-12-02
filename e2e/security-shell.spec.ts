@@ -259,7 +259,7 @@ test("customer registration and recovery connect server field errors to their co
     await page.getByRole("button", { name: "Crear cuenta" }).click();
     const policyError = page.locator("#password-error");
     await expect(policyError).toBeVisible();
-    await expect(policyError).toContainText(/contraseña/i);
+    await expect(policyError).toContainText("Incluye una letra mayúscula.");
     await expect(page.getByLabel(/^Contraseña/)).toHaveAttribute(
       "aria-describedby",
       "password-hint password-error password-criteria",
@@ -323,7 +323,12 @@ test("customer registration and recovery connect server field errors to their co
     await expect(page.getByLabel("Confirma la contraseña")).toHaveValue("password123!");
     await passChallenge("customer_reset");
     await page.getByRole("button", { name: "Actualizar contraseña e ingresar" }).click();
-    await expect(page.locator("#password-error")).toBeVisible();
+    await expect(
+      page
+        .getByRole("alert")
+        .filter({ hasText: "La contraseña no cumple la política de seguridad." }),
+    ).toHaveText("La contraseña no cumple la política de seguridad.");
+    await expect(page.locator("#password-error")).toContainText("Incluye una letra mayúscula.");
     await expect(page.getByLabel(/^Contraseña/)).toHaveAttribute(
       "aria-describedby",
       "password-hint password-error password-criteria",

@@ -33,7 +33,7 @@ export function FieldErrors({
 }: Readonly<{ id: string; messages: readonly string[] | undefined }>) {
   if (!messages?.length) return null;
   return (
-    <ul id={id} className="space-y-1 text-sm text-destructive">
+    <ul id={id} role="alert" className="space-y-1 text-xs font-medium text-destructive">
       {messages.map((message, index) => (
         <li key={`${index}-${message}`}>{message}</li>
       ))}

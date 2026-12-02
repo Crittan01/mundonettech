@@ -5,6 +5,7 @@ import { useActionState, useEffect, useRef, useState } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
 import { StrictIntegerInput } from "@/components/forms";
+import { rejectInvalidKey } from "../forms/input-guards";
 import { dispatchCartUpdated } from "@/components/layout/header-cart-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -82,7 +83,16 @@ export function CartQuantityForm({
   useEffect(() => {
     if (!queuedStepRef.current) return;
     queuedStepRef.current = false;
-    formRef.current?.requestSubmit();
+    const form = formRef.current;
+    if (!form) {
+      submittingRef.current = false;
+      return;
+    }
+    try {
+      form.requestSubmit();
+    } catch {
+      submittingRef.current = false;
+    }
   }, [stepRevision]);
 
   const id = bundleId ? `bundle-${bundleId}` : `item-${itemId}`;
@@ -90,8 +100,7 @@ export function CartQuantityForm({
   const parsedDraft = /^\d{1,7}$/.test(draftValue) ? Number(draftValue) : Number.NaN;
   const currentNumeric = Number.isSafeInteger(parsedDraft) ? parsedDraft : quantity;
   const maxStock = available !== undefined ? Math.max(0, available) : undefined;
-  const quantityMax =
-    maxStock !== undefined && maxStock > 0 ? Math.min(maxStock, 1_000_000) : 1_000_000;
+  const quantityMax = maxStock !== undefined ? Math.min(maxStock, 1_000_000) : 1_000_000;
   const canDecrement =
     hydrated && !pending && currentNumeric > 1 && (maxStock === undefined || maxStock > 0);
   const canIncrement =
@@ -124,55 +133,57 @@ export function CartQuantityForm({
       <span id={contextId} className="sr-only">
         {bundleId ? `Paquete ${itemName}` : `Producto ${itemName}`}
       </span>
-      <div className="flex min-w-0 flex-wrap items-start gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={!canDecrement}
-          aria-label={`Disminuir cantidad de ${itemName}`}
-          onClick={() => submitSteppedQuantity(currentNumeric - 1)}
-          className="mt-6 size-9 px-0"
-        >
-          <Minus className="size-3.5" aria-hidden="true" />
-        </Button>
-        <div className="w-24 min-w-0 flex-1">
-          <StrictIntegerInput
-            key={stepRevision}
-            id={`quantity-${id}`}
-            name="quantity"
-            label={bundleId ? "Cantidad de paquetes" : "Cantidad"}
-            defaultValue={draftValue}
-            description={stockHint}
-            min={0}
-            max={quantityMax}
-            required
+      <div className="space-y-2">
+        <div className="flex min-w-0 flex-wrap items-start gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!canDecrement}
+            aria-label={`Disminuir cantidad de ${itemName}`}
+            onClick={() => submitSteppedQuantity(currentNumeric - 1)}
+            className="mt-7 size-9 shrink-0 px-0"
+          >
+            <Minus className="size-3.5" aria-hidden="true" />
+          </Button>
+          <div className="min-w-36 flex-1">
+            <StrictIntegerInput
+              key={stepRevision}
+              id={`quantity-${id}`}
+              name="quantity"
+              label={bundleId ? "Cantidad de paquetes" : "Cantidad"}
+              defaultValue={draftValue}
+              description={stockHint}
+              min={0}
+              max={quantityMax}
+              required
+              disabled={pending}
+              onValueChange={setDraftValue}
+            />
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!canIncrement}
+            aria-label={`Aumentar cantidad de ${itemName}`}
+            onClick={() => submitSteppedQuantity(currentNumeric + 1)}
+            className="mt-7 size-9 shrink-0 px-0"
+          >
+            <Plus className="size-3.5" aria-hidden="true" />
+          </Button>
+          <Button
+            type="submit"
+            variant="outline"
+            size="sm"
             disabled={pending}
-            onValueChange={setDraftValue}
-          />
+            aria-busy={pending}
+            aria-describedby={contextId}
+            className="mt-7 shrink-0"
+          >
+            {pending ? "Actualizando…" : "Actualizar"}
+          </Button>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={!canIncrement}
-          aria-label={`Aumentar cantidad de ${itemName}`}
-          onClick={() => submitSteppedQuantity(currentNumeric + 1)}
-          className="mt-6 size-9 px-0"
-        >
-          <Plus className="size-3.5" aria-hidden="true" />
-        </Button>
-        <Button
-          type="submit"
-          variant="outline"
-          size="sm"
-          disabled={pending}
-          aria-busy={pending}
-          aria-describedby={contextId}
-          className="mt-6"
-        >
-          {pending ? "Actualizando…" : "Actualizar"}
-        </Button>
       </div>
       <FormMessage state={state} />
     </form>
@@ -335,7 +346,10 @@ export function CouponForm({ appliedCode }: { appliedCode: string | null }) {
           noValidate
           onSubmit={(event) => {
             setCouponTouched(true);
-            if (couponError) event.preventDefault();
+            if (couponError) {
+              event.preventDefault();
+              document.getElementById("coupon-code")?.focus();
+            }
           }}
           className="space-y-2"
           aria-busy={applying}
@@ -347,6 +361,7 @@ export function CouponForm({ appliedCode }: { appliedCode: string | null }) {
                 id="coupon-code"
                 name="code"
                 value={code}
+                onKeyDown={(event) => rejectInvalidKey(event, /^[A-Za-z0-9_-]$/)}
                 onChange={(event) => {
                   setCode(event.target.value.toUpperCase());
                   setCouponTouched(true);

@@ -53,7 +53,9 @@ import {
   catalogPriceCentsToParam,
   catalogPriceParamToCents,
   catalogPriceRangeErrors,
+  parseCatalogPriceParam,
 } from "../../apps/web/components/catalog/catalog-filters-panel";
+import { AddToCartForm } from "../../apps/web/components/cart/add-to-cart-form";
 import {
   PdpReviewForm,
   pdpReviewFieldError,
@@ -101,10 +103,19 @@ describe("U5 — rangos COP del catálogo", () => {
     expect(catalogPriceParamToCents("0")).toBe("0");
     expect(catalogPriceParamToCents("")).toBe("");
     expect(catalogPriceParamToCents(undefined)).toBe("");
-    expect(catalogPriceParamToCents("300000.50")).toBe("300000.50");
-    expect(catalogPriceParamToCents("abc")).toBe("abc");
+    expect(catalogPriceParamToCents("300000.50")).toBe("");
+    expect(catalogPriceParamToCents("abc")).toBe("");
     expect(catalogPriceParamToCents("92233720368547758")).toBe("9223372036854775800");
-    expect(catalogPriceParamToCents("92233720368547759")).toBe("92233720368547759");
+    expect(catalogPriceParamToCents("92233720368547759")).toBe("");
+    expect(catalogPriceParamToCents("92233720368547800")).toBe("");
+    expect(parseCatalogPriceParam("92233720368547800")).toEqual({
+      cents: "",
+      error: "El monto en pesos supera el límite permitido.",
+    });
+    expect(parseCatalogPriceParam("300000.50")).toEqual({
+      cents: "",
+      error: "Usa pesos enteros, sin decimales.",
+    });
 
     expect(catalogPriceCentsToParam("30000000")).toBe("300000");
     expect(catalogPriceCentsToParam("00030000000")).toBe("300000");
@@ -429,6 +440,27 @@ describe("U5 — entradas de conversión del carrito", () => {
     expect(quantityHtml).toContain('inputMode="numeric"');
     expect(quantityHtml).toContain("Máx. 5 unidades disponibles.");
     expect(quantityHtml).not.toContain('type="number"');
+
+    const zeroStockHtml = renderToStaticMarkup(
+      createElement(CartQuantityForm, {
+        itemId: "47a5eb2c-d0c7-4cc0-a184-72f3db87a3e3",
+        quantity: 1,
+        available: 0,
+        itemName: "Audífonos Agotados",
+      }),
+    );
+    expect(zeroStockHtml).toContain("Sin inventario disponible actualmente.");
+    expect(zeroStockHtml).toContain("Ingresa un número entre 0 y 0.");
+
+    const pdpAddHtml = renderToStaticMarkup(
+      createElement(AddToCartForm, {
+        variantId: "variant-pdp-1",
+        available: 8,
+      }),
+    );
+    expect(pdpAddHtml).not.toContain('type="number"');
+    expect(pdpAddHtml).toContain('inputMode="numeric"');
+    expect(pdpAddHtml).toContain('name="quantity" value="1"');
 
     const couponHtml = renderToStaticMarkup(createElement(CouponForm, { appliedCode: null }));
     expect(couponHtml).toContain('name="code"');

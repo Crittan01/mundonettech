@@ -76,9 +76,10 @@ export function BackInStockForm({
     setEmailTouched(true);
     setConsentTouched(true);
 
+    const emailValidationError = validateEmail(email);
     const validationError = backInStockFormError(email, consentAccepted);
     if (validationError) {
-      setStatusMessage({ kind: "error", text: validationError });
+      document.getElementById(emailValidationError ? emailId : consentId)?.focus();
       return;
     }
 
@@ -219,6 +220,7 @@ export function BackInStockForm({
             <p
               id={`${consentId}-error`}
               role="alert"
+              data-testid={!statusMessage ? "back-in-stock-error" : undefined}
               className="text-xs font-medium text-destructive"
             >
               {consentError}

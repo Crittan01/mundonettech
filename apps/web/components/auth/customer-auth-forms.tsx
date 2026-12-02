@@ -26,27 +26,22 @@ interface SecurityProps {
   nonce: string;
 }
 
-function EmailInput({
-  value,
-  onChange,
-  state,
-  disabled,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  state: ActionState;
-  disabled?: boolean;
-}) {
+function EmailInput({ state, disabled }: { state: ActionState; disabled?: boolean }) {
+  const [editedSinceError, setEditedSinceError] = useState(false);
+  const [prevState, setPrevState] = useState(state);
+  if (prevState !== state) {
+    setPrevState(state);
+    setEditedSinceError(false);
+  }
   return (
     <ValidatedEmailInput
       id="email"
       name="email"
       label="Correo electrónico"
-      defaultValue={value}
       required
       disabled={disabled}
-      error={state.fieldErrors?.email?.join(" ")}
-      onValueChange={onChange}
+      error={editedSinceError ? undefined : state.fieldErrors?.email?.join(" ")}
+      onValueChange={() => setEditedSinceError(true)}
     />
   );
 }
@@ -63,9 +58,19 @@ function PasswordFields({
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [confirmationTouched, setConfirmationTouched] = useState(false);
+  const [passwordEdited, setPasswordEdited] = useState(false);
+  const [confirmationEdited, setConfirmationEdited] = useState(false);
   const confirmationRef = useRef<HTMLInputElement>(null);
-  const passwordErrors = state.fieldErrors?.password;
-  const confirmationErrors = state.fieldErrors?.confirmation;
+
+  const [prevState, setPrevState] = useState(state);
+  if (prevState !== state) {
+    setPrevState(state);
+    setPasswordEdited(false);
+    setConfirmationEdited(false);
+  }
+
+  const passwordErrors = passwordEdited ? undefined : state.fieldErrors?.password;
+  const confirmationErrors = confirmationEdited ? undefined : state.fieldErrors?.confirmation;
   const confirmationErrorId = `${idPrefix}-confirmation-error`;
   const localConfirmationError =
     confirmation || confirmationTouched
@@ -92,7 +97,10 @@ function PasswordFields({
         minLength={12}
         disabled={disabled}
         error={passwordErrors?.join(" ")}
-        onValueChange={setPassword}
+        onValueChange={(nextPassword) => {
+          setPassword(nextPassword);
+          setPasswordEdited(true);
+        }}
       />
       <div className="space-y-2">
         <Label htmlFor="confirmation">Confirma la contraseña</Label>
@@ -107,7 +115,10 @@ function PasswordFields({
           required
           disabled={disabled}
           value={confirmation}
-          onChange={(event) => setConfirmation(event.target.value)}
+          onChange={(event) => {
+            setConfirmation(event.target.value);
+            setConfirmationEdited(true);
+          }}
           onBlur={() => setConfirmationTouched(true)}
           onInvalid={() => setConfirmationTouched(true)}
           aria-describedby={confirmationError ? confirmationErrorId : undefined}
@@ -151,7 +162,6 @@ export function RegistrationForm({
   next = null,
 }: SecurityProps & { next?: string | null }) {
   const [state, action, pending] = useActionState(registerCustomerAction, initialActionState);
-  const [email, setEmail] = useState("");
   const hydrated = useHydrated();
   return (
     <form
@@ -166,7 +176,7 @@ export function RegistrationForm({
       aria-busy={pending}
     >
       {next ? <input type="hidden" name="next" value={next} /> : null}
-      <EmailInput value={email} onChange={setEmail} state={state} disabled={pending} />
+      <EmailInput state={state} disabled={pending} />
       <PasswordFields state={state} idPrefix="registration" disabled={pending} />
       <TurnstileField siteKey={siteKey} nonce={nonce} action="customer_register" state={state} />
       <FormMessage state={state} />
@@ -188,7 +198,6 @@ export function CustomerLoginForm({
   next,
 }: SecurityProps & { next: string | null }) {
   const [state, action, pending] = useActionState(requestCustomerOtpAction, initialActionState);
-  const [email, setEmail] = useState("");
   const hydrated = useHydrated();
   return (
     <form
@@ -203,7 +212,7 @@ export function CustomerLoginForm({
       aria-busy={pending}
     >
       {next ? <input type="hidden" name="next" value={next} /> : null}
-      <EmailInput value={email} onChange={setEmail} state={state} disabled={pending} />
+      <EmailInput state={state} disabled={pending} />
       <TurnstileField siteKey={siteKey} nonce={nonce} action="customer_login" state={state} />
       <FormMessage state={state} />
       {state.status === "success" ? (
@@ -223,7 +232,6 @@ export function RecoveryRequestForm({ siteKey, nonce }: SecurityProps) {
     requestCustomerRecoveryAction,
     initialActionState,
   );
-  const [email, setEmail] = useState("");
   const hydrated = useHydrated();
   return (
     <form
@@ -237,7 +245,7 @@ export function RecoveryRequestForm({ siteKey, nonce }: SecurityProps) {
       className="space-y-5"
       aria-busy={pending}
     >
-      <EmailInput value={email} onChange={setEmail} state={state} disabled={pending} />
+      <EmailInput state={state} disabled={pending} />
       <TurnstileField siteKey={siteKey} nonce={nonce} action="customer_recovery" state={state} />
       <FormMessage state={state} />
       {state.status === "success" ? (
@@ -254,7 +262,13 @@ export function RecoveryRequestForm({ siteKey, nonce }: SecurityProps) {
 
 export function OtpVerificationForm({ siteKey, nonce }: SecurityProps) {
   const [state, action, pending] = useActionState(verifyCustomerOtpAction, initialActionState);
+  const [codeEdited, setCodeEdited] = useState(false);
   const hydrated = useHydrated();
+  const [prevState, setPrevState] = useState(state);
+  if (prevState !== state) {
+    setPrevState(state);
+    setCodeEdited(false);
+  }
   return (
     <div className="space-y-3">
       <form
@@ -279,7 +293,8 @@ export function OtpVerificationForm({ siteKey, nonce }: SecurityProps) {
           description="Puedes pegar el código completo en cualquier casilla."
           required
           disabled={pending}
-          error={state.fieldErrors?.code?.join(" ")}
+          error={codeEdited ? undefined : state.fieldErrors?.code?.join(" ")}
+          onValueChange={() => setCodeEdited(true)}
         />
         <TurnstileField siteKey={siteKey} nonce={nonce} action="customer_verify" state={state} />
         <FormMessage state={state} />
@@ -299,7 +314,13 @@ export function OtpVerificationForm({ siteKey, nonce }: SecurityProps) {
 
 export function PasswordResetForm({ siteKey, nonce }: SecurityProps) {
   const [state, action, pending] = useActionState(resetCustomerPasswordAction, initialActionState);
+  const [codeEdited, setCodeEdited] = useState(false);
   const hydrated = useHydrated();
+  const [prevState, setPrevState] = useState(state);
+  if (prevState !== state) {
+    setPrevState(state);
+    setCodeEdited(false);
+  }
   return (
     <div className="space-y-3">
       <form
@@ -324,7 +345,8 @@ export function PasswordResetForm({ siteKey, nonce }: SecurityProps) {
           description="Puedes pegar el código completo en cualquier casilla."
           required
           disabled={pending}
-          error={state.fieldErrors?.code?.join(" ")}
+          error={codeEdited ? undefined : state.fieldErrors?.code?.join(" ")}
+          onValueChange={() => setCodeEdited(true)}
         />
         <PasswordFields state={state} idPrefix="recovery-reset" disabled={pending} />
         <TurnstileField siteKey={siteKey} nonce={nonce} action="customer_reset" state={state} />

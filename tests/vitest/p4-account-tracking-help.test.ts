@@ -6,6 +6,7 @@ vi.mock("@/lib/utils", () => ({
 
 import { helpFaqs, searchHelpFaqs } from "../../config/dist/help-center.config.js";
 import { storeConfig } from "../../config/dist/store.config.js";
+import * as core from "../../packages/core/dist/index.js";
 import * as db from "../../packages/db/dist/index.js";
 import { GuestOrderAccessError } from "../../packages/integrations/dist/index.js";
 import {
@@ -90,6 +91,7 @@ const postsaleActions = loadActionModule<
 });
 
 const accountActions = loadActionModule<Record<string, ServerAction>>("account", {
+  "@mundonettech/core": core,
   "@mundonettech/db": {
     ...db,
     CartService: class {

@@ -4,7 +4,10 @@ import { createServer, type Server } from "node:http";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { createTimeoutToken } from "../packages/core/dist/index.js";
+import {
+  calculateColombianNitVerificationDigit,
+  createTimeoutToken,
+} from "../packages/core/dist/index.js";
 import { createDatabaseClient } from "../packages/db/dist/index.js";
 import {
   createSupabaseFixtureSession,
@@ -15,7 +18,9 @@ const databaseUrl =
   process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
 const runSuffix = randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase();
 const email = `b2b-e2e-${runSuffix.toLowerCase()}@example.test`;
-const legalName = `Comercializadora E2E ${runSuffix}`;
+const legalName = `Comercializadora E2E-${runSuffix}`;
+const nitBase = `901${String(parseInt(runSuffix.slice(0, 6), 16) % 1_000_000).padStart(6, "0")}`;
+const uniqueTaxId = `${nitBase}-${calculateColombianNitVerificationDigit(nitBase)}`;
 const listCode = `B2B-E2E-${runSuffix}`;
 let db: ReturnType<typeof createDatabaseClient>;
 let admin: { id: string; authUserId: string; email: string };
@@ -129,7 +134,7 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tecnología para tu operación");
   await page.getByLabel("Razón social").fill(legalName);
   await page.getByLabel("Nombre comercial (opcional)").fill(`B2B ${runSuffix}`);
-  await page.getByLabel("NIT con dígito de verificación").fill("800197268-4");
+  await page.getByLabel("NIT con dígito de verificación").fill(uniqueTaxId);
   await page.getByLabel("Nombres").fill("Laura");
   await page.getByLabel("Apellidos").fill("Rodríguez");
   await page.getByLabel("Correo de trabajo").fill(email);
@@ -304,7 +309,7 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(legalName);
   const proposalHtml = await page.content();
   expect(proposalHtml).not.toContain(email);
-  expect(proposalHtml).not.toContain("800197268-4");
+  expect(proposalHtml).not.toContain(uniqueTaxId);
   await expectAccessible(page);
   await page.getByLabel("Quien acepta y firma").fill("Laura Rodríguez");
   await page.getByLabel("Documento del firmante").fill("1020304050");

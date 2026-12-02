@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { normalizeEmail } from "@mundonettech/core";
+import { calculateColombianNitVerificationDigit, normalizeEmail } from "@mundonettech/core";
 
 import { cancelAndAnonymizeBackInStockForEmailsInTransaction } from "./catalog-engagement-service.js";
 import type { Contact, Customer, Prisma, PrismaClient } from "./generated/client.js";
@@ -300,6 +300,7 @@ export interface ProfileInput {
 }
 
 type NormalizedProfileInput = ProfileInput & {
+  readonly documentProvided: boolean;
   readonly documentType: CustomerDocumentType | null;
   readonly documentNumber: string | null;
 };
@@ -369,21 +370,6 @@ function phone(value: unknown, nullable = false): string | null {
   return value;
 }
 
-const nitWeights = [71, 67, 59, 53, 47, 43, 41, 37, 29, 23, 19, 17, 13, 7, 3] as const;
-
-function customerNitVerificationDigit(base: string): string | null {
-  if (!/^\d{6,10}$/.test(base)) return null;
-  const weights = nitWeights.slice(-base.length);
-  let sum = 0;
-  for (const [index, digit] of Array.from(base).entries()) {
-    const weight = weights[index];
-    if (weight === undefined) return null;
-    sum += Number(digit) * weight;
-  }
-  const remainder = sum % 11;
-  return String(remainder > 1 ? 11 - remainder : remainder);
-}
-
 function isCustomerDocumentType(value: unknown): value is CustomerDocumentType {
   return (
     typeof value === "string" &&
@@ -394,7 +380,10 @@ function isCustomerDocumentType(value: unknown): value is CustomerDocumentType {
 function profileDocument(
   typeValue: unknown,
   numberValue: unknown,
-): Pick<NormalizedProfileInput, "documentType" | "documentNumber"> {
+): Pick<NormalizedProfileInput, "documentProvided" | "documentType" | "documentNumber"> {
+  if (typeValue === undefined && numberValue === undefined) {
+    return { documentProvided: false, documentType: null, documentNumber: null };
+  }
   const documentType =
     typeValue === null || typeValue === undefined || typeValue === "" ? null : typeValue;
   const documentNumber =
@@ -412,7 +401,7 @@ function profileDocument(
     );
   }
   if (documentType === null || documentNumber === null) {
-    return { documentType: null, documentNumber: null };
+    return { documentProvided: true, documentType: null, documentNumber: null };
   }
   const validFormat =
     documentType === "12" || documentType === "13"
@@ -425,11 +414,15 @@ function profileDocument(
   }
   if (documentType === "31") {
     const [base, verificationDigit] = documentNumber.split("-");
-    if (!base || !verificationDigit || customerNitVerificationDigit(base) !== verificationDigit) {
+    if (
+      !base ||
+      !verificationDigit ||
+      calculateColombianNitVerificationDigit(base) !== verificationDigit
+    ) {
       throw new AccountError("VALIDATION", "The NIT verification digit is invalid.");
     }
   }
-  return { documentType, documentNumber };
+  return { documentProvided: true, documentType, documentNumber };
 }
 
 function profileInput(input: ProfileInput): NormalizedProfileInput {
@@ -617,12 +610,18 @@ export class AccountService {
       const currentlyGranted = activeMarketingConsents.length > 0;
       const hasActiveAnonNewsletterGrant = activeAnonNewsletterConsents.length > 0;
       const currentlyAdvertisingGranted = activeAdvertisingConsents.length > 0;
+      const nextDocumentType = values.documentProvided
+        ? values.documentType
+        : customer.documentType;
+      const nextDocumentNumber = values.documentProvided
+        ? values.documentNumber
+        : customer.documentNumber;
       if (
         customer.givenName === values.givenName &&
         customer.familyName === values.familyName &&
         customer.phoneE164 === values.phoneE164 &&
-        customer.documentType === values.documentType &&
-        customer.documentNumber === values.documentNumber &&
+        customer.documentType === nextDocumentType &&
+        customer.documentNumber === nextDocumentNumber &&
         currentlyGranted === values.marketingEmail &&
         !(hasActiveAnonNewsletterGrant && !values.marketingEmail) &&
         currentlyAdvertisingGranted === values.advertising
@@ -639,8 +638,8 @@ export class AccountService {
             givenName: values.givenName,
             familyName: values.familyName,
             phoneE164: values.phoneE164,
-            documentType: values.documentType,
-            documentNumber: values.documentNumber,
+            documentType: nextDocumentType,
+            documentNumber: nextDocumentNumber,
             marketingEmail: values.marketingEmail,
             advertising: values.advertising,
             policyVersion: this.options.privacyPolicyVersion,
@@ -653,8 +652,8 @@ export class AccountService {
           givenName: values.givenName,
           familyName: values.familyName,
           phoneE164: values.phoneE164,
-          documentType: values.documentType,
-          documentNumber: values.documentNumber,
+          documentType: nextDocumentType,
+          documentNumber: nextDocumentNumber,
         },
       });
       if (currentlyGranted !== values.marketingEmail) {
