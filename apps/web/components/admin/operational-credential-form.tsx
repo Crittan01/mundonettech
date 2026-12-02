@@ -483,6 +483,7 @@ function OperationalField({
           type="text"
           inputMode="numeric"
           pattern={field.pattern}
+          className="tabular-nums"
           onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => rejectInvalidKey(event, /^[0-9]$/)}
           onBeforeInput={(event) => {
             const native = event.nativeEvent;
@@ -517,8 +518,6 @@ function OperationalField({
           }}
           type={field.secret ? "password" : (field.type ?? "text")}
           pattern={field.pattern}
-          min={field.min}
-          max={field.max}
         />
       )}
       <FieldHelpHint id={`${id}-hint`} description={field.description} />
@@ -683,6 +682,7 @@ export function OperationalCredentialForm({
   return (
     <form
       ref={formRef}
+      method="post"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();

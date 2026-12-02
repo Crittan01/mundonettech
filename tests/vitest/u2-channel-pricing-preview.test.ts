@@ -10,6 +10,7 @@ vi.mock(
 vi.mock("@/lib/actions/admin-channels", () => ({
   startMercadoLibreConnectionAction: vi.fn(),
 }));
+vi.mock("@/lib/use-hydrated", async () => import("../../apps/web/lib/use-hydrated"));
 
 import {
   ChannelConnectionForm,

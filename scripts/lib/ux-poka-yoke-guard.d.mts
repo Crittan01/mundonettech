@@ -25,7 +25,7 @@ export function analyzeUxPokaYokeSource(file: string, text: string): UxPokaYokeD
 
 export function createUxPokaYokeVirtualHost(
   files: Readonly<Record<string, string>>,
-  options?: { readonly root?: string },
+  options?: { readonly root?: string | undefined },
 ): UxPokaYokeHost;
 
 export function auditUxPokaYoke(host: UxPokaYokeHost): UxPokaYokeAuditResult;

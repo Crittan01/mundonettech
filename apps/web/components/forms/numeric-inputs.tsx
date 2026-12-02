@@ -102,10 +102,12 @@ function useFormReset(
 }
 
 function formatBoundedCopCents(cents: bigint): string {
-  if (cents < 0n || cents > MAX_INT8) {
-    return `$ ${cents.toString()}`;
-  }
-  return formatCopCurrency(cents);
+  if (cents >= 0n && cents <= MAX_INT8) return formatCopCurrency(cents);
+  const negative = cents < 0n;
+  const absolute = negative ? -cents : cents;
+  const whole = (absolute / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const fraction = (absolute % 100n).toString().padStart(2, "0");
+  return `${negative ? "-$ " : "$ "}${whole}${fraction === "00" ? "" : `,${fraction}`}`;
 }
 
 function formatBoundedPercentageBps(bps: bigint): string {

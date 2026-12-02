@@ -92,6 +92,32 @@ function handleNitKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
   }
 }
 
+function handleNitBeforeInput(event: FormEvent<HTMLInputElement>): void {
+  const { nativeEvent } = event;
+  const data =
+    "data" in nativeEvent && typeof nativeEvent.data === "string" ? nativeEvent.data : null;
+  if (!data) return;
+  if (!/^[0-9-]+$/.test(data)) {
+    event.preventDefault();
+    return;
+  }
+  const candidate = valueWithInsertedText(event.currentTarget, data);
+  if ((candidate.match(/-/g)?.length ?? 0) > 1) {
+    event.preventDefault();
+    return;
+  }
+  const hyphenIndex = candidate.indexOf("-");
+  if (hyphenIndex >= 0) {
+    const base = candidate.slice(0, hyphenIndex);
+    const dv = candidate.slice(hyphenIndex + 1);
+    if (base.length > 10 || dv.length > 1) {
+      event.preventDefault();
+    }
+  } else if (candidate.length > 11) {
+    event.preventDefault();
+  }
+}
+
 export function ColombianNitInput({
   id,
   name,
@@ -143,6 +169,7 @@ export function ColombianNitInput({
       <Input
         ref={inputRef}
         id={id}
+        type="text"
         value={normalizedValue}
         onChange={(event) => updateValue(event.target.value)}
         onPaste={(event) => {
@@ -163,6 +190,7 @@ export function ColombianNitInput({
         }}
         onInvalid={() => setTouched(true)}
         onKeyDown={handleNitKeyDown}
+        onBeforeInput={handleNitBeforeInput}
         required={isRequired}
         disabled={disabled}
         inputMode="text"
@@ -349,16 +377,16 @@ export function ColombianDocumentInput({
               currentType === "CC" || currentType === "TI" ? /^[0-9]$/ : /^[A-Za-z0-9]$/,
             );
           }}
-          onBeforeInput={(event) =>
+          onBeforeInput={(event) => {
+            if (currentType === "NIT") {
+              handleNitBeforeInput(event);
+              return;
+            }
             rejectInvalidBeforeInput(
               event,
-              currentType === "CC" || currentType === "TI"
-                ? /^[0-9]+$/
-                : currentType === "NIT"
-                  ? /^[0-9-]+$/
-                  : /^[A-Za-z0-9]+$/,
-            )
-          }
+              currentType === "CC" || currentType === "TI" ? /^[0-9]+$/ : /^[A-Za-z0-9]+$/,
+            );
+          }}
           onPaste={(event) => {
             event.preventDefault();
             applyPastedDocument(pastedText(event));

@@ -4,11 +4,13 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { createTimeoutToken } from "../packages/core/dist/index.js";
-import { createDatabaseClient, type StoreSettings } from "../packages/db/dist/index.js";
+import { createDatabaseClient, Prisma, type StoreSettings } from "../packages/db/dist/index.js";
 import {
   createSupabaseFixtureSession,
   encodeSupabaseFixtureCookie,
 } from "../scripts/lib/supabase-auth-fixture.mjs";
+
+test.describe.configure({ mode: "serial" });
 
 const databaseUrl =
   process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
@@ -186,6 +188,9 @@ async function prepareValidSettings(page: Page, announcementMessage: string): Pr
   await expect(page.locator("#settings-legal-tax-id-error")).toContainText(
     "El dígito de verificación esperado es 4.",
   );
+  await page.getByRole("button", { name: "Guardar configuración" }).click();
+  await expect(page.locator("#settings-legal-tax-id")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText(/Configuración guardada/i)).toHaveCount(0);
   await nit.fill("800197268");
   await nit.blur();
   await expect(nit).toHaveValue("800197268-4");
@@ -221,7 +226,10 @@ async function prepareValidSettings(page: Page, announcementMessage: string): Pr
     name: "Cerrado en Domingos y festivos",
     exact: true,
   });
-  if ((await sundayClosed.getAttribute("aria-checked")) !== "true") await sundayClosed.click();
+  if ((await sundayClosed.getAttribute("aria-checked")) === "true") await sundayClosed.click();
+  await expect(page.locator("#settings-footer-hours-law-alert")).toContainText("Ley 2300 de 2023");
+  await sundayClosed.click();
+  await expect(sundayClosed).toHaveAttribute("aria-checked", "true");
   await page.locator("#settings-footer-hours-weekdays-start-hour").selectOption("08");
   await page.locator("#settings-footer-hours-weekdays-start-minute").selectOption("15");
   await page.locator("#settings-footer-hours-weekdays-end-hour").selectOption("18");
@@ -230,6 +238,7 @@ async function prepareValidSettings(page: Page, announcementMessage: string): Pr
   await page.locator("#settings-footer-hours-saturday-start-minute").selectOption("00");
   await page.locator("#settings-footer-hours-saturday-end-hour").selectOption("13");
   await page.locator("#settings-footer-hours-saturday-end-minute").selectOption("00");
+  await expect(page.locator("#settings-footer-hours-law-alert")).toHaveCount(0);
   const businessHours = page.locator('input[name="footerBusinessHours"]');
   await expect(businessHours).toHaveValue(/Lun–Vie 8:15 a\. m\. – 6:00 p\. m\./);
   await expect(businessHours).toHaveValue(/Dom y festivos cerrado/);
@@ -276,22 +285,32 @@ async function restoreStoreSettings(snapshot: StoreSettings | null) {
       codEnabled: snapshot.codEnabled,
       whatsappE164: snapshot.whatsappE164,
       privacyPolicyVersion: snapshot.privacyPolicyVersion,
-      storefrontConfig: snapshot.storefrontConfig ?? {},
+      storefrontConfig:
+        snapshot.storefrontConfig === null
+          ? Prisma.JsonNull
+          : (snapshot.storefrontConfig as Prisma.InputJsonValue),
       updatedByAdminUserId: snapshot.updatedByAdminUserId,
       createdAt: snapshot.createdAt,
     },
   });
 }
 
-async function restoreSettingsAndInvalidateCache(page: Page, snapshot: StoreSettings | null) {
+async function restoreSettingsAndInvalidateCache(
+  page: Page,
+  snapshot: StoreSettings | null,
+  testFailed: boolean,
+) {
   await restoreStoreSettings(snapshot);
   try {
     await openSettings(page);
     await page.getByRole("button", { name: "Guardar configuración" }).click();
     await expect(page.getByText(/Configuración guardada/i)).toBeVisible();
+  } catch (error) {
+    if (!testFailed) throw error;
   } finally {
     await restoreStoreSettings(snapshot);
   }
+  if (testFailed) return;
   const restored = await db.storeSettings.findUnique({ where: { key: "default" } });
   if (!snapshot || !restored) {
     expect(restored).toEqual(snapshot);
@@ -387,6 +406,7 @@ test("U6 saves all settings tabs with exact COP, DIAN identity and structured bu
   test.setTimeout(240_000);
   const previousSettings = await db.storeSettings.findUnique({ where: { key: "default" } });
   const announcementMessage = `Anuncio integral U6 ${runSuffix}`;
+  let testFailed = false;
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openSettings(page);
@@ -395,15 +415,18 @@ test("U6 saves all settings tabs with exact COP, DIAN identity and structured bu
 
     await selectSettingsTab(page, "Fiscal y Operación");
     await expect(page.locator("#settings-uvt-value")).toHaveValue("52.374,50");
+    await expectAccessibleResponsive(page, "U6 settings tab 1 Fiscal y Operación");
     await selectSettingsTab(page, "Logística y Pagos");
     await expect(page.locator("#settings-shipping")).toHaveValue("12.500,75");
+    await expectAccessibleResponsive(page, "U6 settings tab 2 Logística y Pagos");
     await selectSettingsTab(page, "Identidad Legal y Correos");
     await expect(page.locator("#settings-legal-tax-id")).toHaveValue("800197268-4");
+    await expectAccessibleResponsive(page, "U6 settings tab 3 Identidad Legal y Correos");
     await selectSettingsTab(page, "Tienda, WhatsApp y Campañas");
     await expect(page.locator('input[name="footerBusinessHours"]')).toHaveValue(
       expectedBusinessHours,
     );
-    await expectAccessibleResponsive(page, "U6 settings structured controls");
+    await expectAccessibleResponsive(page, "U6 settings tab 4 Tienda, WhatsApp y Campañas");
 
     await page.getByRole("button", { name: "Guardar configuración" }).click();
     await expect(page.getByText(/Configuración guardada/i)).toBeVisible();
@@ -454,8 +477,11 @@ test("U6 saves all settings tabs with exact COP, DIAN identity and structured bu
       expectedBusinessHours,
     );
     await expect(page.locator("#settings-footer-hours-weekdays-start-minute")).toHaveValue("15");
+  } catch (error) {
+    testFailed = true;
+    throw error;
   } finally {
-    await restoreSettingsAndInvalidateCache(page, previousSettings);
+    await restoreSettingsAndInvalidateCache(page, previousSettings, testFailed);
   }
 });
 
@@ -489,6 +515,8 @@ test("U6 creates and edits a Bogotá delivery zone with exact COP, HH:MM and DAN
     await expect(cutoff).toHaveAttribute("aria-invalid", "true");
     await expect(form.locator("#zone-cutoff-new-error")).toBeVisible();
     await expect(form.locator('input[name="cutoffMinutes"]')).toHaveValue("");
+    await form.getByRole("button", { name: "Crear zona", exact: true }).click();
+    expect(await db.localDeliveryZone.count({ where: { code: zoneCode } })).toBe(0);
     await cutoff.fill("14:35");
     await expect(form.locator('input[name="cutoffMinutes"]')).toHaveValue("875");
     await form.locator("#zone-promise-new-unit").selectOption("hours");
@@ -500,6 +528,12 @@ test("U6 creates and edits a Bogotá delivery zone with exact COP, HH:MM and DAN
     await expect(form.locator("#zone-municipalities-new-option-11001")).toBeVisible();
     await municipalities.press("ArrowDown");
     await municipalities.press("Enter");
+    await municipalities.fill("soacha");
+    await expect(form.locator("#zone-municipalities-new-option-25754")).toBeVisible();
+    await municipalities.press("ArrowDown");
+    await municipalities.press("Enter");
+    await expect(form.locator('input[name="municipalityCodes"]')).toHaveValue("11001,25754");
+    await form.getByRole("button", { name: /^Quitar .*Soacha/i }).click();
     await expect(form.locator('input[name="municipalityCodes"]')).toHaveValue("11001");
     await expect(form.getByRole("list", { name: "Municipios seleccionados" })).toContainText(
       /Bogotá, D.C./i,
@@ -568,6 +602,13 @@ test("U6 creates and edits a Bogotá delivery zone with exact COP, HH:MM and DAN
       deliveryPromiseMinutes: 240,
       updatedByAdminUserId: adminProfile.id,
     });
+
+    await page.reload({ waitUntil: "domcontentloaded" });
+    const reloadedCard = page.locator("li").filter({ hasText: zoneCode }).first();
+    await reloadedCard.getByText("Editar cobertura y tarifa", { exact: true }).click();
+    const reloadedEditForm = reloadedCard.locator("details form");
+    await expect(reloadedEditForm.locator(`#zone-fee-${created.id}`)).toHaveValue("15.000,99");
+    await expect(reloadedEditForm.locator(`#zone-cutoff-${created.id}`)).toHaveValue("16:05");
   } finally {
     await db.localDeliveryZone.deleteMany({ where: { code: zoneCode } });
     expect(await db.localDeliveryZone.count({ where: { code: zoneCode } })).toBe(0);
@@ -612,6 +653,14 @@ test("U6 creates and edits catalog prices with exact integer serialization and l
     await expect(page.locator('input[name="lengthMillimeters"]')).toHaveValue("200");
     await expect(page.locator('input[name="widthMillimeters"]')).toHaveValue("180");
     await expect(page.locator('input[name="heightMillimeters"]')).toHaveValue("80");
+    const gtin = page.locator("#initial-variant-gtin");
+    await gtin.fill("7701234567890");
+    await expect(gtin).toHaveAttribute("aria-invalid", "true");
+    await page.getByRole("button", { name: "Crear producto", exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/catalogo\/nuevo$/);
+    expect(await db.product.count({ where: { slug: productSlug } })).toBe(0);
+    await gtin.fill("7701234567897");
+    await expect(gtin).not.toHaveAttribute("aria-invalid", "true");
     await expectAccessibleResponsive(page, "U6 catalog price and margin");
 
     await page.getByRole("button", { name: "Crear producto", exact: true }).click();
@@ -640,6 +689,7 @@ test("U6 creates and edits catalog prices with exact integer serialization and l
       `form:has(input[name="variantId"][value="${createdVariant.id}"])`,
     );
     await expect(editForm.getByLabel("Precio de venta (COP)")).toHaveValue("1.000,50");
+    await expectAccessibleResponsive(page, "U6 catalog detail variants tab");
     await expect(editForm.getByLabel("Costo unitario (COP)")).toHaveValue("700,25");
     await editForm.getByLabel("Precio de venta (COP)").fill("1100,75");
     await expect(editForm.locator('input[name="priceCents"]')).toHaveValue("110075");
@@ -764,6 +814,7 @@ test("U6 checkout and tracking use real Server Actions with inline identity bloc
     await page.getByRole("button", { name: "Continuar al paso 2" }).click();
     await expect(page.getByRole("button", { name: "Continuar al paso 3" })).toBeVisible();
     await expect(page.getByText(/Destino DANE:/)).toContainText(/Bogotá, D\.C\./i);
+    await expectAccessibleResponsive(page, "U6 checkout step 2 delivery");
     await page.getByRole("button", { name: "Continuar al paso 3" }).click();
 
     const bankTransfer = page.locator('input[name="paymentMethod"][value="BANK_TRANSFER"]');
@@ -775,11 +826,13 @@ test("U6 checkout and tracking use real Server Actions with inline identity bloc
     } else {
       throw new Error("A non-external payment method is required for the U6 real checkout.");
     }
+    await expectAccessibleResponsive(page, "U6 checkout step 3 payment");
     await page.locator('input[name="termsAccepted"]').check();
     await page.locator('input[name="dataProcessingAccepted"]').check();
     await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
     await expect(page).toHaveURL(/\/recibo\/[A-Za-z0-9_-]+\?confirmado=1/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tu pedido quedó registrado");
+    await expectAccessibleResponsive(page, "U6 order receipt");
 
     const createdOrder = await db.order.findFirstOrThrow({
       where: { emailSnapshot: buyerEmail },
@@ -811,8 +864,13 @@ test("U6 checkout and tracking use real Server Actions with inline identity bloc
     await page.goto("/rastrear", { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Rastrea tu pedido");
     const orderCode = page.getByLabel("Número de pedido");
+    await orderCode.fill("MNT-12");
+    await orderCode.blur();
+    await expect(orderCode).toHaveAttribute("aria-invalid", "true");
+    await expectAccessibleResponsive(page, "U6 tracking step 1");
     await orderCode.fill(createdOrder.orderNumber.toLowerCase().replaceAll("-", ""));
     await expect(orderCode).toHaveValue(createdOrder.orderNumber);
+    await expect(orderCode).not.toHaveAttribute("aria-invalid", "true");
     await page.getByLabel(/^Correo electrónico(?:\s*\*)?$/).fill(buyerEmail);
     await page.getByRole("button", { name: "Enviar código de seguimiento" }).click();
     await expect(
@@ -866,14 +924,34 @@ test("U6 checkout and tracking use real Server Actions with inline identity bloc
       )
       .toBe(1);
 
-    await firstOtpDigit.fill(trackingCode);
+    await firstOtpDigit.evaluate((element, code) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.setData("text/plain", code);
+      element.dispatchEvent(
+        new ClipboardEvent("paste", {
+          clipboardData: dataTransfer,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }, trackingCode);
     for (const [index, digit] of [...trackingCode].entries()) {
       await expect(page.getByLabel(`Dígito ${index + 1} de 6`, { exact: true })).toHaveValue(digit);
     }
+    const sixthOtpDigit = page.getByLabel("Dígito 6 de 6", { exact: true });
+    await sixthOtpDigit.focus();
+    await sixthOtpDigit.press("Backspace");
+    await expect(sixthOtpDigit).toHaveValue("");
+    await sixthOtpDigit.press("ArrowLeft");
+    await expect(page.getByLabel("Dígito 5 de 6", { exact: true })).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(sixthOtpDigit).toBeFocused();
+    await sixthOtpDigit.press(trackingCode[5]!);
     await expect(page.locator('input[type="hidden"][name="code"]')).toHaveValue(trackingCode);
     await page.getByRole("button", { name: "Consultar pedido" }).click();
     await expect(page.getByText(`Pedido ${createdOrder.orderNumber}`)).toBeVisible();
     await expect(page.getByTestId("order-timeline")).toBeVisible();
+    await expectAccessibleResponsive(page, "U6 tracking authenticated timeline");
     expect(
       await db.guestOrderChallenge.findUniqueOrThrow({ where: { id: challengeId } }),
     ).toMatchObject({ status: "CONSUMED", consumedAt: expect.any(Date) });
@@ -899,6 +977,17 @@ test("U6 checkout and tracking use real Server Actions with inline identity bloc
         await expect(
           page.getByRole("button", { name: "Enviar código de seguimiento" }),
         ).toBeVisible();
+      }
+      const cronSecret = process.env.ORDER_CRON_SECRET;
+      if (cronSecret) {
+        await db.order.update({
+          where: { id: createdOrderId },
+          data: { reservationExpiresAt: new Date(Date.now() - 1_000) },
+        });
+        const expired = await page.request.post("/api/jobs/orders", {
+          headers: { authorization: `Bearer ${cronSecret}` },
+        });
+        expect(expired.status()).toBe(200);
       }
     }
     if (cartId) {

@@ -48,12 +48,14 @@ function rejectInvalidBeforeInput(event: FormEvent<HTMLInputElement>): void {
 
 function writeTotpCode(input: HTMLInputElement, value: string): string {
   const sanitized = sanitizeTotpCode(value);
-  input.value = sanitized;
+  if (input.value !== sanitized) input.value = sanitized;
   return sanitized;
 }
 
-function insertTotpCode(input: HTMLInputElement, text: string): string {
-  return writeTotpCode(input, valueWithInsertedText(input, text));
+function insertTotpCode(input: HTMLInputElement, text: string): string | null {
+  const digits = sanitizeTotpCode(text);
+  if (!digits) return null;
+  return writeTotpCode(input, valueWithInsertedText(input, digits));
 }
 
 interface ServerSyncSnapshot {
@@ -466,11 +468,13 @@ export function AdminMfaReauth({
                 }}
                 onPaste={(event) => {
                   event.preventDefault();
-                  updateInlineCode(insertTotpCode(event.currentTarget, pastedText(event)));
+                  const next = insertTotpCode(event.currentTarget, pastedText(event));
+                  if (next !== null) updateInlineCode(next);
                 }}
                 onDrop={(event) => {
                   event.preventDefault();
-                  updateInlineCode(insertTotpCode(event.currentTarget, droppedText(event)));
+                  const next = insertTotpCode(event.currentTarget, droppedText(event));
+                  if (next !== null) updateInlineCode(next);
                 }}
                 aria-invalid={inlineError ? true : undefined}
                 aria-describedby={inlineError ? inlineErrorId : undefined}
@@ -583,11 +587,13 @@ export function AdminMfaReauth({
                       }}
                       onPaste={(event) => {
                         event.preventDefault();
-                        updateModalCode(insertTotpCode(event.currentTarget, pastedText(event)));
+                        const next = insertTotpCode(event.currentTarget, pastedText(event));
+                        if (next !== null) updateModalCode(next);
                       }}
                       onDrop={(event) => {
                         event.preventDefault();
-                        updateModalCode(insertTotpCode(event.currentTarget, droppedText(event)));
+                        const next = insertTotpCode(event.currentTarget, droppedText(event));
+                        if (next !== null) updateModalCode(next);
                       }}
                       aria-invalid={modalError ? true : undefined}
                       aria-describedby={modalError ? modalErrorId : undefined}

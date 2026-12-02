@@ -172,6 +172,19 @@ function expectTotpContract(input: ComponentProps<"input">): void {
     currentTarget: invalidChange,
   } as unknown as ChangeEvent<HTMLInputElement>);
   expect(invalidChange.value).toBe("");
+  const selectedInvalidPaste = {
+    value: "123456",
+    selectionStart: 0,
+    selectionEnd: 6,
+  } as unknown as HTMLInputElement;
+  const invalidPasteEvent = {
+    currentTarget: selectedInvalidPaste,
+    clipboardData: { getData: () => "abc" },
+    preventDefault: vi.fn(),
+  } as unknown as ClipboardEvent<HTMLInputElement>;
+  input.onPaste?.(invalidPasteEvent);
+  expect(invalidPasteEvent.preventDefault).toHaveBeenCalledTimes(1);
+  expect(selectedInvalidPaste.value).toBe("123456");
 
   const pastedInput = fakeMfaInput();
   const pasted = {

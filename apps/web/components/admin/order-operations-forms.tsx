@@ -304,6 +304,7 @@ export function RequestRefundForm({
   const shippingErrorId = `${shippingId}-error`;
   return (
     <form
+      method="post"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -420,6 +421,7 @@ export function RefundTransitionForm({
   const noteValidationError = refundNoteError(note);
   return (
     <form
+      method="post"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -479,6 +481,7 @@ export function OrderCompensationForm({ transactionId }: { readonly transactionI
   const errorId = `${inputId}-error`;
   return (
     <form
+      method="post"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -652,6 +655,7 @@ export function OrderDispatchShipmentForm({
   return (
     <div className="mt-3 space-y-3 border-t border-border pt-3">
       <form
+        method="post"
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
@@ -812,6 +816,7 @@ export function OrderDispatchShipmentForm({
       </form>
       {trackedItems.length ? (
         <form
+          method="post"
           onSubmit={(event) => {
             event.preventDefault();
             if (pending || assigning || !assignmentComplete) return;

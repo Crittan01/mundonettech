@@ -1258,6 +1258,7 @@ export function CheckoutForm({
                 type="text"
                 inputMode="numeric"
                 autoComplete="postal-code"
+                className="tabular-nums"
                 value={postalCode}
                 onKeyDown={(event) => rejectInvalidKey(event, /^[0-9]$/)}
                 onBeforeInput={rejectInvalidCheckoutPostalCodeBeforeInput}
@@ -1432,6 +1433,7 @@ export function CheckoutForm({
                     type="text"
                     inputMode="decimal"
                     autoComplete="off"
+                    className="tabular-nums"
                     value={deliveryLatitude}
                     onKeyDown={handleCoordinateKeyDown}
                     onBeforeInput={rejectInvalidCoordinateBeforeInput}
@@ -1475,6 +1477,7 @@ export function CheckoutForm({
                     type="text"
                     inputMode="decimal"
                     autoComplete="off"
+                    className="tabular-nums"
                     value={deliveryLongitude}
                     onKeyDown={handleCoordinateKeyDown}
                     onBeforeInput={rejectInvalidCoordinateBeforeInput}

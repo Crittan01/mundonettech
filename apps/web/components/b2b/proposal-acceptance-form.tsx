@@ -606,6 +606,7 @@ export function ProposalAcceptanceForm({
               pattern="[0-9]{6}"
               maxLength={6}
               autoComplete="postal-code"
+              className="tabular-nums"
               aria-invalid={textError("postalCode") ? true : undefined}
               aria-describedby={textError("postalCode") ? "proposal-postal-error" : undefined}
             />

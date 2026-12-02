@@ -16,6 +16,7 @@ import {
   startMercadoLibreConnectionAction,
   type ChannelActionState,
 } from "@/lib/actions/admin-channels";
+import { useHydrated } from "@/lib/use-hydrated";
 import { sanitizeStrictIntegerInput } from "../forms/numeric-utils";
 
 export function sanitizeChannelClientIdDigits(value: string): string {
@@ -53,6 +54,7 @@ export function ChannelConnectionForm({
   readonly redirectUri: string;
   readonly account?: { readonly id: string; readonly label: string };
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(startMercadoLibreConnectionAction, {
     status: "idle",
     message: "",
@@ -86,9 +88,10 @@ export function ChannelConnectionForm({
   return (
     <form
       ref={formRef}
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (!hydrated || pending) return;
         const formData = new FormData(event.currentTarget);
         startTransition(() => action(formData));
       }}
@@ -127,8 +130,10 @@ export function ChannelConnectionForm({
             spellCheck={false}
             disabled={pending}
             required
+            className="tabular-nums"
             onChange={(event) => {
-              event.currentTarget.value = sanitizeChannelClientIdDigits(event.currentTarget.value);
+              const sanitized = sanitizeChannelClientIdDigits(event.currentTarget.value);
+              if (event.currentTarget.value !== sanitized) event.currentTarget.value = sanitized;
             }}
             onKeyDown={(event) => rejectInvalidKey(event, /^[0-9]$/)}
             onBeforeInput={rejectInvalidChannelClientIdBeforeInput}
@@ -173,7 +178,7 @@ export function ChannelConnectionForm({
         </p>
       </div>
       <FormMessage state={state} />
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={!hydrated || pending}>
         {pending
           ? "Preparando conexión segura…"
           : account

@@ -1,10 +1,15 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useState, type FormEvent } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
 import { CopCurrencyInput, FieldHelpHint, ValidatedEmailInput } from "@/components/forms";
-import { rejectInvalidKey } from "@/components/forms/input-guards";
+import {
+  droppedText,
+  pastedText,
+  rejectInvalidKey,
+  valueWithInsertedText,
+} from "@/components/forms/input-guards";
 import { formatCopCurrency, MAX_INT8 } from "@/components/forms/numeric-utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,6 +41,22 @@ function parseSerializedPaymentCents(value: string): bigint | null {
 export function isPositiveSerializedPaymentAmount(value: string): boolean {
   const cents = parseSerializedPaymentCents(value);
   return cents !== null && cents > 0n;
+}
+
+function sanitizeBlockedPhoneValue(value: string): string {
+  return value.replace(/[^0-9+\s()-]/g, "").slice(0, 20);
+}
+
+function rejectInvalidBlockedIdentityBeforeInput(
+  event: FormEvent<HTMLInputElement>,
+  kind: string,
+): void {
+  const { nativeEvent } = event;
+  const data =
+    "data" in nativeEvent && typeof nativeEvent.data === "string" ? nativeEvent.data : null;
+  if (!data) return;
+  const allowed = kind === "PHONE" ? /^[0-9+\s()-]+$/ : /^[A-Za-z0-9.-]+$/;
+  if (!allowed.test(data)) event.preventDefault();
 }
 
 function trimmedTextError(
@@ -869,11 +890,49 @@ export function BlockIdentityForm() {
             <Input
               id="blocked-identity"
               name="identity"
+              type="text"
               value={identity}
-              onChange={(event) => setIdentity(event.target.value)}
+              onChange={(event) =>
+                setIdentity(
+                  kind === "PHONE"
+                    ? sanitizeBlockedPhoneValue(event.target.value)
+                    : event.target.value.replace(/[^A-Za-z0-9.-]/g, "").slice(0, 30),
+                )
+              }
               onKeyDown={(event) =>
                 rejectInvalidKey(event, kind === "PHONE" ? /^[0-9+\s()-]$/ : /^[A-Za-z0-9.-]$/)
               }
+              onBeforeInput={(event) => rejectInvalidBlockedIdentityBeforeInput(event, kind)}
+              onPaste={(event) => {
+                event.preventDefault();
+                const raw = pastedText(event);
+                const sanitized =
+                  kind === "PHONE"
+                    ? sanitizeBlockedPhoneValue(raw)
+                    : raw.replace(/[^A-Za-z0-9.-]/g, "").slice(0, 30);
+                if (!sanitized) return;
+                const next = valueWithInsertedText(event.currentTarget, sanitized);
+                setIdentity(
+                  kind === "PHONE"
+                    ? sanitizeBlockedPhoneValue(next)
+                    : next.replace(/[^A-Za-z0-9.-]/g, "").slice(0, 30),
+                );
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                const raw = droppedText(event);
+                const sanitized =
+                  kind === "PHONE"
+                    ? sanitizeBlockedPhoneValue(raw)
+                    : raw.replace(/[^A-Za-z0-9.-]/g, "").slice(0, 30);
+                if (!sanitized) return;
+                const next = valueWithInsertedText(event.currentTarget, sanitized);
+                setIdentity(
+                  kind === "PHONE"
+                    ? sanitizeBlockedPhoneValue(next)
+                    : next.replace(/[^A-Za-z0-9.-]/g, "").slice(0, 30),
+                );
+              }}
               onBlur={() => {
                 setIdentity((current) =>
                   kind === "DOCUMENT" ? current.trim().toUpperCase() : current.trim(),
@@ -882,6 +941,7 @@ export function BlockIdentityForm() {
               }}
               onInvalid={() => setTouched((current) => ({ ...current, identity: true }))}
               inputMode={kind === "PHONE" ? "tel" : "text"}
+              className={kind === "PHONE" ? "tabular-nums" : undefined}
               placeholder={kind === "PHONE" ? "3001234567 o +573001234567" : "1020304050"}
               maxLength={kind === "PHONE" ? 20 : 30}
               required

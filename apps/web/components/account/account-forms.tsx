@@ -208,8 +208,10 @@ function ValidatedTextInput({
   const describedBy = [hintId, errorId, counterId].filter(Boolean).join(" ") || undefined;
 
   function applyNumericText(input: HTMLInputElement, rawText: string): void {
-    const nextValue = sanitizeNumericValue(valueWithInsertedText(input, rawText), maximum);
-    input.value = nextValue;
+    const insertedDigits = sanitizeNumericValue(rawText, maximum);
+    if (!insertedDigits) return;
+    const nextValue = sanitizeNumericValue(valueWithInsertedText(input, insertedDigits), maximum);
+    if (input.value !== nextValue) input.value = nextValue;
     onChange(nextValue);
   }
 
@@ -234,12 +236,15 @@ function ValidatedTextInput({
         name={name}
         type="text"
         value={value}
+        className={inputMode === "numeric" ? "tabular-nums" : undefined}
         onChange={(event) => {
           const nextValue =
             inputMode === "numeric"
               ? sanitizeNumericValue(event.target.value, maximum)
               : event.target.value;
-          if (inputMode === "numeric") event.currentTarget.value = nextValue;
+          if (inputMode === "numeric" && event.currentTarget.value !== nextValue) {
+            event.currentTarget.value = nextValue;
+          }
           onChange(nextValue);
         }}
         onKeyDown={(event) => {

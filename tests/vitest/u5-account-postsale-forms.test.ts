@@ -808,6 +808,15 @@ describe("U5 — defensas de eventos en direcciones de Mi Cuenta", () => {
     postal.onDrop?.(invalidDrop);
     expect(invalidDrop.preventDefault).toHaveBeenCalledTimes(1);
     expect(invalidDropInput.value).toBe("110");
+    const selectedPasteInput = {
+      value: "110231",
+      selectionStart: 0,
+      selectionEnd: 6,
+    } as unknown as HTMLInputElement;
+    const selectedInvalidPaste = pasteEvent(selectedPasteInput, "abc");
+    postal.onPaste?.(selectedInvalidPaste);
+    expect(selectedInvalidPaste.preventDefault).toHaveBeenCalledTimes(1);
+    expect(selectedPasteInput.value).toBe("110231");
   });
 
   it("no intercepta ni sanea campos ValidatedTextInput sin inputMode numérico", () => {

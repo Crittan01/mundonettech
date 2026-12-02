@@ -1,32 +1,50 @@
 import ts from "typescript";
 
 const sourcePattern = /\.(?:[cm]?[jt]sx?)$/i;
-const scopePattern = /^apps\/web\/(?:components|app)\//;
+const scopePattern = /^(?:apps\/web\/(?:components|app)\/|packages\/core\/src\/admin-help\.ts$)/;
 const declarationPattern = /\.d\.[cm]?ts$/i;
 const forbiddenUiTermPattern =
-  /(?<![\p{L}\p{N}_])(?:centavos?|bps|puntos?\s+b[áa]sicos?)(?![\p{L}\p{N}_])/iu;
+  /(?<![\p{L}\p{N}_])(?:centavos?|bps|puntos?\s+b[áa]sicos?|minutos?\s+desde\s+medianoche|c[óo]digos?\s+DANE\s+separados?\s+por\s+comas?|(?:entrega\s+local|zonas?)\s+flex)(?![\p{L}\p{N}_])/iu;
 const uiCopyProperties = new Set([
   "__html",
   "alt",
   "ariadescription",
   "arialabel",
+  "ariavaluetext",
+  "badgetext",
+  "body",
+  "buttontext",
   "caption",
+  "checklist",
   "description",
   "emptystate",
   "error",
+  "heading",
   "help",
+  "helpertext",
   "helptext",
   "hint",
   "impact",
   "label",
   "message",
+  "nooptionstext",
+  "note",
+  "notes",
+  "notice",
   "placeholder",
+  "purpose",
+  "securitynotes",
+  "securitytip",
+  "subheading",
+  "subtitle",
+  "summary",
   "text",
   "title",
   "tooltip",
+  "warning",
 ]);
 const uiCopySuffixPattern =
-  /(?:caption|description|error|help|hint|label|message|placeholder|title|tooltip)$/;
+  /(?:caption|description|error|help|helpertext|hint|label|message|placeholder|title|tooltip)$/;
 const inputDescriptorProperties = new Set([
   "defaultValue",
   "description",
@@ -41,7 +59,7 @@ const inputDescriptorProperties = new Set([
   "placeholder",
   "step",
 ]);
-const numericModes = new Set(["decimal", "numeric"]);
+const numericModes = new Set(["decimal", "numeric", "tel"]);
 const numericSanitizerNamePattern =
   /^(?:format|normalize|sanitize)[a-z0-9_]*(?:bps|code|coordinate|cop|currency|digit|document|duration|gs1|integer|nit|number|numeric|otp|percentage|phone|postal|time|totp)[a-z0-9_]*$/i;
 const nonDigitReplacementPattern = /^\/(?:\\D|\[\\D\]|\[\^(?:\\d|0-9)[^\]]*\])\/[a-z]*$/i;
@@ -158,14 +176,15 @@ function distanceFromScope(scope, node) {
 
 function nearestDeclaration(declarations, identifier, scopeForDeclaration) {
   let nearest = null;
-  let nearestDistance = -1;
+  let nearestDistance = Number.POSITIVE_INFINITY;
   let ambiguous = false;
 
   for (const declaration of declarations ?? []) {
     const scope = scopeForDeclaration(declaration);
     if (!scope || !containsNode(scope, identifier)) continue;
     const distance = distanceFromScope(scope, identifier);
-    if (distance > nearestDistance) {
+    if (distance < 0) continue;
+    if (distance < nearestDistance) {
       nearest = declaration;
       nearestDistance = distance;
       ambiguous = false;
@@ -272,7 +291,9 @@ export function analyzeUxPokaYokeSource(file, text) {
         callee,
       );
       const variableDistance = distanceFromScope(variableDeclarationScope(variable), callee);
-      return variableDistance > functionDistance ? variableFunction : functionDeclaration;
+      return variableDistance >= 0 && (functionDistance < 0 || variableDistance < functionDistance)
+        ? variableFunction
+        : functionDeclaration;
     }
     return functionDeclaration ?? variableFunction;
   }
@@ -293,7 +314,7 @@ export function analyzeUxPokaYokeSource(file, text) {
     return { found: false, value: null };
   }
 
-  function frameObjectProperty(identifier, requestedName) {
+  function frameObjectMap(identifier) {
     let current = identifier.parent;
     while (current) {
       if (isFunctionLike(current)) {
@@ -301,12 +322,18 @@ export function analyzeUxPokaYokeSource(file, text) {
           const frame = jsxFrames[index];
           if (frame.functionNode !== current) continue;
           const object = frame.objects.get(identifier.text);
-          if (object?.has(requestedName)) {
-            return { found: true, value: object.get(requestedName).value };
-          }
+          if (object) return object;
         }
       }
       current = current.parent;
+    }
+    return null;
+  }
+
+  function frameObjectProperty(identifier, requestedName) {
+    const object = frameObjectMap(identifier);
+    if (object?.has(requestedName)) {
+      return { found: true, value: object.get(requestedName).value };
     }
     return { found: false, value: null };
   }
@@ -368,6 +395,25 @@ export function analyzeUxPokaYokeSource(file, text) {
     return { complete, values: [...values] };
   }
 
+  function concatStringStates(left, right) {
+    if (left.values.length === 0 || right.values.length === 0) {
+      return { complete: false, values: [] };
+    }
+    const values = new Set();
+    let capped = false;
+    for (const prefix of left.values) {
+      for (const suffix of right.values) {
+        if (values.size >= 32) {
+          capped = true;
+          break;
+        }
+        values.add(`${prefix}${suffix}`);
+      }
+      if (capped) break;
+    }
+    return { complete: left.complete && right.complete && !capped, values: [...values] };
+  }
+
   function staticStringState(node, seen = new Set()) {
     if (node === true || node === false) return { complete: true, values: [String(node)] };
     if (!node || seen.has(node)) return { complete: false, values: [] };
@@ -377,6 +423,14 @@ export function analyzeUxPokaYokeSource(file, text) {
     if (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) {
       return { complete: true, values: [expression.text] };
     }
+    if (ts.isTemplateExpression(expression)) {
+      let current = { complete: true, values: [expression.head.text] };
+      for (const span of expression.templateSpans) {
+        current = concatStringStates(current, staticStringState(span.expression, nextSeen));
+        current = concatStringStates(current, { complete: true, values: [span.literal.text] });
+      }
+      return current;
+    }
     if (
       expression.kind === ts.SyntaxKind.TrueKeyword ||
       expression.kind === ts.SyntaxKind.FalseKeyword ||
@@ -384,7 +438,9 @@ export function analyzeUxPokaYokeSource(file, text) {
     ) {
       return {
         complete: true,
-        values: [expression.kind === ts.SyntaxKind.NullKeyword ? "null" : expression.getText()],
+        values: [
+          expression.kind === ts.SyntaxKind.NullKeyword ? "null" : expression.getText(sourceFile),
+        ],
       };
     }
     if (ts.isIdentifier(expression)) {
@@ -405,10 +461,24 @@ export function analyzeUxPokaYokeSource(file, text) {
       ]);
     }
     if (ts.isBinaryExpression(expression)) {
-      return mergeStringStates([
-        staticStringState(expression.left, nextSeen),
-        staticStringState(expression.right, nextSeen),
-      ]);
+      const operator = expression.operatorToken.kind;
+      if (operator === ts.SyntaxKind.PlusToken) {
+        return concatStringStates(
+          staticStringState(expression.left, nextSeen),
+          staticStringState(expression.right, nextSeen),
+        );
+      }
+      if (
+        operator === ts.SyntaxKind.BarBarToken ||
+        operator === ts.SyntaxKind.QuestionQuestionToken ||
+        operator === ts.SyntaxKind.AmpersandAmpersandToken
+      ) {
+        return mergeStringStates([
+          staticStringState(expression.left, nextSeen),
+          staticStringState(expression.right, nextSeen),
+        ]);
+      }
+      return { complete: false, values: [] };
     }
     if (ts.isPropertyAccessExpression(expression) || ts.isElementAccessExpression(expression)) {
       const property = resolvePropertyExpression(expression, nextSeen);
@@ -569,6 +639,16 @@ export function analyzeUxPokaYokeSource(file, text) {
         const name = propertyName(property.name);
         if (name !== null) setEffectiveProperty(effective, name, property, property);
       } else if (ts.isSpreadAssignment(property)) {
+        const spreadExpression = unwrapExpression(property.expression);
+        const frameMap = ts.isIdentifier(spreadExpression)
+          ? frameObjectMap(spreadExpression)
+          : null;
+        if (frameMap) {
+          for (const [key, entry] of frameMap.entries()) {
+            setEffectiveProperty(effective, key, entry.value, entry.node);
+          }
+          continue;
+        }
         const spread = resolveObjectLiteral(property.expression, nextSeen);
         if (spread) {
           mergeObjectProperties(effective, spread, nextSeen);
@@ -598,6 +678,16 @@ export function analyzeUxPokaYokeSource(file, text) {
           property,
         );
       } else {
+        const spreadExpression = unwrapExpression(property.expression);
+        const frameMap = ts.isIdentifier(spreadExpression)
+          ? frameObjectMap(spreadExpression)
+          : null;
+        if (frameMap) {
+          for (const [key, entry] of frameMap.entries()) {
+            setEffectiveProperty(effective, key, entry.value, entry.node);
+          }
+          continue;
+        }
         const spread = resolveObjectLiteral(property.expression);
         if (spread) {
           mergeObjectProperties(effective, spread);
@@ -798,7 +888,8 @@ export function analyzeUxPokaYokeSource(file, text) {
     }
 
     if (failures.length === 0) return;
-    const diagnosticNode = inputMode?.node ?? type?.node ?? fallbackNode;
+    const candidateNode = inputMode?.node ?? type?.node ?? fallbackNode;
+    const diagnosticNode = containsNode(fallbackNode, candidateNode) ? candidateNode : fallbackNode;
     addDiagnostic(
       "numeric-input",
       diagnosticNode,
@@ -828,10 +919,12 @@ export function analyzeUxPokaYokeSource(file, text) {
     }
     if (!ts.isObjectBindingPattern(parameter.name)) return null;
 
+    const destructured = new Set();
+    let restName = null;
     for (const element of parameter.name.elements) {
       if (!ts.isBindingElement(element)) continue;
       if (element.dotDotDotToken && ts.isIdentifier(element.name)) {
-        frame.objects.set(element.name.text, caller.values);
+        restName = element.name.text;
         continue;
       }
       if (!ts.isIdentifier(element.name)) continue;
@@ -839,11 +932,19 @@ export function analyzeUxPokaYokeSource(file, text) {
         ? propertyName(element.propertyName)
         : element.name.text;
       if (requestedName === null) continue;
+      destructured.add(requestedName);
       const inherited = caller.values.get(requestedName);
       frame.values.set(
         element.name.text,
         inherited ? inherited.value : (element.initializer ?? null),
       );
+    }
+    if (restName) {
+      const restValues = new Map();
+      for (const [key, entry] of caller.values.entries()) {
+        if (!destructured.has(key)) restValues.set(key, entry);
+      }
+      frame.objects.set(restName, restValues);
     }
     return frame;
   }

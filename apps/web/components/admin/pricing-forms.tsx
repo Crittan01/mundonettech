@@ -66,10 +66,7 @@ function Field({
   value,
   required = false,
   disabled = false,
-  type = "text",
   maxLength,
-  min,
-  inputMode,
 }: {
   id: string;
   name: string;
@@ -77,10 +74,7 @@ function Field({
   value: string;
   required?: boolean;
   disabled?: boolean;
-  type?: string;
   maxLength?: number;
-  min?: string;
-  inputMode?: "numeric" | "text";
 }) {
   return (
     <div className="space-y-2">
@@ -89,13 +83,11 @@ function Field({
         key={`${id}-${value}`}
         id={id}
         name={name}
-        type={type}
+        type="text"
         defaultValue={value}
         required={required}
         disabled={disabled}
         maxLength={maxLength}
-        min={min}
-        inputMode={inputMode}
       />
     </div>
   );

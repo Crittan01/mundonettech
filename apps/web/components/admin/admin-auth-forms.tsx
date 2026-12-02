@@ -45,12 +45,14 @@ function rejectInvalidBeforeInput(event: React.FormEvent<HTMLInputElement>): voi
 
 function writeTotpCode(input: HTMLInputElement, value: string): string {
   const sanitized = sanitizeTotpCode(value);
-  input.value = sanitized;
+  if (input.value !== sanitized) input.value = sanitized;
   return sanitized;
 }
 
-function insertTotpCode(input: HTMLInputElement, text: string): string {
-  return writeTotpCode(input, valueWithInsertedText(input, text));
+function insertTotpCode(input: HTMLInputElement, text: string): string | null {
+  const digits = sanitizeTotpCode(text);
+  if (!digits) return null;
+  return writeTotpCode(input, valueWithInsertedText(input, digits));
 }
 
 export function AdminLoginForm({ siteKey, nonce }: SecurityProps) {
@@ -258,7 +260,7 @@ export function AdminMfaForm({
               maxLength={6}
               required
               disabled={verifying}
-              className="text-center text-2xl tracking-[0.4em]"
+              className="text-center text-2xl tracking-[0.4em] tabular-nums"
               onChange={(event) => writeTotpCode(event.currentTarget, event.target.value)}
               onKeyDown={(event) => rejectInvalidKey(event, /^[0-9]$/)}
               onBeforeInput={rejectInvalidBeforeInput}

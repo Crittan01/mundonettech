@@ -389,10 +389,12 @@ describe("U6 guarda AST de entradas numéricas", () => {
       "numeric-input",
     );
 
-    expect(result).toHaveLength(1);
-    expect(result[0]?.message).toContain("onKeyDown defense");
-    expect(result[0]?.message).toContain("onPaste defense");
-    expect(result[0]?.message).toContain("onDrop defense");
+    expect(result).toHaveLength(2);
+    for (const diagnostic of result) {
+      expect(diagnostic.message).toContain("onKeyDown defense");
+      expect(diagnostic.message).toContain("onPaste defense");
+      expect(diagnostic.message).toContain("onDrop defense");
+    }
   });
 
   it("acepta handlers nombrados con saneamiento y preventDefault comprobables", () => {
@@ -569,5 +571,90 @@ describe("U6 guarda AST de entradas numéricas", () => {
     );
 
     expect(result).toEqual([]);
+  });
+
+  it("resuelve variables locales sombreadas al ámbito más cercano y no al más externo", () => {
+    const result = auditUxPokaYoke(
+      createUxPokaYokeVirtualHost({
+        "apps/web/components/forms/shadowed.tsx": `
+          const label = "Valor en pesos COP";
+          const inputType = "text";
+          export function Shadowed() {
+            const label = "Valor en centavos COP";
+            const inputType = "number";
+            return (
+              <>
+                <p>{label}</p>
+                <Input type={inputType} />
+              </>
+            );
+          }
+        `,
+      }),
+    ).diagnostics;
+
+    expect(result.map((diagnostic) => diagnostic.category)).toEqual(["ui-jargon", "numeric-input"]);
+  });
+
+  it("detecta spreads {...props} y {...rest} en wrappers locales, concatenaciones y comparaciones falsas", () => {
+    const result = findings(
+      {
+        "apps/web/components/forms/spreads.tsx": `
+          function ForwardAll(props: Record<string, unknown>) {
+            return <Input {...props} />;
+          }
+          function ForwardRest({ id, ...rest }: { id: string; inputMode?: string }) {
+            return <Input id={id} {...rest} />;
+          }
+          const sharedMode = { inputMode: "numeric" };
+          export const view = (
+            <>
+              <ForwardAll type="number" />
+              <ForwardRest id="qty" inputMode="numeric" />
+              <Input type={"num" + "ber"} />
+              <Input type={\`\${"num"}ber\`} />
+              <Input inputMode="numeric" disabled={true !== true} />
+              <Input inputMode="tel" />
+              <Input {...sharedMode} />
+              <Input {...sharedMode} />
+            </>
+          );
+        `,
+      },
+      "numeric-input",
+    );
+
+    // 1 descriptor object (sharedMode) + 8 unsafe <Input> sites (both sharedMode spreads reported)
+    expect(result).toHaveLength(9);
+    expect(result.filter((diagnostic) => diagnostic.line >= 17).map((d) => d.line)).toEqual([
+      17, 18,
+    ]);
+  });
+
+  it("detecta jerga prohibida ampliada (medianoche, DANE por coma, zonas Flex, helperText y admin-help.ts) sin bloquear Mercado Envíos Flex", () => {
+    const result = findings(
+      {
+        "apps/web/components/admin/logistics-sample.tsx": `
+          export const badCopy = {
+            helperText: "Ingresa minutos desde medianoche",
+            description: "Escribe códigos DANE separados por coma",
+            subtitle: "Configura zonas Flex locales",
+            note: "Envío por Mercado Envíos Flex de Mercado Libre",
+          };
+        `,
+        "packages/core/src/admin-help.ts": `
+          export const help = [
+            {
+              purpose: "Gestiona Entrega local Flex",
+              securityTip: "Valida en centavos COP.",
+            },
+          ];
+        `,
+      },
+      "ui-jargon",
+    );
+
+    expect(result).toHaveLength(5);
+    expect(result.some((diagnostic) => diagnostic.message.includes("Mercado"))).toBe(false);
   });
 });

@@ -134,7 +134,7 @@ export const adminHelpGuides: readonly AdminHelpGuide[] = [
       "En /admin/venta-asistida arma el carrito para el cliente y entrega el enlace de pago único (/pagar/[token]).",
     ],
     securityNotes: [
-      "Los valores monetarios se guardan en centavos COP (BigInt) para evitar errores de redondeo.",
+      "Los valores monetarios se guardan con precisión entera exacta en pesos COP para evitar errores de redondeo.",
       "Los enlaces de venta asistida expiran automáticamente y solo conservan el hash en base de datos.",
     ],
     keywords: ["precios", "mayorista", "cupones", "bundles", "venta asistida", "pagar"],
@@ -347,7 +347,7 @@ export const adminContextualHelpByPrefix: readonly AdminContextualHelpEntry[] = 
     requiredPermission: "catalog:read",
     checklist: [
       "Valida GTIN/EAN reales y estado de variantes activas.",
-      "Recepciona compras para recalcular WAC automáticamente en centavos COP.",
+      "Recepciona compras para recalcular el costo promedio ponderado (WAC) automáticamente en pesos COP.",
     ],
     securityTip: "No es posible archivar productos o bodegas con existencias o pedidos abiertos.",
     relatedGuideId: "playbook-catalogo-stock-wac",
@@ -364,7 +364,7 @@ export const adminContextualHelpByPrefix: readonly AdminContextualHelpEntry[] = 
       "Confirma vigencia y topes por cliente antes de activar un cupón.",
       "Evita cambiar composición de bundles presentes en carritos activos.",
     ],
-    securityTip: "Toda cifra se valida en centavos COP enteros con MFA reciente.",
+    securityTip: "Toda cifra se valida con precisión entera exacta en pesos COP y MFA reciente.",
     relatedGuideId: "playbook-precios-venta-asistida",
   },
   {
@@ -414,14 +414,16 @@ export const adminContextualHelpByPrefix: readonly AdminContextualHelpEntry[] = 
     routePrefix: "/admin/logistica",
     area: "pedidos",
     title: "Logística y entregas locales",
-    purpose: "Gestiona alistamiento multi-bulto, emisión idempotente de guías y zonas Flex DANE.",
+    purpose:
+      "Gestiona alistamiento multi-bulto, emisión idempotente de guías y zonas de entrega propia en Bogotá (DANE).",
     requiresStepUpMfa: true,
     requiredPermission: "fulfillment:read",
     checklist: [
       "Verifica dimensiones, peso y contenido por bulto antes de emitir guía.",
       "Ante un resultado incierto de transportadora, ejecuta conciliación primero.",
     ],
-    securityTip: "Las zonas locales usan polígonos E6 validados en servidor.",
+    securityTip:
+      "Las zonas de entrega propia validan municipios DANE y cobertura geográfica en servidor.",
     relatedGuideId: "playbook-pedidos-despacho-seriales",
   },
   {
