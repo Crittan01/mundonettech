@@ -102,17 +102,21 @@ function useFormReset(
 }
 
 function formatBoundedCopCents(cents: bigint): string {
-  if (cents < 0n || cents > MAX_INT8) {
-    return `$ ${cents.toString()}`;
-  }
-  return formatCopCurrency(cents);
+  if (cents >= 0n && cents <= MAX_INT8) return formatCopCurrency(cents);
+  const negative = cents < 0n;
+  const absolute = negative ? -cents : cents;
+  const whole = (absolute / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const fraction = (absolute % 100n).toString().padStart(2, "0");
+  return `${negative ? "-$ " : "$ "}${whole}${fraction === "00" ? "" : `,${fraction}`}`;
 }
 
 function formatBoundedPercentageBps(bps: bigint): string {
-  if (bps < 0n || bps > MAX_PERCENTAGE_BPS) {
-    return `${bps.toString()} bps`;
-  }
-  return formatPercentageBps(bps);
+  if (bps >= 0n && bps <= MAX_PERCENTAGE_BPS) return formatPercentageBps(bps);
+  const negative = bps < 0n;
+  const absolute = negative ? -bps : bps;
+  const whole = (absolute / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const fraction = (absolute % 100n).toString().padStart(2, "0").replace(/0+$/, "");
+  return `${negative ? "-" : ""}${whole}${fraction ? `,${fraction}` : ""} %`;
 }
 
 type NumericParser = (value: string) => NumericParseSuccess | NumericParseFailure;

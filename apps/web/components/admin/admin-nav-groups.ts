@@ -89,7 +89,7 @@ const itemMetadataByHref: Readonly<Record<string, AdminNavMetadata>> = {
   "/admin/logistica": {
     groupId: "pedidos",
     groupTitle: "Pedidos y posventa",
-    description: "Alistamiento, empaque multi-bulto, guías, seriales y zonas Flex.",
+    description: "Alistamiento, empaque multi-bulto, guías, seriales y zonas de entrega propia.",
     keywords: ["envios", "guias", "seriales", "imei", "despacho", "flex", "bodega"],
   },
   "/admin/pagos": {

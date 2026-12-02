@@ -1,9 +1,14 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useRef, type ClipboardEvent } from "react";
+import { startTransition, useActionState, useEffect, useRef, type FormEvent } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
-import { pastedText, rejectInvalidKey } from "@/components/forms/input-guards";
+import {
+  droppedText,
+  pastedText,
+  rejectInvalidKey,
+  valueWithInsertedText,
+} from "@/components/forms/input-guards";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,6 +16,34 @@ import {
   startMercadoLibreConnectionAction,
   type ChannelActionState,
 } from "@/lib/actions/admin-channels";
+import { useHydrated } from "@/lib/use-hydrated";
+import { sanitizeStrictIntegerInput } from "../forms/numeric-utils";
+
+export function sanitizeChannelClientIdDigits(value: string): string {
+  return sanitizeStrictIntegerInput(value).slice(0, 64);
+}
+
+export function channelClientIdWithInsertedText(
+  input: HTMLInputElement,
+  text: string,
+): string | null {
+  const inserted = text.trim();
+  if (!/^[0-9]+$/.test(inserted)) return null;
+  const candidate = valueWithInsertedText(input, inserted);
+  return /^\d{1,64}$/.test(candidate) ? candidate : null;
+}
+
+function beforeInputText(event: FormEvent<HTMLInputElement>): string | null {
+  const native = event.nativeEvent;
+  return "data" in native && typeof native.data === "string" ? native.data : null;
+}
+
+function rejectInvalidChannelClientIdBeforeInput(event: FormEvent<HTMLInputElement>): void {
+  const text = beforeInputText(event);
+  if (text && channelClientIdWithInsertedText(event.currentTarget, text) === null) {
+    event.preventDefault();
+  }
+}
 
 export function ChannelConnectionForm({
   environment,
@@ -21,6 +54,7 @@ export function ChannelConnectionForm({
   readonly redirectUri: string;
   readonly account?: { readonly id: string; readonly label: string };
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(startMercadoLibreConnectionAction, {
     status: "idle",
     message: "",
@@ -54,9 +88,10 @@ export function ChannelConnectionForm({
   return (
     <form
       ref={formRef}
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (!hydrated || pending) return;
         const formData = new FormData(event.currentTarget);
         startTransition(() => action(formData));
       }}
@@ -86,19 +121,31 @@ export function ChannelConnectionForm({
             id={`channel-client-id-${suffix}`}
             name="clientId"
             defaultValue={state.values?.clientId ?? ""}
+            type="text"
             inputMode="numeric"
             pattern="[0-9]{5,64}"
+            minLength={5}
             maxLength={64}
             autoComplete="off"
             spellCheck={false}
             disabled={pending}
             required
+            className="tabular-nums"
+            onChange={(event) => {
+              const sanitized = sanitizeChannelClientIdDigits(event.currentTarget.value);
+              if (event.currentTarget.value !== sanitized) event.currentTarget.value = sanitized;
+            }}
             onKeyDown={(event) => rejectInvalidKey(event, /^[0-9]$/)}
-            onPaste={(event: ClipboardEvent<HTMLInputElement>) => {
-              const text = pastedText(event).trim();
-              if (!/^[0-9]+$/.test(text)) {
-                event.preventDefault();
-              }
+            onBeforeInput={rejectInvalidChannelClientIdBeforeInput}
+            onPaste={(event) => {
+              event.preventDefault();
+              const next = channelClientIdWithInsertedText(event.currentTarget, pastedText(event));
+              if (next !== null) event.currentTarget.value = next;
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              const next = channelClientIdWithInsertedText(event.currentTarget, droppedText(event));
+              if (next !== null) event.currentTarget.value = next;
             }}
           />
         </div>
@@ -131,7 +178,7 @@ export function ChannelConnectionForm({
         </p>
       </div>
       <FormMessage state={state} />
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={!hydrated || pending}>
         {pending
           ? "Preparando conexión segura…"
           : account

@@ -1,6 +1,27 @@
-import { describe, expect, it } from "vitest";
+import {
+  createElement,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type ComponentProps,
+  type DragEvent,
+  type InputEvent,
+  type KeyboardEvent,
+} from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
 
 import { storeConfig } from "../../config/dist/store.config.js";
+
+const accessInputHarness = vi.hoisted(() => ({
+  inputs: [] as ComponentProps<"input">[],
+}));
+
+vi.mock("@/components/ui/input", () => ({
+  Input: (props: ComponentProps<"input">) => {
+    accessInputHarness.inputs.push(props);
+    return null;
+  },
+}));
 
 import {
   DEFAULT_ORDER_CODE_PREFIX,
@@ -28,6 +49,53 @@ import {
   type OtpDigits,
   type PasswordCriterionKey,
 } from "../../apps/web/components/forms/access-utils";
+import { OtpCodeInput } from "../../apps/web/components/forms/access-inputs";
+
+function fakeInput(value = ""): HTMLInputElement {
+  return {
+    value,
+    selectionStart: value.length,
+    selectionEnd: value.length,
+  } as unknown as HTMLInputElement;
+}
+
+function keyEvent(key: string): KeyboardEvent<HTMLInputElement> {
+  return {
+    key,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    preventDefault: vi.fn(),
+  } as unknown as KeyboardEvent<HTMLInputElement>;
+}
+
+function beforeInputEvent(data: string | null): InputEvent<HTMLInputElement> {
+  return {
+    nativeEvent: { data },
+    preventDefault: vi.fn(),
+  } as unknown as InputEvent<HTMLInputElement>;
+}
+
+function changeEvent(value: string): ChangeEvent<HTMLInputElement> {
+  const input = fakeInput(value);
+  return { target: input, currentTarget: input } as unknown as ChangeEvent<HTMLInputElement>;
+}
+
+function pasteEvent(text: string): ClipboardEvent<HTMLInputElement> {
+  return {
+    currentTarget: fakeInput(),
+    clipboardData: { getData: () => text },
+    preventDefault: vi.fn(),
+  } as unknown as ClipboardEvent<HTMLInputElement>;
+}
+
+function dropEvent(text: string): DragEvent<HTMLInputElement> {
+  return {
+    currentTarget: fakeInput(),
+    dataTransfer: { getData: () => text },
+    preventDefault: vi.fn(),
+  } as unknown as DragEvent<HTMLInputElement>;
+}
 
 function expectFailure(result: AccessValidationResult, code: AccessErrorCode): void {
   expect(result.ok).toBe(false);
@@ -385,5 +453,85 @@ describe("OtpCodeInput utilities", () => {
 
   it.each([-1, 6, 2.5])("rejects an invalid navigation index: %s", (index) => {
     expect(() => navigateOtp(completeDigits, "Backspace", index)).toThrow(RangeError);
+  });
+});
+
+describe("OtpCodeInput defensive events", () => {
+  function renderOtp() {
+    const onValueChange = vi.fn();
+    accessInputHarness.inputs.length = 0;
+    renderToStaticMarkup(
+      createElement(OtpCodeInput, {
+        id: "otp-events",
+        name: "code",
+        label: "Código",
+        required: true,
+        onValueChange,
+      }),
+    );
+    expect(accessInputHarness.inputs).toHaveLength(OTP_LENGTH);
+    const first = accessInputHarness.inputs[0];
+    if (!first) throw new Error("Expected the first OTP input.");
+    return { first, onValueChange };
+  }
+
+  it("accepts ASCII digits and distributes valid change, paste and drop input", () => {
+    const { first, onValueChange } = renderOtp();
+    for (const input of accessInputHarness.inputs) {
+      expect(input.type).toBe("text");
+      expect(input.inputMode).toBe("numeric");
+      expect(input.onChange).toBeTypeOf("function");
+      expect(input.onKeyDown).toBeTypeOf("function");
+      expect(input.onBeforeInput).toBeTypeOf("function");
+      expect(input.onPaste).toBeTypeOf("function");
+      expect(input.onDrop).toBeTypeOf("function");
+    }
+
+    const validKey = keyEvent("7");
+    first.onKeyDown?.(validKey);
+    expect(validKey.preventDefault).not.toHaveBeenCalled();
+    const validBeforeInput = beforeInputEvent("123456");
+    first.onBeforeInput?.(validBeforeInput);
+    expect(validBeforeInput.preventDefault).not.toHaveBeenCalled();
+    const deletion = beforeInputEvent(null);
+    first.onBeforeInput?.(deletion);
+    expect(deletion.preventDefault).not.toHaveBeenCalled();
+
+    first.onChange?.(changeEvent("12 34-56"));
+    expect(onValueChange).toHaveBeenLastCalledWith("123456");
+
+    const pasted = pasteEvent("12 34-56");
+    first.onPaste?.(pasted);
+    expect(pasted.preventDefault).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenLastCalledWith("123456");
+
+    const dropped = dropEvent("98 76-54");
+    first.onDrop?.(dropped);
+    expect(dropped.preventDefault).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenLastCalledWith("987654");
+  });
+
+  it("blocks non-ASCII input and ignores invalid-only paste or drop", () => {
+    const { first, onValueChange } = renderOtp();
+    for (const key of ["a", "１"]) {
+      const event = keyEvent(key);
+      first.onKeyDown?.(event);
+      expect(event.preventDefault).toHaveBeenCalledTimes(1);
+    }
+    for (const data of ["12a", "１２３４５６"]) {
+      const event = beforeInputEvent(data);
+      first.onBeforeInput?.(event);
+      expect(event.preventDefault).toHaveBeenCalledTimes(1);
+    }
+
+    first.onChange?.(changeEvent("abc"));
+    expect(onValueChange).not.toHaveBeenCalled();
+    const pasted = pasteEvent("abc");
+    first.onPaste?.(pasted);
+    expect(pasted.preventDefault).toHaveBeenCalledTimes(1);
+    const dropped = dropEvent("１２３４５６");
+    first.onDrop?.(dropped);
+    expect(dropped.preventDefault).toHaveBeenCalledTimes(1);
+    expect(onValueChange).not.toHaveBeenCalled();
   });
 });

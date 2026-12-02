@@ -3,7 +3,15 @@
 import { formatCopCents, parseCoordinateE6 } from "@mundonettech/core";
 import { Check, MapPin, ShieldAlert } from "lucide-react";
 import Link from "next/link";
-import { startTransition, useActionState, useEffect, useMemo, useRef, useState } from "react";
+import {
+  startTransition,
+  useActionState,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 
 import { FieldErrors, FormMessage } from "@/components/auth/form-message";
 import {
@@ -19,7 +27,14 @@ import {
   validateDocumentNumber,
   validateEmail,
 } from "../forms/identity-utils";
-import { isEditingKey, rejectInvalidKey, valueWithInsertedText } from "../forms/input-guards";
+import {
+  droppedText,
+  isEditingKey,
+  pastedText,
+  rejectInvalidKey,
+  valueWithInsertedText,
+} from "../forms/input-guards";
+import { sanitizeStrictIntegerInput } from "../forms/numeric-utils";
 import { PaymentMethodBadges } from "@/components/layout/payment-method-badges";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -71,12 +86,50 @@ export function sanitizeCoordinateInput(value: string): string {
   return result.slice(0, 24);
 }
 
+export function sanitizeCheckoutPostalCodeInput(value: string): string {
+  return sanitizeStrictIntegerInput(value).slice(0, 6);
+}
+
+export function checkoutPostalCodeWithInsertedText(
+  input: HTMLInputElement,
+  text: string,
+): string | null {
+  const inserted = text.trim();
+  if (!/^[0-9]+$/.test(inserted)) return null;
+  const candidate = valueWithInsertedText(input, inserted);
+  return /^\d{1,6}$/.test(candidate) ? candidate : null;
+}
+
+export function coordinateWithInsertedText(input: HTMLInputElement, text: string): string | null {
+  const inserted = text.trim();
+  if (!/^[0-9.,-]+$/.test(inserted)) return null;
+  const candidate = valueWithInsertedText(input, inserted).replace(/,/g, ".");
+  return candidate.length <= 24 && /^-?\d*\.?\d*$/.test(candidate) ? candidate : null;
+}
+
+function beforeInputText(event: FormEvent<HTMLInputElement>): string | null {
+  const native = event.nativeEvent;
+  return "data" in native && typeof native.data === "string" ? native.data : null;
+}
+
+function rejectInvalidCheckoutPostalCodeBeforeInput(event: FormEvent<HTMLInputElement>): void {
+  const text = beforeInputText(event);
+  if (text && checkoutPostalCodeWithInsertedText(event.currentTarget, text) === null) {
+    event.preventDefault();
+  }
+}
+
+function rejectInvalidCoordinateBeforeInput(event: FormEvent<HTMLInputElement>): void {
+  const text = beforeInputText(event);
+  if (text && coordinateWithInsertedText(event.currentTarget, text) === null) {
+    event.preventDefault();
+  }
+}
+
 function handleCoordinateKeyDown(event: React.KeyboardEvent<HTMLInputElement>): void {
   rejectInvalidKey(event, /^[0-9.,-]$/);
   if (event.defaultPrevented || isEditingKey(event) || event.key.length !== 1) return;
-  const key = event.key === "," ? "." : event.key;
-  const candidate = valueWithInsertedText(event.currentTarget, key);
-  if (!/^-?\d*\.?\d*$/.test(candidate)) {
+  if (coordinateWithInsertedText(event.currentTarget, event.key) === null) {
     event.preventDefault();
   }
 }
@@ -714,6 +767,26 @@ export function CheckoutForm({
     });
   }
 
+  function updatePostalCode(next: string): void {
+    setPostalCode(next);
+    setSelectedAddressId("");
+    clearFieldErrors("postalCode");
+  }
+
+  function updateDeliveryLatitude(next: string): void {
+    setDeliveryLatitude(next);
+    setGeoError("");
+    setQuotesStale(true);
+    clearFieldErrors("deliveryLatitude", "localDeliveryZoneId");
+  }
+
+  function updateDeliveryLongitude(next: string): void {
+    setDeliveryLongitude(next);
+    setGeoError("");
+    setQuotesStale(true);
+    clearFieldErrors("deliveryLongitude", "localDeliveryZoneId");
+  }
+
   function validateContactFieldOnBlur(key: string): void {
     const message = contactValidationErrors(step === 1 && canPickup)[key];
     setFieldErrors((current) => {
@@ -1182,15 +1255,32 @@ export function CheckoutForm({
               <Input
                 id="checkout-postal-code"
                 name="postalCode"
+                type="text"
                 inputMode="numeric"
                 autoComplete="postal-code"
+                className="tabular-nums"
                 value={postalCode}
                 onKeyDown={(event) => rejectInvalidKey(event, /^[0-9]$/)}
-                onChange={(event) => {
-                  setPostalCode(event.target.value.replace(/\D/g, "").slice(0, 6));
-                  setSelectedAddressId("");
-                  clearFieldErrors("postalCode");
+                onBeforeInput={rejectInvalidCheckoutPostalCodeBeforeInput}
+                onPaste={(event) => {
+                  event.preventDefault();
+                  const next = checkoutPostalCodeWithInsertedText(
+                    event.currentTarget,
+                    pastedText(event),
+                  );
+                  if (next !== null) updatePostalCode(next);
                 }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  const next = checkoutPostalCodeWithInsertedText(
+                    event.currentTarget,
+                    droppedText(event),
+                  );
+                  if (next !== null) updatePostalCode(next);
+                }}
+                onChange={(event) =>
+                  updatePostalCode(sanitizeCheckoutPostalCodeInput(event.currentTarget.value))
+                }
                 onBlur={() => validateContactFieldOnBlur("postalCode")}
                 pattern={postalCode.trim().length > 0 ? "[0-9]{6}" : undefined}
                 maxLength={6}
@@ -1340,16 +1430,32 @@ export function CheckoutForm({
                   <Input
                     id="delivery-latitude"
                     name="deliveryLatitude"
+                    type="text"
                     inputMode="decimal"
                     autoComplete="off"
+                    className="tabular-nums"
                     value={deliveryLatitude}
                     onKeyDown={handleCoordinateKeyDown}
-                    onChange={(event) => {
-                      setDeliveryLatitude(sanitizeCoordinateInput(event.target.value));
-                      setGeoError("");
-                      setQuotesStale(true);
-                      clearFieldErrors("deliveryLatitude", "localDeliveryZoneId");
+                    onBeforeInput={rejectInvalidCoordinateBeforeInput}
+                    onPaste={(event) => {
+                      event.preventDefault();
+                      const next = coordinateWithInsertedText(
+                        event.currentTarget,
+                        pastedText(event),
+                      );
+                      if (next !== null) updateDeliveryLatitude(next);
                     }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      const next = coordinateWithInsertedText(
+                        event.currentTarget,
+                        droppedText(event),
+                      );
+                      if (next !== null) updateDeliveryLatitude(next);
+                    }}
+                    onChange={(event) =>
+                      updateDeliveryLatitude(sanitizeCoordinateInput(event.currentTarget.value))
+                    }
                     placeholder="4.711000"
                     maxLength={24}
                     required
@@ -1368,16 +1474,32 @@ export function CheckoutForm({
                   <Input
                     id="delivery-longitude"
                     name="deliveryLongitude"
+                    type="text"
                     inputMode="decimal"
                     autoComplete="off"
+                    className="tabular-nums"
                     value={deliveryLongitude}
                     onKeyDown={handleCoordinateKeyDown}
-                    onChange={(event) => {
-                      setDeliveryLongitude(sanitizeCoordinateInput(event.target.value));
-                      setGeoError("");
-                      setQuotesStale(true);
-                      clearFieldErrors("deliveryLongitude", "localDeliveryZoneId");
+                    onBeforeInput={rejectInvalidCoordinateBeforeInput}
+                    onPaste={(event) => {
+                      event.preventDefault();
+                      const next = coordinateWithInsertedText(
+                        event.currentTarget,
+                        pastedText(event),
+                      );
+                      if (next !== null) updateDeliveryLongitude(next);
                     }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      const next = coordinateWithInsertedText(
+                        event.currentTarget,
+                        droppedText(event),
+                      );
+                      if (next !== null) updateDeliveryLongitude(next);
+                    }}
+                    onChange={(event) =>
+                      updateDeliveryLongitude(sanitizeCoordinateInput(event.currentTarget.value))
+                    }
                     placeholder="-74.072100"
                     maxLength={24}
                     required

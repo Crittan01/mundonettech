@@ -2,18 +2,78 @@ import { createHash, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import {
+  createElement,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type ComponentProps,
+  type DragEvent,
+  type InputEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+const mfaHarness = vi.hoisted(() => ({
+  inputs: [] as ComponentProps<"input">[],
+  renderModal: false,
+}));
+
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+  return {
+    ...actual,
+    useState: <T>(initialState: T | (() => T)) => {
+      const [value, setValue] = actual.useState(initialState);
+      return [mfaHarness.renderModal && initialState === false ? true : value, setValue] as [
+        T,
+        typeof setValue,
+      ];
+    },
+  };
+});
+vi.mock("react-dom", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-dom")>();
+  return { ...actual, createPortal: (children: ReactNode) => children };
+});
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }),
+}));
+vi.mock("../../apps/web/node_modules/next/navigation.js", () => ({
+  useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }),
+}));
 vi.mock("@/components/admin/ui/admin-status-badge", () => ({
   AdminStatusBadge: () => null,
 }));
 vi.mock("@/components/auth/form-message", () => ({ FormMessage: () => null }));
+vi.mock("@/components/auth/turnstile-field", () => ({ TurnstileField: () => null }));
+vi.mock(
+  "@/components/forms/access-utils",
+  async () => import("../../apps/web/components/forms/access-utils"),
+);
+vi.mock(
+  "@/components/forms/input-guards",
+  async () => import("../../apps/web/components/forms/input-guards"),
+);
 vi.mock("@/components/ui/button", () => ({ Button: () => null }));
-vi.mock("@/components/ui/input", () => ({ Input: () => null }));
+vi.mock("@/components/ui/input", () => ({
+  Input: (props: ComponentProps<"input">) => {
+    mfaHarness.inputs.push(props);
+    return null;
+  },
+}));
 vi.mock("@/components/ui/label", () => ({ Label: () => null }));
 vi.mock("@/lib/action-state", () => ({ initialActionState: { status: "idle", message: "" } }));
 vi.mock("@/lib/actions/admin-catalog", () => ({ adjustCatalogVariantStockAction: vi.fn() }));
-vi.mock("@/lib/actions/admin-auth", () => ({ stepUpAdminAction: vi.fn() }));
+vi.mock("@/lib/actions/admin-auth", () => ({
+  loginAdminAction: vi.fn(),
+  recoverAdminFactorAction: vi.fn(),
+  startAdminEnrollmentAction: vi.fn(),
+  stepUpAdminAction: vi.fn(),
+  verifyAdminMfaAction: vi.fn(),
+}));
+vi.mock("@/lib/security/mfa-state", async () => import("../../apps/web/lib/security/mfa-state"));
 vi.mock("@/lib/use-hydrated", () => ({ useHydrated: () => true }));
 
 import * as core from "../../packages/core/dist/index.js";
@@ -36,9 +96,134 @@ import {
   formString,
   type ActionState,
 } from "../../apps/web/lib/action-state";
+import { AdminMfaForm } from "../../apps/web/components/admin/admin-auth-forms";
+import { AdminMfaReauth } from "../../apps/web/components/admin/ui/admin-mfa-reauth";
 import { loadActionModule } from "./a2-action-loader";
 
 const root = path.resolve(process.cwd());
+
+function fakeMfaInput(value = ""): HTMLInputElement {
+  return {
+    value,
+    selectionStart: value.length,
+    selectionEnd: value.length,
+  } as unknown as HTMLInputElement;
+}
+
+function expectTotpContract(input: ComponentProps<"input">): void {
+  expect(input.type).toBe("text");
+  expect(input.inputMode).toBe("numeric");
+  expect(input.autoComplete).toBe("one-time-code");
+  expect(input.pattern).toBe("[0-9]{6}");
+  expect(input.maxLength).toBe(6);
+  expect(input.required).toBe(true);
+
+  const validKey = {
+    key: "7",
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    preventDefault: vi.fn(),
+  } as unknown as KeyboardEvent<HTMLInputElement>;
+  input.onKeyDown?.(validKey);
+  expect(validKey.preventDefault).not.toHaveBeenCalled();
+  for (const key of ["a", "１"]) {
+    const event = {
+      key,
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      preventDefault: vi.fn(),
+    } as unknown as KeyboardEvent<HTMLInputElement>;
+    input.onKeyDown?.(event);
+    expect(event.preventDefault).toHaveBeenCalledTimes(1);
+  }
+
+  const validBeforeInput = {
+    nativeEvent: { data: "123456" },
+    preventDefault: vi.fn(),
+  } as unknown as InputEvent<HTMLInputElement>;
+  input.onBeforeInput?.(validBeforeInput);
+  expect(validBeforeInput.preventDefault).not.toHaveBeenCalled();
+  const deletion = {
+    nativeEvent: { data: null },
+    preventDefault: vi.fn(),
+  } as unknown as InputEvent<HTMLInputElement>;
+  input.onBeforeInput?.(deletion);
+  expect(deletion.preventDefault).not.toHaveBeenCalled();
+  for (const data of ["12a", "１２３４５６"]) {
+    const event = {
+      nativeEvent: { data },
+      preventDefault: vi.fn(),
+    } as unknown as InputEvent<HTMLInputElement>;
+    input.onBeforeInput?.(event);
+    expect(event.preventDefault).toHaveBeenCalledTimes(1);
+  }
+
+  const changed = fakeMfaInput("12a 34-56789");
+  input.onChange?.({
+    target: changed,
+    currentTarget: changed,
+  } as unknown as ChangeEvent<HTMLInputElement>);
+  expect(changed.value).toBe("123456");
+  const invalidChange = fakeMfaInput("１２３abc");
+  input.onChange?.({
+    target: invalidChange,
+    currentTarget: invalidChange,
+  } as unknown as ChangeEvent<HTMLInputElement>);
+  expect(invalidChange.value).toBe("");
+  const selectedInvalidPaste = {
+    value: "123456",
+    selectionStart: 0,
+    selectionEnd: 6,
+  } as unknown as HTMLInputElement;
+  const invalidPasteEvent = {
+    currentTarget: selectedInvalidPaste,
+    clipboardData: { getData: () => "abc" },
+    preventDefault: vi.fn(),
+  } as unknown as ClipboardEvent<HTMLInputElement>;
+  input.onPaste?.(invalidPasteEvent);
+  expect(invalidPasteEvent.preventDefault).toHaveBeenCalledTimes(1);
+  expect(selectedInvalidPaste.value).toBe("123456");
+
+  const pastedInput = fakeMfaInput();
+  const pasted = {
+    currentTarget: pastedInput,
+    clipboardData: { getData: () => "12 34-56" },
+    preventDefault: vi.fn(),
+  } as unknown as ClipboardEvent<HTMLInputElement>;
+  input.onPaste?.(pasted);
+  expect(pasted.preventDefault).toHaveBeenCalledTimes(1);
+  expect(pastedInput.value).toBe("123456");
+  const invalidPastedInput = fakeMfaInput();
+  const invalidPaste = {
+    currentTarget: invalidPastedInput,
+    clipboardData: { getData: () => "abc" },
+    preventDefault: vi.fn(),
+  } as unknown as ClipboardEvent<HTMLInputElement>;
+  input.onPaste?.(invalidPaste);
+  expect(invalidPaste.preventDefault).toHaveBeenCalledTimes(1);
+  expect(invalidPastedInput.value).toBe("");
+
+  const droppedInput = fakeMfaInput();
+  const dropped = {
+    currentTarget: droppedInput,
+    dataTransfer: { getData: () => "98 76-54" },
+    preventDefault: vi.fn(),
+  } as unknown as DragEvent<HTMLInputElement>;
+  input.onDrop?.(dropped);
+  expect(dropped.preventDefault).toHaveBeenCalledTimes(1);
+  expect(droppedInput.value).toBe("987654");
+  const invalidDroppedInput = fakeMfaInput();
+  const invalidDrop = {
+    currentTarget: invalidDroppedInput,
+    dataTransfer: { getData: () => "１２３abc" },
+    preventDefault: vi.fn(),
+  } as unknown as DragEvent<HTMLInputElement>;
+  input.onDrop?.(invalidDrop);
+  expect(invalidDrop.preventDefault).toHaveBeenCalledTimes(1);
+  expect(invalidDroppedInput.value).toBe("");
+}
 
 function walkAdminPages(directory: string): string[] {
   const entries = readdirSync(directory, { withFileTypes: true });
@@ -207,6 +392,69 @@ describe("P5 admin design system primitives & structural coverage", () => {
     );
     expect(formMessageSource).toContain("@/lib/admin-mfa-reauth-event");
     expect(formMessageSource).not.toContain("@/components/admin/ui/admin-mfa-reauth");
+  });
+});
+
+describe("P5 admin MFA numeric input contracts", () => {
+  it("defends the initial TOTP without changing factorId or recovery mode", () => {
+    mfaHarness.renderModal = false;
+    mfaHarness.inputs.length = 0;
+    const html = renderToStaticMarkup(
+      createElement(AdminMfaForm, {
+        siteKey: "mfa-site-key",
+        nonce: "mfa-nonce",
+        verifiedFactorId: "factor-1",
+        canUseRecoveryCode: true,
+      }),
+    );
+    const input = mfaHarness.inputs.find((candidate) => candidate.id === "code");
+    if (!input) throw new Error("Expected the initial TOTP input.");
+
+    expect(html).toContain('type="hidden" name="factorId" value="factor-1"');
+    expect(html).toContain("Usar un código de recuperación");
+    expect(html).toContain('aria-expanded="false"');
+    expect(input.name).toBe("code");
+    expectTotpContract(input);
+  });
+
+  it("defends inline step-up MFA and preserves its initial ARIA state", () => {
+    mfaHarness.renderModal = false;
+    mfaHarness.inputs.length = 0;
+    const html = renderToStaticMarkup(createElement(AdminMfaReauth, { factorId: "factor-inline" }));
+    expect(mfaHarness.inputs).toHaveLength(1);
+    const input = mfaHarness.inputs[0];
+    if (!input) throw new Error("Expected the inline step-up input.");
+
+    expect(html).toContain('type="hidden" name="factorId" value="factor-inline"');
+    expect(html).toContain('id="admin-step-up-prompt"');
+    expect(input["aria-invalid"]).toBeUndefined();
+    expect(input["aria-describedby"]).toBeUndefined();
+    expectTotpContract(input);
+  });
+
+  it("defends both inline and modal step-up inputs with the same real behavior", () => {
+    mfaHarness.renderModal = true;
+    mfaHarness.inputs.length = 0;
+    vi.stubGlobal("document", {});
+    try {
+      const html = renderToStaticMarkup(
+        createElement(AdminMfaReauth, { factorId: "factor-modal" }),
+      );
+      expect(mfaHarness.inputs).toHaveLength(2);
+      const inline = mfaHarness.inputs[0];
+      const modal = mfaHarness.inputs[1];
+      if (!inline || !modal) throw new Error("Expected inline and modal step-up inputs.");
+
+      expect(html).toContain('role="dialog"');
+      expect(html).toContain('aria-modal="true"');
+      expect(html).toContain("Reautenticación TOTP requerida");
+      expect(html).toContain('type="hidden" name="factorId" value="factor-modal"');
+      expectTotpContract(inline);
+      expectTotpContract(modal);
+    } finally {
+      mfaHarness.renderModal = false;
+      vi.unstubAllGlobals();
+    }
   });
 });
 

@@ -17,7 +17,7 @@ import {
   rejectInvalidKey,
   valueWithInsertedText,
 } from "@/components/forms/input-guards";
-import { parseStrictInteger } from "@/components/forms/numeric-utils";
+import { parseStrictInteger, sanitizeStrictIntegerInput } from "@/components/forms/numeric-utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -165,14 +165,15 @@ function RefundQuantityField({
       <Label htmlFor={id}>{label}</Label>
       <Input
         id={id}
-        type="number"
+        type="text"
         inputMode="numeric"
-        min={0}
-        max={remaining}
-        step={1}
+        pattern="[0-9]*"
+        autoComplete="off"
+        spellCheck={false}
+        maxLength={20}
         value={value}
         disabled={disabled}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => onChange(sanitizeStrictIntegerInput(event.target.value))}
         onKeyDown={(event) => rejectInvalidKey(event, /^[0-9]$/)}
         onBeforeInput={(event) => {
           const data = beforeInputText(event);
@@ -303,6 +304,7 @@ export function RequestRefundForm({
   const shippingErrorId = `${shippingId}-error`;
   return (
     <form
+      method="post"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -419,6 +421,7 @@ export function RefundTransitionForm({
   const noteValidationError = refundNoteError(note);
   return (
     <form
+      method="post"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -478,6 +481,7 @@ export function OrderCompensationForm({ transactionId }: { readonly transactionI
   const errorId = `${inputId}-error`;
   return (
     <form
+      method="post"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -651,6 +655,7 @@ export function OrderDispatchShipmentForm({
   return (
     <div className="mt-3 space-y-3 border-t border-border pt-3">
       <form
+        method="post"
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
@@ -811,6 +816,7 @@ export function OrderDispatchShipmentForm({
       </form>
       {trackedItems.length ? (
         <form
+          method="post"
           onSubmit={(event) => {
             event.preventDefault();
             if (pending || assigning || !assignmentComplete) return;

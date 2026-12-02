@@ -54,6 +54,8 @@ import { B2bLeadForm, b2bLeadTextError } from "../../apps/web/components/b2b/lea
 import {
   ProposalAcceptanceForm,
   proposalAcceptanceTextError,
+  proposalPostalCodeWithInsertedText,
+  sanitizeProposalPostalCodeInput,
   serializeProposalAcceptanceFormData,
 } from "../../apps/web/components/b2b/proposal-acceptance-form";
 
@@ -310,5 +312,46 @@ describe("U5 B2B — render de captura y aceptación", () => {
     expect(html).toContain("0/500");
     expect(html).toContain("Selecciona departamento y municipio");
     expect(html).not.toMatch(/centavos|\bbps\b/i);
+  });
+});
+
+describe("U5 B2B — defensa del código postal de aceptación", () => {
+  function textInput(
+    value: string,
+    selectionStart = value.length,
+    selectionEnd = selectionStart,
+  ): HTMLInputElement {
+    return { value, selectionStart, selectionEnd } as HTMLInputElement;
+  }
+
+  it("usa texto con teclado numérico y sanea cambios sin alterar el contrato del formulario", () => {
+    const html = renderToStaticMarkup(createElement(ProposalAcceptanceForm, u5B2bProposalProps));
+    const postalCode = html.match(/<input[^>]*id="proposal-postal"[^>]*>/)?.[0];
+
+    expect(postalCode).toContain('type="text"');
+    expect(postalCode).toContain('inputMode="numeric"');
+    expect(postalCode).toContain('pattern="[0-9]{6}"');
+    expect(postalCode).toContain('maxLength="6"');
+    expect(sanitizeProposalPostalCodeInput(" 110.231 ")).toBe("110231");
+    expect(sanitizeProposalPostalCodeInput("11A-02B31")).toBe("110231");
+    expect(sanitizeProposalPostalCodeInput("123456789")).toBe("123456");
+  });
+
+  it("acepta seis dígitos al pegar o arrastrar y respeta el reemplazo de una selección", () => {
+    expect(proposalPostalCodeWithInsertedText(textInput(""), " 110231 ")).toBe("110231");
+    expect(proposalPostalCodeWithInsertedText(textInput("999999", 0, 6), "110231")).toBe("110231");
+    expect(proposalPostalCodeWithInsertedText(textInput("110"), "231")).toBe("110231");
+  });
+
+  it.each(["1102A1", "1102.31", "-110231", "１１０２３１", ""])(
+    "rechaza inserciones postales no ASCII o incompletas: %s",
+    (inserted) => {
+      expect(proposalPostalCodeWithInsertedText(textInput(""), inserted)).toBeNull();
+    },
+  );
+
+  it("rechaza texto que superaría los seis dígitos en lugar de alterar otro valor", () => {
+    expect(proposalPostalCodeWithInsertedText(textInput(""), "1102310")).toBeNull();
+    expect(proposalPostalCodeWithInsertedText(textInput("110231"), "0")).toBeNull();
   });
 });

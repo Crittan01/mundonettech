@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -52,6 +52,13 @@ function isRequiredField(optional: boolean | undefined, required: boolean | unde
   return required ?? !optional;
 }
 
+function rejectInvalidBeforeInput(event: FormEvent<HTMLInputElement>, allowedText: RegExp): void {
+  const { nativeEvent } = event;
+  const data =
+    "data" in nativeEvent && typeof nativeEvent.data === "string" ? nativeEvent.data : null;
+  if (data && !allowedText.test(data)) event.preventDefault();
+}
+
 function nitValidMessage(value: string): string | undefined {
   const normalized = normalizeNit(value);
   if (!normalized || validateNit(normalized, false)) return undefined;
@@ -69,6 +76,32 @@ function handleNitKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
   rejectInvalidKey(event, /^[0-9-]$/);
   if (event.defaultPrevented || isEditingKey(event) || event.key.length !== 1) return;
   const candidate = valueWithInsertedText(event.currentTarget, event.key);
+  if ((candidate.match(/-/g)?.length ?? 0) > 1) {
+    event.preventDefault();
+    return;
+  }
+  const hyphenIndex = candidate.indexOf("-");
+  if (hyphenIndex >= 0) {
+    const base = candidate.slice(0, hyphenIndex);
+    const dv = candidate.slice(hyphenIndex + 1);
+    if (base.length > 10 || dv.length > 1) {
+      event.preventDefault();
+    }
+  } else if (candidate.length > 11) {
+    event.preventDefault();
+  }
+}
+
+function handleNitBeforeInput(event: FormEvent<HTMLInputElement>): void {
+  const { nativeEvent } = event;
+  const data =
+    "data" in nativeEvent && typeof nativeEvent.data === "string" ? nativeEvent.data : null;
+  if (!data) return;
+  if (!/^[0-9-]+$/.test(data)) {
+    event.preventDefault();
+    return;
+  }
+  const candidate = valueWithInsertedText(event.currentTarget, data);
   if ((candidate.match(/-/g)?.length ?? 0) > 1) {
     event.preventDefault();
     return;
@@ -136,6 +169,7 @@ export function ColombianNitInput({
       <Input
         ref={inputRef}
         id={id}
+        type="text"
         value={normalizedValue}
         onChange={(event) => updateValue(event.target.value)}
         onPaste={(event) => {
@@ -156,6 +190,7 @@ export function ColombianNitInput({
         }}
         onInvalid={() => setTouched(true)}
         onKeyDown={handleNitKeyDown}
+        onBeforeInput={handleNitBeforeInput}
         required={isRequired}
         disabled={disabled}
         inputMode="text"
@@ -329,8 +364,29 @@ export function ColombianDocumentInput({
         <Input
           ref={inputRef}
           id={id}
+          type="text"
           value={normalizedValue}
           onChange={(event) => updateValue(event.target.value)}
+          onKeyDown={(event) => {
+            if (currentType === "NIT") {
+              handleNitKeyDown(event);
+              return;
+            }
+            rejectInvalidKey(
+              event,
+              currentType === "CC" || currentType === "TI" ? /^[0-9]$/ : /^[A-Za-z0-9]$/,
+            );
+          }}
+          onBeforeInput={(event) => {
+            if (currentType === "NIT") {
+              handleNitBeforeInput(event);
+              return;
+            }
+            rejectInvalidBeforeInput(
+              event,
+              currentType === "CC" || currentType === "TI" ? /^[0-9]+$/ : /^[A-Za-z0-9]+$/,
+            );
+          }}
           onPaste={(event) => {
             event.preventDefault();
             applyPastedDocument(pastedText(event));
@@ -346,16 +402,6 @@ export function ColombianDocumentInput({
             }
           }}
           onInvalid={() => setTouched(true)}
-          onKeyDown={(event) => {
-            if (currentType === "NIT") {
-              handleNitKeyDown(event);
-              return;
-            }
-            rejectInvalidKey(
-              event,
-              currentType === "CC" || currentType === "TI" ? /^[0-9]$/ : /^[A-Za-z0-9]$/,
-            );
-          }}
           required={isRequired || (allowEmptyType && currentType !== "")}
           disabled={disabled}
           inputMode={currentType === "CC" || currentType === "TI" ? "numeric" : "text"}
@@ -432,8 +478,11 @@ export function ColombianPhoneInput({
         <Input
           ref={inputRef}
           id={id}
+          type="text"
           value={value}
           onChange={(event) => updateValue(event.target.value)}
+          onKeyDown={(event) => rejectInvalidKey(event, /^[0-9]$/)}
+          onBeforeInput={(event) => rejectInvalidBeforeInput(event, /^[0-9+()\s.-]+$/)}
           onPaste={(event) => {
             event.preventDefault();
             const text = pastedText(event);
@@ -451,7 +500,6 @@ export function ColombianPhoneInput({
             updateValue(value);
           }}
           onInvalid={() => setTouched(true)}
-          onKeyDown={(event) => rejectInvalidKey(event, /^[0-9]$/)}
           required={isRequired}
           disabled={disabled}
           inputMode="numeric"

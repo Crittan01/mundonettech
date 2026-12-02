@@ -216,6 +216,8 @@ describe("U5 Auth + tracking form rendering", () => {
 
     for (const html of [verification, reset]) {
       expect(occurrenceCount(html, 'aria-label="Dígito ')).toBe(6);
+      expect(occurrenceCount(html, 'type="text"')).toBe(6);
+      expect(occurrenceCount(html, 'inputMode="numeric"')).toBe(6);
       expect(html).toMatch(/<input[^>]*type="hidden"[^>]*name="code"[^>]*value=""/);
       expect(html).toContain('autoComplete="one-time-code"');
       expect(html).toContain('name="turnstileToken"');

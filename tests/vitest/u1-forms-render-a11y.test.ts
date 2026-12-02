@@ -209,4 +209,41 @@ describe("U1 smart forms SSR accessibility & initial state contracts", () => {
     expect(html).toContain("Mostrar contraseña");
     expect(html).not.toContain("aria-pressed=");
   });
+
+  it("formats exceptional percentage bounds without exposing internal units", () => {
+    const minimumHtml = renderToStaticMarkup(
+      createElement(PercentageBpsInput, {
+        id: "percentage-minimum",
+        name: "percentageMinimum",
+        label: "Porcentaje mínimo",
+        defaultValue: "0",
+        minBps: 10_001n,
+      }),
+    );
+    const maximumHtml = renderToStaticMarkup(
+      createElement(PercentageBpsInput, {
+        id: "percentage-maximum",
+        name: "percentageMaximum",
+        label: "Porcentaje máximo",
+        defaultValue: "0",
+        maxBps: -1n,
+      }),
+    );
+
+    expect(minimumHtml).toContain("100,01 %");
+    expect(maximumHtml).toContain("-0,01 %");
+    expect(`${minimumHtml}${maximumHtml}`).not.toMatch(/centavos|\bbps\b|puntos básicos/i);
+
+    const aboveCopHtml = renderToStaticMarkup(
+      createElement(CopCurrencyInput, {
+        id: "cop-above-max",
+        name: "copAboveMax",
+        label: "Monto mínimo excepcional",
+        defaultValue: "0",
+        minCents: 9_223_372_036_854_775_907n,
+      }),
+    );
+    expect(aboveCopHtml).toContain("$ 92.233.720.368.547.759,07");
+    expect(aboveCopHtml).not.toContain("9223372036854775907");
+  });
 });

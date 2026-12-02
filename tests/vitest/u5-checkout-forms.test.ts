@@ -34,6 +34,9 @@ import {
   CheckoutForm,
   checkoutDocumentTypeCode,
   checkoutDocumentTypeFromCode,
+  checkoutPostalCodeWithInsertedText,
+  coordinateWithInsertedText,
+  sanitizeCheckoutPostalCodeInput,
   sanitizeCoordinateInput,
   serializeCheckoutFormData,
   validateCheckoutContact,
@@ -689,5 +692,66 @@ describe("U5 recibo: pagos conservados y verificación accesible", () => {
     );
     expect(html).toContain('name="buyerDocumentNumber" value="AB123456"');
     expect(html).toContain("PP — Pasaporte");
+  });
+});
+
+describe("U5 checkout: defensa de código postal y coordenadas", () => {
+  function textInput(
+    value: string,
+    selectionStart = value.length,
+    selectionEnd = selectionStart,
+  ): HTMLInputElement {
+    return { value, selectionStart, selectionEnd } as HTMLInputElement;
+  }
+
+  it("renderiza el postal como texto numérico y sanea cualquier cambio residual", () => {
+    const html = renderToStaticMarkup(
+      createElement(CheckoutForm, { preview: checkoutPreview(), submissionId }),
+    );
+    const postalCode = html.match(/<input[^>]*id="checkout-postal-code"[^>]*>/)?.[0];
+
+    expect(postalCode).toContain('type="text"');
+    expect(postalCode).toContain('inputMode="numeric"');
+    expect(postalCode).toContain('maxLength="6"');
+    expect(sanitizeCheckoutPostalCodeInput(" 110.231 ")).toBe("110231");
+    expect(sanitizeCheckoutPostalCodeInput("11A-02B31")).toBe("110231");
+    expect(sanitizeCheckoutPostalCodeInput("123456789")).toBe("123456");
+  });
+
+  it("acepta inserciones postales válidas al pegar o arrastrar, incluso con selección", () => {
+    expect(checkoutPostalCodeWithInsertedText(textInput(""), " 110231 ")).toBe("110231");
+    expect(checkoutPostalCodeWithInsertedText(textInput("999999", 0, 6), "110231")).toBe("110231");
+    expect(checkoutPostalCodeWithInsertedText(textInput("110"), "231")).toBe("110231");
+  });
+
+  it.each(["1102A1", "1102.31", "-110231", "１１０２３１", ""])(
+    "rechaza una inserción postal inválida: %s",
+    (inserted) => {
+      expect(checkoutPostalCodeWithInsertedText(textInput(""), inserted)).toBeNull();
+    },
+  );
+
+  it("rechaza inserciones postales que exceden seis dígitos", () => {
+    expect(checkoutPostalCodeWithInsertedText(textInput(""), "1102310")).toBeNull();
+    expect(checkoutPostalCodeWithInsertedText(textInput("110231"), "0")).toBeNull();
+  });
+
+  it("acepta coordenadas decimales con coma o punto y conserva el signo inicial", () => {
+    expect(coordinateWithInsertedText(textInput(""), " 4,711000 ")).toBe("4.711000");
+    expect(coordinateWithInsertedText(textInput(""), "-74.072100")).toBe("-74.072100");
+    expect(coordinateWithInsertedText(textInput("4.71"), "1000")).toBe("4.711000");
+  });
+
+  it.each(["abc-74,072.100", "4e5", "4.711.000", "--74.0721", "74-0721", "１.５"])(
+    "rechaza coordenadas insertadas con sintaxis inválida: %s",
+    (inserted) => {
+      expect(coordinateWithInsertedText(textInput(""), inserted)).toBeNull();
+    },
+  );
+
+  it("rechaza coordenadas que superan el límite visible y mantiene el saneamiento de respaldo", () => {
+    expect(coordinateWithInsertedText(textInput(""), `1.${"1".repeat(24)}`)).toBeNull();
+    expect(sanitizeCoordinateInput("abc-74,072.100")).toBe("-74.072100");
+    expect(sanitizeCoordinateInput("4.711000--")).toBe("4.711000");
   });
 });

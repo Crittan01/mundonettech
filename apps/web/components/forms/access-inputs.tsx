@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FocusEvent } from "react";
+import { useRef, useState, type FocusEvent, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -56,6 +56,13 @@ function combinedError(
   localError: string | undefined,
 ): string | undefined {
   return externalError || localError;
+}
+
+function rejectInvalidBeforeInput(event: FormEvent<HTMLInputElement>): void {
+  const { nativeEvent } = event;
+  const data =
+    "data" in nativeEvent && typeof nativeEvent.data === "string" ? nativeEvent.data : null;
+  if (data && !/^[0-9]+$/.test(data)) event.preventDefault();
 }
 
 export function PasswordStrengthInput({
@@ -317,6 +324,13 @@ export function OtpCodeInput({
     onValueChange?.(serializeOtpDigits(nextDigits));
   }
 
+  function applyOtpText(rawText: string, index: number): void {
+    if (!sanitizeOtpInput(rawText)) return;
+    const distribution = distributeOtpDigits(digits, rawText, index);
+    commitDigits(distribution.digits);
+    focusInput(distribution.focusIndex);
+  }
+
   function handleGroupBlur(event: FocusEvent<HTMLDivElement>): void {
     const nextFocus = event.relatedTarget;
     if (nextFocus instanceof Node && event.currentTarget.contains(nextFocus)) return;
@@ -372,6 +386,7 @@ export function OtpCodeInput({
               if (navigation.changed) commitDigits(navigation.digits);
               focusInput(navigation.focusIndex);
             }}
+            onBeforeInput={rejectInvalidBeforeInput}
             onChange={(event) => {
               const rawValue = event.target.value;
               const sanitized = sanitizeOtpInput(rawValue);
@@ -390,11 +405,11 @@ export function OtpCodeInput({
             }}
             onPaste={(event) => {
               event.preventDefault();
-              const text = pastedText(event);
-              if (!sanitizeOtpInput(text)) return;
-              const distribution = distributeOtpDigits(digits, text, index);
-              commitDigits(distribution.digits);
-              focusInput(distribution.focusIndex);
+              applyOtpText(pastedText(event), index);
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              applyOtpText(droppedText(event), index);
             }}
           />
         ))}
