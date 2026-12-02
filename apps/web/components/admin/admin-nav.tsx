@@ -4,19 +4,23 @@ import {
   Bell,
   ChevronDown,
   ExternalLink,
+  FileText,
+  Headset,
   HelpCircle,
   Inbox,
   LayoutDashboard,
   LayoutGrid,
+  Megaphone,
+  Package,
   Search,
   Shield,
   ShoppingBag,
+  Ticket,
   TrendingUp,
   Truck,
-  Users,
 } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Suspense,
   useCallback,
@@ -81,14 +85,22 @@ function PinnedItemIcon({ href, active }: { readonly href: string; readonly acti
 function GroupIcon({ groupId }: { readonly groupId: string }) {
   const iconClass = "size-3.5 shrink-0 text-brand-cyan/85";
   switch (groupId) {
-    case "comercial":
+    case "ventas":
       return <ShoppingBag className={iconClass} strokeWidth={2} aria-hidden="true" />;
-    case "pedidos":
+    case "servicio":
+      return <Headset className={iconClass} strokeWidth={2} aria-hidden="true" />;
+    case "catalogo":
+      return <Package className={iconClass} strokeWidth={2} aria-hidden="true" />;
+    case "promociones":
+      return <Ticket className={iconClass} strokeWidth={2} aria-hidden="true" />;
+    case "marketing":
+      return <Megaphone className={iconClass} strokeWidth={2} aria-hidden="true" />;
+    case "logistica":
       return <Truck className={iconClass} strokeWidth={2} aria-hidden="true" />;
-    case "clientes":
-      return <Users className={iconClass} strokeWidth={2} aria-hidden="true" />;
     case "finanzas":
       return <TrendingUp className={iconClass} strokeWidth={2} aria-hidden="true" />;
+    case "contenido":
+      return <FileText className={iconClass} strokeWidth={2} aria-hidden="true" />;
     default:
       return <Shield className={iconClass} strokeWidth={2} aria-hidden="true" />;
   }
@@ -152,36 +164,45 @@ function SidebarNavLink({
 function SidebarNavList({
   items,
   pathname,
+  search = "",
   unreadNotificationsCount = 0,
   unreadReleaseNotesCount = 0,
   onNavigate,
 }: {
   readonly items: readonly AdminNavItem[];
   readonly pathname: string | null;
+  readonly search?: string;
   readonly unreadNotificationsCount?: number;
   readonly unreadReleaseNotesCount?: number;
   readonly onNavigate?: () => void;
 }) {
   const { pinned, groups } = useMemo(() => splitAdminNavigation(items), [items]);
-  const allHrefs = useMemo(() => items.map((item) => item.href), [items]);
+  const allHrefs = useMemo(
+    () => [
+      ...pinned.map((item) => item.href),
+      ...groups.flatMap((group) => group.items.map((item) => item.href)),
+    ],
+    [pinned, groups],
+  );
+  const routeKey = pathname ? `${pathname}?${search}` : null;
   const activeGroupId = useMemo(
-    () => resolveActiveAdminNavGroupId(pathname, items),
-    [pathname, items],
+    () => resolveActiveAdminNavGroupId(pathname, items, search),
+    [pathname, items, search],
   );
   const [manualSelection, setManualSelection] = useState<{
-    readonly pathname: string | null;
+    readonly routeKey: string | null;
     readonly groupId: string | null;
   } | null>(null);
   const accordionIdPrefix = useId();
 
   const openGroupId =
-    manualSelection && manualSelection.pathname === pathname
+    manualSelection && manualSelection.routeKey === routeKey
       ? manualSelection.groupId
       : activeGroupId;
 
   function toggleGroup(groupId: string) {
     setManualSelection({
-      pathname,
+      routeKey,
       groupId: openGroupId === groupId ? null : groupId,
     });
   }
@@ -191,7 +212,9 @@ function SidebarNavList({
       {pinned.length > 0 ? (
         <ul className="space-y-1">
           {pinned.map((item) => {
-            const active = pathname ? isAdminNavItemActive(pathname, item.href, allHrefs) : false;
+            const active = pathname
+              ? isAdminNavItemActive(pathname, item.href, allHrefs, search)
+              : false;
             const badgeCount = item.href === "/admin/notificaciones" ? unreadNotificationsCount : 0;
             const badgeTestId =
               item.href === "/admin/notificaciones" ? "admin-nav-unread-notifications" : undefined;
@@ -233,7 +256,7 @@ function SidebarNavList({
                   aria-controls={panelId}
                   data-testid={`admin-nav-group-${group.id}`}
                   onClick={() => toggleGroup(group.id)}
-                  className={`flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold tracking-wide outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface ${
+                  className={`flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold tracking-wide outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface ${
                     isOpen || hasActiveChild
                       ? "bg-brand-surface-elevated/90 text-brand-surface-foreground"
                       : "text-brand-surface-muted hover:bg-brand-surface-elevated/60 hover:text-brand-surface-foreground"
@@ -271,7 +294,7 @@ function SidebarNavList({
                   >
                     {group.items.map((item) => {
                       const active = pathname
-                        ? isAdminNavItemActive(pathname, item.href, allHrefs)
+                        ? isAdminNavItemActive(pathname, item.href, allHrefs, search)
                         : false;
                       const badgeCount = item.href === "/admin/ayuda" ? unreadReleaseNotesCount : 0;
                       const badgeTestId =
@@ -311,10 +334,12 @@ function ActiveSidebarNavList({
   readonly onNavigate?: () => void;
 }) {
   const pathname = usePathname() ?? "/admin";
+  const searchParams = useSearchParams();
   return (
     <SidebarNavList
       items={items}
       pathname={pathname}
+      search={searchParams.toString()}
       unreadNotificationsCount={unreadNotificationsCount}
       unreadReleaseNotesCount={unreadReleaseNotesCount}
       {...(onNavigate ? { onNavigate } : {})}
@@ -449,6 +474,8 @@ function AdminCommandPaletteContent({
 }) {
   const router = useRouter();
   const pathname = usePathname() ?? "/admin";
+  const searchParams = useSearchParams();
+  const currentSearch = searchParams.toString();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -456,9 +483,13 @@ function AdminCommandPaletteContent({
   const titleId = useId();
   const listboxId = useId();
 
-  const allHrefs = useMemo(() => items.map((item) => item.href), [items]);
+  const expandedItems = useMemo(() => {
+    const { pinned, groups } = splitAdminNavigation(items);
+    return [...pinned, ...groups.flatMap((group) => group.items)];
+  }, [items]);
+  const allHrefs = useMemo(() => expandedItems.map((item) => item.href), [expandedItems]);
   const entries = useMemo<readonly PaletteEntry[]>(() => {
-    const navEntries: PaletteEntry[] = items.map((item) => {
+    const navEntries: PaletteEntry[] = expandedItems.map((item) => {
       const meta = getAdminNavMetadata(item.href);
       return {
         id: item.href,
@@ -481,7 +512,7 @@ function AdminCommandPaletteContent({
       external: true,
     });
     return navEntries;
-  }, [items]);
+  }, [expandedItems]);
 
   const filtered = useMemo(() => {
     const tokens = normalizeAdminSearch(query).split(/\s+/).filter(Boolean);
@@ -621,7 +652,8 @@ function AdminCommandPaletteContent({
             {filtered.map((entry, index) => {
               const selected = index === clampedIndex;
               const isCurrent =
-                !entry.external && isAdminNavItemActive(pathname, entry.href, allHrefs);
+                !entry.external &&
+                isAdminNavItemActive(pathname, entry.href, allHrefs, currentSearch);
               return (
                 <button
                   key={entry.id}

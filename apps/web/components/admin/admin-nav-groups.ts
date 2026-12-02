@@ -23,10 +23,14 @@ export interface SplitAdminNavigation {
 }
 
 const groupOrder = [
-  { id: "comercial", title: "Comercial y catálogo" },
-  { id: "pedidos", title: "Pedidos y posventa" },
-  { id: "clientes", title: "Clientes y crecimiento" },
-  { id: "finanzas", title: "Finanzas y contenido" },
+  { id: "ventas", title: "Ventas" },
+  { id: "servicio", title: "Servicio al cliente" },
+  { id: "catalogo", title: "Catálogo" },
+  { id: "promociones", title: "Promociones" },
+  { id: "marketing", title: "Marketing" },
+  { id: "logistica", title: "Logística y canales" },
+  { id: "finanzas", title: "Finanzas y fiscal" },
+  { id: "contenido", title: "Contenido" },
   { id: "sistema", title: "Sistema y control" },
 ] as const;
 
@@ -61,179 +65,236 @@ const itemMetadataByHref: Readonly<Record<string, AdminNavMetadata>> = {
     description: "Buzón de alertas operativas por severidad y estado de lectura.",
     keywords: ["notificaciones", "alertas", "avisos", "criticas", "sin leer"],
   },
+  "/admin/pedidos": {
+    groupId: "ventas",
+    groupTitle: "Ventas",
+    description: "Órdenes retail y B2B, recibos, reservas y reembolsos.",
+    keywords: ["ordenes", "compras", "recibos", "reembolsos", "ventas"],
+  },
+  "/admin/venta-asistida": {
+    groupId: "ventas",
+    groupTitle: "Ventas",
+    description: "Carritos asistidos y enlaces de pago de un solo uso.",
+    keywords: ["enlaces", "pagar", "vendedor", "cotizacion", "venta asistida"],
+  },
+  "/admin/b2b": {
+    groupId: "ventas",
+    groupTitle: "Ventas",
+    description: "Listas de precios corporativas, oportunidades y propuestas B2B.",
+    keywords: ["empresas", "propuestas", "corporativo", "mayoristas", "copiloto", "b2b"],
+  },
+  "/admin/crm": {
+    groupId: "ventas",
+    groupTitle: "Ventas",
+    description: "Organizaciones, contactos 360, duplicados, tareas y retención.",
+    keywords: ["contactos", "clientes", "crm", "organizaciones", "duplicados", "habeas data"],
+  },
+  "/admin/resenas": {
+    groupId: "ventas",
+    groupTitle: "Ventas",
+    description: "Moderación MFA de reseñas de compras entregadas.",
+    keywords: ["calificaciones", "opiniones", "moderacion", "resenas"],
+  },
+  "/admin/posventa": {
+    groupId: "servicio",
+    groupTitle: "Servicio al cliente",
+    description: "Retractos, cambios, garantías serializadas y tickets PQR.",
+    keywords: [
+      "servicio al cliente",
+      "rma",
+      "retracto",
+      "garantias",
+      "devoluciones",
+      "pqr",
+      "soporte",
+      "posventa",
+    ],
+  },
+  "/admin/posventa?tipo=TICKETS": {
+    groupId: "servicio",
+    groupTitle: "Servicio al cliente",
+    description: "Tickets PQR, mensajes de soporte y seguimiento de SLA.",
+    keywords: ["soporte", "pqr", "tickets", "servicio al cliente", "sla", "ayuda"],
+  },
+  "/admin/posventa?tipo=RETURNS": {
+    groupId: "servicio",
+    groupTitle: "Servicio al cliente",
+    description: "Solicitudes de retracto Ley 1480, devoluciones y cambios.",
+    keywords: ["retracto", "retractos", "devoluciones", "cambios", "rma", "ley 1480"],
+  },
+  "/admin/posventa?tipo=WARRANTIES": {
+    groupId: "servicio",
+    groupTitle: "Servicio al cliente",
+    description: "Reclamos de garantía técnica por serial o IMEI.",
+    keywords: ["garantias", "serial", "imei", "reclamos", "reparacion", "reposicion"],
+  },
   "/admin/catalogo": {
-    groupId: "comercial",
-    groupTitle: "Comercial y catálogo",
+    groupId: "catalogo",
+    groupTitle: "Catálogo",
     description: "Productos, variantes, medios R2, atributos y compatibilidad.",
-    keywords: ["productos", "sku", "variantes", "inventario", "stock"],
+    keywords: ["productos", "catalogo", "sku", "variantes", "medios", "ficha"],
   },
   "/admin/inventario": {
-    groupId: "comercial",
-    groupTitle: "Comercial y catálogo",
+    groupId: "catalogo",
+    groupTitle: "Catálogo",
     description: "Existencias, comprometidos, alertas y ajustes auditados por bodega.",
     keywords: ["stock", "existencias", "bodega", "colchon", "comprometido", "alertas"],
   },
+  "/admin/categorias": {
+    groupId: "catalogo",
+    groupTitle: "Catálogo",
+    description: "Árbol de categorías, subcategorías y marcas del catálogo.",
+    keywords: ["categorias", "subcategorias", "marcas", "taxonomia", "catalogo"],
+  },
   "/admin/precios": {
-    groupId: "comercial",
-    groupTitle: "Comercial y catálogo",
-    description: "Precios mayoristas, cupones y paquetes promocionales.",
-    keywords: ["cupones", "descuentos", "mayorista", "bundles", "tarifas"],
+    groupId: "promociones",
+    groupTitle: "Promociones",
+    description: "Cupones de descuento, escalas mayoristas y paquetes promocionales.",
+    keywords: ["promociones", "cupones", "descuentos", "mayorista", "bundles", "tarifas"],
   },
-  "/admin/venta-asistida": {
-    groupId: "comercial",
-    groupTitle: "Comercial y catálogo",
-    description: "Carritos asistidos y enlaces de pago de un solo uso.",
-    keywords: ["enlaces", "pagar", "vendedor", "cotizacion"],
+  "/admin/precios?vista=cupones": {
+    groupId: "promociones",
+    groupTitle: "Promociones",
+    description: "Cupones promocionales, vigencias, topes y reglas de uso.",
+    keywords: ["cupones", "promociones", "codigos", "descuentos", "ofertas"],
   },
-  "/admin/b2b": {
-    groupId: "comercial",
-    groupTitle: "Comercial y catálogo",
-    description: "Listas de precios corporativas, oportunidades y propuestas B2B.",
-    keywords: ["empresas", "propuestas", "corporativo", "mayoristas", "copiloto"],
+  "/admin/precios?vista=mayoristas": {
+    groupId: "promociones",
+    groupTitle: "Promociones",
+    description: "Escalas de precio por volumen para compras mayoristas.",
+    keywords: ["mayoristas", "escalas", "volumen", "tarifas", "precios"],
   },
-  "/admin/canales": {
-    groupId: "comercial",
-    groupTitle: "Comercial y catálogo",
-    description: "Mercado Libre MCO, User Products, ofertas y sincronización.",
-    keywords: ["mercado libre", "meli", "omnicanal", "mco", "publicaciones"],
+  "/admin/precios?vista=bundles": {
+    groupId: "promociones",
+    groupTitle: "Promociones",
+    description: "Paquetes y combos promocionales con precio especial.",
+    keywords: ["bundles", "paquetes", "combos", "promociones"],
   },
-  "/admin/pedidos": {
-    groupId: "pedidos",
-    groupTitle: "Pedidos y posventa",
-    description: "Órdenes retail y B2B, recibos, reservas y reembolsos.",
-    keywords: ["ordenes", "compras", "recibos", "reembolsos"],
-  },
-  "/admin/logistica": {
-    groupId: "pedidos",
-    groupTitle: "Pedidos y posventa",
-    description: "Alistamiento, empaque multi-bulto, guías, seriales y zonas de entrega propia.",
-    keywords: ["envios", "guias", "seriales", "imei", "despacho", "flex", "bodega"],
-  },
-  "/admin/pagos": {
-    groupId: "pedidos",
-    groupTitle: "Pedidos y posventa",
-    description: "Wompi, transferencias, contraentrega, crédito y reembolsos.",
-    keywords: ["wompi", "cod", "transferencia", "credito", "cobros"],
-  },
-  "/admin/facturacion": {
-    groupId: "pedidos",
-    groupTitle: "Pedidos y posventa",
-    description: "Facturación electrónica DIAN UBL 2.1 y notas crédito.",
-    keywords: ["dian", "facturas", "cufe", "notas credito", "ubl"],
-  },
-  "/admin/posventa": {
-    groupId: "pedidos",
-    groupTitle: "Pedidos y posventa",
-    description: "Retractos, cambios, garantías serializadas y tickets PQR.",
-    keywords: ["rma", "retracto", "garantias", "devoluciones", "pqr", "soporte"],
-  },
-  "/admin/resenas": {
-    groupId: "pedidos",
-    groupTitle: "Pedidos y posventa",
-    description: "Moderación MFA de reseñas de compras entregadas.",
-    keywords: ["calificaciones", "opiniones", "moderacion"],
-  },
-  "/admin/crm": {
-    groupId: "clientes",
-    groupTitle: "Clientes y crecimiento",
-    description: "Organizaciones, contactos 360, duplicados, tareas y retención.",
-    keywords: ["contactos", "clientes", "organizaciones", "duplicados", "habeas data"],
+  "/admin/fidelizacion": {
+    groupId: "promociones",
+    groupTitle: "Promociones",
+    description: "Puntos de lealtad, referidos y beneficios de clientes.",
+    keywords: ["puntos", "referidos", "lealtad", "fidelizacion", "beneficios"],
   },
   "/admin/newsletter": {
-    groupId: "clientes",
-    groupTitle: "Clientes y crecimiento",
+    groupId: "marketing",
+    groupTitle: "Marketing",
     description: "Suscriptores del boletín, consentimientos Ley 1581 y bajas RFC 8058.",
     keywords: ["newsletter", "boletin", "suscriptores", "club", "correo", "consentimiento"],
   },
-  "/admin/fidelizacion": {
-    groupId: "clientes",
-    groupTitle: "Clientes y crecimiento",
-    description: "Puntos de lealtad, referidos y recuperación de carritos.",
-    keywords: ["puntos", "referidos", "carritos abandonados", "beneficios"],
-  },
   "/admin/segmentos": {
-    groupId: "clientes",
-    groupTitle: "Clientes y crecimiento",
+    groupId: "marketing",
+    groupTitle: "Marketing",
     description: "Segmentación auditable con evidencia de consentimiento.",
-    keywords: ["audiencias", "consentimiento", "filtros"],
+    keywords: ["audiencias", "segmentos", "consentimiento", "filtros", "marketing"],
   },
   "/admin/lifecycle": {
-    groupId: "clientes",
-    groupTitle: "Clientes y crecimiento",
-    description: "Journeys automatizados de ciclo de vida y mensajes sellados.",
-    keywords: ["journeys", "automatizacion", "mensajes", "correos"],
+    groupId: "marketing",
+    groupTitle: "Marketing",
+    description: "Recorridos automatizados de ciclo de vida y mensajes sellados.",
+    keywords: ["journeys", "automatizacion", "ciclo de vida", "mensajes", "correos"],
+  },
+  "/admin/fidelizacion?seccion=CARTS": {
+    groupId: "marketing",
+    groupTitle: "Marketing",
+    description: "Seguimiento y recuperación de carritos abandonados.",
+    keywords: ["carritos abandonados", "recuperacion", "recordatorios", "checkout"],
   },
   "/admin/comunicaciones": {
-    groupId: "clientes",
-    groupTitle: "Clientes y crecimiento",
+    groupId: "marketing",
+    groupTitle: "Marketing",
     description: "Plantillas transaccionales de correo y bajas RFC 8058.",
-    keywords: ["emails", "plantillas", "resend", "correos"],
+    keywords: ["emails", "plantillas", "resend", "correos", "comunicaciones"],
+  },
+  "/admin/logistica": {
+    groupId: "logistica",
+    groupTitle: "Logística y canales",
+    description: "Alistamiento, empaque multi-bulto, guías, seriales y zonas de entrega propia.",
+    keywords: ["envios", "guias", "seriales", "imei", "despacho", "flex", "bodega", "aveonline"],
+  },
+  "/admin/canales": {
+    groupId: "logistica",
+    groupTitle: "Logística y canales",
+    description: "Mercado Libre MCO, publicaciones, ofertas y sincronización de órdenes.",
+    keywords: ["mercado libre", "meli", "omnicanal", "mco", "publicaciones", "canales"],
   },
   "/admin/finanzas": {
     groupId: "finanzas",
-    groupTitle: "Finanzas y contenido",
-    description: "Ingresos netos, WAC, margen, vigilancia 3.500 UVT y CSV.",
-    keywords: ["uvt", "margen", "wac", "ingresos", "reportes", "csv"],
+    groupTitle: "Finanzas y fiscal",
+    description: "Ingresos netos, WAC, margen, vigilancia 3.500 UVT y exportación CSV.",
+    keywords: ["uvt", "margen", "wac", "ingresos", "finanzas", "reportes", "csv"],
+  },
+  "/admin/pagos": {
+    groupId: "finanzas",
+    groupTitle: "Finanzas y fiscal",
+    description: "Wompi, transferencias, conciliación y bloqueos COD, crédito y reembolsos.",
+    keywords: ["wompi", "cod", "contraentrega", "bloqueos", "transferencia", "credito", "cobros"],
+  },
+  "/admin/facturacion": {
+    groupId: "finanzas",
+    groupTitle: "Finanzas y fiscal",
+    description: "Facturación electrónica DIAN UBL 2.1 y notas crédito.",
+    keywords: ["dian", "facturas", "cufe", "notas credito", "ubl", "fiscal"],
   },
   "/admin/analitica-rfm": {
     groupId: "finanzas",
-    groupTitle: "Finanzas y contenido",
+    groupTitle: "Finanzas y fiscal",
     description: "Recencia, frecuencia y LTV financiero neto en COP.",
-    keywords: ["rfm", "ltv", "valor cliente", "analitica"],
+    keywords: ["rfm", "ltv", "valor cliente", "analitica", "insights"],
   },
   "/admin/contenido": {
-    groupId: "finanzas",
-    groupTitle: "Finanzas y contenido",
-    description: "Páginas CMS v3 por bloques, versiones y programación.",
-    keywords: ["cms", "paginas", "editorial", "bloques"],
+    groupId: "contenido",
+    groupTitle: "Contenido",
+    description: "Páginas CMS por bloques, versiones y programación.",
+    keywords: ["cms", "paginas", "editorial", "bloques", "contenido"],
   },
   "/admin/contenido/medios": {
-    groupId: "finanzas",
-    groupTitle: "Finanzas y contenido",
+    groupId: "contenido",
+    groupTitle: "Contenido",
     description: "Mediateca R2 validada y activos editoriales.",
-    keywords: ["imagenes", "archivos", "r2", "galeria"],
+    keywords: ["imagenes", "archivos", "r2", "galeria", "mediateca"],
   },
   "/admin/contenido/redirecciones": {
-    groupId: "finanzas",
-    groupTitle: "Finanzas y contenido",
+    groupId: "contenido",
+    groupTitle: "Contenido",
     description: "Grafo auditado de redirecciones 301/302/307/308.",
-    keywords: ["redirects", "urls", "seo", "301"],
+    keywords: ["redirects", "redirecciones", "urls", "seo", "301"],
   },
   "/admin/configuracion": {
     groupId: "sistema",
     groupTitle: "Sistema y control",
     description: "Parámetros operativos, fiscales y de tienda.",
-    keywords: ["ajustes", "settings", "impuestos", "regimen"],
+    keywords: ["ajustes", "settings", "impuestos", "regimen", "configuracion"],
   },
   "/admin/integraciones": {
     groupId: "sistema",
     groupTitle: "Sistema y control",
     description: "Bóveda AES-256-GCM, feeds Merchant/Meta y CAPI.",
-    keywords: ["boveda", "credenciales", "meta", "capi", "feeds", "wompi"],
+    keywords: ["boveda", "credenciales", "meta", "capi", "feeds", "wompi", "integraciones"],
   },
   "/admin/usuarios": {
     groupId: "sistema",
     groupTitle: "Sistema y control",
     description: "Administradores, invitaciones, roles y anillos RBAC.",
-    keywords: ["rbac", "roles", "invitaciones", "operadores", "equipo"],
+    keywords: ["rbac", "roles", "invitaciones", "operadores", "equipo", "usuarios"],
   },
   "/admin/seguridad": {
     groupId: "sistema",
     groupTitle: "Sistema y control",
     description: "Autenticador TOTP aal2, códigos de recuperación y sesiones.",
-    keywords: ["mfa", "totp", "sesiones", "step-up", "recuperacion"],
+    keywords: ["mfa", "totp", "sesiones", "step-up", "recuperacion", "seguridad"],
   },
   "/admin/auditoria": {
     groupId: "sistema",
     groupTitle: "Sistema y control",
     description: "Registro inmutable de acciones administrativas y selfDealing.",
-    keywords: ["logs", "trazabilidad", "eventos", "cumplimiento"],
+    keywords: ["logs", "trazabilidad", "eventos", "cumplimiento", "auditoria"],
   },
   "/admin/salud": {
     groupId: "sistema",
     groupTitle: "Sistema y control",
     description: "Salud operativa agregada, respaldos GPG R2 y simulacros DR.",
-    keywords: ["backups", "dr", "recuperacion", "monitoreo", "estado"],
+    keywords: ["backups", "respaldos", "dr", "recuperacion", "monitoreo", "estado"],
   },
   "/admin/ayuda": {
     groupId: "sistema",
@@ -247,18 +308,100 @@ function normalizeAdminPathname(pathname: string): string {
   return pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
 }
 
+function splitHrefParts(href: string): {
+  readonly path: string;
+  readonly query: URLSearchParams | null;
+} {
+  const queryIndex = href.indexOf("?");
+  if (queryIndex === -1) {
+    return { path: normalizeAdminPathname(href), query: null };
+  }
+  return {
+    path: normalizeAdminPathname(href.slice(0, queryIndex)),
+    query: new URLSearchParams(href.slice(queryIndex + 1)),
+  };
+}
+
+function expandSidebarItems(items: readonly AdminNavItem[]): readonly AdminNavItem[] {
+  const expanded: AdminNavItem[] = [];
+  for (const item of items) {
+    if (item.href === "/admin/posventa") {
+      expanded.push(
+        { href: "/admin/posventa?tipo=TICKETS", label: "Soporte y PQR" },
+        { href: "/admin/posventa?tipo=RETURNS", label: "Retractos y cambios" },
+        { href: "/admin/posventa?tipo=WARRANTIES", label: "Garantías por serial" },
+      );
+      continue;
+    }
+    if (item.href === "/admin/precios") {
+      expanded.push(
+        { href: "/admin/precios?vista=cupones", label: "Cupones" },
+        { href: "/admin/precios?vista=mayoristas", label: "Escalas mayoristas" },
+        { href: "/admin/precios?vista=bundles", label: "Paquetes y bundles" },
+      );
+      continue;
+    }
+    if (item.href === "/admin/fidelizacion") {
+      expanded.push(item, {
+        href: "/admin/fidelizacion?seccion=CARTS",
+        label: "Carritos abandonados",
+      });
+      continue;
+    }
+    expanded.push(item);
+  }
+  return expanded;
+}
+
 export function isAdminNavItemActive(
   pathname: string,
   href: string,
   allHrefs: readonly string[],
+  search = "",
 ): boolean {
   const normalizedPath = normalizeAdminPathname(pathname);
-  const normalizedHref = normalizeAdminPathname(href);
+  const { path: normalizedHref, query: targetQuery } = splitHrefParts(href);
+  const currentQuery = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+
+  if (targetQuery) {
+    if (normalizedHref === "/admin/precios") {
+      const targetVista = targetQuery.get("vista");
+      if (normalizedPath === "/admin/precios") {
+        const currentVista = currentQuery.get("vista") ?? "mayoristas";
+        return targetVista === currentVista;
+      }
+      if (targetVista && normalizedPath.startsWith(`/admin/precios/${targetVista}/`)) {
+        return true;
+      }
+      if (normalizedPath === "/admin/precios/nuevo") {
+        const currentTipo = currentQuery.get("tipo") ?? "mayoristas";
+        return targetVista === currentTipo;
+      }
+      return false;
+    }
+    if (normalizedHref === "/admin/posventa") {
+      if (normalizedPath !== "/admin/posventa") return false;
+      const currentTipo = currentQuery.get("tipo");
+      if (!currentTipo) return targetQuery.get("tipo") === "TICKETS";
+      return currentTipo === targetQuery.get("tipo");
+    }
+    if (normalizedPath !== normalizedHref) return false;
+    for (const [key, value] of targetQuery.entries()) {
+      if (currentQuery.get(key) !== value) return false;
+    }
+    return true;
+  }
+
+  if (normalizedHref === "/admin/fidelizacion" && currentQuery.get("seccion") === "CARTS") {
+    return false;
+  }
+
   if (normalizedPath === normalizedHref) return true;
   if (normalizedHref === "/admin") return false;
   if (!normalizedPath.startsWith(`${normalizedHref}/`)) return false;
   return !allHrefs.some((other) => {
-    const normalizedOther = normalizeAdminPathname(other);
+    const { path: normalizedOther, query: otherQuery } = splitHrefParts(other);
+    if (otherQuery) return false;
     return (
       normalizedOther !== normalizedHref &&
       normalizedOther.length > normalizedHref.length &&
@@ -267,7 +410,11 @@ export function isAdminNavItemActive(
   });
 }
 
-export function splitAdminNavigation(items: readonly AdminNavItem[]): SplitAdminNavigation {
+const hrefDisplayOrder = new Map(
+  Object.keys(itemMetadataByHref).map((href, index) => [href, index]),
+);
+
+function bucketItemsIntoGroups(items: readonly AdminNavItem[]): SplitAdminNavigation {
   const pinned: AdminNavItem[] = [];
   const buckets = new Map<string, AdminNavItem[]>();
   const otherItems: AdminNavItem[] = [];
@@ -290,10 +437,17 @@ export function splitAdminNavigation(items: readonly AdminNavItem[]): SplitAdmin
     }
   }
 
+  const byDisplayOrder = (a: AdminNavItem, b: AdminNavItem) =>
+    (hrefDisplayOrder.get(a.href) ?? Number.MAX_SAFE_INTEGER) -
+    (hrefDisplayOrder.get(b.href) ?? Number.MAX_SAFE_INTEGER);
+
+  pinned.sort(byDisplayOrder);
+
   const groups: AdminNavGroup[] = [];
   for (const group of groupOrder) {
     const groupItems = buckets.get(group.id);
     if (groupItems && groupItems.length > 0) {
+      groupItems.sort(byDisplayOrder);
       groups.push({ id: group.id, title: group.title, items: groupItems });
     }
   }
@@ -305,8 +459,12 @@ export function splitAdminNavigation(items: readonly AdminNavItem[]): SplitAdmin
   return { pinned, groups };
 }
 
+export function splitAdminNavigation(items: readonly AdminNavItem[]): SplitAdminNavigation {
+  return bucketItemsIntoGroups(expandSidebarItems(items));
+}
+
 export function groupAdminNavigation(items: readonly AdminNavItem[]): readonly AdminNavGroup[] {
-  const { pinned, groups } = splitAdminNavigation(items);
+  const { pinned, groups } = bucketItemsIntoGroups(items);
   if (pinned.length === 0) return groups;
   return [{ id: "principal", title: "Principal", items: pinned }, ...groups];
 }
@@ -314,11 +472,15 @@ export function groupAdminNavigation(items: readonly AdminNavItem[]): readonly A
 export function resolveActiveAdminNavGroupId(
   pathname: string | null,
   items: readonly AdminNavItem[],
+  search = "",
 ): string | null {
   if (!pathname) return null;
   const normalizedPath = normalizeAdminPathname(pathname);
-  const allHrefs = items.map((item) => item.href);
-  const active = items.find((item) => isAdminNavItemActive(normalizedPath, item.href, allHrefs));
+  const expanded = expandSidebarItems(items);
+  const allHrefs = expanded.map((item) => item.href);
+  const active = expanded.find((item) =>
+    isAdminNavItemActive(normalizedPath, item.href, allHrefs, search),
+  );
   if (!active) return null;
   const meta = getAdminNavMetadata(active.href);
   if (meta.pinned) return null;

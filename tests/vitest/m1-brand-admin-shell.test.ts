@@ -40,19 +40,23 @@ describe("M1 — Admin grouped sidebar, breadcrumb, RBAC filtering and search no
     }
 
     const cmsGroups = groupAdminNavigation(adminNavigation("CMS_EDITOR"));
-    expect(cmsGroups.map((group) => group.id)).not.toContain("clientes");
-    expect(cmsGroups.find((group) => group.id === "comercial")?.items.map((i) => i.href)).toEqual([
+    expect(cmsGroups.map((group) => group.id)).not.toContain("marketing");
+    expect(cmsGroups.map((group) => group.id)).not.toContain("finanzas");
+    expect(cmsGroups.find((group) => group.id === "catalogo")?.items.map((i) => i.href)).toEqual([
       "/admin/catalogo",
       "/admin/inventario",
+      "/admin/categorias",
     ]);
-    expect(cmsGroups.map((group) => group.id)).toContain("finanzas");
+    expect(cmsGroups.map((group) => group.id)).toContain("contenido");
 
     const fulfillmentGroups = groupAdminNavigation(adminNavigation("FULFILLMENT")).map(
       (group) => group.id,
     );
-    expect(fulfillmentGroups).not.toContain("comercial");
+    expect(fulfillmentGroups).not.toContain("catalogo");
     expect(fulfillmentGroups).not.toContain("finanzas");
-    expect(fulfillmentGroups).not.toContain("clientes");
+    expect(fulfillmentGroups).not.toContain("marketing");
+    expect(fulfillmentGroups).toContain("logistica");
+    expect(fulfillmentGroups).toContain("servicio");
 
     const supportHrefs = groupAdminNavigation(adminNavigation("CUSTOMER_SUPPORT")).flatMap((g) =>
       g.items.map((item) => item.href),
@@ -107,32 +111,38 @@ describe("M1 — Admin grouped sidebar, breadcrumb, RBAC filtering and search no
       subLabel: null,
     });
     expect(resolveAdminBreadcrumb("/admin/catalogo/nuevo", items)).toEqual({
-      groupTitle: "Comercial y catálogo",
-      itemLabel: "Catálogo",
+      groupTitle: "Catálogo",
+      itemLabel: "Productos",
       itemHref: "/admin/catalogo",
       subLabel: "Nuevo registro",
     });
+    expect(resolveAdminBreadcrumb("/admin/categorias", items)).toEqual({
+      groupTitle: "Catálogo",
+      itemLabel: "Categorías y marcas",
+      itemHref: "/admin/categorias",
+      subLabel: null,
+    });
     expect(resolveAdminBreadcrumb("/admin/pedidos/12345/", items)).toEqual({
-      groupTitle: "Pedidos y posventa",
+      groupTitle: "Ventas",
       itemLabel: "Pedidos",
       itemHref: "/admin/pedidos",
       subLabel: "Detalle",
     });
     expect(resolveAdminBreadcrumb("/admin/precios/cupones/abc", items)).toEqual({
-      groupTitle: "Comercial y catálogo",
-      itemLabel: "Precios",
+      groupTitle: "Promociones",
+      itemLabel: "Promociones y precios",
       itemHref: "/admin/precios",
       subLabel: "Detalle de cupón",
     });
     expect(resolveAdminBreadcrumb("/admin/precios/mayoristas/abc", items)).toEqual({
-      groupTitle: "Comercial y catálogo",
-      itemLabel: "Precios",
+      groupTitle: "Promociones",
+      itemLabel: "Promociones y precios",
       itemHref: "/admin/precios",
       subLabel: "Detalle mayorista",
     });
     expect(resolveAdminBreadcrumb("/admin/precios/bundles/abc", items)).toEqual({
-      groupTitle: "Comercial y catálogo",
-      itemLabel: "Precios",
+      groupTitle: "Promociones",
+      itemLabel: "Promociones y precios",
       itemHref: "/admin/precios",
       subLabel: "Detalle de paquete",
     });
@@ -160,7 +170,7 @@ describe("M1 — Admin grouped sidebar, breadcrumb, RBAC filtering and search no
     expect(normalizeAdminSearch("Reseñas")).toBe("resenas");
   });
 
-  it("pins Dashboard, Bandeja de hoy and Notificaciones above collapsible accordion groups", () => {
+  it("pins Dashboard, Bandeja de hoy and Notificaciones above the 9 collapsible accordion groups", () => {
     for (const role of adminRoles) {
       const items = adminNavigation(role);
       const { pinned, groups } = splitAdminNavigation(items);
@@ -178,18 +188,99 @@ describe("M1 — Admin grouped sidebar, breadcrumb, RBAC filtering and search no
       expect(groups.some((group) => group.id === "operacion" || group.id === "principal")).toBe(
         false,
       );
-      expect(pinned.length + groups.reduce((acc, g) => acc + g.items.length, 0)).toBe(items.length);
+      for (const group of groups) {
+        expect(findLanguageViolations("admin-nav-groups.ts", group.title)).toEqual([]);
+        for (const item of group.items) {
+          expect(findLanguageViolations("admin-nav-groups.ts", item.label)).toEqual([]);
+          const meta = getAdminNavMetadata(item.href);
+          expect(meta.description.length).toBeGreaterThan(10);
+          expect(findLanguageViolations("admin-nav-groups.ts", meta.description)).toEqual([]);
+        }
+      }
     }
 
     const superItems = adminNavigation("SUPERADMIN");
+    const superSplit = splitAdminNavigation(superItems);
+    expect(superSplit.groups.map((group) => group.id)).toEqual([
+      "ventas",
+      "servicio",
+      "catalogo",
+      "promociones",
+      "marketing",
+      "logistica",
+      "finanzas",
+      "contenido",
+      "sistema",
+    ]);
+    expect(superSplit.groups.find((g) => g.id === "servicio")?.items.map((i) => i.label)).toEqual([
+      "Soporte y PQR",
+      "Retractos y cambios",
+      "Garantías por serial",
+    ]);
+    expect(
+      superSplit.groups.find((g) => g.id === "promociones")?.items.map((i) => i.label),
+    ).toEqual(["Cupones", "Escalas mayoristas", "Paquetes y bundles", "Fidelización"]);
+    expect(
+      superSplit.groups.find((g) => g.id === "marketing")?.items.map((i) => i.label),
+    ).toContain("Carritos abandonados");
+
+    const expandedHrefs = [
+      ...superSplit.pinned.map((i) => i.href),
+      ...superSplit.groups.flatMap((g) => g.items.map((i) => i.href)),
+    ];
+    expect(
+      isAdminNavItemActive(
+        "/admin/precios",
+        "/admin/precios?vista=cupones",
+        expandedHrefs,
+        "vista=cupones",
+      ),
+    ).toBe(true);
+    expect(
+      isAdminNavItemActive(
+        "/admin/precios",
+        "/admin/precios?vista=bundles",
+        expandedHrefs,
+        "vista=cupones",
+      ),
+    ).toBe(false);
+    expect(
+      isAdminNavItemActive(
+        "/admin/fidelizacion",
+        "/admin/fidelizacion?seccion=CARTS",
+        expandedHrefs,
+        "seccion=CARTS",
+      ),
+    ).toBe(true);
+    expect(
+      isAdminNavItemActive(
+        "/admin/fidelizacion",
+        "/admin/fidelizacion",
+        expandedHrefs,
+        "seccion=CARTS",
+      ),
+    ).toBe(false);
+
     expect(resolveActiveAdminNavGroupId("/admin", superItems)).toBeNull();
     expect(resolveActiveAdminNavGroupId("/admin/hoy", superItems)).toBeNull();
     expect(resolveActiveAdminNavGroupId("/admin/notificaciones", superItems)).toBeNull();
-    expect(resolveActiveAdminNavGroupId("/admin/catalogo", superItems)).toBe("comercial");
-    expect(resolveActiveAdminNavGroupId("/admin/catalogo/nuevo", superItems)).toBe("comercial");
-    expect(resolveActiveAdminNavGroupId("/admin/pedidos/123", superItems)).toBe("pedidos");
-    expect(resolveActiveAdminNavGroupId("/admin/crm", superItems)).toBe("clientes");
+    expect(resolveActiveAdminNavGroupId("/admin/catalogo", superItems)).toBe("catalogo");
+    expect(resolveActiveAdminNavGroupId("/admin/categorias", superItems)).toBe("catalogo");
+    expect(resolveActiveAdminNavGroupId("/admin/pedidos/123", superItems)).toBe("ventas");
+    expect(resolveActiveAdminNavGroupId("/admin/crm", superItems)).toBe("ventas");
+    expect(resolveActiveAdminNavGroupId("/admin/posventa", superItems, "tipo=RETURNS")).toBe(
+      "servicio",
+    );
+    expect(resolveActiveAdminNavGroupId("/admin/precios", superItems, "vista=cupones")).toBe(
+      "promociones",
+    );
+    expect(resolveActiveAdminNavGroupId("/admin/fidelizacion", superItems)).toBe("promociones");
+    expect(resolveActiveAdminNavGroupId("/admin/fidelizacion", superItems, "seccion=CARTS")).toBe(
+      "marketing",
+    );
+    expect(resolveActiveAdminNavGroupId("/admin/logistica", superItems)).toBe("logistica");
     expect(resolveActiveAdminNavGroupId("/admin/finanzas", superItems)).toBe("finanzas");
+    expect(resolveActiveAdminNavGroupId("/admin/contenido", superItems)).toBe("contenido");
     expect(resolveActiveAdminNavGroupId("/admin/ayuda", superItems)).toBe("sistema");
   });
 

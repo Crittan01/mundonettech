@@ -124,6 +124,7 @@ test("protected account, MFA, and admin routes enforce unauthenticated redirects
     "/admin/finanzas",
     "/admin/catalogo",
     "/admin/inventario",
+    "/admin/categorias",
     "/admin/catalogo/nuevo",
     "/admin/contenido",
     "/admin/contenido/nuevo",

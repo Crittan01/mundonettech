@@ -466,6 +466,14 @@ export const securitySurfaceManifest = {
     requestOrderRefundAction: [],
     transitionOrderRefundAction: [],
   },
+  "apps/web/lib/actions/admin-taxonomy.ts": {
+    createCategoryAction: [],
+    updateCategoryAction: [],
+    archiveCategoryAction: [],
+    createBrandAction: [],
+    updateBrandAction: [],
+    archiveBrandAction: [],
+  },
   "apps/web/lib/actions/admin-payments.ts": {
     confirmBankTransferAction: [],
     reconcileCodAction: [],

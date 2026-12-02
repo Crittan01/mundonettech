@@ -130,17 +130,17 @@ describe("U2 inventory query and navigation contracts", () => {
     }
 
     const items = adminNavigation("STORE_MANAGER").filter((item) =>
-      ["/admin/catalogo", "/admin/inventario", "/admin/precios"].includes(item.href),
+      ["/admin/catalogo", "/admin/inventario", "/admin/categorias"].includes(item.href),
     );
     expect(items.map((item) => item.href)).toEqual([
       "/admin/catalogo",
       "/admin/inventario",
-      "/admin/precios",
+      "/admin/categorias",
     ]);
-    expect(getAdminNavMetadata("/admin/inventario").groupId).toBe("comercial");
+    expect(getAdminNavMetadata("/admin/inventario").groupId).toBe("catalogo");
     expect(groupAdminNavigation(items)[0]?.items).toEqual(items);
     expect(resolveAdminBreadcrumb("/admin/inventario", items)).toEqual({
-      groupTitle: "Comercial y catálogo",
+      groupTitle: "Catálogo",
       itemLabel: "Inventario",
       itemHref: "/admin/inventario",
       subLabel: null,

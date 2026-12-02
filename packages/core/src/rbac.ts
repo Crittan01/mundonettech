@@ -287,6 +287,7 @@ export function adminNavigation(role: AdminRoleValue): readonly {
     | "/admin/finanzas"
     | "/admin/catalogo"
     | "/admin/inventario"
+    | "/admin/categorias"
     | "/admin/precios"
     | "/admin/venta-asistida"
     | "/admin/integraciones"
@@ -314,12 +315,12 @@ export function adminNavigation(role: AdminRoleValue): readonly {
       ? [{ href: "/admin/pedidos" as const, label: "Pedidos" }]
       : []),
     ...(hasAdminPermission(role, "postsale:read")
-      ? [{ href: "/admin/posventa" as const, label: "Posventa" }]
+      ? [{ href: "/admin/posventa" as const, label: "Servicio al cliente" }]
       : []),
     ...(hasAdminPermission(role, "crm:read")
       ? [
-          { href: "/admin/crm" as const, label: "CRM 360" },
-          { href: "/admin/newsletter" as const, label: "Newsletter" },
+          { href: "/admin/crm" as const, label: "Clientes (CRM 360)" },
+          { href: "/admin/newsletter" as const, label: "Suscriptores" },
           { href: "/admin/fidelizacion" as const, label: "Fidelización" },
           { href: "/admin/segmentos" as const, label: "Segmentos" },
           { href: "/admin/lifecycle" as const, label: "Ciclo de vida" },
@@ -333,18 +334,19 @@ export function adminNavigation(role: AdminRoleValue): readonly {
       : []),
     ...(hasAdminPermission(role, "finance:read")
       ? [
-          { href: "/admin/finanzas" as const, label: "Finanzas" },
+          { href: "/admin/finanzas" as const, label: "Resumen y UVT" },
           { href: "/admin/analitica-rfm" as const, label: "Analítica RFM" },
         ]
       : []),
     ...(hasAdminPermission(role, "catalog:read")
       ? [
-          { href: "/admin/catalogo" as const, label: "Catálogo" },
+          { href: "/admin/catalogo" as const, label: "Productos" },
           { href: "/admin/inventario" as const, label: "Inventario" },
+          { href: "/admin/categorias" as const, label: "Categorías y marcas" },
         ]
       : []),
     ...(hasAdminPermission(role, "pricing:read")
-      ? [{ href: "/admin/precios" as const, label: "Precios" }]
+      ? [{ href: "/admin/precios" as const, label: "Promociones y precios" }]
       : []),
     ...(hasAdminPermission(role, "sales:read")
       ? [{ href: "/admin/venta-asistida" as const, label: "Venta asistida" }]
@@ -352,26 +354,26 @@ export function adminNavigation(role: AdminRoleValue): readonly {
     ...(hasAdminPermission(role, "integrations:read")
       ? [
           { href: "/admin/integraciones" as const, label: "Integraciones" },
-          { href: "/admin/canales" as const, label: "Canales" },
+          { href: "/admin/canales" as const, label: "Mercado Libre MCO" },
         ]
       : []),
     ...(hasAdminPermission(role, "payments:read")
-      ? [{ href: "/admin/pagos" as const, label: "Pagos" }]
+      ? [{ href: "/admin/pagos" as const, label: "Pagos y COD" }]
       : []),
     ...(hasAdminPermission(role, "fulfillment:read")
-      ? [{ href: "/admin/logistica" as const, label: "Logística" }]
+      ? [{ href: "/admin/logistica" as const, label: "Logística y envíos" }]
       : []),
     ...(hasAdminPermission(role, "communications:read")
       ? [{ href: "/admin/comunicaciones" as const, label: "Comunicaciones" }]
       : []),
     ...(hasAdminPermission(role, "invoices:read")
-      ? [{ href: "/admin/facturacion" as const, label: "Facturación" }]
+      ? [{ href: "/admin/facturacion" as const, label: "Facturación DIAN" }]
       : []),
     ...(hasAdminPermission(role, "content:read")
       ? [
-          { href: "/admin/contenido" as const, label: "Contenido" },
+          { href: "/admin/contenido" as const, label: "Páginas CMS" },
           { href: "/admin/contenido/medios" as const, label: "Mediateca" },
-          { href: "/admin/contenido/redirecciones" as const, label: "Redirecciones" },
+          { href: "/admin/contenido/redirecciones" as const, label: "Redirecciones SEO" },
         ]
       : []),
     ...(hasAdminPermission(role, "settings:read")
@@ -384,7 +386,7 @@ export function adminNavigation(role: AdminRoleValue): readonly {
     ...(hasAdminPermission(role, "audit:read")
       ? [
           { href: "/admin/auditoria" as const, label: "Auditoría" },
-          { href: "/admin/salud" as const, label: "Salud y recuperación" },
+          { href: "/admin/salud" as const, label: "Salud y respaldos" },
         ]
       : []),
     { href: "/admin/ayuda", label: "Ayuda y novedades" },

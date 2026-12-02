@@ -163,8 +163,8 @@ describe("P2 storefrontConfig, WhatsApp helpers, and Admin Newsletter RBAC", () 
       if (canReadCrm) {
         allowedCount += 1;
         const groups = groupAdminNavigation(items);
-        const clientsGroup = groups.find((group) => group.id === "clientes");
-        expect(clientsGroup?.items.some((item) => item.href === "/admin/newsletter")).toBe(true);
+        const marketingGroup = groups.find((group) => group.id === "marketing");
+        expect(marketingGroup?.items.some((item) => item.href === "/admin/newsletter")).toBe(true);
       } else {
         deniedCount += 1;
       }

@@ -314,6 +314,22 @@ export const adminContextualHelpByPrefix: readonly AdminContextualHelpEntry[] = 
     relatedGuideId: "playbook-operacion-diaria",
   },
   {
+    routePrefix: "/admin/categorias",
+    area: "comercial",
+    title: "Categorías y marcas del catálogo",
+    purpose:
+      "Crea, organiza y archiva el árbol de categorías y las marcas que clasifican el catálogo y la tienda.",
+    requiresStepUpMfa: true,
+    requiredPermission: "catalog:read",
+    checklist: [
+      "Usa slugs limpios en minúsculas para conservar URLs SEO estables en /categoria y /marca.",
+      "Antes de archivar una categoría o marca, reasigna primero sus productos o subcategorías activas.",
+    ],
+    securityTip:
+      "Los cambios requieren catalog:write con MFA reciente (≤ 10 min) e invalidan de inmediato la caché de tienda.",
+    relatedGuideId: "playbook-catalogo-stock-wac",
+  },
+  {
     routePrefix: "/admin/inventario",
     area: "comercial",
     title: "Inventario y alertas de stock",

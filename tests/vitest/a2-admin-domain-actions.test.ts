@@ -253,6 +253,7 @@ const mocks: Record<string, unknown> = {
 
 const moduleNames = [
   "admin-catalog",
+  "admin-taxonomy",
   "admin-pricing",
   "admin-cms",
   "admin-redirects",
@@ -272,6 +273,7 @@ const modules = Object.fromEntries(
 
 const modulePermissions: Record<(typeof moduleNames)[number], string> = {
   "admin-catalog": "catalog:write",
+  "admin-taxonomy": "catalog:write",
   "admin-pricing": "pricing:write",
   "admin-cms": "content:write",
   "admin-redirects": "content:write",
@@ -332,7 +334,7 @@ describe("A2/A4/P2 — autorización y cierre de los 85 actions administrativos 
         expect(options.requireRecentMfa, actionName).toBe(true);
       }
     }
-    expect(count).toBe(86);
+    expect(count).toBe(92);
     for (const [name, effect] of Object.entries(effects)) {
       expect(effect, name).not.toHaveBeenCalled();
     }

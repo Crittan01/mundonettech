@@ -1009,6 +1009,7 @@ test("all 43 admin routes pass WCAG 2.1 AA axe, RBAC/PII/filter contracts and ze
     "/admin/finanzas",
     "/admin/catalogo",
     "/admin/inventario",
+    "/admin/categorias",
     "/admin/catalogo/nuevo",
     `/admin/catalogo/${fixtureIds.productId}`,
     "/admin/precios",

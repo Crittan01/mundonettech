@@ -397,7 +397,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
             <article
               key={insight.id}
               data-testid={`dashboard-insight-${insight.id}`}
-              className="flex flex-col justify-between gap-4 rounded-xl border border-border/80 bg-secondary/40 p-4"
+              className="group flex flex-col justify-between gap-4 rounded-xl border border-border/80 bg-secondary/40 p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card hover:shadow-sm motion-reduce:transform-none"
             >
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -415,7 +415,10 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary underline underline-offset-4 hover:text-primary/80"
                 >
                   <span>{insight.actionLabel}</span>
-                  <ArrowRight className="size-3.5" aria-hidden="true" />
+                  <ArrowRight
+                    className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transform-none"
+                    aria-hidden="true"
+                  />
                 </Link>
               </div>
             </article>

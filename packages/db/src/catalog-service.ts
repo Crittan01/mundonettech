@@ -172,7 +172,12 @@ export type CatalogConflictErrorCode =
   | "DUPLICATE_IDENTITY"
   | "SERIAL_TRACKING_LOCKED"
   | "INVENTORY_LIFECYCLE_LOCKED"
-  | "STOCK_BELOW_COMMITTED";
+  | "STOCK_BELOW_COMMITTED"
+  | "CATEGORY_HAS_DESCENDANTS"
+  | "CATEGORY_HAS_PRODUCTS"
+  | "CATEGORY_SUBTREE_MOVE"
+  | "CATEGORY_INVALID_PARENT"
+  | "BRAND_IN_USE";
 
 interface NormalizedFilters {
   readonly q: string | null;
@@ -424,6 +429,38 @@ function rethrowCatalogMutationError(error: unknown, duplicateMessage: string): 
       "INVENTORY_LIFECYCLE_LOCKED",
     );
   }
+  if (/cannot delete a category with active descendants/i.test(message)) {
+    throw new CatalogConflictError(
+      "Cannot archive a category that still has active subcategories.",
+      "CATEGORY_HAS_DESCENDANTS",
+    );
+  }
+  if (/cannot archive a category referenced by active products/i.test(message)) {
+    throw new CatalogConflictError(
+      "Cannot archive a category referenced by active products.",
+      "CATEGORY_HAS_PRODUCTS",
+    );
+  }
+  if (/subtree moves require moving descendants first/i.test(message)) {
+    throw new CatalogConflictError(
+      "Move active subcategories first before changing the parent of this category.",
+      "CATEGORY_SUBTREE_MOVE",
+    );
+  }
+  if (
+    /category cannot move below its descendant|category parent is missing or deleted/i.test(message)
+  ) {
+    throw new CatalogConflictError(
+      "Selected parent category is missing, deleted, or creates a hierarchy cycle.",
+      "CATEGORY_INVALID_PARENT",
+    );
+  }
+  if (/cannot archive a brand referenced by active products/i.test(message)) {
+    throw new CatalogConflictError(
+      "Cannot archive a brand referenced by active products or compatibility devices.",
+      "BRAND_IN_USE",
+    );
+  }
   throw error;
 }
 
@@ -562,7 +599,13 @@ async function writeCatalogAudit(
   tx: Prisma.TransactionClient,
   audit: CatalogMutationAudit,
   action: string,
-  targetType: "Product" | "ProductVariant" | "ProductAttributeValue" | "ProductCompatibility",
+  targetType:
+    | "Product"
+    | "ProductVariant"
+    | "ProductAttributeValue"
+    | "ProductCompatibility"
+    | "Category"
+    | "Brand",
   targetId: string,
   metadata: Prisma.JsonObject,
 ): Promise<void> {
@@ -2719,5 +2762,299 @@ export class CatalogService {
       }),
     ]);
     return { brands, categories, taxGroups, attributes, compatibilityDevices };
+  }
+
+  async adminListTaxonomy() {
+    const [categories, brands] = await Promise.all([
+      this.db.category.findMany({
+        where: { deletedAt: null },
+        select: {
+          id: true,
+          parentId: true,
+          slug: true,
+          name: true,
+          description: true,
+          materializedPath: true,
+          depth: true,
+          position: true,
+          updatedAt: true,
+          parent: { select: { id: true, name: true, slug: true } },
+          _count: {
+            select: {
+              products: { where: { deletedAt: null } },
+              children: { where: { deletedAt: null } },
+            },
+          },
+        },
+        orderBy: [{ depth: "asc" }, { position: "asc" }, { name: "asc" }],
+      }),
+      this.db.brand.findMany({
+        where: { deletedAt: null },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          description: true,
+          updatedAt: true,
+          _count: {
+            select: {
+              products: { where: { deletedAt: null } },
+              devices: { where: { deletedAt: null } },
+            },
+          },
+        },
+        orderBy: [{ name: "asc" }],
+      }),
+    ]);
+    return {
+      categories: categories.map((category) => ({
+        id: category.id,
+        parentId: category.parentId,
+        parentName: category.parent?.name ?? null,
+        slug: category.slug,
+        name: category.name,
+        description: category.description,
+        depth: category.depth,
+        position: category.position,
+        productCount: category._count.products,
+        childCount: category._count.children,
+        updatedAt: category.updatedAt,
+      })),
+      brands: brands.map((brand) => ({
+        id: brand.id,
+        slug: brand.slug,
+        name: brand.name,
+        description: brand.description,
+        productCount: brand._count.products,
+        deviceCount: brand._count.devices,
+        updatedAt: brand.updatedAt,
+      })),
+    };
+  }
+
+  async createCategory(
+    input: {
+      readonly name: string;
+      readonly slug: string;
+      readonly description?: string | undefined;
+      readonly parentId?: string | null | undefined;
+      readonly position?: number | undefined;
+    },
+    audit: CatalogMutationAudit,
+  ) {
+    const name = inputText(input.name, "name", 120, true);
+    const slug = normalizeSlug(input.slug, "slug");
+    if (!name || !slug || slug.length > 120) {
+      throw new CatalogQueryError("Category name and slug are required.", "INVALID_SLUG");
+    }
+    const description = inputText(input.description, "description", 500);
+    const parentId = input.parentId ? inputUuid(input.parentId, "parentId") : null;
+    const position = input.position ?? 0;
+    if (!Number.isInteger(position) || position < 0 || position > 100_000) {
+      throw new CatalogQueryError("Category position must be a non-negative integer.");
+    }
+    try {
+      return await this.db.$transaction(async (tx) => {
+        await authorizeCatalogMutation(tx, audit);
+        const created = await tx.category.create({
+          data: {
+            name,
+            slug,
+            description,
+            parentId,
+            position,
+            materializedPath: `/pending/${slug}/`,
+            depth: 0,
+          },
+        });
+        await writeCatalogAudit(tx, audit, "CATEGORY_CREATED", "Category", created.id, {
+          name: created.name,
+          slug: created.slug,
+          parentId: created.parentId,
+          position: created.position,
+        });
+        return created;
+      });
+    } catch (error) {
+      rethrowCatalogMutationError(error, "A category with this slug already exists.");
+    }
+  }
+
+  async updateCategory(
+    categoryId: string,
+    input: {
+      readonly name: string;
+      readonly slug: string;
+      readonly description?: string | undefined;
+      readonly parentId?: string | null | undefined;
+      readonly position?: number | undefined;
+    },
+    audit: CatalogMutationAudit,
+  ) {
+    const id = inputUuid(categoryId, "categoryId");
+    const name = inputText(input.name, "name", 120, true);
+    const slug = normalizeSlug(input.slug, "slug");
+    if (!name || !slug || slug.length > 120) {
+      throw new CatalogQueryError("Category name and slug are required.", "INVALID_SLUG");
+    }
+    const description = inputText(input.description, "description", 500);
+    const parentId = input.parentId ? inputUuid(input.parentId, "parentId") : null;
+    if (parentId === id) {
+      throw new CatalogConflictError(
+        "A category cannot be its own parent.",
+        "CATEGORY_INVALID_PARENT",
+      );
+    }
+    const position = input.position ?? 0;
+    if (!Number.isInteger(position) || position < 0 || position > 100_000) {
+      throw new CatalogQueryError("Category position must be a non-negative integer.");
+    }
+    try {
+      return await this.db.$transaction(async (tx) => {
+        await authorizeCatalogMutation(tx, audit);
+        const current = await tx.category.findFirst({
+          where: { id, deletedAt: null },
+        });
+        if (!current) throw new CatalogNotFoundError("Category not found.");
+        const updated = await tx.category.update({
+          where: { id },
+          data: { name, slug, description, parentId, position },
+        });
+        await writeCatalogAudit(tx, audit, "CATEGORY_UPDATED", "Category", updated.id, {
+          before: {
+            name: current.name,
+            slug: current.slug,
+            parentId: current.parentId,
+            position: current.position,
+          },
+          after: {
+            name: updated.name,
+            slug: updated.slug,
+            parentId: updated.parentId,
+            position: updated.position,
+          },
+        });
+        return { previousSlug: current.slug, category: updated };
+      });
+    } catch (error) {
+      rethrowCatalogMutationError(error, "A category with this slug already exists.");
+    }
+  }
+
+  async archiveCategory(categoryId: string, audit: CatalogMutationAudit) {
+    const id = inputUuid(categoryId, "categoryId");
+    try {
+      return await this.db.$transaction(async (tx) => {
+        await authorizeCatalogMutation(tx, audit);
+        const current = await tx.category.findFirst({
+          where: { id, deletedAt: null },
+        });
+        if (!current) throw new CatalogNotFoundError("Category not found.");
+        const archived = await tx.category.update({
+          where: { id },
+          data: { deletedAt: new Date() },
+        });
+        await writeCatalogAudit(tx, audit, "CATEGORY_ARCHIVED", "Category", archived.id, {
+          name: current.name,
+          slug: current.slug,
+        });
+        return { slug: current.slug, id: archived.id };
+      });
+    } catch (error) {
+      rethrowCatalogMutationError(error, "Could not archive category.");
+    }
+  }
+
+  async createBrand(
+    input: {
+      readonly name: string;
+      readonly slug: string;
+      readonly description?: string | undefined;
+    },
+    audit: CatalogMutationAudit,
+  ) {
+    const name = inputText(input.name, "name", 120, true);
+    const slug = normalizeSlug(input.slug, "slug");
+    if (!name || !slug || slug.length > 120) {
+      throw new CatalogQueryError("Brand name and slug are required.", "INVALID_SLUG");
+    }
+    const description = inputText(input.description, "description", 500);
+    try {
+      return await this.db.$transaction(async (tx) => {
+        await authorizeCatalogMutation(tx, audit);
+        const created = await tx.brand.create({
+          data: { name, slug, description },
+        });
+        await writeCatalogAudit(tx, audit, "BRAND_CREATED", "Brand", created.id, {
+          name: created.name,
+          slug: created.slug,
+        });
+        return created;
+      });
+    } catch (error) {
+      rethrowCatalogMutationError(error, "A brand with this slug already exists.");
+    }
+  }
+
+  async updateBrand(
+    brandId: string,
+    input: {
+      readonly name: string;
+      readonly slug: string;
+      readonly description?: string | undefined;
+    },
+    audit: CatalogMutationAudit,
+  ) {
+    const id = inputUuid(brandId, "brandId");
+    const name = inputText(input.name, "name", 120, true);
+    const slug = normalizeSlug(input.slug, "slug");
+    if (!name || !slug || slug.length > 120) {
+      throw new CatalogQueryError("Brand name and slug are required.", "INVALID_SLUG");
+    }
+    const description = inputText(input.description, "description", 500);
+    try {
+      return await this.db.$transaction(async (tx) => {
+        await authorizeCatalogMutation(tx, audit);
+        const current = await tx.brand.findFirst({
+          where: { id, deletedAt: null },
+        });
+        if (!current) throw new CatalogNotFoundError("Brand not found.");
+        const updated = await tx.brand.update({
+          where: { id },
+          data: { name, slug, description },
+        });
+        await writeCatalogAudit(tx, audit, "BRAND_UPDATED", "Brand", updated.id, {
+          before: { name: current.name, slug: current.slug },
+          after: { name: updated.name, slug: updated.slug },
+        });
+        return { previousSlug: current.slug, brand: updated };
+      });
+    } catch (error) {
+      rethrowCatalogMutationError(error, "A brand with this slug already exists.");
+    }
+  }
+
+  async archiveBrand(brandId: string, audit: CatalogMutationAudit) {
+    const id = inputUuid(brandId, "brandId");
+    try {
+      return await this.db.$transaction(async (tx) => {
+        await authorizeCatalogMutation(tx, audit);
+        const current = await tx.brand.findFirst({
+          where: { id, deletedAt: null },
+        });
+        if (!current) throw new CatalogNotFoundError("Brand not found.");
+        const archived = await tx.brand.update({
+          where: { id },
+          data: { deletedAt: new Date() },
+        });
+        await writeCatalogAudit(tx, audit, "BRAND_ARCHIVED", "Brand", archived.id, {
+          name: current.name,
+          slug: current.slug,
+        });
+        return { slug: current.slug, id: archived.id };
+      });
+    } catch (error) {
+      rethrowCatalogMutationError(error, "Could not archive brand.");
+    }
   }
 }
