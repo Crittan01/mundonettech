@@ -213,7 +213,7 @@ export default async function HealthPage() {
       <AdminPageHeader
         eyebrow="Observabilidad sin telemetría por visita cruda"
         title="Salud operativa y recuperación"
-        description="Sondas, contadores agregados y evidencia inmutable de respaldos cifrados y restauraciones. Las alertas operativas se gestionan desde la bandeja de hoy con permisos de auditoría."
+        description="Sondas, contadores agregados y evidencia inmutable de respaldos cifrados y restauraciones. Las alertas operativas se gestionan desde Notificaciones con permisos de auditoría."
         badge={
           <AdminStatusBadge status={snapshot.status} label={statusLabels[snapshot.status]} dot />
         }
@@ -288,7 +288,7 @@ export default async function HealthPage() {
             </div>
           </div>
           <Link
-            href="/admin/hoy"
+            href="/admin/notificaciones"
             className="inline-flex min-h-10 items-center rounded-full border border-border bg-secondary px-4 text-sm font-semibold text-foreground transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
           >
             Revisar alertas accionables

@@ -112,6 +112,7 @@ test("every administrative and customer surface redirects anonymous requests wit
     "/admin/seguridad",
     "/admin/auditoria",
     "/admin/hoy",
+    "/admin/notificaciones",
     "/admin/dashboard",
     "/admin/pedidos",
     "/admin/finanzas",

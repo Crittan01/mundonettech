@@ -73,7 +73,10 @@ export function AdminHelpDrawer({
       items
         .filter(
           (item) =>
-            item.href !== pathname && (item.href === "/admin/ayuda" || item.href === "/admin/hoy"),
+            item.href !== pathname &&
+            (item.href === "/admin/ayuda" ||
+              item.href === "/admin/hoy" ||
+              item.href === "/admin/notificaciones"),
         )
         .slice(0, 3),
     [items, pathname],

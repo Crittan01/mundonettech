@@ -236,8 +236,12 @@ test("operations, serialized dispatch, completed refund and finance work end to 
   await shipping.ensureFulfillments(order.id, undefined, audit);
 
   await page.goto("/admin/hoy");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Operación de hoy");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Bandeja de hoy");
   await expect(page.getByText(order.orderNumber).first()).toBeVisible();
+  await expectAccessible(page);
+
+  await page.goto("/admin/notificaciones");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Notificaciones");
   const notification = await db.notification.findFirstOrThrow({
     where: { category: "orders.fulfillment", entityId: order.id },
   });
@@ -265,7 +269,9 @@ test("operations, serialized dispatch, completed refund and finance work end to 
   });
   expect(invalidMetric.status()).toBe(400);
   await page.goto("/admin/dashboard?days=30");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dashboard del embudo");
+  await expect(page).toHaveURL(/\/admin\?days=30$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dashboard");
+  await expect(page.getByText("Insights del periodo")).toBeVisible();
   await expect(page.getByText("Contadores diarios agregados", { exact: false })).toBeVisible();
   await expectAccessible(page);
 
@@ -388,7 +394,7 @@ test("operations, serialized dispatch, completed refund and finance work end to 
 
   await authenticateAdmin(page, cmsAdmin);
   await page.goto("/admin/hoy");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Operación de hoy");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Bandeja de hoy");
   await expect(page.getByText(order.orderNumber)).toHaveCount(0);
   await expectAccessible(page);
   const forbiddenCsv = await page.request.get(`/admin/finanzas/exportar?year=${year}`);

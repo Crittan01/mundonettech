@@ -1,8 +1,12 @@
 "use client";
 
 import {
+  Bell,
+  ChevronDown,
   ExternalLink,
   HelpCircle,
+  Inbox,
+  LayoutDashboard,
   LayoutGrid,
   Search,
   Shield,
@@ -27,10 +31,11 @@ import {
 import { AdminHelpDrawer } from "@/components/admin/admin-help-drawer";
 import {
   getAdminNavMetadata,
-  groupAdminNavigation,
   isAdminNavItemActive,
   normalizeAdminSearch,
+  resolveActiveAdminNavGroupId,
   resolveAdminBreadcrumb,
+  splitAdminNavigation,
   type AdminNavItem,
 } from "@/components/admin/admin-nav-groups";
 import { BrandMark, BrandWordmark } from "@/components/brand/brand-mark";
@@ -59,11 +64,23 @@ interface PaletteEntry {
 const focusableSelector =
   'a[href], button:not([disabled]):not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])';
 
+function PinnedItemIcon({ href, active }: { readonly href: string; readonly active: boolean }) {
+  const iconClass = `size-4 shrink-0 ${active ? "text-brand-cyan" : "text-brand-cyan/80"}`;
+  switch (href) {
+    case "/admin":
+      return <LayoutDashboard className={iconClass} strokeWidth={2} aria-hidden="true" />;
+    case "/admin/hoy":
+      return <Inbox className={iconClass} strokeWidth={2} aria-hidden="true" />;
+    case "/admin/notificaciones":
+      return <Bell className={iconClass} strokeWidth={2} aria-hidden="true" />;
+    default:
+      return <LayoutGrid className={iconClass} strokeWidth={2} aria-hidden="true" />;
+  }
+}
+
 function GroupIcon({ groupId }: { readonly groupId: string }) {
   const iconClass = "size-3.5 shrink-0 text-brand-cyan/85";
   switch (groupId) {
-    case "operacion":
-      return <LayoutGrid className={iconClass} strokeWidth={2} aria-hidden="true" />;
     case "comercial":
       return <ShoppingBag className={iconClass} strokeWidth={2} aria-hidden="true" />;
     case "pedidos":
@@ -75,6 +92,61 @@ function GroupIcon({ groupId }: { readonly groupId: string }) {
     default:
       return <Shield className={iconClass} strokeWidth={2} aria-hidden="true" />;
   }
+}
+
+function SidebarNavLink({
+  item,
+  active,
+  badgeCount,
+  badgeTestId,
+  pinned = false,
+  onNavigate,
+}: {
+  readonly item: AdminNavItem;
+  readonly active: boolean;
+  readonly badgeCount: number;
+  readonly badgeTestId?: string | undefined;
+  readonly pinned?: boolean;
+  readonly onNavigate?: (() => void) | undefined;
+}) {
+  return (
+    <Link
+      href={item.href}
+      prefetch={false}
+      aria-current={active ? "page" : undefined}
+      {...(onNavigate ? { onClick: onNavigate } : {})}
+      className={`relative flex min-h-10 items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface ${
+        active
+          ? "bg-brand-cyan-muted text-brand-cyan ring-1 ring-brand-cyan/35"
+          : "text-brand-surface-foreground/85 hover:bg-brand-surface-elevated hover:text-brand-surface-foreground"
+      }`}
+    >
+      {active ? (
+        <span
+          aria-hidden="true"
+          className="absolute inset-y-2 left-0 w-0.5 rounded-r-full bg-brand-cyan"
+        />
+      ) : null}
+      <span className="flex min-w-0 items-center gap-2.5">
+        {pinned ? <PinnedItemIcon href={item.href} active={active} /> : null}
+        <span className="truncate">{item.label}</span>
+      </span>
+      <span className="flex shrink-0 items-center gap-1.5">
+        {badgeCount > 0 ? (
+          <span
+            data-testid={badgeTestId}
+            className="rounded-full bg-brand-cyan px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-cyan-foreground tabular-nums"
+          >
+            <span aria-hidden="true">{badgeCount > 99 ? "99+" : badgeCount}</span>
+            <span className="sr-only"> ({badgeCount} pendientes)</span>
+          </span>
+        ) : null}
+        {active ? (
+          <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-cyan" />
+        ) : null}
+      </span>
+    </Link>
+  );
 }
 
 function SidebarNavList({
@@ -90,76 +162,139 @@ function SidebarNavList({
   readonly unreadReleaseNotesCount?: number;
   readonly onNavigate?: () => void;
 }) {
-  const groups = useMemo(() => groupAdminNavigation(items), [items]);
+  const { pinned, groups } = useMemo(() => splitAdminNavigation(items), [items]);
   const allHrefs = useMemo(() => items.map((item) => item.href), [items]);
+  const activeGroupId = useMemo(
+    () => resolveActiveAdminNavGroupId(pathname, items),
+    [pathname, items],
+  );
+  const [manualSelection, setManualSelection] = useState<{
+    readonly pathname: string | null;
+    readonly groupId: string | null;
+  } | null>(null);
+  const accordionIdPrefix = useId();
+
+  const openGroupId =
+    manualSelection && manualSelection.pathname === pathname
+      ? manualSelection.groupId
+      : activeGroupId;
+
+  function toggleGroup(groupId: string) {
+    setManualSelection({
+      pathname,
+      groupId: openGroupId === groupId ? null : groupId,
+    });
+  }
 
   return (
-    <div className="space-y-5 px-3 py-4">
-      {groups.map((group) => (
-        <div key={group.id} className="space-y-1">
-          <div className="flex items-center gap-2 px-2.5 pb-1 text-[11px] font-semibold tracking-wider text-brand-surface-muted uppercase">
-            <GroupIcon groupId={group.id} />
-            <span>{group.title}</span>
-          </div>
-          <ul className="space-y-0.5">
-            {group.items.map((item) => {
-              const active = pathname ? isAdminNavItemActive(pathname, item.href, allHrefs) : false;
-              const badgeCount =
-                item.href === "/admin/hoy"
-                  ? unreadNotificationsCount
-                  : item.href === "/admin/ayuda"
-                    ? unreadReleaseNotesCount
-                    : 0;
-              const badgeTestId =
-                item.href === "/admin/hoy"
-                  ? "admin-nav-unread-notifications"
-                  : item.href === "/admin/ayuda"
-                    ? "admin-nav-unread-releases"
-                    : undefined;
-              return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    prefetch={false}
-                    aria-current={active ? "page" : undefined}
-                    {...(onNavigate ? { onClick: onNavigate } : {})}
-                    className={`relative flex min-h-10 items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface ${
-                      active
-                        ? "bg-brand-cyan-muted text-brand-cyan ring-1 ring-brand-cyan/35"
-                        : "text-brand-surface-foreground/85 hover:bg-brand-surface-elevated hover:text-brand-surface-foreground"
-                    }`}
-                  >
-                    {active ? (
+    <div className="space-y-4 px-3 py-4">
+      {pinned.length > 0 ? (
+        <ul className="space-y-1">
+          {pinned.map((item) => {
+            const active = pathname ? isAdminNavItemActive(pathname, item.href, allHrefs) : false;
+            const badgeCount = item.href === "/admin/notificaciones" ? unreadNotificationsCount : 0;
+            const badgeTestId =
+              item.href === "/admin/notificaciones" ? "admin-nav-unread-notifications" : undefined;
+            return (
+              <li key={item.href}>
+                <SidebarNavLink
+                  item={item}
+                  active={active}
+                  badgeCount={badgeCount}
+                  badgeTestId={badgeTestId}
+                  pinned
+                  onNavigate={onNavigate}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+
+      {pinned.length > 0 && groups.length > 0 ? (
+        <div className="border-t border-brand-surface-border/70" role="separator" />
+      ) : null}
+
+      {groups.length > 0 ? (
+        <div className="space-y-1.5">
+          {groups.map((group) => {
+            const isOpen = openGroupId === group.id;
+            const hasActiveChild = activeGroupId === group.id;
+            const panelId = `${accordionIdPrefix}-group-${group.id}`;
+            const groupBadgeCount = group.items.reduce(
+              (sum, item) => sum + (item.href === "/admin/ayuda" ? unreadReleaseNotesCount : 0),
+              0,
+            );
+            return (
+              <div key={group.id} className="space-y-1">
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  aria-controls={panelId}
+                  data-testid={`admin-nav-group-${group.id}`}
+                  onClick={() => toggleGroup(group.id)}
+                  className={`flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold tracking-wide outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface ${
+                    isOpen || hasActiveChild
+                      ? "bg-brand-surface-elevated/90 text-brand-surface-foreground"
+                      : "text-brand-surface-muted hover:bg-brand-surface-elevated/60 hover:text-brand-surface-foreground"
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <GroupIcon groupId={group.id} />
+                    <span className="truncate">{group.title}</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    {!isOpen && groupBadgeCount > 0 ? (
                       <span
-                        aria-hidden="true"
-                        className="absolute inset-y-2 left-0 w-0.5 rounded-r-full bg-brand-cyan"
-                      />
-                    ) : null}
-                    <span className="truncate">{item.label}</span>
-                    <span className="flex shrink-0 items-center gap-1.5">
-                      {badgeCount > 0 ? (
-                        <span
-                          data-testid={badgeTestId}
-                          className="rounded-full bg-brand-cyan px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-cyan-foreground tabular-nums"
-                        >
-                          <span aria-hidden="true">{badgeCount > 99 ? "99+" : badgeCount}</span>
-                          <span className="sr-only"> ({badgeCount} pendientes)</span>
+                        data-testid={`admin-nav-group-badge-${group.id}`}
+                        className="rounded-full bg-brand-cyan px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-cyan-foreground tabular-nums"
+                      >
+                        <span aria-hidden="true">
+                          {groupBadgeCount > 99 ? "99+" : groupBadgeCount}
                         </span>
-                      ) : null}
-                      {active ? (
-                        <span
-                          aria-hidden="true"
-                          className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-cyan"
-                        />
-                      ) : null}
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+                        <span className="sr-only"> ({groupBadgeCount} pendientes)</span>
+                      </span>
+                    ) : null}
+                    <ChevronDown
+                      className={`size-3.5 shrink-0 text-brand-surface-muted transition-transform duration-200 ${
+                        isOpen ? "rotate-180 text-brand-cyan" : ""
+                      }`}
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                  </span>
+                </button>
+                {isOpen ? (
+                  <ul
+                    id={panelId}
+                    className="ml-3 space-y-0.5 border-l border-brand-surface-border/70 pl-2.5"
+                  >
+                    {group.items.map((item) => {
+                      const active = pathname
+                        ? isAdminNavItemActive(pathname, item.href, allHrefs)
+                        : false;
+                      const badgeCount = item.href === "/admin/ayuda" ? unreadReleaseNotesCount : 0;
+                      const badgeTestId =
+                        item.href === "/admin/ayuda" ? "admin-nav-unread-releases" : undefined;
+                      return (
+                        <li key={item.href}>
+                          <SidebarNavLink
+                            item={item}
+                            active={active}
+                            badgeCount={badgeCount}
+                            badgeTestId={badgeTestId}
+                            onNavigate={onNavigate}
+                          />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
-      ))}
+      ) : null}
     </div>
   );
 }
@@ -207,10 +342,14 @@ function DesktopBreadcrumbView({
             Administración
           </Link>
         </li>
-        <li aria-hidden="true" className="text-muted-foreground">
-          /
-        </li>
-        <li className="text-muted-foreground">{breadcrumb.groupTitle}</li>
+        {breadcrumb.groupTitle ? (
+          <>
+            <li aria-hidden="true" className="text-muted-foreground">
+              /
+            </li>
+            <li className="text-muted-foreground">{breadcrumb.groupTitle}</li>
+          </>
+        ) : null}
         <li aria-hidden="true" className="text-muted-foreground">
           /
         </li>
@@ -264,7 +403,7 @@ function MobileSectionStripView({
   return (
     <div className="flex h-8 items-center justify-between gap-2 border-t border-border/70 bg-secondary/40 px-4 text-xs text-muted-foreground lg:hidden">
       <span className="truncate">
-        {breadcrumb.groupTitle} ·{" "}
+        {breadcrumb.groupTitle ? `${breadcrumb.groupTitle} · ` : null}
         <strong className="text-foreground">{breadcrumb.itemLabel}</strong>
       </span>
       <span className="shrink-0 font-mono text-[11px]">{roleLabel}</span>
@@ -761,6 +900,27 @@ export function AdminShellClient({
                   className="hidden rounded-full border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] text-secondary-foreground after:content-['⌘K'] sm:inline"
                 />
               </button>
+              <Link
+                href="/admin/notificaciones"
+                prefetch={false}
+                aria-label={
+                  unreadNotificationsCount > 0
+                    ? `Notificaciones (${unreadNotificationsCount} sin leer)`
+                    : "Notificaciones"
+                }
+                data-testid="admin-topbar-notifications-link"
+                className="relative inline-flex min-h-10 min-w-10 items-center justify-center rounded-full border border-input bg-card px-2.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              >
+                <Bell className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                {unreadNotificationsCount > 0 ? (
+                  <span
+                    aria-hidden="true"
+                    className="ml-1 rounded-full bg-primary px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary-foreground tabular-nums"
+                  >
+                    {unreadNotificationsCount > 99 ? "99+" : unreadNotificationsCount}
+                  </span>
+                ) : null}
+              </Link>
               <button
                 type="button"
                 onClick={() => (helpOpen ? closeHelp() : openHelp())}

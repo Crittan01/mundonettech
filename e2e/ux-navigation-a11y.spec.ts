@@ -992,6 +992,7 @@ test("all 43 admin routes pass WCAG 2.1 AA axe, RBAC/PII/filter contracts and ze
   const protectedAdminRoutes = [
     "/admin",
     "/admin/hoy",
+    "/admin/notificaciones",
     "/admin/dashboard",
     "/admin/pedidos",
     `/admin/pedidos/${fixtureIds.customerOrderId}`,
@@ -1104,7 +1105,7 @@ test("all 43 admin routes pass WCAG 2.1 AA axe, RBAC/PII/filter contracts and ze
   });
   await expect(page.locator("main")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "No encontramos esta página" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Volver al resumen administrativo" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Volver al Dashboard" })).toBeVisible();
   await expectWcagAndNoOverflow(page, "Desktop /admin/(protected) 404");
 
   await page.setViewportSize(mobileViewport);

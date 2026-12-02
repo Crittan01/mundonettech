@@ -273,7 +273,7 @@ export function adminNavigation(role: AdminRoleValue): readonly {
   href:
     | "/admin"
     | "/admin/hoy"
-    | "/admin/dashboard"
+    | "/admin/notificaciones"
     | "/admin/pedidos"
     | "/admin/posventa"
     | "/admin/crm"
@@ -307,9 +307,9 @@ export function adminNavigation(role: AdminRoleValue): readonly {
   label: string;
 }[] {
   return [
-    { href: "/admin", label: "Resumen" },
-    { href: "/admin/hoy", label: "Hoy" },
-    { href: "/admin/dashboard", label: "Embudo" },
+    { href: "/admin", label: "Dashboard" },
+    { href: "/admin/hoy", label: "Bandeja de hoy" },
+    { href: "/admin/notificaciones", label: "Notificaciones" },
     ...(hasAdminPermission(role, "orders:read")
       ? [{ href: "/admin/pedidos" as const, label: "Pedidos" }]
       : []),

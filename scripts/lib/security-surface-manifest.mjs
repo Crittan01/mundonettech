@@ -462,6 +462,7 @@ export const securitySurfaceManifest = {
   },
   "apps/web/lib/actions/admin-operations.ts": {
     markNotificationReadAction: [],
+    markAllNotificationsReadAction: [],
     requestOrderRefundAction: [],
     transitionOrderRefundAction: [],
   },

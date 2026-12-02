@@ -143,7 +143,7 @@ const expectedAdminNavigationPermissions: ReadonlyArray<readonly [string, AdminP
   [
     ["/admin", null],
     ["/admin/hoy", null],
-    ["/admin/dashboard", null],
+    ["/admin/notificaciones", null],
     ["/admin/pedidos", "orders:read"],
     ["/admin/posventa", "postsale:read"],
     ["/admin/crm", "crm:read"],

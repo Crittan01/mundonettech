@@ -288,6 +288,7 @@ const modulePermissions: Record<(typeof moduleNames)[number], string> = {
 const specialPermissions: Record<string, string> = {
   saveStoreSettingsAction: "settings:write",
   markNotificationReadAction: "dashboard:read",
+  markAllNotificationsReadAction: "dashboard:read",
   moderateReviewAction: "reviews:write",
   toggleReviewFeaturedAction: "reviews:write",
   mergeCrmContactsAction: "crm:merge",
@@ -331,7 +332,7 @@ describe("A2/A4/P2 — autorización y cierre de los 85 actions administrativos 
         expect(options.requireRecentMfa, actionName).toBe(true);
       }
     }
-    expect(count).toBe(85);
+    expect(count).toBe(86);
     for (const [name, effect] of Object.entries(effects)) {
       expect(effect, name).not.toHaveBeenCalled();
     }
@@ -584,6 +585,14 @@ describe("A2/A4/P2 — autorización y cierre de los 85 actions administrativos 
     );
     expect(notification.status).toBe("error");
     expect(notification.message).toContain("autenticador");
+
+    getAdminSession.mockRejectedValueOnce(new AdminAuthorizationError("MFA_STALE"));
+    const allNotifications = await modules["admin-operations"].markAllNotificationsReadAction!(
+      idle,
+      new FormData(),
+    );
+    expect(allNotifications.status).toBe("error");
+    expect(allNotifications.message).toContain("autenticador");
     expect(getDatabase).not.toHaveBeenCalled();
   });
 

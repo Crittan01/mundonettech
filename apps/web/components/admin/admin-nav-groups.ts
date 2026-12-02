@@ -12,12 +12,17 @@ export interface AdminNavGroup {
 export interface AdminNavMetadata {
   readonly groupId: string;
   readonly groupTitle: string;
+  readonly pinned?: boolean;
   readonly description: string;
   readonly keywords: readonly string[];
 }
 
+export interface SplitAdminNavigation {
+  readonly pinned: readonly AdminNavItem[];
+  readonly groups: readonly AdminNavGroup[];
+}
+
 const groupOrder = [
-  { id: "operacion", title: "Operación diaria" },
   { id: "comercial", title: "Comercial y catálogo" },
   { id: "pedidos", title: "Pedidos y posventa" },
   { id: "clientes", title: "Clientes y crecimiento" },
@@ -27,22 +32,34 @@ const groupOrder = [
 
 const itemMetadataByHref: Readonly<Record<string, AdminNavMetadata>> = {
   "/admin": {
-    groupId: "operacion",
-    groupTitle: "Operación diaria",
-    description: "Indicadores de sesión, seguridad y accesos rápidos.",
-    keywords: ["inicio", "resumen", "panel", "home"],
+    groupId: "principal",
+    groupTitle: "Principal",
+    pinned: true,
+    description: "Tablero ejecutivo, insights comerciales y conversión diaria.",
+    keywords: [
+      "dashboard",
+      "inicio",
+      "resumen",
+      "panel",
+      "insights",
+      "metricas",
+      "conversion",
+      "home",
+    ],
   },
   "/admin/hoy": {
-    groupId: "operacion",
-    groupTitle: "Operación diaria",
-    description: "Alertas priorizadas, colas operativas y tareas del día.",
-    keywords: ["alertas", "cola", "pendientes", "notificaciones"],
+    groupId: "principal",
+    groupTitle: "Principal",
+    pinned: true,
+    description: "Colas operativas accionables del día: pedidos por alistar, envíos y cobros.",
+    keywords: ["hoy", "bandeja", "cola", "pendientes", "alistar", "operacion"],
   },
-  "/admin/dashboard": {
-    groupId: "operacion",
-    groupTitle: "Operación diaria",
-    description: "Embudo diario agregado sin cookies ni telemetría PII.",
-    keywords: ["metricas", "embudo", "funnel", "conversion"],
+  "/admin/notificaciones": {
+    groupId: "principal",
+    groupTitle: "Principal",
+    pinned: true,
+    description: "Buzón de alertas operativas por severidad y estado de lectura.",
+    keywords: ["notificaciones", "alertas", "avisos", "criticas", "sin leer"],
   },
   "/admin/catalogo": {
     groupId: "comercial",
@@ -250,7 +267,8 @@ export function isAdminNavItemActive(
   });
 }
 
-export function groupAdminNavigation(items: readonly AdminNavItem[]): readonly AdminNavGroup[] {
+export function splitAdminNavigation(items: readonly AdminNavItem[]): SplitAdminNavigation {
+  const pinned: AdminNavItem[] = [];
   const buckets = new Map<string, AdminNavItem[]>();
   const otherItems: AdminNavItem[] = [];
 
@@ -258,6 +276,10 @@ export function groupAdminNavigation(items: readonly AdminNavItem[]): readonly A
     const meta = itemMetadataByHref[item.href];
     if (!meta) {
       otherItems.push(item);
+      continue;
+    }
+    if (meta.pinned) {
+      pinned.push(item);
       continue;
     }
     const bucket = buckets.get(meta.groupId);
@@ -280,7 +302,27 @@ export function groupAdminNavigation(items: readonly AdminNavItem[]): readonly A
     groups.push({ id: "otros", title: "Otros módulos", items: otherItems });
   }
 
-  return groups;
+  return { pinned, groups };
+}
+
+export function groupAdminNavigation(items: readonly AdminNavItem[]): readonly AdminNavGroup[] {
+  const { pinned, groups } = splitAdminNavigation(items);
+  if (pinned.length === 0) return groups;
+  return [{ id: "principal", title: "Principal", items: pinned }, ...groups];
+}
+
+export function resolveActiveAdminNavGroupId(
+  pathname: string | null,
+  items: readonly AdminNavItem[],
+): string | null {
+  if (!pathname) return null;
+  const normalizedPath = normalizeAdminPathname(pathname);
+  const allHrefs = items.map((item) => item.href);
+  const active = items.find((item) => isAdminNavItemActive(normalizedPath, item.href, allHrefs));
+  if (!active) return null;
+  const meta = getAdminNavMetadata(active.href);
+  if (meta.pinned) return null;
+  return meta.groupId;
 }
 
 export function getAdminNavMetadata(href: string): AdminNavMetadata {
@@ -306,13 +348,13 @@ export function resolveAdminBreadcrumb(
   pathname: string | null,
   items: readonly AdminNavItem[],
 ): {
-  readonly groupTitle: string;
+  readonly groupTitle: string | null;
   readonly itemLabel: string;
   readonly itemHref: string | null;
   readonly subLabel: string | null;
 } {
   if (!pathname) {
-    return { groupTitle: "Operación diaria", itemLabel: "Panel", itemHref: null, subLabel: null };
+    return { groupTitle: null, itemLabel: "Dashboard", itemHref: "/admin", subLabel: null };
   }
   const normalizedPath = normalizeAdminPathname(pathname);
   const allHrefs = items.map((item) => item.href);
@@ -337,7 +379,7 @@ export function resolveAdminBreadcrumb(
     }
   }
   return {
-    groupTitle: meta.groupTitle,
+    groupTitle: meta.pinned ? null : meta.groupTitle,
     itemLabel: active.label,
     itemHref: active.href,
     subLabel,

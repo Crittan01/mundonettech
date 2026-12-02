@@ -48,7 +48,9 @@ function assertClosedForm(formData: FormData, allowedFields: readonly string[]):
 
 function revalidateOperations(orderId?: string): void {
   revalidatePath("/admin", "layout");
+  revalidatePath("/admin");
   revalidatePath("/admin/hoy");
+  revalidatePath("/admin/notificaciones");
   revalidatePath("/admin/dashboard");
   revalidatePath("/admin/pedidos");
   revalidatePath("/admin/finanzas");
@@ -119,7 +121,9 @@ export async function markNotificationReadAction(
       userAgentHash: context.userAgentHash,
       requestId: randomUUID(),
     });
+    revalidatePath("/admin");
     revalidatePath("/admin/hoy");
+    revalidatePath("/admin/notificaciones");
     revalidatePath("/admin/dashboard");
     revalidatePath("/admin", "layout");
     return actionSuccess("Notificación marcada como leída solo para tu usuario.");
@@ -134,6 +138,50 @@ export async function markNotificationReadAction(
       return actionError("Tu sesión no está autorizada para marcar esta notificación.", values);
     }
     return actionError("No pudimos registrar la lectura. Recarga e inténtalo de nuevo.", values);
+  }
+}
+
+export async function markAllNotificationsReadAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  try {
+    const session = await getAdminSession({
+      permission: "dashboard:read",
+      requireRecentMfa: true,
+    });
+    assertClosedForm(formData, []);
+    const context = await getRequestSecurityContext();
+    const count = await new OperationsService(getDatabase()).markAllNotificationsRead({
+      actorAdminUserId: session.profile.id,
+      ipHash: context.ipHash,
+      userAgentHash: context.userAgentHash,
+      requestId: randomUUID(),
+    });
+    revalidatePath("/admin");
+    revalidatePath("/admin/hoy");
+    revalidatePath("/admin/notificaciones");
+    revalidatePath("/admin/dashboard");
+    revalidatePath("/admin", "layout");
+    if (count === 0) {
+      return actionSuccess("No tenías notificaciones pendientes por leer.");
+    }
+    return actionSuccess(
+      count === 1
+        ? "1 notificación marcada como leída para tu usuario."
+        : `${count} notificaciones marcadas como leídas para tu usuario.`,
+    );
+  } catch (error) {
+    if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {
+      return {
+        ...actionError("Confirma tu autenticador antes de marcar tus notificaciones."),
+        mfaStale: true,
+      };
+    }
+    if (error instanceof AdminAuthorizationError) {
+      return actionError("Tu sesión no está autorizada para marcar notificaciones.");
+    }
+    return actionError("No pudimos registrar la lectura masiva. Recarga e inténtalo de nuevo.");
   }
 }
 
