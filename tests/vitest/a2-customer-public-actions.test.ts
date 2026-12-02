@@ -357,12 +357,14 @@ describe("A2 — carrito, cuenta y crecimiento", () => {
     expect(mocks.createReferralCode).toHaveBeenCalledWith(customerId);
   });
 
-  it("actualiza perfil con timestamp del titular y devuelve conflictos obsoletos seguros", async () => {
+  it("actualiza perfil con documento DIAN, timestamp del titular y conflictos obsoletos seguros", async () => {
     const form = new FormData();
     form.set("expectedUpdatedAt", "2026-11-24T11:00:00.000Z");
     form.set("givenName", "Nombre");
     form.set("familyName", "Apellido");
     form.set("phoneE164", "+573001234567");
+    form.set("documentType", "NIT");
+    form.set("documentNumber", "800197268-4");
     form.set("marketingEmail", "on");
 
     const result = await updateProfileAction(idle, form);
@@ -375,6 +377,8 @@ describe("A2 — carrito, cuenta y crecimiento", () => {
         givenName: "Nombre",
         familyName: "Apellido",
         phoneE164: "+573001234567",
+        documentType: "31",
+        documentNumber: "800197268-4",
         marketingEmail: true,
         advertising: false,
       },
@@ -387,6 +391,71 @@ describe("A2 — carrito, cuenta y crecimiento", () => {
     expect(conflict.status).toBe("error");
     expect(conflict.message).toContain("cambió en otra sesión");
     expect(conflict.message).not.toContain("stale internal");
+    expect(conflict.values).toMatchObject({
+      documentType: "NIT",
+      documentNumber: "800197268-4",
+    });
+  });
+
+  it("valida pares de documento, DV, formatos y duplicados antes de llamar al DAL", async () => {
+    function documentForm(documentType: string, documentNumber: string): FormData {
+      const form = new FormData();
+      form.set("expectedUpdatedAt", "2026-11-24T11:00:00.000Z");
+      form.set("givenName", "Nombre");
+      form.set("familyName", "Apellido");
+      form.set("phoneE164", "+573001234567");
+      form.set("documentType", documentType);
+      form.set("documentNumber", documentNumber);
+      return form;
+    }
+
+    const validCases = [
+      ["", "", null, null],
+      ["CC", "123456", "13", "123456"],
+      ["TI", "1234567890", "12", "1234567890"],
+      ["CE", "ce123abc", "22", "CE123ABC"],
+      ["PP", "pp12345", "41", "PP12345"],
+      ["NIT", "800197268-4", "31", "800197268-4"],
+    ] as const;
+    for (const [documentType, documentNumber, expectedType, expectedNumber] of validCases) {
+      const result = await updateProfileAction(idle, documentForm(documentType, documentNumber));
+      expect(result.status).toBe("success");
+      expect(mocks.updateProfile).toHaveBeenLastCalledWith(
+        customerId,
+        expect.objectContaining({
+          documentType: expectedType,
+          documentNumber: expectedNumber,
+        }),
+        expect.any(Date),
+        expect.any(Object),
+      );
+    }
+
+    mocks.updateProfile.mockClear();
+    const invalidCases = [
+      ["NIT", "", "documentNumber", "ambos campos vacíos"],
+      ["", "123456", "documentType", "Selecciona el tipo"],
+      ["PASS", "ABC123", "documentType", "tipo de documento válido"],
+      ["NIT", "800197268-0", "documentNumber", "esperado es 4"],
+      ["NIT", "800197268", "documentNumber", "dígito de verificación"],
+      ["CC", "12345", "documentNumber", "6 y 10"],
+      ["TI", "12345A", "documentNumber", "6 y 10"],
+      ["CE", "AB", "documentNumber", "3 a 30"],
+      ["PP", "AB 123", "documentNumber", "sin espacios ni símbolos"],
+    ] as const;
+    for (const [documentType, documentNumber, field, message] of invalidCases) {
+      const result = await updateProfileAction(idle, documentForm(documentType, documentNumber));
+      expect(result.status).toBe("error");
+      expect(result.fieldErrors?.[field]?.join(" ")).toContain(message);
+      expect(result.values).toMatchObject({ documentType, documentNumber });
+      expect(mocks.updateProfile).not.toHaveBeenCalled();
+    }
+
+    const duplicate = documentForm("CC", "123456");
+    duplicate.append("documentType", "NIT");
+    const rejectedDuplicate = await updateProfileAction(idle, duplicate);
+    expect(rejectedDuplicate.status).toBe("error");
+    expect(mocks.updateProfile).not.toHaveBeenCalled();
   });
 
   it("rechaza campos ajenos y duplicados sin llamar al DAL ni reflejar valores inyectados", async () => {

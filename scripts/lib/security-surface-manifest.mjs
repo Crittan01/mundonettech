@@ -514,8 +514,8 @@ export const securitySurfaceManifest = {
     claimAssistedCartAction: [],
   },
   "apps/web/lib/actions/checkout.ts": {
-    confirmCheckoutAction: [],
-    quoteLocalDeliveryAction: [],
+    confirmCheckoutAction: ["closedFormObject"],
+    quoteLocalDeliveryAction: ["closedFormObject"],
   },
   "apps/web/lib/actions/customer-auth.ts": {
     registerCustomerAction: [],

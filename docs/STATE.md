@@ -6,7 +6,7 @@
 
 - **Estado:** **Fases 0–6 ✅ · `A1`–`A10` ✅ · `M1`–`V3` ✅ · `P1`–`P7` + Legal CO (`#65`) ✅ · activa Compuerta UX & *Poka-Yoke* `U1`–`U6` ([`UX_POKA_YOKE_CONTRACT.md`](UX_POKA_YOKE_CONTRACT.md)) · sigue Sandbox + `M2`–`M4` · `Fase 7` congelada**.
 - **Operación:** `mundonettech.co` · `MNT-YYYY-NNNN` · Retail/mayorista tech CO · **`NO_RESPONSABLE_IVA`** (`3.500 UVT`, `ADR-009`).
-- **Inventario real:** `839` fuentes AST (`148` módulos `packages/*`), `31` págs. Cliente, `46` `/admin`, `33` APIs, `135` tablas PG 17 (`52` mig., `637` índices, `2.343` RLS) y `2.380` pruebas + `162` E2E (`ADR-001`..`069`).
+- **Inventario real:** `845` fuentes AST (`148` módulos `packages/*`), `31` págs. Cliente, `46` `/admin`, `33` APIs, `135` tablas PG 17 (`53` mig., `637` índices, `2.343` RLS) y `2.493` pruebas + `167` E2E (`ADR-001`..`070`).
 
 ## Topología de ambientes
 
@@ -25,5 +25,5 @@
 ## Secuencia hacia Producción (`A1`–`A10` ✅ → `M1` ✅ → `P1`–`P7` ✅ → `U1`–`U6` → `M2`–`M4` → `Fase 7`)
 
 1. **`A1`–`A10` ✅ · `M1`–`V3` ✅ · `P1`–`P7` + Legal CO (`#65`) ✅:** base certificada (`135` tablas, `2.343` RLS, `112` E2E WCAG AA, OWASP, `k6`, Lighthouse `98–100`, identidad legal en BD sin PII en Git).
-2. **`U1`–`U6` Compuerta UX & *Poka-Yoke* (activa):** contrato en [`UX_POKA_YOKE_CONTRACT.md`](UX_POKA_YOKE_CONTRACT.md); **`U1` (`#70`) ✅ · `U2` (`#72`) ✅ · `U3` (`#73`) ✅ · `U4` (`#74`) ✅** (kit `components/forms/` y 100 % Capa Admin *Poka-Yoke*), sigue **`U5`** (Capa Cliente 100 %).
+2. **`U1`–`U6` Compuerta UX & *Poka-Yoke* (activa):** contrato en [`UX_POKA_YOKE_CONTRACT.md`](UX_POKA_YOKE_CONTRACT.md); **`U1` (`#70`) ✅ · `U2` (`#72`) ✅ · `U3` (`#73`) ✅ · `U4` (`#74`) ✅ · `U5` (`#76`) ✅** (kit `components/forms/`, 100 % Admin y 100 % Cliente *Poka-Yoke*), sigue **`U6`** (Certificación Integral).
 3. **Sandbox local + `M2`–`M4` Calle (tras `U6`):** pruebas reales Cloudflare/Resend/Wompi/Aveonline/MeLi en `LOCAL` → `STG` (`M2`), Go-Live `mundonettech.co` (`M3`) y Canales PRD (`M4`), habilitando `Fase 7`.

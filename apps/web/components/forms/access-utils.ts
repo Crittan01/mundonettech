@@ -90,7 +90,7 @@ function escapeRegExp(value: string): string {
 
 export function buildOrderCodePattern(options: OrderCodeOptions = {}): string {
   const { prefix, sequenceLength } = resolveOrderCodeConfig(options);
-  return `${prefix.replace(/-/g, "\\-")}-[0-9]{4}-[0-9]{${sequenceLength}}`;
+  return `${prefix.replace(/-/g, "\\-")}-[0-9]{4}-[0-9]{${sequenceLength},12}`;
 }
 
 export function evaluatePasswordStrength(
@@ -100,10 +100,10 @@ export function evaluatePasswordStrength(
   assertPasswordMinLength(minLength);
   const criteria: readonly PasswordCriterion[] = [
     { key: "length", label: `Al menos ${minLength} caracteres`, met: password.length >= minLength },
-    { key: "uppercase", label: "Una letra mayúscula", met: /\p{Lu}/u.test(password) },
-    { key: "lowercase", label: "Una letra minúscula", met: /\p{Ll}/u.test(password) },
-    { key: "number", label: "Un número", met: /\p{Nd}/u.test(password) },
-    { key: "symbol", label: "Un símbolo", met: /[\p{P}\p{S}]/u.test(password) },
+    { key: "uppercase", label: "Una letra mayúscula (A-Z)", met: /[A-Z]/.test(password) },
+    { key: "lowercase", label: "Una letra minúscula (a-z)", met: /[a-z]/.test(password) },
+    { key: "number", label: "Un número (0-9)", met: /[0-9]/.test(password) },
+    { key: "symbol", label: "Un símbolo", met: /[^A-Za-z0-9\s]/.test(password) },
   ];
   return { criteria, isStrong: criteria.every((criterion) => criterion.met) };
 }
@@ -165,12 +165,10 @@ export function normalizeOrderCodeInput(value: string, options: OrderCodeOptions
 }
 
 export function isPartialOrderCodeInput(value: string, options: OrderCodeOptions = {}): boolean {
-  const { prefix, sequenceLength } = resolveOrderCodeConfig(options);
+  const { prefix } = resolveOrderCodeConfig(options);
   const normalized = normalizeOrderCodeInput(value, options);
   if (!normalized || prefix.startsWith(normalized)) return true;
-  const partialRegex = new RegExp(
-    `^${escapeRegExp(prefix)}-(?:\\d{0,4}|\\d{4}-\\d{0,${sequenceLength}})$`,
-  );
+  const partialRegex = new RegExp(`^${escapeRegExp(prefix)}-(?:\\d{0,4}|\\d{4}-\\d{0,12})$`);
   return partialRegex.test(normalized);
 }
 
@@ -180,7 +178,7 @@ export function isOrderCodeTextAllowed(value: string): boolean {
 
 export function isValidOrderCode(value: string, options: OrderCodeOptions = {}): boolean {
   const { prefix, sequenceLength } = resolveOrderCodeConfig(options);
-  const exactRegex = new RegExp(`^${escapeRegExp(prefix)}-\\d{4}-\\d{${sequenceLength}}$`);
+  const exactRegex = new RegExp(`^${escapeRegExp(prefix)}-\\d{4}-\\d{${sequenceLength},12}$`);
   return exactRegex.test(normalizeOrderCodeInput(value, options));
 }
 
@@ -199,7 +197,7 @@ export function validateOrderCode(
     const sequencePlaceholder = "N".repeat(sequenceLength);
     return failure(
       "invalid",
-      `Usa el formato ${prefix}-YYYY-${sequencePlaceholder}, con 4 dígitos de año y ${sequenceLength} de consecutivo.`,
+      `Usa el formato ${prefix}-YYYY-${sequencePlaceholder}, con 4 dígitos de año y entre ${sequenceLength} y 12 de consecutivo.`,
     );
   }
   return { ok: true, serializedValue: normalized };

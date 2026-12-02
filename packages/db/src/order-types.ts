@@ -98,6 +98,8 @@ export interface CheckoutCustomerSnapshot {
   readonly givenName: string | null;
   readonly familyName: string | null;
   readonly phoneE164: string | null;
+  readonly documentType: string | null;
+  readonly documentNumber: string | null;
   readonly authenticated: boolean;
 }
 

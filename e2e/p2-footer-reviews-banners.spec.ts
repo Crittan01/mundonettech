@@ -258,7 +258,9 @@ test("P2 Footer 4 columns, Newsletter Ley 1581 + /admin/newsletter + 1-click RFC
 
   // Negative test: submit without Ley 1581 consent checkbox
   const newsletterBox = footer.getByTestId("footer-newsletter");
-  await newsletterBox.getByPlaceholder("tu@correo.com").fill(subscriberEmail);
+  const newsletterEmail = newsletterBox.locator('input[type="email"]');
+  await expect(newsletterBox.getByRole("button", { name: "Suscribirme" })).toBeEnabled();
+  await newsletterEmail.fill(subscriberEmail);
   await newsletterBox.getByRole("button", { name: "Suscribirme" }).click();
   await expect(newsletterBox.getByTestId("newsletter-error")).toBeVisible();
 

@@ -10,6 +10,7 @@ import { FieldShell, fieldDescribedBy } from "./field-shell";
 import {
   DANE_SEARCH_LIMIT,
   daneOptionLabel,
+  normalizeDaneText,
   resolveDaneDefaults,
   searchDaneOptions,
   serializeDaneValue,
@@ -25,6 +26,10 @@ export interface DaneComboboxProps extends SmartFieldProps {
   readonly defaultValues?: readonly string[] | undefined;
   readonly departmentCode?: string | undefined;
   readonly valueMode?: DaneValueMode | undefined;
+  readonly placeholder?: string | undefined;
+  readonly listboxLabel?: string | undefined;
+  readonly missingSelectionMessage?: string | undefined;
+  readonly emptyMessage?: string | undefined;
 }
 
 export function DaneCombobox({
@@ -45,6 +50,10 @@ export function DaneCombobox({
   multiple = false,
   departmentCode,
   valueMode = "code",
+  placeholder,
+  listboxLabel = "Municipios DANE",
+  missingSelectionMessage: customMissingSelectionMessage,
+  emptyMessage,
 }: DaneComboboxProps) {
   const [initialResolution] = useState(() =>
     resolveDaneDefaults(options, { defaultValue, defaultValues, multiple, departmentCode }),
@@ -70,9 +79,12 @@ export function DaneCombobox({
 
   if (trackedDepartmentCode !== departmentCode) {
     setTrackedDepartmentCode(departmentCode);
-    const filtered = departmentCode
-      ? selected.filter((option) => option.departmentCode === departmentCode)
-      : selected;
+    const filtered =
+      departmentCode === undefined
+        ? selected
+        : departmentCode === ""
+          ? []
+          : selected.filter((option) => option.departmentCode === departmentCode);
     if (filtered.length !== selected.length) {
       setSelected(filtered);
       setQuery(!multiple && filtered[0] ? daneOptionLabel(filtered[0]) : "");
@@ -96,9 +108,9 @@ export function DaneCombobox({
     ? serializeDaneValues(selected)
     : serializeDaneValue(selected[0] ?? null, valueMode);
 
-  const missingSelectionMessage = multiple
-    ? "Selecciona al menos un municipio."
-    : "Selecciona un municipio de la lista.";
+  const missingSelectionMessage =
+    customMissingSelectionMessage ??
+    (multiple ? "Selecciona al menos un municipio." : "Selecciona un municipio de la lista.");
   const catalogError =
     options.length === 0
       ? "El catálogo DANE no está disponible. Recarga el formulario para intentarlo de nuevo."
@@ -226,7 +238,7 @@ export function DaneCombobox({
           placeholder={
             multiple
               ? "Busca y agrega municipios por nombre, departamento o código DANE"
-              : "Busca por municipio, departamento o código DANE"
+              : (placeholder ?? "Busca por municipio, departamento o código DANE")
           }
           autoComplete="off"
           spellCheck={false}
@@ -273,18 +285,19 @@ export function DaneCombobox({
                 className="px-3 py-4 text-sm text-muted-foreground"
               >
                 {catalogError
-                  ? "No hay municipios disponibles en el catálogo."
+                  ? (emptyMessage ?? "No hay municipios disponibles en el catálogo.")
                   : query.trim()
                     ? `No encontramos coincidencias para «${query.trim()}». Revisa la escritura o busca por código DANE.`
                     : departmentCode
-                      ? "No hay municipios disponibles para el departamento seleccionado."
-                      : "No hay municipios disponibles para esta selección."}
+                      ? (emptyMessage ??
+                        "No hay municipios disponibles para el departamento seleccionado.")
+                      : (emptyMessage ?? "No hay municipios disponibles para esta selección.")}
               </p>
             ) : null}
             <ul
               id={listboxId}
               role="listbox"
-              aria-label="Municipios DANE"
+              aria-label={listboxLabel}
               aria-multiselectable={multiple || undefined}
               className="space-y-1"
             >
@@ -307,9 +320,13 @@ export function DaneCombobox({
                     <span className="flex min-w-0 items-start justify-between gap-3">
                       <span className="min-w-0">
                         <span className="block font-medium break-words">{option.name}</span>
-                        <span className="block text-xs break-words text-muted-foreground">
-                          {option.departmentName}
-                        </span>
+                        {option.departmentName &&
+                        normalizeDaneText(option.name) !==
+                          normalizeDaneText(option.departmentName) ? (
+                          <span className="block text-xs break-words text-muted-foreground">
+                            {option.departmentName}
+                          </span>
+                        ) : null}
                       </span>
                       <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                         {option.code}

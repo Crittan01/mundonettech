@@ -9,7 +9,10 @@ import {
 } from "../../apps/web/lib/form-validation";
 
 import { storeConfig } from "../../config/dist/store.config.js";
-import { parseCoordinateE6 } from "../../packages/core/dist/index.js";
+import {
+  calculateColombianNitVerificationDigit,
+  parseCoordinateE6,
+} from "../../packages/core/dist/index.js";
 import {
   IntegrationEnvironment,
   OperationRateLimitError,
@@ -25,6 +28,7 @@ import {
 import {
   actionError,
   actionSuccess,
+  closedFormObject,
   formSnapshot,
   formString,
   type ActionState,
@@ -60,7 +64,7 @@ const mocks = {
 type ServerAction = (previous: ActionState, formData: FormData) => Promise<ActionState>;
 const moduleMocks: Record<string, unknown> = {
   "@mundonettech/config/store": { storeConfig },
-  "@mundonettech/core": { parseCoordinateE6 },
+  "@mundonettech/core": { calculateColombianNitVerificationDigit, parseCoordinateE6 },
   "@mundonettech/db": {
     OperationRateLimitError,
     PaymentProvider,
@@ -74,7 +78,7 @@ const moduleMocks: Record<string, unknown> = {
   },
   "next/cache": { revalidatePath: mocks.revalidatePath, updateTag: mocks.updateTag },
   "next/navigation": { redirect: mocks.redirect },
-  "@/lib/action-state": { actionError, formSnapshot, formString },
+  "@/lib/action-state": { actionError, closedFormObject, formSnapshot, formString },
   "@/lib/database-clock": { getDatabaseClock: async () => new Date() },
   "@/lib/cart": {
     clearCartAccessToken: mocks.clearCartAccessToken,
@@ -168,7 +172,7 @@ function documentHash(document: string): Uint8Array {
   );
 }
 
-function checkoutForm(document = "abc"): FormData {
+function checkoutForm(document = "abc", documentType = "22"): FormData {
   const form = new FormData();
   form.set("submissionId", submissionId);
   form.set("reviewFingerprint", "a".repeat(64));
@@ -180,7 +184,7 @@ function checkoutForm(document = "abc"): FormData {
   form.set("familyName", "Apellido");
   form.set("recipientName", "Nombre Apellido");
   form.set("phoneE164", "+573001234567");
-  form.set("buyerDocumentType", "13");
+  form.set("buyerDocumentType", documentType);
   form.set("buyerDocumentNumber", document);
   form.set("buyerTaxRegime", "");
   form.set("departmentCode", "05");
@@ -196,7 +200,6 @@ function checkoutForm(document = "abc"): FormData {
   form.set("deliveryNotes", "");
   form.set("termsAccepted", "true");
   form.set("dataProcessingAccepted", "true");
-  form.set("amountCents", "1");
   return form;
 }
 
@@ -245,7 +248,7 @@ beforeEach(() => {
 });
 
 describe("A2 — identidades COD y autoridad de checkout", () => {
-  it("incluye el documento de tres caracteres en ambos controles y omite el monto del navegador", async () => {
+  it("normaliza CE de tres caracteres en ambos controles y nunca acepta montos del navegador", async () => {
     await expect(confirmCheckoutAction(idle, checkoutForm())).rejects.toMatchObject({
       digest: expect.stringContaining("NEXT_REDIRECT"),
     });
@@ -253,12 +256,12 @@ describe("A2 — identidades COD y autoridad de checkout", () => {
     expect(mocks.isBlocked).toHaveBeenCalledWith({
       EMAIL: new Uint8Array(32).fill(4),
       PHONE: new Uint8Array(32).fill(5),
-      DOCUMENT: documentHash("abc"),
+      DOCUMENT: documentHash("ABC"),
     });
     expect(mocks.checkout).toHaveBeenCalledWith(
       expect.objectContaining({
         expectedReviewFingerprint: "a".repeat(64),
-        contact: expect.objectContaining({ buyerDocumentNumber: "abc" }),
+        contact: expect.objectContaining({ buyerDocumentNumber: "ABC" }),
       }),
     );
     expect(mocks.paymentStart).toHaveBeenCalledWith(
@@ -268,11 +271,46 @@ describe("A2 — identidades COD y autoridad de checkout", () => {
         identityHashes: {
           EMAIL: new Uint8Array(32).fill(4),
           PHONE: new Uint8Array(32).fill(5),
-          DOCUMENT: documentHash("abc"),
+          DOCUMENT: documentHash("ABC"),
         },
       }),
     );
     expect(mocks.paymentStart.mock.calls[0]?.[0]).not.toHaveProperty("amountCents");
+
+    mocks.isBlocked.mockClear();
+    mocks.checkout.mockClear();
+    mocks.paymentStart.mockClear();
+    const tampered = checkoutForm();
+    tampered.set("amountCents", "1");
+    const rejected = await confirmCheckoutAction(idle, tampered);
+    expect(rejected.status).toBe("error");
+    expect(rejected.values).not.toHaveProperty("amountCents");
+    expect(mocks.isBlocked).not.toHaveBeenCalled();
+    expect(mocks.checkout).not.toHaveBeenCalled();
+    expect(mocks.paymentStart).not.toHaveBeenCalled();
+  });
+
+  it("valida formato documental por tipo y dígito de verificación DIAN en servidor", async () => {
+    const badCc = await confirmCheckoutAction(idle, checkoutForm("abc", "13"));
+    expect(badCc.status).toBe("error");
+    expect(badCc.fieldErrors?.buyerDocumentNumber?.[0]).toContain("6 y 10 dígitos");
+
+    const badNit = await confirmCheckoutAction(idle, checkoutForm("800197268-0", "31"));
+    expect(badNit.status).toBe("error");
+    expect(badNit.fieldErrors?.buyerDocumentNumber?.[0]).toContain("esperado es 4");
+    expect(mocks.checkout).not.toHaveBeenCalled();
+
+    await expect(
+      confirmCheckoutAction(idle, checkoutForm("800197268-4", "31")),
+    ).rejects.toMatchObject({ digest: expect.stringContaining("NEXT_REDIRECT") });
+    expect(mocks.checkout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        contact: expect.objectContaining({
+          buyerDocumentType: "31",
+          buyerDocumentNumber: "800197268-4",
+        }),
+      }),
+    );
   });
 
   it("normaliza el teléfono antes de invocar checkout y rechaza más de 15 dígitos", async () => {

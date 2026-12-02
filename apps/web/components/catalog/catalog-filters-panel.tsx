@@ -1,7 +1,12 @@
+"use client";
+
 import type { CatalogSearchResult } from "@mundonettech/db";
+import { parseWholeCopToCents } from "@mundonettech/core";
 import { ChevronDown, Search } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 
+import { CopCurrencyInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,6 +18,53 @@ const pricePresets = [
   { label: "$300.000 – $1.500.000", precioMin: "300000", precioMax: "1500000" },
   { label: "Más de $1.500.000", precioMin: "1500000", precioMax: null },
 ] as const;
+
+export interface ParsedCatalogPriceParam {
+  readonly cents: string;
+  readonly error?: string;
+}
+
+export function parseCatalogPriceParam(raw: string | undefined): ParsedCatalogPriceParam {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed) return { cents: "" };
+  try {
+    return { cents: parseWholeCopToCents(trimmed) };
+  } catch (error) {
+    if (error instanceof RangeError) {
+      return { cents: "", error: "El monto en pesos supera el límite permitido." };
+    }
+    return { cents: "", error: "Usa pesos enteros, sin decimales." };
+  }
+}
+
+export function catalogPriceParamToCents(raw: string | undefined): string {
+  return parseCatalogPriceParam(raw).cents;
+}
+
+export function catalogPriceCentsToParam(serializedCents: string): string {
+  if (!/^\d+$/.test(serializedCents)) return "";
+  const cents = BigInt(serializedCents);
+  if (cents % 100n !== 0n) return "";
+  return (cents / 100n).toString();
+}
+
+export function catalogPriceRangeErrors(
+  minCents: string,
+  maxCents: string,
+): { readonly min?: string; readonly max?: string } {
+  const min = /^\d+$/.test(minCents) ? BigInt(minCents) : null;
+  const max = /^\d+$/.test(maxCents) ? BigInt(maxCents) : null;
+  const minHasDecimals = min !== null && min % 100n !== 0n;
+  const maxHasDecimals = max !== null && max % 100n !== 0n;
+  return {
+    ...(minHasDecimals ? { min: "Usa pesos enteros, sin decimales." } : {}),
+    ...(maxHasDecimals
+      ? { max: "Usa pesos enteros, sin decimales." }
+      : min !== null && max !== null && !minHasDecimals && min > max
+        ? { max: "El precio máximo debe ser igual o mayor que el mínimo." }
+        : {}),
+  };
+}
 
 export function CatalogFiltersPanel({
   idPrefix,
@@ -41,14 +93,42 @@ export function CatalogFiltersPanel({
 }) {
   const showCategorySection = !fixedFilter || fixedFilter.kind !== "categoria";
   const showBrandSection = !fixedFilter || fixedFilter.kind !== "marca";
+  const paramsKey = new URLSearchParams(params).toString();
+  const parsedMinParam = parseCatalogPriceParam(params.precioMin);
+  const parsedMaxParam = parseCatalogPriceParam(params.precioMax);
+  const [trackedParamsKey, setTrackedParamsKey] = useState(paramsKey);
+  const [minPriceCents, setMinPriceCents] = useState(parsedMinParam.cents);
+  const [maxPriceCents, setMaxPriceCents] = useState(parsedMaxParam.cents);
+  const [minParamError, setMinParamError] = useState<string | undefined>(parsedMinParam.error);
+  const [maxParamError, setMaxParamError] = useState<string | undefined>(parsedMaxParam.error);
+
+  if (trackedParamsKey !== paramsKey) {
+    setTrackedParamsKey(paramsKey);
+    setMinPriceCents(parsedMinParam.cents);
+    setMaxPriceCents(parsedMaxParam.cents);
+    setMinParamError(parsedMinParam.error);
+    setMaxParamError(parsedMaxParam.error);
+  }
+
+  const rangeErrors = catalogPriceRangeErrors(minPriceCents, maxPriceCents);
+  const priceErrors = {
+    min: minParamError ?? rangeErrors.min,
+    max: maxParamError ?? rangeErrors.max,
+  };
 
   return (
     <form
       id={formId}
-      key={new URLSearchParams(params).toString()}
+      key={paramsKey}
       action={basePath}
       role="search"
       aria-label="Filtros del catálogo"
+      onSubmit={(event) => {
+        if (priceErrors.min || priceErrors.max) {
+          event.preventDefault();
+          document.getElementById(priceErrors.min ? `${idPrefix}min` : `${idPrefix}max`)?.focus();
+        }
+      }}
       {...(onFormChange ? { onChange: onFormChange, onInput: onFormChange } : {})}
       className="space-y-5"
     >
@@ -209,38 +289,49 @@ export function CatalogFiltersPanel({
           />
         </summary>
         <div className="mt-3 space-y-3">
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="space-y-1.5">
-              <Label htmlFor={`${idPrefix}min`} className="text-xs text-muted-foreground">
-                Precio mínimo (COP)
-              </Label>
-              <Input
-                id={`${idPrefix}min`}
-                name="precioMin"
-                type="number"
-                min="0"
-                step="1"
-                inputMode="numeric"
-                placeholder="0"
-                defaultValue={params.precioMin ?? ""}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={`${idPrefix}max`} className="text-xs text-muted-foreground">
-                Precio máximo (COP)
-              </Label>
-              <Input
-                id={`${idPrefix}max`}
-                name="precioMax"
-                type="number"
-                min="0"
-                step="1"
-                inputMode="numeric"
-                placeholder="Sin límite"
-                defaultValue={params.precioMax ?? ""}
-              />
-            </div>
+          <p className="text-xs leading-5 text-muted-foreground">
+            Escribe valores en pesos colombianos, sin decimales.
+          </p>
+          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
+            <CopCurrencyInput
+              id={`${idPrefix}min`}
+              name=""
+              label="Precio mínimo (COP)"
+              defaultValue={parsedMinParam.cents}
+              optional
+              minCents={0n}
+              error={priceErrors.min}
+              onValueChange={(nextValue) => {
+                setMinParamError(undefined);
+                setMinPriceCents(nextValue);
+              }}
+            />
+            <CopCurrencyInput
+              id={`${idPrefix}max`}
+              name=""
+              label="Precio máximo (COP)"
+              defaultValue={parsedMaxParam.cents}
+              optional
+              minCents={0n}
+              error={priceErrors.max}
+              onValueChange={(nextValue) => {
+                setMaxParamError(undefined);
+                setMaxPriceCents(nextValue);
+              }}
+            />
           </div>
+          <input
+            type="hidden"
+            name="precioMin"
+            value={catalogPriceCentsToParam(minPriceCents)}
+            readOnly
+          />
+          <input
+            type="hidden"
+            name="precioMax"
+            value={catalogPriceCentsToParam(maxPriceCents)}
+            readOnly
+          />
           <div className="flex flex-wrap gap-1.5">
             {pricePresets.map((preset) => {
               const isSelected =

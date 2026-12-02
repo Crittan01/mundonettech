@@ -4,7 +4,8 @@ import { formatCopCents } from "@mundonettech/core";
 import type { PaymentAttemptSnapshot } from "@mundonettech/integrations";
 import { useActionState, useState } from "react";
 
-import { FormMessage } from "@/components/auth/form-message";
+import { FieldErrors, FormMessage } from "@/components/auth/form-message";
+import { rejectInvalidKey } from "../forms/input-guards";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,6 +16,7 @@ import {
   verifyWompiPaymentAction,
 } from "@/lib/actions/payments";
 import { initialActionState } from "@/lib/action-state";
+import { useHydrated } from "@/lib/use-hydrated";
 
 const providerLabels = {
   WOMPI: "Wompi",
@@ -33,6 +35,17 @@ const statusLabels = {
   CANCELLED: "Cancelado",
   EXPIRED: "Expirado",
 } as const;
+
+const transactionIdError =
+  "Ingresa un ID de Wompi de 3 a 128 caracteres, usando solo letras, números, guion o guion bajo.";
+
+export function normalizeWompiTransactionId(value: string): string {
+  return value.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 128);
+}
+
+export function validateWompiTransactionId(value: string): string | undefined {
+  return /^[A-Za-z0-9_-]{3,128}$/.test(value) ? undefined : transactionIdError;
+}
 
 export function ReceiptPaymentPanel({
   token,
@@ -63,6 +76,7 @@ export function ReceiptPaymentPanel({
   externalId: string;
   paymentStatus: string;
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(startReceiptPaymentAction, initialActionState);
   const [resumeState, resumeAction, resuming] = useActionState(
     resumeWompiPaymentAction,
@@ -91,6 +105,8 @@ export function ReceiptPaymentPanel({
     "WOMPI" | "COD" | "BANK_TRANSFER" | "STORE_CREDIT"
   >(defaultPaymentMethod);
   const [credentialId, setCredentialId] = useState(wompiAccounts[0]?.id ?? "");
+  const [transactionId, setTransactionId] = useState(() => normalizeWompiTransactionId(externalId));
+  const [transactionIdError, setTransactionIdError] = useState<string[]>();
   const hasWompi = attempts.some((attempt) => attempt.provider === "WOMPI");
   const activeBankTransfer = attempts.find(
     (attempt) =>
@@ -99,7 +115,7 @@ export function ReceiptPaymentPanel({
   return (
     <section
       aria-labelledby="payment-panel"
-      className="space-y-5 rounded-xl border border-border bg-card p-5 print:hidden"
+      className="min-w-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-6 print:hidden"
     >
       <div>
         <h2 id="payment-panel" className="text-xl font-semibold">
@@ -117,12 +133,14 @@ export function ReceiptPaymentPanel({
               key={attempt.id}
               className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"
             >
-              <div>
+              <div className="min-w-0">
                 <p className="font-medium">{providerLabels[attempt.provider]}</p>
-                <p className="mt-1 font-mono text-xs text-muted-foreground">{attempt.reference}</p>
+                <p className="mt-1 font-mono text-xs break-all text-muted-foreground">
+                  {attempt.reference}
+                </p>
               </div>
               <div className="sm:text-right">
-                <p className="font-semibold">{formatCopCents(attempt.amountCents)}</p>
+                <p className="font-semibold tabular-nums">{formatCopCents(attempt.amountCents)}</p>
                 <p className="mt-1 text-xs text-muted-foreground">{statusLabels[attempt.status]}</p>
               </div>
             </li>
@@ -136,7 +154,7 @@ export function ReceiptPaymentPanel({
       {activeBankTransfer && bankTransferInstructions ? (
         <div className="rounded-lg bg-secondary/40 p-4">
           <h3 className="text-sm font-semibold">Instrucciones para transferir</h3>
-          <pre className="mt-2 font-sans text-sm whitespace-pre-wrap text-muted-foreground">
+          <pre className="mt-2 font-sans text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
             {bankTransferInstructions}
           </pre>
           <p className="mt-2 text-xs text-muted-foreground">
@@ -156,7 +174,7 @@ export function ReceiptPaymentPanel({
           <p className="text-sm text-muted-foreground">
             Tienes un intento Wompi vigente pendiente de completar en el pago seguro.
           </p>
-          <Button type="submit" disabled={resuming} aria-busy={resuming}>
+          <Button type="submit" disabled={!hydrated || resuming} aria-busy={resuming}>
             {resuming ? "Abriendo Wompi…" : "Continuar pago en Wompi"}
           </Button>
           <FormMessage state={resumeState} />
@@ -262,7 +280,7 @@ export function ReceiptPaymentPanel({
           {paymentMethod === "BANK_TRANSFER" && bankTransferInstructions && !activeBankTransfer ? (
             <div className="rounded-lg bg-secondary/40 p-4">
               <h3 className="text-sm font-semibold">Instrucciones para transferir</h3>
-              <pre className="mt-2 font-sans text-sm whitespace-pre-wrap text-muted-foreground">
+              <pre className="mt-2 font-sans text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
                 {bankTransferInstructions}
               </pre>
               <p className="mt-2 text-xs text-muted-foreground">
@@ -271,7 +289,11 @@ export function ReceiptPaymentPanel({
               </p>
             </div>
           ) : null}
-          <Button type="submit" disabled={pending || !hasAnyPaymentMethod} aria-busy={pending}>
+          <Button
+            type="submit"
+            disabled={!hydrated || pending || !hasAnyPaymentMethod}
+            aria-busy={pending}
+          >
             {pending ? "Iniciando…" : "Iniciar pago"}
           </Button>
           <FormMessage state={state} />
@@ -280,6 +302,17 @@ export function ReceiptPaymentPanel({
       {hasWompi ? (
         <form
           action={verificationAction}
+          onSubmit={(event) => {
+            const error = validateWompiTransactionId(transactionId);
+            if (!error) {
+              setTransactionIdError(undefined);
+              return;
+            }
+            event.preventDefault();
+            setTransactionIdError([error]);
+            document.getElementById("wompi-transaction-id")?.focus();
+          }}
+          noValidate
           aria-busy={verifying}
           className="space-y-3 border-t border-border pt-5"
         >
@@ -289,19 +322,42 @@ export function ReceiptPaymentPanel({
             <Input
               id="wompi-transaction-id"
               name="externalId"
-              defaultValue={externalId}
+              value={transactionId}
+              onKeyDown={(event) => rejectInvalidKey(event, /^[A-Za-z0-9_-]$/)}
+              onChange={(event) => {
+                setTransactionId(normalizeWompiTransactionId(event.target.value));
+                setTransactionIdError(undefined);
+              }}
+              onBlur={() => {
+                if (!transactionId) return;
+                const error = validateWompiTransactionId(transactionId);
+                setTransactionIdError(error ? [error] : undefined);
+              }}
               minLength={3}
               maxLength={128}
+              pattern="[A-Za-z0-9_\-]{3,128}"
+              autoComplete="off"
               disabled={verifying}
               required
-              aria-describedby="wompi-transaction-id-help"
+              aria-invalid={transactionIdError ? true : undefined}
+              aria-describedby={
+                transactionIdError
+                  ? "wompi-transaction-id-help wompi-transaction-id-error"
+                  : "wompi-transaction-id-help"
+              }
             />
             <p id="wompi-transaction-id-help" className="text-xs text-muted-foreground">
               Si regresaste de Wompi, el ID suele venir en la URL. La consulta se realiza con la
               llave privada únicamente desde el servidor.
             </p>
+            <FieldErrors id="wompi-transaction-id-error" messages={transactionIdError} />
           </div>
-          <Button type="submit" variant="outline" disabled={verifying} aria-busy={verifying}>
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={!hydrated || verifying}
+            aria-busy={verifying}
+          >
             {verifying ? "Verificando…" : "Verificar estado con Wompi"}
           </Button>
           <FormMessage state={verificationState} />

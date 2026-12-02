@@ -399,8 +399,8 @@ export default async function CartPage({ searchParams }: PageProps<"/carrito">) 
                 <p className="flex items-start gap-2">
                   <Truck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
                   <span>
-                    El flete por departamento/municipio DANE o entrega Flex se calcula en el paso de
-                    envío.
+                    El flete por departamento/municipio DANE o entrega propia en Bogotá se calcula
+                    en el paso de envío.
                   </span>
                 </p>
                 <p className="flex items-start gap-2">

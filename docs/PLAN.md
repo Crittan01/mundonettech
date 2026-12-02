@@ -26,7 +26,7 @@
 - `[x]` ✅ **`U2` (`#72`, `ADR-067`):** Admin Comercial 100 % (`/catalogo/*` 6 Tabs + margen en vivo + GS1 + `cm`/`mm`, `/precios/*` `$ COP`/`%` condicional + vigencias, `/inventario` y `/canales` con `%` + ajuste `$ COP`).
 - `[x]` ✅ **`U3` (`#73`, `ADR-068`):** Admin Operación 100 % (`/logistica` Tabs + zonas `$ COP`/`HH:MM`/`DaneCombobox` + bultos/despacho, `/pagos` COD/crédito exacto, `/pedidos`, `/facturacion`, `/posventa` Tabs y `/resenas`).
 - `[x]` ✅ **`U4` (`#74`, `ADR-069`):** Admin CRM/B2B/Venta asistida, CMS/Redirecciones/Comunicaciones, Crecimiento/RFM y Gobierno 100 % (Tabs, asistentes de tokens/bloques, DV DIAN, bóveda con guías, `AdminConfirmDialog` y CSP Zod `jitless`).
-- `[ ]` **`U5` (`feat/u5-client-forms-ux`):** Capa Cliente 100 % (Checkout con `DaneCombobox` + documento/DV DIAN + validación inline paso a paso, Mi Cuenta, B2B `/empresas`/`/propuesta`, `/rastrear` máscara + OTP 6 casillas, Auth fuerza contraseña, filtros `$ COP` PLP, Reseñas/Newsletter/PQR).
+- `[x]` ✅ **`U5` (`#76`, `ADR-070`, migración `53`):** Capa Cliente 100 % (Checkout DANE + documento/DV DIAN, Mi Cuenta con documento persistente, B2B `/empresas`/`/propuesta`, `/rastrear` + OTP 6 casillas, Auth ASCII, filtros `$ COP`, Reseñas/Newsletter/PQR).
 - `[ ]` **`U6` (`chore/u6-ux-poka-yoke-certification`):** guarda anti-«centavos»/«bps» en UI, E2E de controles inteligentes, 8 suites completas (`Lighthouse ≥ 95`) y rodaje visual `:4010` liberando sandbox + `M2`–`M4`.
 - `[ ]` **Siguiente — Sandbox local + Compuerta Calle (`M2`–`M4`):** pruebas reales Cloudflare/Resend/Wompi/Aveonline/MeLi en `LOCAL` → `M2` `STG` → `M3` Go-Live `mundonettech.co` → `M4` Canales PRD → `Fase 7`.
 
@@ -34,6 +34,6 @@
 
 ## 3. Handoff
 
-- **Siguiente:** **Implementador `U5`** (rama `feat/u5-client-forms-ux` desde `develop` limpio): ejecutar el 100 % de §4.5 (Capa Cliente: Checkout `/checkout` y `/pagar/[token]`, Mi Cuenta, B2B `/empresas` y `/propuesta/[token]`, `/rastrear`, Auth, filtros PLP, Reseñas, «Avísame», Newsletter y PQR), aprobar §5 + `:4010` (`375`/`1440 px`) y marcar `[R]`.
-- **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/UX_POKA_YOKE_CONTRACT.md`, `docs/ARCHITECTURE.md` y `docs/DECISIONS.md`.
-- **Certificado (`U4`, `#74`, `ADR-069`):** `839` AST, `2.380` pruebas, `162` E2E WCAG 2.1 AA, standalone, OWASP, Lighthouse `99–100` móvil/`100` escritorio y `:4010` (`375`/`1440 px`).
+- **Siguiente:** **Implementador `U6`** (desde `develop` limpio → rama `chore/u6-ux-poka-yoke-certification`): implementar guarda anti-«centavos»/«bps»/letras en UI, E2E integrales de controles inteligentes Admin + Cliente, aprobar las 8 suites (§5) + `:4010` (`375`/`1440 px`), marcar `[R]` sin abrir PR.
+- **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/UX_POKA_YOKE_CONTRACT.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md` y `docs/DECISIONS.md`.
+- **Certificado (`U5`, `#76`, `ADR-070`):** `845` AST, `2.493` pruebas, `167` E2E WCAG 2.1 AA, `53` mig./`601` CHECK, standalone, OWASP, k6 (`991` checks/`76` inv./`0` deadlocks), Lighthouse `99–100`/`100`, `0` vulns y `:4010` (`375`/`1440 px`).

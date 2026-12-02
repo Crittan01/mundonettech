@@ -76,7 +76,7 @@ async function authenticateAdmin(page: Page, mfaAgeSeconds = 30) {
 
 async function addProduct(page: Page) {
   await page.goto(`/producto/${productSlug}`);
-  await page.getByLabel("Cantidad", { exact: true }).fill("1");
+  await page.getByLabel("Cantidad").fill("1");
   await page.getByRole("button", { name: "Añadir al carrito" }).click();
   await expect(page.getByText(/Producto añadido/)).toBeVisible();
   await page.goto("/checkout");
@@ -84,14 +84,18 @@ async function addProduct(page: Page) {
 
 async function fillCheckout(page: Page, email = `wompi-${randomUUID()}@example.test`) {
   await page.getByLabel("Correo electrónico").fill(email);
-  await page.getByLabel("Nombres", { exact: true }).fill("Laura");
-  await page.getByLabel("Apellidos", { exact: true }).fill("Rodríguez");
+  await page.getByLabel("Nombres").fill("Laura");
+  await page.getByLabel("Apellidos").fill("Rodríguez");
   await page.getByLabel("Persona que recibe").fill("Laura Rodríguez");
-  await page.getByLabel("Teléfono", { exact: true }).fill("3001234567");
-  await page.getByLabel("Número de documento").fill("1020304050");
-  await page.getByLabel("Departamento", { exact: true }).selectOption("11");
-  await page.getByLabel("Municipio o territorio").selectOption("11001");
-  await page.getByLabel("Dirección", { exact: true }).fill("Carrera 7 # 71-21");
+  await page.getByLabel("Teléfono").fill("3001234567");
+  await page.getByLabel("Documento de identidad").fill("1020304050");
+  const department = page.getByLabel("Departamento");
+  await department.fill("bogota");
+  await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
+  const municipality = page.getByLabel("Municipio o territorio");
+  await municipality.fill("bogota");
+  await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
+  await page.getByLabel("Dirección").fill("Carrera 7 # 71-21");
   await page.getByRole("button", { name: "Continuar al paso 2" }).click();
   await page.getByRole("button", { name: "Continuar al paso 3" }).click();
 }
@@ -166,9 +170,9 @@ test("integration wizard seals Wompi credentials and keeps an accessible MFA vau
   await page.getByLabel("Nombre operativo de la cuenta").fill(primaryAccountName);
   await page.getByLabel("Llave pública Wompi").fill(credentials.publicKey);
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
-  await page.getByLabel("Llave privada Wompi", { exact: true }).fill(credentials.privateKey);
-  await page.getByLabel("Secreto de integridad", { exact: true }).fill(credentials.integritySecret);
-  await page.getByLabel("Secreto de eventos", { exact: true }).fill(credentials.eventsSecret);
+  await page.getByLabel("Llave privada Wompi").fill(credentials.privateKey);
+  await page.getByLabel(/^Secreto de integridad(?:\s*\*)?$/).fill(credentials.integritySecret);
+  await page.getByLabel(/^Secreto de eventos(?:\s*\*)?$/).fill(credentials.eventsSecret);
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await page.getByLabel(/Confirmo que las llaves/).check();
   await page
@@ -188,7 +192,7 @@ test("integration wizard seals Wompi credentials and keeps an accessible MFA vau
   expect(serialized).not.toContain(credentials.eventsSecret);
   expect(page.url()).not.toContain(credentials.privateKey);
   await page.getByRole("tab", { name: "Credenciales registradas", exact: true }).click();
-  await expect(page.getByText(`Credencial ${credentialId}`, { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(`Credencial ${credentialId}`).first()).toBeVisible();
   await page.goto("/admin/pagos");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Operación de pagos");
   const operationsAxe = await new AxeBuilder({ page })
@@ -272,7 +276,7 @@ test("enforces recent MFA on financial actions, blocks COD pre-checkout without 
   await page.goto("/admin/pagos");
   await page.getByRole("tab", { name: /^Bloqueos COD/ }).click();
   await page.getByLabel("Identidad a bloquear").fill(blockedEmail);
-  await page.getByLabel("Motivo", { exact: true }).fill("Intento fallido reiterado");
+  await page.getByLabel(/^Motivo(?:\s*\*)?$/).fill("Intento fallido reiterado");
   await page.getByRole("button", { name: "Bloquear para COD" }).click();
   await expect(page.getByText(/Confirma tu autenticador/)).toBeVisible();
 
@@ -281,9 +285,9 @@ test("enforces recent MFA on financial actions, blocks COD pre-checkout without 
   await page.getByLabel("Nombre operativo de la cuenta").fill(secondaryAccountName);
   await page.getByLabel("Llave pública Wompi").fill(credentials.publicKey);
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
-  await page.getByLabel("Llave privada Wompi", { exact: true }).fill(credentials.privateKey);
-  await page.getByLabel("Secreto de integridad", { exact: true }).fill(credentials.integritySecret);
-  await page.getByLabel("Secreto de eventos", { exact: true }).fill(credentials.eventsSecret);
+  await page.getByLabel("Llave privada Wompi").fill(credentials.privateKey);
+  await page.getByLabel(/^Secreto de integridad(?:\s*\*)?$/).fill(credentials.integritySecret);
+  await page.getByLabel(/^Secreto de eventos(?:\s*\*)?$/).fill(credentials.eventsSecret);
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await page.getByLabel(/Confirmo que las llaves/).check();
   await page
@@ -298,7 +302,7 @@ test("enforces recent MFA on financial actions, blocks COD pre-checkout without 
   await page.goto("/admin/pagos");
   await page.getByRole("tab", { name: /^Bloqueos COD/ }).click();
   await page.getByLabel("Identidad a bloquear").fill(blockedEmail);
-  await page.getByLabel("Motivo", { exact: true }).fill("Fraude COD confirmado");
+  await page.getByLabel(/^Motivo(?:\s*\*)?$/).fill("Fraude COD confirmado");
   await page.getByRole("button", { name: "Bloquear para COD" }).click();
   await expect(page.getByText(/Identidad bloqueada para COD/)).toBeVisible();
 

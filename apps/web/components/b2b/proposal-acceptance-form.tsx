@@ -2,9 +2,16 @@
 
 import { MapPin, PenTool, ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useMemo, useState, type ChangeEvent } from "react";
+import { startTransition, useActionState, useMemo, useState, type ChangeEvent } from "react";
 
 import { FieldErrors, FormMessage } from "@/components/auth/form-message";
+import {
+  ColombianDocumentInput,
+  DaneCombobox,
+  TitleCaseInput,
+  type ColombianDocumentType,
+  type DaneOption,
+} from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,12 +19,11 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { acceptB2bProposalAction } from "@/lib/actions/b2b-public";
 import { initialActionState } from "@/lib/action-state";
+import { useHydrated } from "@/lib/use-hydrated";
 
 const initialTextValues = {
   recipientName: "",
   signerName: "",
-  signerDocumentType: "13",
-  signerDocumentNumber: "",
   buyerDocumentType: "31",
   buyerTaxRegime: "NO_RESPONSABLE_IVA",
   addressLine1: "",
@@ -26,7 +32,66 @@ const initialTextValues = {
   postalCode: "",
   deliveryNotes: "",
 };
-type TextField = keyof typeof initialTextValues;
+type PlainTextField = Exclude<
+  keyof typeof initialTextValues,
+  "buyerDocumentType" | "buyerTaxRegime"
+>;
+type AcceptanceField = "termsAccepted" | "dataProcessingAccepted" | "signatureAccepted";
+
+const signerDocumentTypes = ["CC", "NIT", "CE", "TI", "PP"] as const;
+const dianSignerDocumentTypes: Readonly<Record<ColombianDocumentType, string>> = {
+  CC: "13",
+  NIT: "31",
+  CE: "22",
+  TI: "12",
+  PP: "41",
+};
+
+function isSignerDocumentType(value: string): value is ColombianDocumentType {
+  return (signerDocumentTypes as readonly string[]).includes(value);
+}
+
+export function serializeProposalAcceptanceFormData(formData: FormData): FormData {
+  const signerDocumentType = formData.get("signerDocumentType");
+  if (typeof signerDocumentType !== "string" || !isSignerDocumentType(signerDocumentType)) {
+    throw new TypeError("Invalid signer document type.");
+  }
+  formData.set("signerDocumentType", dianSignerDocumentTypes[signerDocumentType]);
+  return formData;
+}
+
+export function proposalAcceptanceTextError(
+  field: PlainTextField,
+  value: string,
+): string | undefined {
+  if (field === "postalCode") {
+    return !value || /^\d{6}$/.test(value)
+      ? undefined
+      : "Ingresa un código postal de 6 dígitos o déjalo vacío.";
+  }
+  const length = value.trim().length;
+  const rules = {
+    recipientName: { label: "el nombre de quien recibe", minimum: 2, maximum: 200, required: true },
+    signerName: { label: "el nombre del firmante", minimum: 2, maximum: 200, required: true },
+    addressLine1: { label: "la dirección de entrega", minimum: 5, maximum: 200, required: true },
+    addressLine2: { label: "el complemento", minimum: 0, maximum: 200, required: false },
+    neighborhood: { label: "el barrio", minimum: 0, maximum: 120, required: false },
+    deliveryNotes: {
+      label: "las indicaciones de entrega",
+      minimum: 0,
+      maximum: 500,
+      required: false,
+    },
+  } as const;
+  const rule = rules[field];
+  if (!length) return rule.required ? `Ingresa ${rule.label}.` : undefined;
+  if (length < rule.minimum || length > rule.maximum) {
+    return rule.minimum
+      ? `Usa entre ${rule.minimum} y ${rule.maximum} caracteres para ${rule.label}.`
+      : `Usa máximo ${rule.maximum} caracteres para ${rule.label}.`;
+  }
+  return undefined;
+}
 
 export function ProposalAcceptanceForm({
   proposalId,
@@ -43,37 +108,196 @@ export function ProposalAcceptanceForm({
   readonly departments: readonly { code: string; name: string }[];
   readonly municipalities: readonly { code: string; departmentCode: string; name: string }[];
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(acceptB2bProposalAction, initialActionState);
   const [values, setValues] = useState(initialTextValues);
+  const [touched, setTouched] = useState<Partial<Record<PlainTextField, boolean>>>({});
+  const [editedSinceError, setEditedSinceError] = useState<Record<string, boolean>>({});
   const [departmentCode, setDepartmentCode] = useState("");
+  const [departmentTouched, setDepartmentTouched] = useState(false);
   const [municipalityCode, setMunicipalityCode] = useState("");
   const [acceptances, setAcceptances] = useState({
     termsAccepted: false,
     dataProcessingAccepted: false,
     signatureAccepted: false,
   });
-  const municipalitiesForDepartment = useMemo(
-    () => municipalities.filter((municipality) => municipality.departmentCode === departmentCode),
-    [departmentCode, municipalities],
+  const [acceptanceTouched, setAcceptanceTouched] = useState<
+    Partial<Record<AcceptanceField, boolean>>
+  >({});
+
+  const [prevState, setPrevState] = useState(state);
+  if (prevState !== state) {
+    setPrevState(state);
+    setEditedSinceError({});
+  }
+
+  function serverFieldError(name: string): string | undefined {
+    if (editedSinceError[name]) return undefined;
+    return state.fieldErrors?.[name]?.[0];
+  }
+
+  function markEdited(...names: string[]): void {
+    setEditedSinceError((current) => {
+      if (names.every((name) => current[name])) return current;
+      const next = { ...current };
+      for (const name of names) next[name] = true;
+      return next;
+    });
+  }
+  const departmentNames = useMemo(
+    () => new Map(departments.map((department) => [department.code, department.name])),
+    [departments],
+  );
+  const daneOptions = useMemo<readonly DaneOption[]>(
+    () =>
+      municipalities.map((municipality) => ({
+        code: municipality.code,
+        name: municipality.name,
+        departmentCode: municipality.departmentCode,
+        departmentName:
+          departmentNames.get(municipality.departmentCode) ?? "Departamento no disponible",
+      })),
+    [departmentNames, municipalities],
   );
 
-  function field(name: TextField) {
+  function field(name: PlainTextField) {
     return {
       value: values[name],
-      onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
-        setValues((current) => ({ ...current, [name]: event.target.value })),
+      onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+        setValues((current) => ({ ...current, [name]: event.target.value }));
+        markEdited(name);
+      },
+      onBlur: () => setTouched((current) => ({ ...current, [name]: true })),
+      onInvalid: () => setTouched((current) => ({ ...current, [name]: true })),
     };
   }
 
+  function textError(name: PlainTextField): string | undefined {
+    return touched[name] ? proposalAcceptanceTextError(name, values[name]) : serverFieldError(name);
+  }
+
+  function acceptanceError(name: AcceptanceField): string | undefined {
+    if (acceptanceTouched[name]) {
+      if (acceptances[name]) return undefined;
+      const messages = {
+        termsAccepted: "Acepta los términos y las condiciones de esta versión.",
+        dataProcessingAccepted: "Autoriza el tratamiento de datos necesario para el pedido.",
+        signatureAccepted: "Confirma tu autorización y la veracidad de la firma.",
+      } as const;
+      return messages[name];
+    }
+    return serverFieldError(name);
+  }
+
+  function updateAcceptance(name: AcceptanceField, checked: boolean) {
+    setAcceptances((current) => ({ ...current, [name]: checked }));
+    setAcceptanceTouched((current) => ({ ...current, [name]: true }));
+    markEdited(name);
+  }
+
+  const departmentError = departmentTouched
+    ? departmentCode
+      ? undefined
+      : "Selecciona un departamento."
+    : serverFieldError("departmentCode");
+
   return (
-    <form action={action} className="space-y-6" aria-busy={pending}>
+    <form
+      method="post"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!hydrated || pending) return;
+        const form = event.currentTarget;
+        const nativeValid = form.checkValidity();
+        const customErrors: ReadonlyArray<readonly [string, string | undefined]> = [
+          [
+            "proposal-recipient",
+            proposalAcceptanceTextError("recipientName", values.recipientName),
+          ],
+          ["proposal-signer", proposalAcceptanceTextError("signerName", values.signerName)],
+          ["proposal-department", departmentCode ? undefined : "Selecciona un departamento."],
+          ["proposal-municipality", municipalityCode ? undefined : "Selecciona un municipio."],
+          ["proposal-address", proposalAcceptanceTextError("addressLine1", values.addressLine1)],
+          ["proposal-address-2", proposalAcceptanceTextError("addressLine2", values.addressLine2)],
+          [
+            "proposal-neighborhood",
+            proposalAcceptanceTextError("neighborhood", values.neighborhood),
+          ],
+          ["proposal-postal", proposalAcceptanceTextError("postalCode", values.postalCode)],
+          ["proposal-notes", proposalAcceptanceTextError("deliveryNotes", values.deliveryNotes)],
+          [
+            "proposal-terms",
+            acceptances.termsAccepted
+              ? undefined
+              : "Acepta los términos y las condiciones de esta versión.",
+          ],
+          [
+            "proposal-data",
+            acceptances.dataProcessingAccepted
+              ? undefined
+              : "Autoriza el tratamiento de datos necesario para el pedido.",
+          ],
+          [
+            "proposal-signature",
+            acceptances.signatureAccepted
+              ? undefined
+              : "Confirma tu autorización y la veracidad de la firma.",
+          ],
+        ];
+        const firstCustomError = customErrors.find(([, message]) => Boolean(message));
+        if (!nativeValid || firstCustomError) {
+          setTouched({
+            recipientName: true,
+            signerName: true,
+            addressLine1: true,
+            addressLine2: true,
+            neighborhood: true,
+            postalCode: true,
+            deliveryNotes: true,
+          });
+          setDepartmentTouched(true);
+          setAcceptanceTouched({
+            termsAccepted: true,
+            dataProcessingAccepted: true,
+            signatureAccepted: true,
+          });
+          window.requestAnimationFrame(() => {
+            const firstNative = form.querySelector<HTMLElement>(":invalid");
+            const firstCustom = firstCustomError
+              ? document.getElementById(firstCustomError[0])
+              : null;
+            if (firstNative && firstCustom) {
+              const target =
+                firstNative.compareDocumentPosition(firstCustom) & Node.DOCUMENT_POSITION_FOLLOWING
+                  ? firstNative
+                  : firstCustom;
+              target.focus();
+            } else {
+              (firstNative ?? firstCustom)?.focus();
+            }
+          });
+          return;
+        }
+        let formData: FormData;
+        try {
+          formData = serializeProposalAcceptanceFormData(new FormData(form));
+        } catch {
+          document.getElementById("proposal-document-number-type")?.focus();
+          return;
+        }
+        startTransition(() => action(formData));
+      }}
+      className="min-w-0 space-y-6"
+      aria-busy={pending}
+    >
       <input type="hidden" name="proposalId" value={proposalId} />
       <input type="hidden" name="token" value={token} />
       <input type="hidden" name="reviewFingerprint" value={reviewFingerprint} />
       <input type="hidden" name="submissionId" value={submissionId} />
 
       <fieldset
-        className="space-y-4 rounded-xl border border-border bg-secondary/25 p-4 sm:p-5"
+        className="min-w-0 space-y-4 rounded-xl border border-border bg-secondary/25 p-4 sm:p-5"
         disabled={pending}
       >
         <legend className="flex items-center gap-2 px-1 text-base font-semibold text-foreground">
@@ -81,98 +305,66 @@ export function ProposalAcceptanceForm({
           <span>Recepción y firma</span>
         </legend>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
-            <Label htmlFor="proposal-recipient">Quien recibe el pedido</Label>
-            <Input
-              {...field("recipientName")}
-              id="proposal-recipient"
-              name="recipientName"
-              minLength={2}
-              maxLength={200}
-              autoComplete="name"
-              required
-              aria-invalid={state.fieldErrors?.recipientName ? true : undefined}
-              aria-describedby={
-                state.fieldErrors?.recipientName ? "proposal-recipient-error" : undefined
-              }
-            />
-            <FieldErrors
-              id="proposal-recipient-error"
-              messages={state.fieldErrors?.recipientName}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="proposal-signer">Quien acepta y firma</Label>
-            <Input
-              {...field("signerName")}
-              id="proposal-signer"
-              name="signerName"
-              minLength={2}
-              maxLength={200}
-              required
-              aria-invalid={state.fieldErrors?.signerName ? true : undefined}
-              aria-describedby={state.fieldErrors?.signerName ? "proposal-signer-error" : undefined}
-            />
-            <FieldErrors id="proposal-signer-error" messages={state.fieldErrors?.signerName} />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="proposal-document-type">Documento del firmante</Label>
-            <Select
-              {...field("signerDocumentType")}
-              id="proposal-document-type"
-              name="signerDocumentType"
-              required
-              aria-invalid={state.fieldErrors?.signerDocumentType ? true : undefined}
-              aria-describedby={
-                state.fieldErrors?.signerDocumentType ? "proposal-document-type-error" : undefined
-              }
-            >
-              <option value="13">Cédula de ciudadanía</option>
-              <option value="12">Tarjeta de identidad</option>
-              <option value="11">Registro civil</option>
-              <option value="21">Tarjeta de extranjería</option>
-              <option value="22">Cédula de extranjería</option>
-              <option value="31">NIT</option>
-              <option value="41">Pasaporte</option>
-              <option value="42">Documento de identificación extranjero</option>
-              <option value="50">NIT de otro país</option>
-              <option value="91">Otro documento</option>
-            </Select>
-            <FieldErrors
-              id="proposal-document-type-error"
-              messages={state.fieldErrors?.signerDocumentType}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="proposal-document-number">Número de documento</Label>
-            <Input
-              {...field("signerDocumentNumber")}
+          <TitleCaseInput
+            id="proposal-recipient"
+            name="recipientName"
+            label="Quien recibe el pedido"
+            defaultValue={values.recipientName}
+            minLength={2}
+            maxLength={200}
+            autoComplete="name"
+            required
+            disabled={pending}
+            error={textError("recipientName")}
+            onValueChange={(recipientName) => {
+              setValues((current) => ({ ...current, recipientName }));
+              markEdited("recipientName");
+            }}
+          />
+          <TitleCaseInput
+            id="proposal-signer"
+            name="signerName"
+            label="Quien acepta y firma"
+            defaultValue={values.signerName}
+            minLength={2}
+            maxLength={200}
+            required
+            disabled={pending}
+            error={textError("signerName")}
+            onValueChange={(signerName) => {
+              setValues((current) => ({ ...current, signerName }));
+              markEdited("signerName");
+            }}
+          />
+          <div className="min-w-0 sm:col-span-2">
+            <ColombianDocumentInput
               id="proposal-document-number"
               name="signerDocumentNumber"
-              minLength={3}
-              maxLength={30}
-              pattern="[A-Za-z0-9.\-]{3,30}"
+              typeName="signerDocumentType"
+              types={signerDocumentTypes}
+              defaultType="CC"
+              label="Documento del firmante"
+              description="Selecciona el tipo y escribe el número. Para NIT se valida el dígito de verificación DIAN."
               required
-              aria-invalid={state.fieldErrors?.signerDocumentNumber ? true : undefined}
-              aria-describedby={
-                state.fieldErrors?.signerDocumentNumber
-                  ? "proposal-document-number-error"
-                  : undefined
+              disabled={pending}
+              error={
+                serverFieldError("signerDocumentNumber") ?? serverFieldError("signerDocumentType")
               }
-            />
-            <FieldErrors
-              id="proposal-document-number-error"
-              messages={state.fieldErrors?.signerDocumentNumber}
+              onTypeChange={() => markEdited("signerDocumentType", "signerDocumentNumber")}
+              onValueChange={() => markEdited("signerDocumentNumber")}
             />
           </div>
-          <div className="space-y-2 sm:col-span-2">
+          <div className="min-w-0 space-y-2 sm:col-span-2">
             <Label htmlFor="proposal-buyer-document-type">
               Tipo de documento fiscal de la empresa
             </Label>
             <Select
-              {...field("buyerDocumentType")}
               id="proposal-buyer-document-type"
               name="buyerDocumentType"
+              value={values.buyerDocumentType}
+              onChange={(event) =>
+                setValues((current) => ({ ...current, buyerDocumentType: event.target.value }))
+              }
               required
               aria-invalid={state.fieldErrors?.buyerDocumentType ? true : undefined}
               aria-describedby={
@@ -193,12 +385,15 @@ export function ProposalAcceptanceForm({
               messages={state.fieldErrors?.buyerDocumentType}
             />
           </div>
-          <div className="space-y-2 sm:col-span-2">
+          <div className="min-w-0 space-y-2 sm:col-span-2">
             <Label htmlFor="proposal-tax-regime">Régimen de IVA del comprador</Label>
             <Select
-              {...field("buyerTaxRegime")}
               id="proposal-tax-regime"
               name="buyerTaxRegime"
+              value={values.buyerTaxRegime}
+              onChange={(event) =>
+                setValues((current) => ({ ...current, buyerTaxRegime: event.target.value }))
+              }
               required
               aria-invalid={state.fieldErrors?.buyerTaxRegime ? true : undefined}
               aria-describedby={
@@ -217,7 +412,7 @@ export function ProposalAcceptanceForm({
       </fieldset>
 
       <fieldset
-        className="space-y-4 rounded-xl border border-border bg-secondary/25 p-4 sm:p-5"
+        className="min-w-0 space-y-4 rounded-xl border border-border bg-secondary/25 p-4 sm:p-5"
         disabled={pending}
       >
         <legend className="flex items-center gap-2 px-1 text-base font-semibold text-foreground">
@@ -225,21 +420,29 @@ export function ProposalAcceptanceForm({
           <span>Dirección de entrega</span>
         </legend>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
-            <Label htmlFor="proposal-department">Departamento</Label>
+          <div className="min-w-0 space-y-2">
+            <Label htmlFor="proposal-department">
+              Departamento
+              <span className="text-destructive" aria-hidden="true">
+                {" "}
+                *
+              </span>
+            </Label>
             <Select
               id="proposal-department"
               name="departmentCode"
               value={departmentCode}
               onChange={(event) => {
                 setDepartmentCode(event.target.value);
+                setDepartmentTouched(true);
                 setMunicipalityCode("");
+                markEdited("departmentCode", "municipalityCode");
               }}
+              onBlur={() => setDepartmentTouched(true)}
+              onInvalid={() => setDepartmentTouched(true)}
               required
-              aria-invalid={state.fieldErrors?.departmentCode ? true : undefined}
-              aria-describedby={
-                state.fieldErrors?.departmentCode ? "proposal-department-error" : undefined
-              }
+              aria-invalid={departmentError ? true : undefined}
+              aria-describedby={departmentError ? "proposal-department-error" : undefined}
             >
               <option value="">Selecciona un departamento</option>
               {departments.map((department) => (
@@ -250,37 +453,34 @@ export function ProposalAcceptanceForm({
             </Select>
             <FieldErrors
               id="proposal-department-error"
-              messages={state.fieldErrors?.departmentCode}
+              messages={departmentError ? [departmentError] : undefined}
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="proposal-municipality">Municipio</Label>
-            <Select
-              id="proposal-municipality"
-              name="municipalityCode"
-              value={municipalityCode}
-              onChange={(event) => setMunicipalityCode(event.target.value)}
-              disabled={!departmentCode}
-              required
-              aria-invalid={state.fieldErrors?.municipalityCode ? true : undefined}
-              aria-describedby={
-                state.fieldErrors?.municipalityCode ? "proposal-municipality-error" : undefined
-              }
-            >
-              <option value="">Selecciona un municipio</option>
-              {municipalitiesForDepartment.map((municipality) => (
-                <option key={municipality.code} value={municipality.code}>
-                  {municipality.name}
-                </option>
-              ))}
-            </Select>
-            <FieldErrors
-              id="proposal-municipality-error"
-              messages={state.fieldErrors?.municipalityCode}
-            />
-          </div>
-          <div className="space-y-2 sm:col-span-2">
-            <Label htmlFor="proposal-address">Dirección</Label>
+          <DaneCombobox
+            key={departmentCode || "empty"}
+            id="proposal-municipality"
+            name="municipalityCode"
+            label="Municipio"
+            description="Busca sin acentos por municipio, departamento o código DANE y selecciona una opción de la lista."
+            options={daneOptions}
+            departmentCode={departmentCode}
+            defaultValue={municipalityCode}
+            required
+            disabled={pending || !departmentCode}
+            error={serverFieldError("municipalityCode")}
+            onValueChange={(value) => {
+              setMunicipalityCode(value);
+              markEdited("municipalityCode");
+            }}
+          />
+          <div className="min-w-0 space-y-2 sm:col-span-2">
+            <Label htmlFor="proposal-address">
+              Dirección
+              <span className="text-destructive" aria-hidden="true">
+                {" "}
+                *
+              </span>
+            </Label>
             <Input
               {...field("addressLine1")}
               id="proposal-address"
@@ -289,59 +489,71 @@ export function ProposalAcceptanceForm({
               maxLength={200}
               autoComplete="street-address"
               required
-              aria-invalid={state.fieldErrors?.addressLine1 ? true : undefined}
-              aria-describedby={
-                state.fieldErrors?.addressLine1 ? "proposal-address-error" : undefined
-              }
+              aria-invalid={textError("addressLine1") ? true : undefined}
+              aria-describedby={textError("addressLine1") ? "proposal-address-error" : undefined}
             />
-            <FieldErrors id="proposal-address-error" messages={state.fieldErrors?.addressLine1} />
+            <FieldErrors
+              id="proposal-address-error"
+              messages={textError("addressLine1") ? [textError("addressLine1")!] : undefined}
+            />
           </div>
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             <Label htmlFor="proposal-address-2">Complemento (opcional)</Label>
             <Input
               {...field("addressLine2")}
               id="proposal-address-2"
               name="addressLine2"
               maxLength={200}
-              aria-invalid={state.fieldErrors?.addressLine2 ? true : undefined}
-              aria-describedby={
-                state.fieldErrors?.addressLine2 ? "proposal-address-2-error" : undefined
-              }
+              aria-invalid={textError("addressLine2") ? true : undefined}
+              aria-describedby={textError("addressLine2") ? "proposal-address-2-error" : undefined}
             />
-            <FieldErrors id="proposal-address-2-error" messages={state.fieldErrors?.addressLine2} />
+            <FieldErrors
+              id="proposal-address-2-error"
+              messages={textError("addressLine2") ? [textError("addressLine2")!] : undefined}
+            />
           </div>
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             <Label htmlFor="proposal-neighborhood">Barrio (opcional)</Label>
             <Input
               {...field("neighborhood")}
               id="proposal-neighborhood"
               name="neighborhood"
               maxLength={120}
-              aria-invalid={state.fieldErrors?.neighborhood ? true : undefined}
+              aria-invalid={textError("neighborhood") ? true : undefined}
               aria-describedby={
-                state.fieldErrors?.neighborhood ? "proposal-neighborhood-error" : undefined
+                textError("neighborhood") ? "proposal-neighborhood-error" : undefined
               }
             />
             <FieldErrors
               id="proposal-neighborhood-error"
-              messages={state.fieldErrors?.neighborhood}
+              messages={textError("neighborhood") ? [textError("neighborhood")!] : undefined}
             />
           </div>
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             <Label htmlFor="proposal-postal">Código postal (opcional)</Label>
             <Input
               {...field("postalCode")}
+              onChange={(event) =>
+                setValues((current) => ({
+                  ...current,
+                  postalCode: event.target.value.replace(/\D/g, "").slice(0, 6),
+                }))
+              }
               id="proposal-postal"
               name="postalCode"
               inputMode="numeric"
               pattern="[0-9]{6}"
               maxLength={6}
-              aria-invalid={state.fieldErrors?.postalCode ? true : undefined}
-              aria-describedby={state.fieldErrors?.postalCode ? "proposal-postal-error" : undefined}
+              autoComplete="postal-code"
+              aria-invalid={textError("postalCode") ? true : undefined}
+              aria-describedby={textError("postalCode") ? "proposal-postal-error" : undefined}
             />
-            <FieldErrors id="proposal-postal-error" messages={state.fieldErrors?.postalCode} />
+            <FieldErrors
+              id="proposal-postal-error"
+              messages={textError("postalCode") ? [textError("postalCode")!] : undefined}
+            />
           </div>
-          <div className="space-y-2 sm:col-span-2">
+          <div className="min-w-0 space-y-2 sm:col-span-2">
             <Label htmlFor="proposal-notes">Indicaciones de entrega (opcional)</Label>
             <Textarea
               {...field("deliveryNotes")}
@@ -349,18 +561,27 @@ export function ProposalAcceptanceForm({
               name="deliveryNotes"
               maxLength={500}
               rows={3}
-              aria-invalid={state.fieldErrors?.deliveryNotes ? true : undefined}
-              aria-describedby={
-                state.fieldErrors?.deliveryNotes ? "proposal-notes-error" : undefined
-              }
+              aria-invalid={textError("deliveryNotes") ? true : undefined}
+              aria-describedby={`proposal-notes-count${
+                textError("deliveryNotes") ? " proposal-notes-error" : ""
+              }`}
             />
-            <FieldErrors id="proposal-notes-error" messages={state.fieldErrors?.deliveryNotes} />
+            <FieldErrors
+              id="proposal-notes-error"
+              messages={textError("deliveryNotes") ? [textError("deliveryNotes")!] : undefined}
+            />
+            <p
+              id="proposal-notes-count"
+              className="text-right text-xs text-muted-foreground tabular-nums"
+            >
+              {values.deliveryNotes.length}/500<span className="sr-only"> caracteres</span>
+            </p>
           </div>
         </div>
       </fieldset>
 
       <fieldset
-        className="space-y-3 rounded-xl border border-border bg-secondary/25 p-4 text-sm sm:p-5"
+        className="min-w-0 space-y-3 rounded-xl border border-border bg-secondary/25 p-4 text-sm sm:p-5"
         disabled={pending}
       >
         <legend className="flex items-center gap-2 px-1 text-sm font-semibold text-foreground">
@@ -370,18 +591,20 @@ export function ProposalAcceptanceForm({
         <div className="space-y-1">
           <label className="flex items-start gap-3">
             <input
+              id="proposal-terms"
               type="checkbox"
               name="termsAccepted"
               value="true"
               checked={acceptances.termsAccepted}
-              onChange={(event) =>
-                setAcceptances((current) => ({ ...current, termsAccepted: event.target.checked }))
+              onChange={(event) => updateAcceptance("termsAccepted", event.target.checked)}
+              onInvalid={() =>
+                setAcceptanceTouched((current) => ({ ...current, termsAccepted: true }))
               }
               className="mt-1 size-4 shrink-0 accent-primary"
               required
-              aria-invalid={state.fieldErrors?.termsAccepted ? true : undefined}
+              aria-invalid={acceptanceError("termsAccepted") ? true : undefined}
               aria-describedby={
-                state.fieldErrors?.termsAccepted ? "proposal-terms-error" : undefined
+                acceptanceError("termsAccepted") ? "proposal-terms-error" : undefined
               }
             />
             <span>
@@ -398,26 +621,33 @@ export function ProposalAcceptanceForm({
               y las condiciones de esta versión.
             </span>
           </label>
-          <FieldErrors id="proposal-terms-error" messages={state.fieldErrors?.termsAccepted} />
+          <FieldErrors
+            id="proposal-terms-error"
+            messages={
+              acceptanceError("termsAccepted") ? [acceptanceError("termsAccepted")!] : undefined
+            }
+          />
         </div>
         <div className="space-y-1">
           <label className="flex items-start gap-3">
             <input
+              id="proposal-data"
               type="checkbox"
               name="dataProcessingAccepted"
               value="true"
               checked={acceptances.dataProcessingAccepted}
-              onChange={(event) =>
-                setAcceptances((current) => ({
+              onChange={(event) => updateAcceptance("dataProcessingAccepted", event.target.checked)}
+              onInvalid={() =>
+                setAcceptanceTouched((current) => ({
                   ...current,
-                  dataProcessingAccepted: event.target.checked,
+                  dataProcessingAccepted: true,
                 }))
               }
               className="mt-1 size-4 shrink-0 accent-primary"
               required
-              aria-invalid={state.fieldErrors?.dataProcessingAccepted ? true : undefined}
+              aria-invalid={acceptanceError("dataProcessingAccepted") ? true : undefined}
               aria-describedby={
-                state.fieldErrors?.dataProcessingAccepted ? "proposal-data-error" : undefined
+                acceptanceError("dataProcessingAccepted") ? "proposal-data-error" : undefined
               }
             />
             <span>
@@ -436,27 +666,30 @@ export function ProposalAcceptanceForm({
           </label>
           <FieldErrors
             id="proposal-data-error"
-            messages={state.fieldErrors?.dataProcessingAccepted}
+            messages={
+              acceptanceError("dataProcessingAccepted")
+                ? [acceptanceError("dataProcessingAccepted")!]
+                : undefined
+            }
           />
         </div>
         <div className="space-y-1">
           <label className="flex items-start gap-3">
             <input
+              id="proposal-signature"
               type="checkbox"
               name="signatureAccepted"
               value="true"
               checked={acceptances.signatureAccepted}
-              onChange={(event) =>
-                setAcceptances((current) => ({
-                  ...current,
-                  signatureAccepted: event.target.checked,
-                }))
+              onChange={(event) => updateAcceptance("signatureAccepted", event.target.checked)}
+              onInvalid={() =>
+                setAcceptanceTouched((current) => ({ ...current, signatureAccepted: true }))
               }
               className="mt-1 size-4 shrink-0 accent-primary"
               required
-              aria-invalid={state.fieldErrors?.signatureAccepted ? true : undefined}
+              aria-invalid={acceptanceError("signatureAccepted") ? true : undefined}
               aria-describedby={
-                state.fieldErrors?.signatureAccepted ? "proposal-signature-error" : undefined
+                acceptanceError("signatureAccepted") ? "proposal-signature-error" : undefined
               }
             />
             <span>
@@ -466,7 +699,11 @@ export function ProposalAcceptanceForm({
           </label>
           <FieldErrors
             id="proposal-signature-error"
-            messages={state.fieldErrors?.signatureAccepted}
+            messages={
+              acceptanceError("signatureAccepted")
+                ? [acceptanceError("signatureAccepted")!]
+                : undefined
+            }
           />
         </div>
       </fieldset>
@@ -499,7 +736,7 @@ export function ProposalAcceptanceForm({
         type="submit"
         size="lg"
         className="w-full"
-        disabled={pending || !municipalityCode}
+        disabled={!hydrated || pending || !municipalityCode}
         aria-busy={pending}
         aria-describedby={
           !municipalityCode ? "proposal-submit-hint proposal-submit-note" : "proposal-submit-note"

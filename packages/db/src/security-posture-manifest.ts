@@ -3610,6 +3610,18 @@ export const securityPostureManifest = {
     },
     {
       table: "Customer",
+      name: "Customer_document_valid",
+      kind: "c",
+      columns: ["documentType", "documentNumber"],
+      referencedTable: null,
+      referencedColumns: [],
+      deleteAction: null,
+      validated: true,
+      definition:
+        "CHECK ((\"documentType\" IS NULL) = (\"documentNumber\" IS NULL) AND (\"documentType\" IS NULL OR (\"documentType\" = ANY (ARRAY['12'::bpchar, '13'::bpchar, '22'::bpchar, '31'::bpchar, '41'::bpchar]))) AND (\"documentNumber\" IS NULL OR (\"documentType\" = ANY (ARRAY['12'::bpchar, '13'::bpchar])) AND \"documentNumber\"::text ~ '^[0-9]{6,10}$'::text OR \"documentType\" = '31'::bpchar AND \"documentNumber\"::text ~ '^[0-9]{6,10}-[0-9]$'::text OR (\"documentType\" = ANY (ARRAY['22'::bpchar, '41'::bpchar])) AND \"documentNumber\"::text ~ '^[A-Z0-9]{3,30}$'::text))",
+    },
+    {
+      table: "Customer",
       name: "Customer_email_valid",
       kind: "c",
       columns: ["email"],
@@ -22864,6 +22876,7 @@ export const securityPostureManifest = {
     "20261128220000_p2_reviews_featured_and_settings",
     "20261130010000_p6_admin_release_notes",
     "20261130020000_p6_admin_release_notes_hardening",
+    "20261201000000_u5_customer_profile_documents",
   ],
   signedColumns: [
     {

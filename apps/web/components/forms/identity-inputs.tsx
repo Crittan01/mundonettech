@@ -37,9 +37,9 @@ import type { SmartFieldProps } from "./types";
 import { useNativeValidity } from "./use-native-validity";
 
 const documentTypeLabels: Readonly<Record<ColombianDocumentType, string>> = {
-  CC: "CC — Cédula de ciudadanía",
-  NIT: "NIT — Número de identificación tributaria",
-  CE: "CE — Cédula de extranjería",
+  CC: "CC — Cédula",
+  NIT: "NIT",
+  CE: "CE — Extranjería",
   TI: "TI — Tarjeta de identidad",
   PP: "PP — Pasaporte",
 };
@@ -172,8 +172,11 @@ export function ColombianNitInput({
 
 export interface ColombianDocumentInputProps extends SmartFieldProps {
   readonly typeName: string;
-  readonly defaultType?: ColombianDocumentType | undefined;
+  readonly defaultType?: ColombianDocumentType | "" | undefined;
   readonly types?: readonly ColombianDocumentType[] | undefined;
+  readonly allowEmptyType?: boolean | undefined;
+  readonly emptyTypeLabel?: string | undefined;
+  readonly onTypeChange?: ((type: ColombianDocumentType | "") => void) | undefined;
 }
 
 export function ColombianDocumentInput({
@@ -182,6 +185,9 @@ export function ColombianDocumentInput({
   typeName,
   defaultType,
   types,
+  allowEmptyType = false,
+  emptyTypeLabel = "Sin documento",
+  onTypeChange,
   label,
   defaultValue,
   description,
@@ -194,24 +200,45 @@ export function ColombianDocumentInput({
   onValueChange,
 }: ColombianDocumentInputProps) {
   const availableTypes = Array.from(new Set(types?.length ? types : colombianDocumentTypes));
-  const fallbackType = availableTypes[0] ?? "CC";
-  const initialType =
-    defaultType && availableTypes.includes(defaultType) ? defaultType : fallbackType;
-  const [selectedType, setSelectedType] = useState<ColombianDocumentType>(initialType);
-  const currentType = availableTypes.includes(selectedType) ? selectedType : fallbackType;
+  const fallbackType: ColombianDocumentType | "" = allowEmptyType
+    ? ""
+    : (availableTypes[0] ?? "CC");
+  const initialType: ColombianDocumentType | "" =
+    defaultType && isColombianDocumentType(defaultType) && availableTypes.includes(defaultType)
+      ? defaultType
+      : fallbackType;
+  const [selectedType, setSelectedType] = useState<ColombianDocumentType | "">(initialType);
+  const currentType: ColombianDocumentType | "" =
+    selectedType === ""
+      ? allowEmptyType
+        ? ""
+        : (availableTypes[0] ?? "CC")
+      : availableTypes.includes(selectedType)
+        ? selectedType
+        : fallbackType;
   const [value, setValue] = useState(() =>
-    normalizeDocumentNumber(initialType, defaultValue ?? ""),
+    initialType ? normalizeDocumentNumber(initialType, defaultValue ?? "") : "",
   );
   const [touched, setTouched] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const isRequired = isRequiredField(optional, required);
-  const normalizedValue =
-    currentType === "NIT"
+  const normalizedValue = currentType
+    ? currentType === "NIT"
       ? normalizeNitEditingValue(value)
-      : normalizeDocumentNumber(currentType, value);
+      : normalizeDocumentNumber(currentType, value)
+    : value
+        .toUpperCase()
+        .replace(/[^A-Z0-9-]/g, "")
+        .slice(0, 30);
   const validationValue =
     currentType === "NIT" ? nitValidationValue(normalizedValue) : normalizedValue;
-  const validationError = validateDocumentNumber(currentType, validationValue, isRequired);
+  const validationError = currentType
+    ? validateDocumentNumber(currentType, validationValue, isRequired || allowEmptyType)
+    : normalizedValue
+      ? "Selecciona el tipo de documento."
+      : isRequired
+        ? "Selecciona el tipo de documento."
+        : undefined;
   const combinedError = error ?? (normalizedValue || touched ? validationError : undefined);
   const validMessage = currentType === "NIT" ? nitValidMessage(validationValue) : undefined;
   const describedBy = fieldDescribedBy(
@@ -223,8 +250,12 @@ export function ColombianDocumentInput({
   useNativeValidity(inputRef, validationError);
 
   function updateValue(nextValue: string, pasted = false) {
-    const normalized =
-      currentType === "NIT"
+    const normalized = !currentType
+      ? nextValue
+          .toUpperCase()
+          .replace(/[^A-Z0-9-]/g, "")
+          .slice(0, 30)
+      : currentType === "NIT"
         ? pasted
           ? normalizeNit(nextValue)
           : normalizeNitEditingValue(nextValue)
@@ -234,6 +265,16 @@ export function ColombianDocumentInput({
   }
 
   function applyPastedDocument(rawText: string) {
+    if (!currentType) {
+      const cleaned = rawText
+        .toUpperCase()
+        .replace(/[^A-Z0-9-]/g, "")
+        .slice(0, 30);
+      if (!cleaned) return;
+      updateValue(cleaned, true);
+      return;
+    }
+    if (currentType === "NIT" && !/\d/.test(rawText)) return;
     const candidate = normalizeDocumentNumber(currentType, rawText);
     if (!candidate) return;
     updateValue(rawText, true);
@@ -250,17 +291,26 @@ export function ColombianDocumentInput({
       error={combinedError}
       validMessage={validMessage}
     >
-      <div className="grid grid-cols-[minmax(6.5rem,0.34fr)_minmax(0,1fr)] gap-2">
+      <div className="grid grid-cols-[minmax(7.5rem,0.4fr)_minmax(0,1fr)] gap-2">
         <Select
           id={`${id}-type`}
           name={typeName}
           value={currentType}
           onChange={(event) => {
             const nextType = event.target.value;
+            if (nextType === "" && allowEmptyType) {
+              setSelectedType("");
+              setValue("");
+              setTouched(false);
+              onTypeChange?.("");
+              onValueChange?.("");
+              return;
+            }
             if (!isColombianDocumentType(nextType)) return;
             setSelectedType(nextType);
             setValue("");
             setTouched(false);
+            onTypeChange?.(nextType);
             onValueChange?.("");
           }}
           required={isRequired}
@@ -269,6 +319,7 @@ export function ColombianDocumentInput({
           aria-label="Tipo de documento"
           aria-describedby={describedBy}
         >
+          {allowEmptyType ? <option value="">{emptyTypeLabel}</option> : null}
           {availableTypes.map((type) => (
             <option key={type} value={type}>
               {documentTypeLabels[type]}
@@ -305,7 +356,7 @@ export function ColombianDocumentInput({
               currentType === "CC" || currentType === "TI" ? /^[0-9]$/ : /^[A-Za-z0-9]$/,
             );
           }}
-          required={isRequired}
+          required={isRequired || (allowEmptyType && currentType !== "")}
           disabled={disabled}
           inputMode={currentType === "CC" || currentType === "TI" ? "numeric" : "text"}
           autoComplete="off"
@@ -314,11 +365,13 @@ export function ColombianDocumentInput({
             currentType === "NIT" ? 12 : currentType === "CC" || currentType === "TI" ? 10 : 30
           }
           placeholder={
-            currentType === "NIT"
-              ? "800197268-4"
-              : currentType === "CC" || currentType === "TI"
-                ? "1234567890"
-                : "AB123456"
+            !currentType
+              ? "Selecciona primero el tipo"
+              : currentType === "NIT"
+                ? "800197268-4"
+                : currentType === "CC" || currentType === "TI"
+                  ? "1234567890"
+                  : "AB123456"
           }
           className="min-w-0"
           aria-invalid={combinedError ? true : undefined}
@@ -553,7 +606,10 @@ export function SocialUrlInput({
 }
 
 export interface TitleCaseInputProps extends SmartFieldProps {
+  readonly minLength?: number | undefined;
   readonly maxLength?: number | undefined;
+  readonly autoComplete?: string | undefined;
+  readonly placeholder?: string | undefined;
 }
 
 export function TitleCaseInput({
@@ -568,19 +624,29 @@ export function TitleCaseInput({
   required,
   disabled = false,
   error,
+  minLength,
   maxLength,
+  autoComplete,
+  placeholder,
   onValueChange,
 }: TitleCaseInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(defaultValue ?? "");
   const [touched, setTouched] = useState(false);
   const isRequired = isRequiredField(optional, required);
+  const trimmed = value.trim();
+  const minLengthError =
+    minLength !== undefined && trimmed.length > 0 && trimmed.length < minLength
+      ? `Ingresa al menos ${minLength} caracteres.`
+      : undefined;
   const lengthError =
     maxLength !== undefined && value.length > maxLength
       ? `Este campo puede tener máximo ${maxLength} caracteres.`
       : undefined;
   const validationError =
-    lengthError ?? (isRequired && !value.trim() ? "Este campo es obligatorio." : undefined);
+    lengthError ??
+    minLengthError ??
+    (isRequired && !trimmed ? "Este campo es obligatorio." : undefined);
   const combinedError = error ?? (lengthError || touched ? validationError : undefined);
   const describedBy = fieldDescribedBy(id, Boolean(description || impact), combinedError);
   useNativeValidity(inputRef, validationError);
@@ -613,7 +679,10 @@ export function TitleCaseInput({
         onInvalid={() => setTouched(true)}
         required={isRequired}
         disabled={disabled}
+        minLength={minLength}
         maxLength={maxLength}
+        autoComplete={autoComplete}
+        placeholder={placeholder}
         autoCapitalize="words"
         aria-invalid={combinedError ? true : undefined}
         aria-describedby={describedBy}

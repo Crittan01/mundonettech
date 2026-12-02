@@ -242,11 +242,20 @@ describe("ColombianDocumentInput utilidades", () => {
 
   it.each([
     { type: "CE" as const, value: "CE123ABC" },
-    { type: "CE" as const, value: "A1" },
+    { type: "CE" as const, value: "ABC" },
     { type: "PP" as const, value: "AB123456" },
-    { type: "PP" as const, value: "X9" },
-  ])("acepta $type alfanumérico: $value", ({ type, value }) => {
+    { type: "PP" as const, value: "X99" },
+  ])("acepta $type alfanumérico de 3 a 30 caracteres: $value", ({ type, value }) => {
     expect(validateDocumentNumber(type, value)).toBeUndefined();
+  });
+
+  it.each([
+    { type: "CE" as const, value: "A1" },
+    { type: "PP" as const, value: "X9" },
+  ])("rechaza $type menor de 3 caracteres: $value", ({ type, value }) => {
+    expect(validateDocumentNumber(type, value)).toBe(
+      "Usa de 3 a 30 letras o números, sin espacios ni símbolos.",
+    );
   });
 
   it.each(["CE", "PP"] as const)("normaliza entradas no alfanuméricas de %s", (type) => {

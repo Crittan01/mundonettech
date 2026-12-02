@@ -1,9 +1,16 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useMemo, useState, type FormEvent } from "react";
 
 import { FieldErrors, FormMessage } from "@/components/auth/form-message";
-import { resetWishlistStore } from "@/components/catalog/wishlist-button";
+import {
+  ColombianDocumentInput,
+  ColombianPhoneInput,
+  DaneCombobox,
+  TitleCaseInput,
+  type ColombianDocumentType,
+  type DaneOption,
+} from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,7 +22,218 @@ import {
   saveAddressAction,
   updateProfileAction,
 } from "@/lib/actions/account";
-import { initialActionState } from "@/lib/action-state";
+import { initialActionState, type ActionState } from "@/lib/action-state";
+
+export const ACCOUNT_CONFIRMATION = "ELIMINAR MI CUENTA";
+
+export function accountTextError(
+  value: string,
+  minimum: number,
+  maximum: number,
+  label: string,
+  optional = false,
+): string | undefined {
+  const length = value.trim().length;
+  if (length === 0) return optional ? undefined : `Completa ${label}.`;
+  if (length < minimum) return `${label} debe tener al menos ${minimum} caracteres.`;
+  if (length > maximum) return `${label} no puede superar ${maximum} caracteres.`;
+  return undefined;
+}
+
+const accountDocumentTypes = ["CC", "NIT", "CE", "TI", "PP"] as const;
+
+export function accountDocumentPairError(
+  documentType: ColombianDocumentType | "",
+  documentNumber: string,
+  typeTouched: boolean,
+): string | undefined {
+  if (!documentType && !documentNumber) return undefined;
+  if (!documentType && documentNumber) {
+    return "Selecciona el tipo de documento.";
+  }
+  if (!documentNumber) {
+    return typeTouched || documentType
+      ? "Ingresa el número de documento o deja ambos campos vacíos."
+      : undefined;
+  }
+  if (
+    (documentType === "CE" || documentType === "PP") &&
+    !/^[A-Z0-9]{3,30}$/.test(documentNumber)
+  ) {
+    return "Usa de 3 a 30 letras o números, sin espacios ni símbolos.";
+  }
+  return undefined;
+}
+
+export function accountPostalCodeError(value: string): string | undefined {
+  return value === "" || /^\d{6}$/.test(value)
+    ? undefined
+    : "El código postal debe tener exactamente 6 dígitos.";
+}
+
+export function accountConfirmationError(value: string): string | undefined {
+  return value === ACCOUNT_CONFIRMATION
+    ? undefined
+    : `Escribe exactamente ${ACCOUNT_CONFIRMATION} en mayúsculas.`;
+}
+
+export function accountCharacterCountLabel(value: string, maximum: number): string {
+  return `${value.length} de ${maximum} caracteres`;
+}
+
+function firstServerError(
+  state: ActionState,
+  field: string,
+  currentValue: string,
+): string | undefined {
+  const snapshotValue = state.values?.[field];
+  if (snapshotValue !== undefined && snapshotValue !== currentValue) return undefined;
+  return state.fieldErrors?.[field]?.[0];
+}
+
+function CharacterCounter({ id, value, maximum }: { id: string; value: string; maximum: number }) {
+  return (
+    <p id={id} className="shrink-0 text-right text-xs text-muted-foreground tabular-nums">
+      {accountCharacterCountLabel(value, maximum)}
+    </p>
+  );
+}
+
+function firstInvalidControlInDom(
+  form: HTMLFormElement,
+  customInvalidIds: readonly string[],
+): HTMLElement | null {
+  const candidates: HTMLElement[] = [];
+  for (const id of customInvalidIds) {
+    const element = document.getElementById(id);
+    if (element && form.contains(element)) candidates.push(element);
+  }
+  const nativeInvalid = form.querySelector<HTMLElement>(":invalid");
+  if (nativeInvalid && !candidates.includes(nativeInvalid)) {
+    candidates.push(nativeInvalid);
+  }
+  if (candidates.length <= 1) return candidates[0] ?? null;
+  candidates.sort((left, right) => {
+    const position = left.compareDocumentPosition(right);
+    if (position & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
+    if (position & Node.DOCUMENT_POSITION_PRECEDING) return 1;
+    return 0;
+  });
+  return candidates[0] ?? null;
+}
+
+function submitValidatedForm(
+  event: FormEvent<HTMLFormElement>,
+  pending: boolean,
+  errors: Readonly<Record<string, string | undefined>>,
+  dispatch: (formData: FormData) => void,
+  markTouched?: () => void,
+): void {
+  event.preventDefault();
+  if (pending) return;
+  const form = event.currentTarget;
+  const nativeValid = form.checkValidity();
+  const customInvalidIds = Object.entries(errors)
+    .filter(([, error]) => Boolean(error))
+    .map(([id]) => id);
+  if (customInvalidIds.length > 0 || !nativeValid) {
+    markTouched?.();
+    window.requestAnimationFrame(() => {
+      firstInvalidControlInDom(form, customInvalidIds)?.focus();
+    });
+    return;
+  }
+  const formData = new FormData(form);
+  startTransition(() => dispatch(formData));
+}
+
+function ValidatedTextInput({
+  id,
+  name,
+  label,
+  value,
+  minimum = 0,
+  maximum,
+  optional = false,
+  hint,
+  autoComplete,
+  inputMode,
+  showCounter = false,
+  touched,
+  disabled,
+  error,
+  serverError,
+  onChange,
+  onBlur,
+}: {
+  readonly id: string;
+  readonly name: string;
+  readonly label: string;
+  readonly value: string;
+  readonly minimum?: number;
+  readonly maximum: number;
+  readonly optional?: boolean;
+  readonly hint?: string;
+  readonly autoComplete?: string;
+  readonly inputMode?: "text" | "numeric";
+  readonly showCounter?: boolean;
+  readonly touched: boolean;
+  readonly disabled: boolean;
+  readonly error: string | undefined;
+  readonly serverError?: string | undefined;
+  readonly onChange: (value: string) => void;
+  readonly onBlur: () => void;
+}) {
+  const visibleError = serverError ?? (touched || value ? error : undefined);
+  const hintId = hint ? `${id}-hint` : null;
+  const counterId = showCounter ? `${id}-count` : null;
+  const errorId = visibleError ? `${id}-error` : null;
+  const describedBy = [hintId, errorId, counterId].filter(Boolean).join(" ") || undefined;
+  return (
+    <div className="min-w-0 space-y-2">
+      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
+        <Label htmlFor={id}>
+          {label}
+          {!optional ? (
+            <span className="text-destructive" aria-hidden="true">
+              {" "}
+              *
+            </span>
+          ) : null}
+        </Label>
+        {showCounter ? (
+          <CharacterCounter id={`${id}-count`} value={value} maximum={maximum} />
+        ) : null}
+      </div>
+      <Input
+        id={id}
+        name={name}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onBlur={onBlur}
+        onInvalid={onBlur}
+        minLength={!optional && minimum > 0 ? minimum : undefined}
+        maxLength={maximum}
+        autoComplete={autoComplete}
+        inputMode={inputMode}
+        required={!optional}
+        disabled={disabled}
+        aria-invalid={visibleError ? true : undefined}
+        aria-describedby={describedBy}
+      />
+      {hint ? (
+        <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+          {hint}
+        </p>
+      ) : null}
+      {visibleError ? (
+        <p id={`${id}-error`} role="alert" className="text-xs font-medium text-destructive">
+          {visibleError}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 export function ProfileForm({
   initial,
@@ -25,6 +243,8 @@ export function ProfileForm({
     givenName: string;
     familyName: string;
     phoneE164: string;
+    documentType: ColombianDocumentType | null;
+    documentNumber: string;
     marketingEmail: boolean;
     advertising: boolean;
   };
@@ -34,102 +254,133 @@ export function ProfileForm({
   const [givenName, setGivenName] = useState(initial.givenName);
   const [familyName, setFamilyName] = useState(initial.familyName);
   const [phoneE164, setPhoneE164] = useState(initial.phoneE164);
+  const [documentType, setDocumentType] = useState<ColombianDocumentType | "">(
+    initial.documentType ?? "",
+  );
+  const [documentNumber, setDocumentNumber] = useState(initial.documentNumber);
+  const [documentTypeTouched, setDocumentTypeTouched] = useState(false);
   const [marketingEmail, setMarketingEmail] = useState(initial.marketingEmail);
   const [advertising, setAdvertising] = useState(initial.advertising);
+  const documentError = accountDocumentPairError(documentType, documentNumber, documentTypeTouched);
+  const visibleDocumentError =
+    firstServerError(state, "documentType", documentType) ??
+    firstServerError(state, "documentNumber", documentNumber) ??
+    documentError;
+
+  const [prevState, setPrevState] = useState(state);
+  if (prevState !== state) {
+    setPrevState(state);
+    if (state.status === "success") setDocumentTypeTouched(false);
+  }
 
   return (
     <form
       action={action}
+      noValidate
+      onSubmit={(event) =>
+        submitValidatedForm(event, pending, { documentNumber: documentError }, action, () => {
+          if (documentType) setDocumentTypeTouched(true);
+        })
+      }
       aria-busy={pending}
-      className="space-y-5 rounded-xl border border-border bg-card p-6"
+      className="space-y-6 rounded-xl border border-border bg-card p-4 sm:p-6"
     >
       <input type="hidden" name="expectedUpdatedAt" value={expectedUpdatedAt} />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="givenName">Nombres</Label>
-          <Input
+      <fieldset className="min-w-0 space-y-4">
+        <legend className="text-base font-semibold">Datos personales</legend>
+        <p className="text-sm text-muted-foreground">
+          Usa tus nombres como quieres que aparezcan en los pedidos. El teléfono y el documento son
+          opcionales.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TitleCaseInput
             id="givenName"
             name="givenName"
-            value={givenName}
-            onChange={(event) => setGivenName(event.target.value)}
+            label="Nombres"
+            defaultValue={initial.givenName}
+            onValueChange={setGivenName}
             maxLength={100}
-            autoComplete="given-name"
+            optional
             disabled={pending}
-            aria-invalid={state.fieldErrors?.givenName ? true : undefined}
-            aria-describedby={state.fieldErrors?.givenName ? "profile-given-name-error" : undefined}
+            error={firstServerError(state, "givenName", givenName)}
+            description="Se normalizará la capitalización al salir del campo."
           />
-          <FieldErrors id="profile-given-name-error" messages={state.fieldErrors?.givenName} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="familyName">Apellidos</Label>
-          <Input
+          <TitleCaseInput
             id="familyName"
             name="familyName"
-            value={familyName}
-            onChange={(event) => setFamilyName(event.target.value)}
+            label="Apellidos"
+            defaultValue={initial.familyName}
+            onValueChange={setFamilyName}
             maxLength={100}
-            autoComplete="family-name"
+            optional
             disabled={pending}
-            aria-invalid={state.fieldErrors?.familyName ? true : undefined}
-            aria-describedby={
-              state.fieldErrors?.familyName ? "profile-family-name-error" : undefined
-            }
+            error={firstServerError(state, "familyName", familyName)}
           />
-          <FieldErrors id="profile-family-name-error" messages={state.fieldErrors?.familyName} />
         </div>
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="phoneE164">Teléfono en formato internacional</Label>
-        <Input
+        <ColombianPhoneInput
           id="phoneE164"
           name="phoneE164"
-          type="tel"
-          value={phoneE164}
-          onChange={(event) => setPhoneE164(event.target.value)}
-          placeholder="+573001234567"
-          maxLength={24}
-          autoComplete="tel"
+          label="Teléfono"
+          defaultValue={initial.phoneE164}
+          onValueChange={setPhoneE164}
+          optional
           disabled={pending}
-          aria-invalid={state.fieldErrors?.phoneE164 ? true : undefined}
-          aria-describedby={
-            state.fieldErrors?.phoneE164
-              ? "profile-phone-help profile-phone-error"
-              : "profile-phone-help"
-          }
+          error={firstServerError(state, "phoneE164", phoneE164)}
+          description="Ingresa 10 dígitos: un móvil que inicie en 3 o un fijo que inicie en 60."
+          impact="Contacto de entrega y soporte"
         />
-        <p id="profile-phone-help" className="text-xs text-muted-foreground">
-          Puedes ingresar tu celular de 10 dígitos en Colombia o formato internacional (+57…).
-        </p>
-        <FieldErrors id="profile-phone-error" messages={state.fieldErrors?.phoneE164} />
-      </div>
-      <label className="flex items-start gap-3 text-sm">
-        <input
-          type="checkbox"
-          name="marketingEmail"
-          checked={marketingEmail}
-          onChange={(event) => setMarketingEmail(event.target.checked)}
-          className="mt-1 size-4 shrink-0 accent-primary"
+        <ColombianDocumentInput
+          id="documentNumber"
+          name="documentNumber"
+          typeName="documentType"
+          label="Número de documento"
+          types={accountDocumentTypes}
+          allowEmptyType
+          defaultType={initial.documentType ?? ""}
+          defaultValue={initial.documentNumber}
+          onTypeChange={(nextType) => {
+            setDocumentType(nextType);
+            setDocumentTypeTouched(nextType !== "");
+          }}
+          onValueChange={setDocumentNumber}
+          optional
           disabled={pending}
+          error={visibleDocumentError}
+          description="Tipo y número se guardan juntos; elige «Sin documento» para dejarlo vacío. Para NIT, validamos el dígito de verificación DIAN."
+          impact="Identificación del comprador en tus pedidos"
         />
-        <span>
-          Autorizo correos comerciales opcionales. Puedo revocar esta autorización en cualquier
-          momento; los avisos transaccionales seguirán activos.
-        </span>
-      </label>
-      <label className="flex items-start gap-3 text-sm">
-        <input
-          type="checkbox"
-          name="advertising"
-          checked={advertising}
-          onChange={(event) => setAdvertising(event.target.checked)}
-          className="mt-1 size-4 shrink-0 accent-primary"
-          disabled={pending}
-        />
-        <span>
-          Autorizo compartir con Meta identificadores seudonimizados y datos de mis compras para
-          atribución publicitaria. Es opcional, puedo revocarlo aquí y no condiciona mis compras.
-        </span>
-      </label>
+      </fieldset>
+      <fieldset className="min-w-0 space-y-4 border-t border-border pt-5">
+        <legend className="px-0 text-base font-semibold">Autorizaciones opcionales</legend>
+        <label className="flex items-start gap-3 text-sm">
+          <input
+            type="checkbox"
+            name="marketingEmail"
+            checked={marketingEmail}
+            onChange={(event) => setMarketingEmail(event.target.checked)}
+            className="mt-1 size-4 shrink-0 accent-primary"
+            disabled={pending}
+          />
+          <span>
+            Autorizo correos comerciales opcionales. Puedo revocar esta autorización en cualquier
+            momento; los avisos transaccionales seguirán activos.
+          </span>
+        </label>
+        <label className="flex items-start gap-3 text-sm">
+          <input
+            type="checkbox"
+            name="advertising"
+            checked={advertising}
+            onChange={(event) => setAdvertising(event.target.checked)}
+            className="mt-1 size-4 shrink-0 accent-primary"
+            disabled={pending}
+          />
+          <span>
+            Autorizo compartir con Meta identificadores seudonimizados y datos de mis compras para
+            atribución publicitaria. Es opcional, puedo revocarlo aquí y no condiciona mis compras.
+          </span>
+        </label>
+      </fieldset>
       <Button type="submit" disabled={pending} aria-busy={pending}>
         {pending ? "Guardando…" : "Guardar perfil"}
       </Button>
@@ -189,10 +440,35 @@ export function AddressForm({
   const [neighborhood, setNeighborhood] = useState(initial?.neighborhood ?? "");
   const [deliveryNotes, setDeliveryNotes] = useState(initial?.deliveryNotes ?? "");
   const [isDefault, setIsDefault] = useState(Boolean(initial?.isDefault));
+  const [touched, setTouched] = useState<Readonly<Record<string, boolean>>>({});
+  const [identityRevision, setIdentityRevision] = useState(0);
 
   const department = departments.find((item) => item.code === departmentCode) ?? departments[0];
   const municipalities = department?.municipalities ?? [];
+  const daneOptions = useMemo<readonly DaneOption[]>(
+    () =>
+      departments.flatMap((item) =>
+        item.municipalities.map((municipality) => ({
+          code: municipality.code,
+          name: municipality.name,
+          departmentCode: item.code,
+          departmentName: item.name,
+        })),
+      ),
+    [departments],
+  );
   const formId = initial?.id ?? "new";
+  const ids = {
+    label: `label-${formId}`,
+    recipient: `recipient-${formId}`,
+    phone: `phone-${formId}`,
+    municipality: `municipality-${formId}`,
+    postal: `postal-${formId}`,
+    line1: `line1-${formId}`,
+    line2: `line2-${formId}`,
+    neighborhood: `neighborhood-${formId}`,
+    notes: `notes-${formId}`,
+  } as const;
 
   const [prevUpdatedAt, setPrevUpdatedAt] = useState(initial?.updatedAt);
   if (prevUpdatedAt !== initial?.updatedAt) {
@@ -209,6 +485,8 @@ export function AddressForm({
       setNeighborhood(initial.neighborhood ?? "");
       setDeliveryNotes(initial.deliveryNotes ?? "");
       setIsDefault(Boolean(initial.isDefault));
+      setTouched({});
+      setIdentityRevision((current) => current + 1);
     }
   }
 
@@ -223,195 +501,248 @@ export function AddressForm({
       setPostalCode("");
       setDeliveryNotes("");
       setIsDefault(false);
+      setTouched({});
     }
   }
+
+  const errors: Readonly<Record<string, string | undefined>> = {
+    [ids.label]: accountTextError(labelText, 2, 80, "El nombre de la dirección"),
+    [ids.recipient]: accountTextError(recipientName, 2, 200, "El nombre de quien recibe"),
+    [ids.line1]: accountTextError(addressLine1, 3, 200, "La dirección principal"),
+    [ids.line2]: accountTextError(addressLine2, 0, 200, "El complemento", true),
+    [ids.neighborhood]: accountTextError(neighborhood, 0, 120, "El barrio", true),
+    [ids.postal]: accountPostalCodeError(postalCode),
+    [ids.notes]: accountTextError(deliveryNotes, 0, 500, "Las indicaciones de entrega", true),
+  };
+  const markTouched = () =>
+    setTouched(
+      Object.fromEntries(Object.values(ids).map((id) => [id, true])) as Readonly<
+        Record<string, boolean>
+      >,
+    );
+  const fieldTouched = (id: string) => touched[id] ?? false;
+  const touch = (id: string) => setTouched((current) => ({ ...current, [id]: true }));
+  const notesError =
+    firstServerError(state, "deliveryNotes", deliveryNotes) ??
+    (fieldTouched(ids.notes) || deliveryNotes ? errors[ids.notes] : undefined);
+  const notesDescribedBy = [
+    `${ids.notes}-hint`,
+    notesError ? `${ids.notes}-error` : null,
+    `${ids.notes}-count`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <form
       action={action}
+      noValidate
+      onSubmit={(event) => submitValidatedForm(event, pending, errors, action, markTouched)}
       aria-busy={pending}
-      className="space-y-4 rounded-xl border border-border bg-card p-5"
+      className="space-y-5 rounded-xl border border-border bg-card p-4 sm:p-5"
     >
       <input type="hidden" name="addressId" value={initial?.id ?? ""} />
       <input type="hidden" name="expectedUpdatedAt" value={initial?.updatedAt ?? ""} />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor={`label-${formId}`}>Nombre de la dirección</Label>
-          <Input
-            id={`label-${formId}`}
+      <fieldset className="min-w-0 space-y-4">
+        <legend className="text-base font-semibold">Contacto y ubicación</legend>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <ValidatedTextInput
+            id={ids.label}
             name="label"
+            label="Nombre de la dirección"
             value={labelText}
-            onChange={(event) => setLabelText(event.target.value)}
-            minLength={2}
-            maxLength={80}
-            required
+            minimum={2}
+            maximum={80}
+            hint="Por ejemplo: Casa, Oficina o Casa de mamá."
+            touched={fieldTouched(ids.label)}
             disabled={pending}
-            aria-invalid={state.fieldErrors?.label ? true : undefined}
-            aria-describedby={state.fieldErrors?.label ? `label-error-${formId}` : undefined}
+            error={errors[ids.label]}
+            serverError={firstServerError(state, "label", labelText)}
+            onChange={setLabelText}
+            onBlur={() => touch(ids.label)}
           />
-          <FieldErrors id={`label-error-${formId}`} messages={state.fieldErrors?.label} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`recipient-${formId}`}>Persona que recibe</Label>
-          <Input
-            id={`recipient-${formId}`}
+          <TitleCaseInput
+            key={`recipient-${formId}-${identityRevision}`}
+            id={ids.recipient}
             name="recipientName"
-            value={recipientName}
-            onChange={(event) => setRecipientName(event.target.value)}
+            label="Persona que recibe"
+            defaultValue={initial?.recipientName ?? ""}
+            onValueChange={setRecipientName}
             minLength={2}
             maxLength={200}
             autoComplete="name"
             required
             disabled={pending}
-            aria-invalid={state.fieldErrors?.recipientName ? true : undefined}
-            aria-describedby={
-              state.fieldErrors?.recipientName ? `recipient-error-${formId}` : undefined
-            }
+            error={firstServerError(state, "recipientName", recipientName)}
           />
-          <FieldErrors
-            id={`recipient-error-${formId}`}
-            messages={state.fieldErrors?.recipientName}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`phone-${formId}`}>Teléfono</Label>
-          <Input
-            id={`phone-${formId}`}
+          <ColombianPhoneInput
+            key={`${formId}-${identityRevision}`}
+            id={ids.phone}
             name="phoneE164"
-            type="tel"
-            value={phoneE164}
-            onChange={(event) => setPhoneE164(event.target.value)}
-            placeholder="3001234567 o +573001234567"
-            maxLength={24}
+            label="Teléfono"
+            defaultValue={initial?.phoneE164 ?? ""}
+            onValueChange={setPhoneE164}
             required
             disabled={pending}
-            aria-invalid={state.fieldErrors?.phoneE164 ? true : undefined}
-            aria-describedby={state.fieldErrors?.phoneE164 ? `phone-error-${formId}` : undefined}
+            error={firstServerError(state, "phoneE164", phoneE164)}
+            description="10 dígitos, sin el indicativo +57."
           />
-          <FieldErrors id={`phone-error-${formId}`} messages={state.fieldErrors?.phoneE164} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`department-${formId}`}>Departamento</Label>
-          <Select
-            id={`department-${formId}`}
-            name="departmentCode"
-            value={departmentCode}
-            onChange={(event) => {
-              const nextCode = event.target.value;
-              setDepartmentCode(nextCode);
-              const nextDept = departments.find((item) => item.code === nextCode);
-              setMunicipalityCode(nextDept?.municipalities[0]?.code ?? "");
-            }}
-            className="disabled:opacity-50"
-            required
-            disabled={pending}
-          >
-            {departments.map((item) => (
-              <option key={item.code} value={item.code}>
-                {item.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`municipality-${formId}`}>Municipio o área</Label>
-          <Select
-            id={`municipality-${formId}`}
+          <div className="min-w-0 space-y-2">
+            <Label htmlFor={`department-${formId}`}>
+              Departamento
+              <span className="text-destructive" aria-hidden="true">
+                {" "}
+                *
+              </span>
+            </Label>
+            <Select
+              id={`department-${formId}`}
+              name="departmentCode"
+              value={departmentCode}
+              onChange={(event) => {
+                setDepartmentCode(event.target.value);
+                setMunicipalityCode("");
+              }}
+              className="disabled:opacity-50"
+              required
+              disabled={pending}
+              aria-invalid={
+                firstServerError(state, "departmentCode", departmentCode) ? true : undefined
+              }
+              aria-describedby={
+                firstServerError(state, "departmentCode", departmentCode)
+                  ? `department-error-${formId}`
+                  : undefined
+              }
+            >
+              {departments.map((item) => (
+                <option key={item.code} value={item.code}>
+                  {item.name}
+                </option>
+              ))}
+            </Select>
+            <FieldErrors
+              id={`department-error-${formId}`}
+              messages={
+                firstServerError(state, "departmentCode", departmentCode)
+                  ? [firstServerError(state, "departmentCode", departmentCode)!]
+                  : undefined
+              }
+            />
+          </div>
+          <DaneCombobox
+            key={`${formId}-${identityRevision}`}
+            id={ids.municipality}
             name="municipalityCode"
-            value={
-              municipalities.some((item) => item.code === municipalityCode)
-                ? municipalityCode
-                : (municipalities[0]?.code ?? "")
-            }
-            onChange={(event) => setMunicipalityCode(event.target.value)}
-            className="disabled:opacity-50"
+            label="Municipio o área"
+            options={daneOptions}
+            departmentCode={departmentCode}
+            defaultValue={initialMunCode}
+            onValueChange={setMunicipalityCode}
             required
-            disabled={pending}
-          >
-            {municipalities.map((item) => (
-              <option key={item.code} value={item.code}>
-                {item.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`postal-${formId}`}>Código postal (opcional)</Label>
-          <Input
-            id={`postal-${formId}`}
+            disabled={pending || municipalities.length === 0}
+            error={firstServerError(state, "municipalityCode", municipalityCode)}
+            description="Busca por nombre, departamento o código DANE; puedes escribir sin acentos."
+          />
+          <ValidatedTextInput
+            id={ids.postal}
             name="postalCode"
-            inputMode="numeric"
+            label="Código postal (opcional)"
             value={postalCode}
-            onChange={(event) => setPostalCode(event.target.value)}
-            pattern={postalCode.trim().length > 0 ? "[0-9]{6}" : undefined}
-            maxLength={6}
+            maximum={6}
+            optional
+            inputMode="numeric"
+            hint="Seis dígitos numéricos, por ejemplo 110231."
+            touched={fieldTouched(ids.postal)}
             disabled={pending}
-            aria-invalid={state.fieldErrors?.postalCode ? true : undefined}
-            aria-describedby={
-              state.fieldErrors?.postalCode
-                ? `postal-help-${formId} postal-error-${formId}`
-                : `postal-help-${formId}`
-            }
+            error={errors[ids.postal]}
+            serverError={firstServerError(state, "postalCode", postalCode)}
+            onChange={(value) => setPostalCode(value.replace(/\D/g, "").slice(0, 6))}
+            onBlur={() => touch(ids.postal)}
           />
-          <p id={`postal-help-${formId}`} className="text-xs text-muted-foreground">
-            Seis dígitos numéricos (ej. 110231).
-          </p>
-          <FieldErrors id={`postal-error-${formId}`} messages={state.fieldErrors?.postalCode} />
         </div>
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor={`line1-${formId}`}>Dirección principal</Label>
-        <Input
-          id={`line1-${formId}`}
+      </fieldset>
+      <fieldset className="min-w-0 space-y-4 border-t border-border pt-5">
+        <legend className="px-0 text-base font-semibold">Datos de entrega</legend>
+        <ValidatedTextInput
+          id={ids.line1}
           name="addressLine1"
+          label="Dirección principal"
           value={addressLine1}
-          onChange={(event) => setAddressLine1(event.target.value)}
-          minLength={3}
-          maxLength={200}
+          minimum={3}
+          maximum={200}
           autoComplete="address-line1"
-          required
+          hint="Incluye vía, número y placa; evita repetir el municipio."
+          touched={fieldTouched(ids.line1)}
           disabled={pending}
-          aria-invalid={state.fieldErrors?.addressLine1 ? true : undefined}
-          aria-describedby={state.fieldErrors?.addressLine1 ? `line1-error-${formId}` : undefined}
+          error={errors[ids.line1]}
+          serverError={firstServerError(state, "addressLine1", addressLine1)}
+          onChange={setAddressLine1}
+          onBlur={() => touch(ids.line1)}
         />
-        <FieldErrors id={`line1-error-${formId}`} messages={state.fieldErrors?.addressLine1} />
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor={`line2-${formId}`}>Complemento (opcional)</Label>
-          <Input
-            id={`line2-${formId}`}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <ValidatedTextInput
+            id={ids.line2}
             name="addressLine2"
+            label="Complemento (opcional)"
             value={addressLine2}
-            onChange={(event) => setAddressLine2(event.target.value)}
-            maxLength={200}
+            maximum={200}
+            optional
             autoComplete="address-line2"
+            hint="Apartamento, torre, interior o conjunto."
+            touched={fieldTouched(ids.line2)}
             disabled={pending}
+            error={errors[ids.line2]}
+            serverError={firstServerError(state, "addressLine2", addressLine2)}
+            onChange={setAddressLine2}
+            onBlur={() => touch(ids.line2)}
           />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`neighborhood-${formId}`}>Barrio (opcional)</Label>
-          <Input
-            id={`neighborhood-${formId}`}
+          <ValidatedTextInput
+            id={ids.neighborhood}
             name="neighborhood"
+            label="Barrio (opcional)"
             value={neighborhood}
-            onChange={(event) => setNeighborhood(event.target.value)}
-            maxLength={120}
+            maximum={120}
+            optional
+            touched={fieldTouched(ids.neighborhood)}
             disabled={pending}
+            error={errors[ids.neighborhood]}
+            serverError={firstServerError(state, "neighborhood", neighborhood)}
+            onChange={setNeighborhood}
+            onBlur={() => touch(ids.neighborhood)}
           />
         </div>
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor={`notes-${formId}`}>Indicaciones de entrega (opcional)</Label>
-        <Textarea
-          id={`notes-${formId}`}
-          name="deliveryNotes"
-          value={deliveryNotes}
-          onChange={(event) => setDeliveryNotes(event.target.value)}
-          maxLength={500}
-          disabled={pending}
-        />
-      </div>
+        <div className="min-w-0 space-y-2">
+          <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
+            <Label htmlFor={ids.notes}>Indicaciones de entrega (opcional)</Label>
+            <CharacterCounter id={`${ids.notes}-count`} value={deliveryNotes} maximum={500} />
+          </div>
+          <Textarea
+            id={ids.notes}
+            name="deliveryNotes"
+            value={deliveryNotes}
+            onChange={(event) => setDeliveryNotes(event.target.value)}
+            onBlur={() => touch(ids.notes)}
+            onInvalid={() => touch(ids.notes)}
+            maxLength={500}
+            disabled={pending}
+            aria-invalid={notesError ? true : undefined}
+            aria-describedby={notesDescribedBy}
+          />
+          <p id={`${ids.notes}-hint`} className="text-xs text-muted-foreground">
+            Agrega referencias útiles para el transportador; no incluyas datos sensibles.
+          </p>
+          {notesError ? (
+            <p
+              id={`${ids.notes}-error`}
+              role="alert"
+              className="text-xs font-medium text-destructive"
+            >
+              {notesError}
+            </p>
+          ) : null}
+        </div>
+      </fieldset>
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
@@ -447,29 +778,58 @@ export function DeleteAddressForm({ addressId }: { readonly addressId: string })
 export function AnonymizeAccountForm() {
   const [state, action, pending] = useActionState(anonymizeAccountAction, initialActionState);
   const [confirmation, setConfirmation] = useState("");
+  const [touched, setTouched] = useState(false);
+  const error = accountConfirmationError(confirmation);
+  const visibleError =
+    firstServerError(state, "confirmation", confirmation) ??
+    (touched || confirmation ? error : undefined);
   return (
     <form
       action={action}
-      onSubmit={() => resetWishlistStore()}
+      noValidate
+      onSubmit={(event) =>
+        submitValidatedForm(event, pending, { confirmation: error }, action, () => setTouched(true))
+      }
       aria-busy={pending}
-      className="space-y-4 rounded-xl border border-destructive bg-card p-6"
+      className="space-y-4 rounded-xl border border-destructive bg-card p-4 sm:p-6"
     >
       <div className="space-y-2">
-        <Label htmlFor="confirmation">Escribe ELIMINAR MI CUENTA para confirmar</Label>
+        <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
+          <Label htmlFor="confirmation">Escribe {ACCOUNT_CONFIRMATION} para confirmar</Label>
+          <CharacterCounter
+            id="anonymize-confirmation-count"
+            value={confirmation}
+            maximum={ACCOUNT_CONFIRMATION.length}
+          />
+        </div>
         <Input
           id="confirmation"
           name="confirmation"
           value={confirmation}
           onChange={(event) => setConfirmation(event.target.value)}
+          onBlur={() => setTouched(true)}
+          onInvalid={() => setTouched(true)}
           autoComplete="off"
+          maxLength={ACCOUNT_CONFIRMATION.length}
           required
           disabled={pending}
-          aria-invalid={state.fieldErrors?.confirmation ? true : undefined}
-          aria-describedby={
-            state.fieldErrors?.confirmation ? "anonymize-confirmation-error" : undefined
-          }
+          aria-invalid={visibleError ? true : undefined}
+          aria-describedby={`anonymize-confirmation-hint${
+            visibleError ? " anonymize-confirmation-error" : ""
+          } anonymize-confirmation-count`}
         />
-        <FieldErrors id="anonymize-confirmation-error" messages={state.fieldErrors?.confirmation} />
+        <p id="anonymize-confirmation-hint" className="text-xs text-muted-foreground">
+          Esta validación evita eliminar la cuenta por un envío accidental.
+        </p>
+        {visibleError ? (
+          <p
+            id="anonymize-confirmation-error"
+            role="alert"
+            className="text-xs font-medium text-destructive"
+          >
+            {visibleError}
+          </p>
+        ) : null}
       </div>
       <p className="text-sm text-muted-foreground">
         Se cerrará tu sesión, se anonimizarán tus datos personales, se cancelarán tus preferencias y

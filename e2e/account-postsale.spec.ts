@@ -349,14 +349,30 @@ test("customer manages profile, DANE addresses and full post-sale from the stand
   await page.goto("/mi-cuenta");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Mi cuenta");
   await page.getByLabel("Nombres").fill("Cuenta Actualizada");
-  await page.getByLabel("Teléfono en formato internacional").fill("+573001234567");
+  await page.getByLabel(/^Teléfono/).fill("+573001234567");
+  await page.getByLabel("Tipo de documento").selectOption("NIT");
+  const profileDocument = page.getByLabel("Número de documento");
+  await profileDocument.fill("800197268-0");
   await page.getByRole("button", { name: "Guardar perfil" }).click();
-  await expect(page.getByRole("status")).toContainText("Perfil y preferencias");
+  await expect(profileDocument).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#documentNumber-error")).toContainText("esperado es 4");
+  expect(
+    (await db.customer.findUniqueOrThrow({ where: { id: customer.id } })).documentNumber,
+  ).toBeNull();
+  await profileDocument.fill("800197268");
+  await profileDocument.blur();
+  await expect(profileDocument).toHaveValue("800197268-4");
+  await page.getByRole("button", { name: "Guardar perfil" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Perfil y preferencias" })).toBeVisible();
+  expect(await db.customer.findUniqueOrThrow({ where: { id: customer.id } })).toMatchObject({
+    documentType: "31",
+    documentNumber: "800197268-4",
+  });
 
   await page.goto("/mi-cuenta/direcciones");
   await page.getByLabel("Nombre de la dirección").fill("Casa E2E");
   await page.getByLabel("Persona que recibe").fill("Cuenta Actualizada E2E");
-  await page.getByLabel("Teléfono", { exact: true }).fill("+573001234567");
+  await page.getByLabel(/^Teléfono/).fill("+573001234567");
   await page.getByLabel("Dirección principal").fill("Carrera 7 # 71-21");
   await page.getByRole("button", { name: "Agregar dirección" }).click();
   await expect(page.getByRole("status")).toContainText("Dirección creada y validada con DANE");
@@ -365,7 +381,7 @@ test("customer manages profile, DANE addresses and full post-sale from the stand
   await page.goto("/mi-cuenta/pedidos");
   await page.getByRole("link", { name: new RegExp(order.orderNumber) }).click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText(order.orderNumber);
-  await page.getByLabel("Cantidad", { exact: true }).fill("1");
+  await page.getByLabel(/^Cantidad(?:\s*\*)?$/).fill("1");
   await page.getByRole("checkbox").first().check();
   await page
     .getByLabel("Motivo detallado")
@@ -374,7 +390,7 @@ test("customer manages profile, DANE addresses and full post-sale from the stand
   await expect(page.getByText("Retracto · Solicitud recibida")).toBeVisible();
 
   await page.getByLabel("Nombre público").fill("Cliente E2E");
-  await page.getByLabel("Título", { exact: true }).fill("Compra verificada E2E");
+  await page.getByLabel(/^Título(?:\s*\*)?$/).fill("Compra verificada E2E");
   await page
     .getByLabel("Experiencia verificada")
     .fill("La entrega fue oportuna y el producto coincide con la compra realizada.");
@@ -402,11 +418,11 @@ test("guest requires OTP, binds the session and can create a PQR without account
     (input as HTMLInputElement).value = value;
   }, `e2e-guest-${runSuffix}`);
   await page.getByRole("button", { name: "Enviar código de acceso" }).click();
-  await expect(page.getByLabel("Código de seis dígitos")).toBeEnabled();
-  await page.getByLabel("Código de seis dígitos").fill("000000");
+  await expect(page.getByLabel("Dígito 1 de 6", { exact: true })).toBeEnabled();
+  await page.getByLabel("Dígito 1 de 6", { exact: true }).fill("000000");
   await page.getByRole("button", { name: "Acceder a posventa" }).click();
   await expect(page.locator('p[role="alert"]')).toContainText("El código no es válido o expiró");
-  await page.getByLabel("Código de seis dígitos").fill(guestCode);
+  await page.getByLabel("Dígito 1 de 6", { exact: true }).fill(guestCode);
   await page.getByRole("button", { name: "Acceder a posventa" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText(order.orderNumber);
   await expect(page.getByText("Solicitud recibida").first()).toBeVisible();
@@ -532,7 +548,7 @@ test("customer account validates bad cursors and anonymizes irreversibly with cl
   await expect(page).toHaveURL(/\/ingresar\?.*reason=security/);
   await page.goto(`/pedido/${erasableOrderToken}`);
   await page.getByRole("button", { name: "Enviar código de acceso" }).click();
-  await expect(page.getByLabel("Código de seis dígitos")).toBeDisabled();
+  await expect(page.getByLabel("Dígito 1 de 6", { exact: true })).toBeDisabled();
 
   for (const path of [`${productPath}#resenas`, cursorPath!]) {
     await page.goto(path);
@@ -794,7 +810,7 @@ test("exchange form discards stale quantities from lines without replacement var
 
   await authenticate(page, customer, "customer");
   await page.goto(`/mi-cuenta/pedidos/${createdOrder.id}`);
-  const quantities = page.getByLabel("Cantidad", { exact: true });
+  const quantities = page.getByLabel(/^Cantidad(?:\s*\*)?$/);
   await expect(quantities).toHaveCount(2);
   await quantities.nth(0).fill("1");
   await quantities.nth(1).fill("1");

@@ -3,7 +3,10 @@
 import { createHash } from "node:crypto";
 
 import { storeConfig } from "@mundonettech/config/store";
-import { parseCoordinateE6 as coordinateE6 } from "@mundonettech/core";
+import {
+  calculateColombianNitVerificationDigit,
+  parseCoordinateE6 as coordinateE6,
+} from "@mundonettech/core";
 import {
   PaymentProvider,
   type CheckoutFulfillmentInput,
@@ -14,7 +17,7 @@ import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { actionError, formSnapshot, formString, type ActionState } from "@/lib/action-state";
+import { actionError, closedFormObject, formSnapshot, type ActionState } from "@/lib/action-state";
 import { clearCartAccessToken, optionalCustomerId } from "@/lib/cart";
 import { orderService, readCheckoutCartReference, receiptTokenForSubmission } from "@/lib/checkout";
 import { checkoutMutationMessage } from "@/lib/checkout-errors";
@@ -39,6 +42,42 @@ import { getRequestSecurityContext } from "@/lib/security/request-context";
 
 const phoneValidationMessage =
   "Ingresa un teléfono válido en Colombia (10 dígitos) o formato internacional (+57…).";
+
+const checkoutFields = [
+  "submissionId",
+  "reviewFingerprint",
+  "fulfillmentMethod",
+  "paymentMethod",
+  "wompiCredentialId",
+  "email",
+  "givenName",
+  "familyName",
+  "recipientName",
+  "phoneE164",
+  "buyerDocumentType",
+  "buyerDocumentNumber",
+  "buyerTaxRegime",
+  "departmentCode",
+  "municipalityCode",
+  "addressLine1",
+  "addressLine2",
+  "neighborhood",
+  "postalCode",
+  "clickCollectLocationId",
+  "localDeliveryZoneId",
+  "deliveryLatitude",
+  "deliveryLongitude",
+  "deliveryNotes",
+  "termsAccepted",
+  "dataProcessingAccepted",
+  "advertisingAccepted",
+] as const;
+
+const quoteLocalDeliveryFields = [
+  "municipalityCode",
+  "deliveryLatitude",
+  "deliveryLongitude",
+] as const;
 
 const submissionSchema = z
   .object({
@@ -150,10 +189,16 @@ const submissionSchema = z
       .trim()
       .refine(
         (value) => value === "" || z.string().uuid().safeParse(value).success,
-        "Selecciona una zona Flex válida.",
+        "Selecciona una zona de entrega propia válida.",
       ),
-    deliveryLatitude: z.string().trim().max(24, "La latitud de entrega Flex no es válida."),
-    deliveryLongitude: z.string().trim().max(24, "La longitud de entrega Flex no es válida."),
+    deliveryLatitude: z
+      .string()
+      .trim()
+      .max(24, "La latitud de entrega propia en Bogotá no es válida."),
+    deliveryLongitude: z
+      .string()
+      .trim()
+      .max(24, "La longitud de entrega propia en Bogotá no es válida."),
     deliveryNotes: z
       .string()
       .trim()
@@ -207,7 +252,41 @@ const submissionSchema = z
           message: "Selecciona el tipo de documento.",
         });
       }
-      if (!/^[A-Za-z0-9.-]{3,30}$/.test(value.buyerDocumentNumber)) {
+      if (value.buyerDocumentType === "12" || value.buyerDocumentType === "13") {
+        if (!/^\d{6,10}$/.test(value.buyerDocumentNumber)) {
+          context.addIssue({
+            code: "custom",
+            path: ["buyerDocumentNumber"],
+            message: "Ingresa entre 6 y 10 dígitos, sin espacios ni símbolos.",
+          });
+        }
+      } else if (value.buyerDocumentType === "31") {
+        const match = /^(\d{6,10})-(\d)$/.exec(value.buyerDocumentNumber);
+        if (!match?.[1] || !match[2]) {
+          context.addIssue({
+            code: "custom",
+            path: ["buyerDocumentNumber"],
+            message: "Ingresa un NIT de 6 a 10 dígitos y su dígito de verificación.",
+          });
+        } else {
+          const expectedDigit = calculateColombianNitVerificationDigit(match[1]);
+          if (expectedDigit !== match[2]) {
+            context.addIssue({
+              code: "custom",
+              path: ["buyerDocumentNumber"],
+              message: `El dígito de verificación esperado es ${expectedDigit}.`,
+            });
+          }
+        }
+      } else if (value.buyerDocumentType === "22" || value.buyerDocumentType === "41") {
+        if (!/^[A-Za-z0-9]{3,30}$/.test(value.buyerDocumentNumber)) {
+          context.addIssue({
+            code: "custom",
+            path: ["buyerDocumentNumber"],
+            message: "Usa de 3 a 30 letras o números, sin espacios ni símbolos.",
+          });
+        }
+      } else if (!/^[A-Za-z0-9.-]{3,30}$/.test(value.buyerDocumentNumber)) {
         context.addIssue({
           code: "custom",
           path: ["buyerDocumentNumber"],
@@ -220,14 +299,14 @@ const submissionSchema = z
         context.addIssue({
           code: "custom",
           path: ["localDeliveryZoneId"],
-          message: "Selecciona una zona Flex disponible antes de confirmar.",
+          message: "Selecciona una zona de entrega propia disponible antes de confirmar.",
         });
       }
       if (!value.deliveryLatitude) {
         context.addIssue({
           code: "custom",
           path: ["deliveryLatitude"],
-          message: "Ingresa la latitud de entrega Flex.",
+          message: "Ingresa la latitud de entrega propia en Bogotá.",
         });
       } else {
         try {
@@ -236,7 +315,7 @@ const submissionSchema = z
           context.addIssue({
             code: "custom",
             path: ["deliveryLatitude"],
-            message: "La latitud de entrega Flex no es válida.",
+            message: "La latitud de entrega propia en Bogotá no es válida.",
           });
         }
       }
@@ -244,7 +323,7 @@ const submissionSchema = z
         context.addIssue({
           code: "custom",
           path: ["deliveryLongitude"],
-          message: "Ingresa la longitud de entrega Flex.",
+          message: "Ingresa la longitud de entrega propia en Bogotá.",
         });
       } else {
         try {
@@ -253,7 +332,7 @@ const submissionSchema = z
           context.addIssue({
             code: "custom",
             path: ["deliveryLongitude"],
-            message: "La longitud de entrega Flex no es válida.",
+            message: "La longitud de entrega propia en Bogotá no es válida.",
           });
         }
       }
@@ -268,35 +347,42 @@ export async function confirmCheckoutAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const values = formSnapshot(formData);
+  const values = formSnapshot(formData, checkoutFields);
+  const raw = closedFormObject(formData, checkoutFields);
+  if (!raw) {
+    return actionError(
+      "El formulario contiene campos no permitidos. Recarga la página e inténtalo de nuevo.",
+      values,
+    );
+  }
   const parsed = submissionSchema.safeParse({
-    submissionId: formString(formData, "submissionId"),
-    reviewFingerprint: formString(formData, "reviewFingerprint"),
-    fulfillmentMethod: formString(formData, "fulfillmentMethod"),
-    paymentMethod: formString(formData, "paymentMethod"),
-    wompiCredentialId: formString(formData, "wompiCredentialId"),
-    email: formString(formData, "email"),
-    givenName: formString(formData, "givenName"),
-    familyName: formString(formData, "familyName"),
-    recipientName: formString(formData, "recipientName"),
-    phoneE164: formString(formData, "phoneE164"),
-    buyerDocumentType: formString(formData, "buyerDocumentType"),
-    buyerDocumentNumber: formString(formData, "buyerDocumentNumber"),
-    buyerTaxRegime: formString(formData, "buyerTaxRegime"),
-    departmentCode: formString(formData, "departmentCode"),
-    municipalityCode: formString(formData, "municipalityCode"),
-    addressLine1: formString(formData, "addressLine1"),
-    addressLine2: formString(formData, "addressLine2"),
-    neighborhood: formString(formData, "neighborhood"),
-    postalCode: formString(formData, "postalCode"),
-    clickCollectLocationId: formString(formData, "clickCollectLocationId"),
-    localDeliveryZoneId: formString(formData, "localDeliveryZoneId"),
-    deliveryLatitude: formString(formData, "deliveryLatitude"),
-    deliveryLongitude: formString(formData, "deliveryLongitude"),
-    deliveryNotes: formString(formData, "deliveryNotes"),
-    termsAccepted: formString(formData, "termsAccepted"),
-    dataProcessingAccepted: formString(formData, "dataProcessingAccepted"),
-    advertisingAccepted: formData.get("advertisingAccepted") === "on",
+    submissionId: raw.submissionId ?? "",
+    reviewFingerprint: raw.reviewFingerprint ?? "",
+    fulfillmentMethod: raw.fulfillmentMethod ?? "",
+    paymentMethod: raw.paymentMethod ?? "",
+    wompiCredentialId: raw.wompiCredentialId ?? "",
+    email: raw.email ?? "",
+    givenName: raw.givenName ?? "",
+    familyName: raw.familyName ?? "",
+    recipientName: raw.recipientName ?? "",
+    phoneE164: raw.phoneE164 ?? "",
+    buyerDocumentType: raw.buyerDocumentType ?? "",
+    buyerDocumentNumber: raw.buyerDocumentNumber ?? "",
+    buyerTaxRegime: raw.buyerTaxRegime ?? "",
+    departmentCode: raw.departmentCode ?? "",
+    municipalityCode: raw.municipalityCode ?? "",
+    addressLine1: raw.addressLine1 ?? "",
+    addressLine2: raw.addressLine2 ?? "",
+    neighborhood: raw.neighborhood ?? "",
+    postalCode: raw.postalCode ?? "",
+    clickCollectLocationId: raw.clickCollectLocationId ?? "",
+    localDeliveryZoneId: raw.localDeliveryZoneId ?? "",
+    deliveryLatitude: raw.deliveryLatitude ?? "",
+    deliveryLongitude: raw.deliveryLongitude ?? "",
+    deliveryNotes: raw.deliveryNotes ?? "",
+    termsAccepted: raw.termsAccepted ?? "",
+    dataProcessingAccepted: raw.dataProcessingAccepted ?? "",
+    advertisingAccepted: raw.advertisingAccepted === "on",
   });
   if (!parsed.success) {
     const fieldErrors: Record<string, string[]> = {};
@@ -315,6 +401,10 @@ export async function confirmCheckoutAction(
     };
   }
   const input = parsed.data;
+  const normalizedBuyerDocumentNumber =
+    input.buyerDocumentType === "22" || input.buyerDocumentType === "41"
+      ? input.buyerDocumentNumber.toUpperCase()
+      : input.buyerDocumentNumber;
   let receiptUrl: string;
   try {
     const reference = await readCheckoutCartReference();
@@ -418,8 +508,8 @@ export async function confirmCheckoutAction(
         ? {
             EMAIL: emailIdentityHash(input.email),
             PHONE: phoneIdentityHash(input.phoneE164),
-            ...(input.buyerDocumentNumber
-              ? { DOCUMENT: documentIdentityHash(input.buyerDocumentNumber) }
+            ...(normalizedBuyerDocumentNumber
+              ? { DOCUMENT: documentIdentityHash(normalizedBuyerDocumentNumber) }
               : {}),
           }
         : undefined;
@@ -457,11 +547,11 @@ export async function confirmCheckoutAction(
         phoneE164: input.phoneE164,
         buyerDocumentType:
           input.fulfillmentMethod === "CLICK_COLLECT" &&
-          input.buyerDocumentNumber === "" &&
+          normalizedBuyerDocumentNumber === "" &&
           input.buyerTaxRegime === ""
             ? ""
             : input.buyerDocumentType,
-        buyerDocumentNumber: input.buyerDocumentNumber,
+        buyerDocumentNumber: normalizedBuyerDocumentNumber,
         buyerTaxRegime: input.buyerTaxRegime || null,
         termsVersion: terms.version,
         privacyPolicyVersion: dataProcessing.version,
@@ -524,37 +614,45 @@ export async function confirmCheckoutAction(
   redirect(receiptUrl);
 }
 
-interface FlexQuoteActionState {
+interface LocalDeliveryQuoteActionState {
   readonly status: "idle" | "success" | "error";
   readonly message: string;
   readonly quotes: readonly LocalDeliveryQuoteSnapshot[];
 }
 
 export async function quoteLocalDeliveryAction(
-  _previous: FlexQuoteActionState,
+  _previous: LocalDeliveryQuoteActionState,
   formData: FormData,
-): Promise<FlexQuoteActionState> {
+): Promise<LocalDeliveryQuoteActionState> {
   try {
+    const raw = closedFormObject(formData, quoteLocalDeliveryFields);
+    if (!raw) {
+      return {
+        status: "error",
+        message: "El formulario de cotización contiene campos no permitidos.",
+        quotes: [],
+      };
+    }
     const reference = await readCheckoutCartReference();
     if (!reference)
       return { status: "error", message: "Tu carrito ya no está disponible.", quotes: [] };
-    const municipalityCode = formString(formData, "municipalityCode");
+    const municipalityCode = (raw.municipalityCode ?? "").trim();
     if (!/^[0-9]{5}$/.test(municipalityCode)) {
       return {
         status: "error",
-        message: "Selecciona departamento y municipio antes de cotizar Flex.",
+        message: "Selecciona departamento y municipio antes de cotizar la entrega propia.",
         quotes: [],
       };
     }
     const point = {
       latitudeE6: coordinateE6(
-        formString(formData, "deliveryLatitude"),
+        (raw.deliveryLatitude ?? "").trim(),
         "deliveryLatitude",
         -90_000_000,
         90_000_000,
       ),
       longitudeE6: coordinateE6(
-        formString(formData, "deliveryLongitude"),
+        (raw.deliveryLongitude ?? "").trim(),
         "deliveryLongitude",
         -180_000_000,
         180_000_000,
@@ -564,14 +662,14 @@ export async function quoteLocalDeliveryAction(
     return {
       status: "success",
       message: quotes.length
-        ? "Cotizaciones Flex actualizadas."
-        : "No hay cobertura Flex activa para estas coordenadas.",
+        ? "Cotizaciones de entrega propia actualizadas."
+        : "No hay cobertura de entrega propia activa para estas coordenadas.",
       quotes,
     };
   } catch {
     return {
       status: "error",
-      message: "No pudimos cotizar Flex. Revisa las coordenadas e inténtalo de nuevo.",
+      message: "No pudimos cotizar la entrega propia. Revisa las coordenadas e inténtalo de nuevo.",
       quotes: [],
     };
   }

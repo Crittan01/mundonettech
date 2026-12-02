@@ -4,7 +4,10 @@ import { createServer, type Server } from "node:http";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { createTimeoutToken } from "../packages/core/dist/index.js";
+import {
+  calculateColombianNitVerificationDigit,
+  createTimeoutToken,
+} from "../packages/core/dist/index.js";
 import { createDatabaseClient } from "../packages/db/dist/index.js";
 import {
   createSupabaseFixtureSession,
@@ -15,7 +18,9 @@ const databaseUrl =
   process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
 const runSuffix = randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase();
 const email = `b2b-e2e-${runSuffix.toLowerCase()}@example.test`;
-const legalName = `Comercializadora E2E ${runSuffix}`;
+const legalName = `Comercializadora E2E-${runSuffix}`;
+const nitBase = `901${String(parseInt(runSuffix.slice(0, 6), 16) % 1_000_000).padStart(6, "0")}`;
+const uniqueTaxId = `${nitBase}-${calculateColombianNitVerificationDigit(nitBase)}`;
 const listCode = `B2B-E2E-${runSuffix}`;
 let db: ReturnType<typeof createDatabaseClient>;
 let admin: { id: string; authUserId: string; email: string };
@@ -127,13 +132,13 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
   test.setTimeout(240_000);
   await page.goto("/empresas");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tecnología para tu operación");
-  await page.getByLabel("Razón social", { exact: true }).fill(legalName);
+  await page.getByLabel("Razón social").fill(legalName);
   await page.getByLabel("Nombre comercial (opcional)").fill(`B2B ${runSuffix}`);
-  await page.getByLabel("NIT o identificador fiscal").fill(`901${runSuffix}`);
-  await page.getByLabel("Nombres", { exact: true }).fill("Laura");
-  await page.getByLabel("Apellidos", { exact: true }).fill("Rodríguez");
+  await page.getByLabel("NIT con dígito de verificación").fill(uniqueTaxId);
+  await page.getByLabel("Nombres").fill("Laura");
+  await page.getByLabel("Apellidos").fill("Rodríguez");
   await page.getByLabel("Correo de trabajo").fill(email);
-  await page.getByLabel("Teléfono", { exact: true }).fill("+57 300 555 0101");
+  await page.getByLabel("Teléfono").fill("+57 300 555 0101");
   await page
     .getByLabel("¿Qué necesita tu empresa?")
     .fill("Compra de una unidad tecnológica con propuesta, entrega e impuestos verificados.");
@@ -304,15 +309,20 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(legalName);
   const proposalHtml = await page.content();
   expect(proposalHtml).not.toContain(email);
-  expect(proposalHtml).not.toContain(`901${runSuffix}`);
+  expect(proposalHtml).not.toContain(uniqueTaxId);
   await expectAccessible(page);
   await page.getByLabel("Quien acepta y firma").fill("Laura Rodríguez");
-  await page.getByLabel("Número de documento").fill("1020304050");
-  await page.getByLabel("Departamento", { exact: true }).selectOption("11");
-  await page.getByLabel("Municipio", { exact: true }).selectOption("11001");
-  await page.getByLabel("Dirección", { exact: true }).fill("Carrera 7 # 71-21");
+  await page.getByLabel("Documento del firmante").fill("1020304050");
+  await page.getByLabel("Departamento").selectOption("11");
+  const municipality = page.getByLabel("Municipio");
+  await municipality.fill("bogota");
+  await page
+    .getByRole("listbox", { name: "Municipios DANE" })
+    .getByRole("option", { name: /Bogotá, D\.C\./i })
+    .click();
+  await page.getByLabel("Dirección").fill("Carrera 7 # 71-21");
   await page.getByLabel("Quien recibe el pedido").fill("Laura Rodríguez");
-  await page.getByLabel(/Acepto los términos y condiciones/).check();
+  await page.getByLabel(/Acepto los términos/).check();
   await page.getByLabel(/Autorizo el tratamiento de datos necesario/).check();
   await page.getByLabel(/Declaro que estoy autorizado/).check();
   await page.getByRole("button", { name: "Firmar propuesta y crear pedido" }).click();
@@ -329,9 +339,7 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
   expect(converted.opportunity.status).toBe("WON");
   expect(converted.signerDocumentNumber).toBe("1020304050");
   await page.goto(`/producto/${variant.product.slug}`);
-  await expect(
-    page.getByText(availabilityCopy(availableBefore - 1), { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText(availabilityCopy(availableBefore - 1))).toBeVisible();
   await page.goto(proposalUrl);
   await expect(page.getByRole("heading", { name: "Propuesta convertida en pedido" })).toBeVisible();
   await page.getByRole("link", { name: "Abrir recibo del pedido" }).click();

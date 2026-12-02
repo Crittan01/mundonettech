@@ -4,10 +4,43 @@ import { BellRing } from "lucide-react";
 import Link from "next/link";
 import { useId, useState, type FormEvent } from "react";
 
+import { ValidatedEmailInput } from "@/components/forms";
+import { validateEmail } from "@/components/forms/identity-utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useHydrated } from "@/lib/use-hydrated";
+
+export function backInStockFormError(email: string, consentAccepted: boolean): string | undefined {
+  const emailError = validateEmail(email);
+  if (emailError) return emailError;
+  if (!consentAccepted) {
+    return "Debes autorizar el tratamiento de tu correo conforme a la Ley 1581.";
+  }
+  return undefined;
+}
+
+export interface BackInStockStatus {
+  readonly kind: "success" | "error";
+  readonly text: string;
+}
+
+export function BackInStockFeedback({ status }: { readonly status: BackInStockStatus }) {
+  return (
+    <p
+      role={status.kind === "error" ? "alert" : "status"}
+      aria-live={status.kind === "success" ? "polite" : undefined}
+      data-testid={`back-in-stock-${status.kind}`}
+      className={`rounded-lg border p-3 text-xs font-medium ${
+        status.kind === "error"
+          ? "border-destructive bg-background text-destructive"
+          : "border-success/40 bg-background text-success"
+      }`}
+    >
+      {status.text}
+    </p>
+  );
+}
 
 export function BackInStockForm({
   variantId,
@@ -23,24 +56,30 @@ export function BackInStockForm({
   const consentId = useId();
   const honeypotId = useId();
   const [email, setEmail] = useState("");
+  const [emailTouched, setEmailTouched] = useState(false);
   const [consentAccepted, setConsentAccepted] = useState(false);
+  const [consentTouched, setConsentTouched] = useState(false);
   const [website, setWebsite] = useState("");
   const [pending, setPending] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<{
-    readonly kind: "success" | "error";
-    readonly text: string;
-  } | null>(null);
+  const [emailResetKey, setEmailResetKey] = useState(0);
+  const [statusMessage, setStatusMessage] = useState<BackInStockStatus | null>(null);
+  const emailError = emailTouched || email ? validateEmail(email) : undefined;
+  const consentError =
+    consentTouched && !consentAccepted
+      ? "Debes autorizar el tratamiento de tu correo conforme a la Ley 1581."
+      : undefined;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (!hydrated || pending) return;
     setStatusMessage(null);
+    setEmailTouched(true);
+    setConsentTouched(true);
 
-    if (!consentAccepted) {
-      setStatusMessage({
-        kind: "error",
-        text: "Debes autorizar el tratamiento de tu correo conforme a la Ley 1581.",
-      });
+    const emailValidationError = validateEmail(email);
+    const validationError = backInStockFormError(email, consentAccepted);
+    if (validationError) {
+      document.getElementById(emailValidationError ? emailId : consentId)?.focus();
       return;
     }
 
@@ -55,7 +94,7 @@ export function BackInStockForm({
         },
         body: JSON.stringify({
           variantId,
-          email: email.trim(),
+          email,
           consentAccepted: true,
           website,
         }),
@@ -81,7 +120,10 @@ export function BackInStockForm({
         text: `Listo. Te avisaremos por correo en cuanto vuelva a estar disponible ${productName} (${sku}).`,
       });
       setEmail("");
+      setEmailTouched(false);
       setConsentAccepted(false);
+      setConsentTouched(false);
+      setEmailResetKey((current) => current + 1);
     } catch {
       setStatusMessage({
         kind: "error",
@@ -100,9 +142,9 @@ export function BackInStockForm({
     >
       <div className="flex items-start gap-2.5">
         <BellRing className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
-        <div>
+        <div className="min-w-0">
           <h3 className="text-sm font-bold text-foreground">Avísame cuando vuelva</h3>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          <p className="mt-1 text-xs leading-5 break-words text-muted-foreground">
             Esta variante (<span className="font-mono">{sku}</span>) está agotada. Deja tu correo y
             te notificaremos apenas ingrese inventario.
           </p>
@@ -111,6 +153,7 @@ export function BackInStockForm({
 
       <form
         method="post"
+        noValidate
         onSubmit={(event) => void handleSubmit(event)}
         aria-busy={pending}
         className="space-y-3"
@@ -127,45 +170,63 @@ export function BackInStockForm({
           />
         </div>
 
-        <div className="space-y-1.5">
-          <Label htmlFor={emailId}>Correo para aviso de reposición</Label>
-          <Input
-            id={emailId}
-            name="email"
-            type="email"
-            required
-            maxLength={320}
-            autoComplete="email"
-            placeholder="tu@correo.com"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            disabled={pending}
-          />
-        </div>
+        <ValidatedEmailInput
+          key={emailResetKey}
+          id={emailId}
+          name="email"
+          label="Correo para aviso de reposición"
+          required
+          disabled={pending}
+          error={emailError}
+          onValueChange={(value) => {
+            setEmail(value);
+            setEmailTouched(true);
+            setStatusMessage(null);
+          }}
+        />
 
-        <label
-          htmlFor={consentId}
-          className="flex items-start gap-2.5 text-xs leading-5 text-muted-foreground"
-        >
-          <input
-            id={consentId}
-            type="checkbox"
-            checked={consentAccepted}
-            onChange={(event) => setConsentAccepted(event.target.checked)}
-            disabled={pending}
-            className="mt-0.5 size-4 shrink-0 accent-primary"
-          />
-          <span>
-            Autorizo recibir un aviso único cuando este producto vuelva a estar disponible, según la{" "}
-            <Link
-              href="/legal/privacidad"
-              className="font-medium text-primary underline underline-offset-4"
+        <div className="space-y-1.5">
+          <label
+            htmlFor={consentId}
+            className="flex items-start gap-2.5 text-xs leading-5 text-muted-foreground"
+          >
+            <input
+              id={consentId}
+              type="checkbox"
+              checked={consentAccepted}
+              onChange={(event) => {
+                setConsentAccepted(event.target.checked);
+                setConsentTouched(true);
+                setStatusMessage(null);
+              }}
+              disabled={pending}
+              aria-invalid={consentError ? true : undefined}
+              aria-describedby={consentError ? `${consentId}-error` : undefined}
+              className="mt-0.5 size-4 shrink-0 accent-primary"
+            />
+            <span>
+              Autorizo recibir un aviso único cuando este producto vuelva a estar disponible, según
+              la{" "}
+              <Link
+                href="/legal/privacidad"
+                className="font-medium text-primary underline underline-offset-4"
+              >
+                política de tratamiento de datos (Ley 1581)
+              </Link>
+              .
+            </span>
+          </label>
+          {consentError ? (
+            <p
+              id={`${consentId}-error`}
+              role="alert"
+              data-testid={!statusMessage ? "back-in-stock-error" : undefined}
+              className="text-xs font-medium text-destructive"
             >
-              política de tratamiento de datos (Ley 1581)
-            </Link>
-            .
-          </span>
-        </label>
+              {consentError}
+            </p>
+          ) : null}
+        </div>
 
         <Button
           type="submit"
@@ -176,18 +237,7 @@ export function BackInStockForm({
           {pending ? "Registrando aviso…" : "Avísame cuando vuelva"}
         </Button>
 
-        {statusMessage ? (
-          <p
-            role={statusMessage.kind === "error" ? "alert" : "status"}
-            className={`rounded-lg border p-3 text-xs font-medium ${
-              statusMessage.kind === "error"
-                ? "border-destructive bg-background text-destructive"
-                : "border-success/40 bg-background text-success"
-            }`}
-          >
-            {statusMessage.text}
-          </p>
-        ) : null}
+        {statusMessage ? <BackInStockFeedback status={statusMessage} /> : null}
       </form>
     </section>
   );

@@ -904,6 +904,8 @@ export class OrderService {
                 givenName: true,
                 familyName: true,
                 phoneE164: true,
+                documentType: true,
+                documentNumber: true,
                 status: true,
               },
             })
@@ -918,6 +920,8 @@ export class OrderService {
               givenName: customer.givenName,
               familyName: customer.familyName,
               phoneE164: customer.phoneE164,
+              documentType: customer.documentType,
+              documentNumber: customer.documentNumber,
               authenticated: customer.status === "ACTIVE",
             }
           : null,

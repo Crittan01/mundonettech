@@ -88,11 +88,12 @@ describe("PasswordStrengthInput utilities", () => {
     expectFailure(validatePassword(password), "incomplete");
   });
 
-  it("recognizes Unicode letter and number categories", () => {
-    expect(criterion("Ñá1!aaaaaaaa", "uppercase")).toBe(true);
-    expect(criterion("Ñá1!aaaaaaaa", "lowercase")).toBe(true);
-    expect(evaluatePasswordStrength("Ñá1!aaaaaaaa").isStrong).toBe(true);
-    expect(criterion("Aa١!aaaaaaaa", "number")).toBe(true);
+  it("matches backend ASCII uppercase/lowercase/digit policy so accented-only passwords are not shown green", () => {
+    expect(criterion("Árbol123456!", "uppercase")).toBe(false);
+    expect(evaluatePasswordStrength("Árbol123456!").isStrong).toBe(false);
+    expect(criterion("áéíóú123456A!", "lowercase")).toBe(false);
+    expect(criterion("Aa١!aaaaaaaa", "number")).toBe(false);
+    expect(evaluatePasswordStrength("ArbolÑ123456!").isStrong).toBe(true);
   });
 
   it("does not treat whitespace alone as a symbol", () => {
@@ -140,9 +141,9 @@ describe("OrderCodeInput utilities", () => {
     expect(normalizeOrderCodeInput(input)).toBe(normalized);
   });
 
-  it("preserves excess digits for an inline error instead of destructively truncating them", () => {
-    expect(normalizeOrderCodeInput("mnt202600019999")).toBe("MNT-2026-00019999");
-    expectFailure(validateOrderCode("mnt202600019999"), "invalid");
+  it("preserves excess digits beyond twelve for an inline error instead of destructively truncating them", () => {
+    expect(normalizeOrderCodeInput("mnt20261234567890123")).toBe("MNT-2026-1234567890123");
+    expectFailure(validateOrderCode("mnt20261234567890123"), "invalid");
   });
 
   it("sanitizes defensive onChange input and uppercases it", () => {
@@ -150,13 +151,17 @@ describe("OrderCodeInput utilities", () => {
     expect(normalizeOrderCodeInput(" mnt_2026@0001 ")).toBe("MNT-2026-0001");
   });
 
-  it.each(["MNT-2026-0001", "MNT-0000-0000", "MNT-9999-9999"])(
-    "accepts the exact four-digit year and sequence pattern: %s",
-    (code) => {
-      expect(isValidOrderCode(code)).toBe(true);
-      expect(validateOrderCode(code)).toEqual({ ok: true, serializedValue: code });
-    },
-  );
+  it.each([
+    "MNT-2026-0001",
+    "MNT-0000-0000",
+    "MNT-9999-9999",
+    "MNT-2026-10000",
+    "MNT-2026-999999",
+    "MNT-2026-123456789012",
+  ])("accepts four-digit year and 4..12 sequence digits: %s", (code) => {
+    expect(isValidOrderCode(code)).toBe(true);
+    expect(validateOrderCode(code)).toEqual({ ok: true, serializedValue: code });
+  });
 
   it("normalizes a valid lowercase compact code before serializing", () => {
     expect(validateOrderCode("mnt20260001")).toEqual({
@@ -172,7 +177,7 @@ describe("OrderCodeInput utilities", () => {
     "MNT-20260-001",
     "MNT-20260-0001",
     "MNT-2026-001",
-    "MNT-2026-00010",
+    "MNT-2026-1234567890123",
     "MNT-2026-000A",
     "MNT--0001",
     "2026-0001",
@@ -185,7 +190,7 @@ describe("OrderCodeInput utilities", () => {
   it("derives the default prefix from storeConfig and supports custom prefixes and padding", () => {
     expect(DEFAULT_ORDER_CODE_PREFIX).toBe(storeConfig.orderNumber.prefix);
     expect(buildOrderCodePattern({ prefix: "PED", sequenceLength: 6 })).toBe(
-      "PED-[0-9]{4}-[0-9]{6}",
+      "PED-[0-9]{4}-[0-9]{6,12}",
     );
     expect(normalizeOrderCodeInput("ped2026000042", { prefix: "PED", sequenceLength: 6 })).toBe(
       "PED-2026-000042",
@@ -200,14 +205,23 @@ describe("OrderCodeInput utilities", () => {
     expectFailure(validateOrderCode("MNT-2026-0001", { prefix: "PED" }), "invalid");
   });
 
-  it.each(["", "M", "MN", "MNT", "MNT-", "MNT-2", "MNT-2026", "MNT-2026-", "MNT-2026-0001"])(
-    "recognizes non-destructive partial input: %s",
-    (value) => {
-      expect(isPartialOrderCodeInput(value)).toBe(true);
-    },
-  );
+  it.each([
+    "",
+    "M",
+    "MN",
+    "MNT",
+    "MNT-",
+    "MNT-2",
+    "MNT-2026",
+    "MNT-2026-",
+    "MNT-2026-0001",
+    "MNT-2026-10000",
+    "MNT-2026-123456789012",
+  ])("recognizes non-destructive partial input: %s", (value) => {
+    expect(isPartialOrderCodeInput(value)).toBe(true);
+  });
 
-  it.each(["X", "MN-", "MNT-A", "MNT-2026-00010", "2026"])(
+  it.each(["X", "MN-", "MNT-A", "MNT-2026-1234567890123", "2026"])(
     "rejects impossible partial input: %s",
     (value) => {
       expect(isPartialOrderCodeInput(value)).toBe(false);

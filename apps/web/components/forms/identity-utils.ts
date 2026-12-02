@@ -92,8 +92,13 @@ export function validateDocumentNumber(
   const normalized = normalizeDocumentNumber(type, value);
   if (type === "NIT") return validateNit(normalized, required);
   if (!normalized) return required ? "Ingresa el número de documento." : undefined;
-  if ((type === "CC" || type === "TI") && !/^\d{6,10}$/.test(normalized)) {
-    return "Ingresa entre 6 y 10 dígitos, sin espacios ni símbolos.";
+  if (type === "CC" || type === "TI") {
+    return /^\d{6,10}$/.test(normalized)
+      ? undefined
+      : "Ingresa entre 6 y 10 dígitos, sin espacios ni símbolos.";
+  }
+  if (!/^[A-Z0-9]{3,30}$/.test(normalized)) {
+    return "Usa de 3 a 30 letras o números, sin espacios ni símbolos.";
   }
   return undefined;
 }

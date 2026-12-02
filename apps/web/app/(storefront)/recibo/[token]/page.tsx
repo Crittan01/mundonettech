@@ -7,6 +7,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
+import { formatPercentageBps } from "@/components/forms/numeric-utils";
 import { PrintReceiptButton } from "@/components/orders/receipt-actions";
 import { ReceiptPaymentPanel } from "@/components/orders/receipt-payment-panel";
 import { Button } from "@/components/ui/button";
@@ -302,29 +303,29 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
       />
 
       <section className="grid gap-5 rounded-xl border border-border bg-card p-5 sm:grid-cols-2">
-        <div>
+        <div className="min-w-0">
           <h2 className="font-semibold">Cliente y contacto</h2>
-          <p className="mt-2 text-sm">{receipt.recipientNameSnapshot}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{receipt.emailSnapshot}</p>
+          <p className="mt-2 text-sm break-words">{receipt.recipientNameSnapshot}</p>
+          <p className="mt-1 text-sm break-all text-muted-foreground">{receipt.emailSnapshot}</p>
           <p className="mt-1 text-sm text-muted-foreground">{receipt.phoneE164Snapshot}</p>
         </div>
-        <div>
+        <div className="min-w-0">
           <h2 className="font-semibold">
             {receipt.fulfillmentMethod === "CLICK_COLLECT"
               ? "Recogida en sede"
               : receipt.fulfillmentMethod === "LOCAL_DELIVERY"
-                ? "Entrega Flex local"
+                ? "Entrega propia en Bogotá"
                 : "Dirección de entrega"}
           </h2>
           {receipt.pickupLocationName ? (
             <p className="mt-2 text-sm font-medium">{receipt.pickupLocationName}</p>
           ) : null}
-          <p className="mt-2 text-sm text-muted-foreground">{address}</p>
+          <p className="mt-2 text-sm break-words text-muted-foreground">{address}</p>
           <p className="mt-1 text-sm text-muted-foreground">
             Promesa máxima: {dateFormatter.format(new Date(receipt.deliveryPromiseAt))}.
           </p>
         </div>
-        <div>
+        <div className="min-w-0">
           <h2 className="font-semibold">Estado financiero</h2>
           <p className="mt-2 text-sm font-medium">{paymentStatusLabels[receipt.paymentStatus]}</p>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -336,7 +337,7 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
               : "Consulta el detalle transaccional asociado a la orden."}
           </p>
         </div>
-        <div>
+        <div className="min-w-0">
           <h2 className="font-semibold">Régimen</h2>
           <p className="mt-2 text-sm text-muted-foreground">
             {receipt.taxRegime === "NO_RESPONSABLE_IVA"
@@ -371,9 +372,9 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
               <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
                 {item.taxLines.map((line) => (
                   <li key={line.id}>
-                    {line.taxGroupName} · tarifa aplicada {(line.appliedRateBps / 100).toFixed(2)} %
-                    · base {formatCopCents(line.taxableBaseCents)} · IVA{" "}
-                    {formatCopCents(line.taxCents)}
+                    {line.taxGroupName} · tarifa aplicada{" "}
+                    {formatPercentageBps(BigInt(line.appliedRateBps))} · base{" "}
+                    {formatCopCents(line.taxableBaseCents)} · IVA {formatCopCents(line.taxCents)}
                     {line.uvtLimit !== null ? ` · tope ${line.uvtLimit} UVT (${line.uvtYear})` : ""}
                   </li>
                 ))}

@@ -233,6 +233,8 @@ model Customer {
   givenName                String?                   @db.VarChar(100)
   familyName               String?                   @db.VarChar(100)
   phoneE164                String?                   @db.VarChar(16)
+  documentType             String?                   @db.Char(2)
+  documentNumber           String?                   @db.VarChar(30)
   status                   CustomerStatus            @default(GUEST)
   loyaltyPoints            Int                       @default(0)
   createdAt                DateTime                  @default(now()) @db.Timestamptz(6)

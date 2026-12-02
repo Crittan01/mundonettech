@@ -161,6 +161,7 @@ export type { DeliveryPoint } from "./delivery.js";
 export { matchesSecretTimingSafe, verifyCronBearer } from "./secrets.js";
 export {
   assertCrmRetentionMonths,
+  calculateColombianNitVerificationDigit,
   contactPairKey,
   contactVerificationLevels,
   crmActivityKindLabels,

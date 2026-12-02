@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -13,6 +13,8 @@ const baseInput = {
   givenName: "Nombre",
   familyName: "Apellido",
   phoneE164: "+573001234567",
+  documentType: "31" as const,
+  documentNumber: "800197268-4",
   marketingEmail: false,
   advertising: false,
 };
@@ -26,6 +28,8 @@ function harness(options: { marketingGranted?: boolean; advertisingGranted?: boo
     givenName: baseInput.givenName,
     familyName: baseInput.familyName,
     phoneE164: baseInput.phoneE164,
+    documentType: baseInput.documentType,
+    documentNumber: baseInput.documentNumber,
   };
   let marketingGranted = options.marketingGranted ?? false;
   let advertisingGranted = options.advertisingGranted ?? false;
@@ -106,6 +110,22 @@ describe("A2 — concurrencia optimista de perfil", () => {
     expect(consentCreate.mock.calls[0]?.[0]).toMatchObject({
       data: { status: "GRANTED", revokesId: null },
     });
+    const expectedProofHash = createHash("sha256")
+      .update(
+        JSON.stringify({
+          customerId,
+          givenName: desired.givenName,
+          familyName: desired.familyName,
+          phoneE164: desired.phoneE164,
+          documentType: desired.documentType,
+          documentNumber: desired.documentNumber,
+          marketingEmail: desired.marketingEmail,
+          advertising: desired.advertising,
+          policyVersion: "2026-01",
+        }),
+      )
+      .digest();
+    expect(consentCreate.mock.calls[0]?.[0].data.proofHash).toEqual(expectedProofHash);
   });
 
   it("rechaza timestamps inválidos antes de abrir la transacción", async () => {
@@ -113,6 +133,24 @@ describe("A2 — concurrencia optimista de perfil", () => {
     await expect(
       service.updateProfile(customerId, baseInput, new Date("invalid"), audit),
     ).rejects.toBeInstanceOf(AccountError);
+    expect(customerUpdate).not.toHaveBeenCalled();
+  });
+
+  it("rechaza DV inválido, pares incompletos y formatos no canónicos antes de escribir", async () => {
+    const { service, customerUpdate } = harness();
+    const invalidDocuments = [
+      { documentType: "31", documentNumber: "800197268-0" },
+      { documentType: "31", documentNumber: "800197268" },
+      { documentType: "13", documentNumber: null },
+      { documentType: null, documentNumber: "123456" },
+      { documentType: "13", documentNumber: "12345" },
+      { documentType: "22", documentNumber: "ce123" },
+    ] as const;
+    for (const document of invalidDocuments) {
+      await expect(
+        service.updateProfile(customerId, { ...baseInput, ...document }, initialUpdatedAt, audit),
+      ).rejects.toMatchObject({ name: "AccountError", code: "VALIDATION" });
+    }
     expect(customerUpdate).not.toHaveBeenCalled();
   });
 

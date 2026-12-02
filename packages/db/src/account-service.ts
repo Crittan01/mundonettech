@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { normalizeEmail } from "@mundonettech/core";
+import { calculateColombianNitVerificationDigit, normalizeEmail } from "@mundonettech/core";
 
 import { cancelAndAnonymizeBackInStockForEmailsInTransaction } from "./catalog-engagement-service.js";
 import type { Contact, Customer, Prisma, PrismaClient } from "./generated/client.js";
@@ -286,13 +286,24 @@ export interface AccountAudit {
   readonly userAgentHash: Uint8Array | null;
 }
 
+export const customerDocumentTypes = ["12", "13", "22", "31", "41"] as const;
+export type CustomerDocumentType = (typeof customerDocumentTypes)[number];
+
 export interface ProfileInput {
   readonly givenName: string | null;
   readonly familyName: string | null;
   readonly phoneE164: string | null;
+  readonly documentType?: CustomerDocumentType | null | undefined;
+  readonly documentNumber?: string | null | undefined;
   readonly marketingEmail: boolean;
   readonly advertising: boolean;
 }
+
+type NormalizedProfileInput = ProfileInput & {
+  readonly documentProvided: boolean;
+  readonly documentType: CustomerDocumentType | null;
+  readonly documentNumber: string | null;
+};
 
 export interface AddressInput {
   readonly label: string;
@@ -352,18 +363,74 @@ function optionalText(value: unknown, field: string, maximum: number): string | 
 }
 
 function phone(value: unknown, nullable = false): string | null {
-  if (nullable && (value === null || value === "")) return null;
+  if (nullable && (value === null || value === undefined || value === "")) return null;
   if (typeof value !== "string" || !phonePattern.test(value)) {
     throw new AccountError("VALIDATION", "phoneE164 must use a valid international format.");
   }
   return value;
 }
 
-function profileInput(input: ProfileInput): ProfileInput {
+function isCustomerDocumentType(value: unknown): value is CustomerDocumentType {
+  return (
+    typeof value === "string" &&
+    customerDocumentTypes.some((documentType) => documentType === value)
+  );
+}
+
+function profileDocument(
+  typeValue: unknown,
+  numberValue: unknown,
+): Pick<NormalizedProfileInput, "documentProvided" | "documentType" | "documentNumber"> {
+  if (typeValue === undefined && numberValue === undefined) {
+    return { documentProvided: false, documentType: null, documentNumber: null };
+  }
+  const documentType =
+    typeValue === null || typeValue === undefined || typeValue === "" ? null : typeValue;
+  const documentNumber =
+    numberValue === null || numberValue === undefined || numberValue === "" ? null : numberValue;
+  if (documentType !== null && !isCustomerDocumentType(documentType)) {
+    throw new AccountError("VALIDATION", "documentType is not supported.");
+  }
+  if (documentNumber !== null && typeof documentNumber !== "string") {
+    throw new AccountError("VALIDATION", "documentNumber must be a string.");
+  }
+  if ((documentType === null) !== (documentNumber === null)) {
+    throw new AccountError(
+      "VALIDATION",
+      "documentType and documentNumber must be provided together.",
+    );
+  }
+  if (documentType === null || documentNumber === null) {
+    return { documentProvided: true, documentType: null, documentNumber: null };
+  }
+  const validFormat =
+    documentType === "12" || documentType === "13"
+      ? /^\d{6,10}$/.test(documentNumber)
+      : documentType === "31"
+        ? /^\d{6,10}-\d$/.test(documentNumber)
+        : /^[A-Z0-9]{3,30}$/.test(documentNumber);
+  if (!validFormat) {
+    throw new AccountError("VALIDATION", "documentNumber has an invalid canonical format.");
+  }
+  if (documentType === "31") {
+    const [base, verificationDigit] = documentNumber.split("-");
+    if (
+      !base ||
+      !verificationDigit ||
+      calculateColombianNitVerificationDigit(base) !== verificationDigit
+    ) {
+      throw new AccountError("VALIDATION", "The NIT verification digit is invalid.");
+    }
+  }
+  return { documentProvided: true, documentType, documentNumber };
+}
+
+function profileInput(input: ProfileInput): NormalizedProfileInput {
   return {
     givenName: optionalText(input.givenName, "givenName", 100),
     familyName: optionalText(input.familyName, "familyName", 100),
     phoneE164: phone(input.phoneE164, true),
+    ...profileDocument(input.documentType, input.documentNumber),
     marketingEmail:
       typeof input.marketingEmail === "boolean"
         ? input.marketingEmail
@@ -543,10 +610,18 @@ export class AccountService {
       const currentlyGranted = activeMarketingConsents.length > 0;
       const hasActiveAnonNewsletterGrant = activeAnonNewsletterConsents.length > 0;
       const currentlyAdvertisingGranted = activeAdvertisingConsents.length > 0;
+      const nextDocumentType = values.documentProvided
+        ? values.documentType
+        : customer.documentType;
+      const nextDocumentNumber = values.documentProvided
+        ? values.documentNumber
+        : customer.documentNumber;
       if (
         customer.givenName === values.givenName &&
         customer.familyName === values.familyName &&
         customer.phoneE164 === values.phoneE164 &&
+        customer.documentType === nextDocumentType &&
+        customer.documentNumber === nextDocumentNumber &&
         currentlyGranted === values.marketingEmail &&
         !(hasActiveAnonNewsletterGrant && !values.marketingEmail) &&
         currentlyAdvertisingGranted === values.advertising
@@ -563,6 +638,8 @@ export class AccountService {
             givenName: values.givenName,
             familyName: values.familyName,
             phoneE164: values.phoneE164,
+            documentType: nextDocumentType,
+            documentNumber: nextDocumentNumber,
             marketingEmail: values.marketingEmail,
             advertising: values.advertising,
             policyVersion: this.options.privacyPolicyVersion,
@@ -575,6 +652,8 @@ export class AccountService {
           givenName: values.givenName,
           familyName: values.familyName,
           phoneE164: values.phoneE164,
+          documentType: nextDocumentType,
+          documentNumber: nextDocumentNumber,
         },
       });
       if (currentlyGranted !== values.marketingEmail) {
@@ -1371,6 +1450,8 @@ export class AccountService {
         givenName: null,
         familyName: null,
         phoneE164: null,
+        documentType: null,
+        documentNumber: null,
         loyaltyPoints: 0,
         status: "ANONYMIZED",
         deletedAt: now,
