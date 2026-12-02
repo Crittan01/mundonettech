@@ -921,7 +921,7 @@ test("all 29 customer routes pass WCAG 2.1 AA axe, navigation completeness and z
   await expectWcagAndNoOverflow(page, "Mobile /checkout Step 3");
 });
 
-test("all 43 admin routes pass WCAG 2.1 AA axe, RBAC/PII/filter contracts and zero overflow on desktop and mobile", async ({
+test("all 45 admin routes pass WCAG 2.1 AA axe, RBAC/PII/filter contracts and zero overflow on desktop and mobile", async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -1035,7 +1035,7 @@ test("all 43 admin routes pass WCAG 2.1 AA axe, RBAC/PII/filter contracts and ze
     "/admin/salud",
   ] as const;
 
-  expect(protectedAdminRoutes).toHaveLength(41);
+  expect(protectedAdminRoutes).toHaveLength(43);
 
   await page.setViewportSize(desktopViewport);
   for (const route of protectedAdminRoutes) {

@@ -827,4 +827,123 @@ describe("A2 — catalog audit redaction, rollback and read-only DTO parity", ()
     assert.equal(readOnly.compatibility.length, 0);
     assert.equal(readOnly.hasInventoryHistory, false);
   });
+
+  it("manages Category and Brand CRUD with tree cycle, active children/products guards and audit", async () => {
+    const suffix = randomUUID().slice(0, 8);
+    const parent = await service.createCategory(
+      {
+        name: `Accesorios Test ${suffix}`,
+        slug: `accesorios-test-${suffix}`,
+        description: "Categoría raíz de prueba",
+        position: 50,
+      },
+      audit,
+    );
+    const child = await service.createCategory(
+      {
+        name: `Cables Test ${suffix}`,
+        slug: `cables-test-${suffix}`,
+        parentId: parent.id,
+        position: 10,
+      },
+      audit,
+    );
+
+    await assert.rejects(
+      service.createCategory({ name: "Duplicada", slug: `accesorios-test-${suffix}` }, audit),
+      (error) => error instanceof CatalogConflictError && error.code === "DUPLICATE_IDENTITY",
+    );
+
+    await assert.rejects(
+      service.updateCategory(
+        parent.id,
+        {
+          name: parent.name,
+          slug: parent.slug,
+          parentId: child.id,
+          position: 50,
+        },
+        audit,
+      ),
+      (error) => error instanceof CatalogConflictError && error.code === "CATEGORY_INVALID_PARENT",
+    );
+
+    await assert.rejects(
+      service.archiveCategory(parent.id, audit),
+      (error) => error instanceof CatalogConflictError && error.code === "CATEGORY_HAS_DESCENDANTS",
+    );
+
+    const taxonomyBefore = await service.adminListTaxonomy();
+    const seededWithProducts = taxonomyBefore.categories.find((cat) => cat.productCount > 0);
+    assert.ok(seededWithProducts, "Expected at least one seeded category with active products");
+    await assert.rejects(
+      service.archiveCategory(seededWithProducts.id, audit),
+      (error) => error instanceof CatalogConflictError && error.code === "CATEGORY_HAS_PRODUCTS",
+    );
+
+    await service.updateCategory(
+      child.id,
+      {
+        name: `Cables Pro ${suffix}`,
+        slug: `cables-pro-${suffix}`,
+        parentId: parent.id,
+        description: "Actualizada",
+        position: 15,
+      },
+      audit,
+    );
+    await service.archiveCategory(child.id, audit);
+    await service.archiveCategory(parent.id, audit);
+
+    const brand = await service.createBrand(
+      {
+        name: `Marca Test ${suffix}`,
+        slug: `marca-test-${suffix}`,
+        description: "Marca de prueba",
+      },
+      audit,
+    );
+    await assert.rejects(
+      service.createBrand({ name: "Marca Duplicada", slug: `marca-test-${suffix}` }, audit),
+      (error) => error instanceof CatalogConflictError && error.code === "DUPLICATE_IDENTITY",
+    );
+
+    const seededBrandWithProducts = taxonomyBefore.brands.find((b) => b.productCount > 0);
+    assert.ok(seededBrandWithProducts, "Expected at least one seeded brand with active products");
+    await assert.rejects(
+      service.archiveBrand(seededBrandWithProducts.id, audit),
+      (error) => error instanceof CatalogConflictError && error.code === "BRAND_IN_USE",
+    );
+
+    await service.updateBrand(
+      brand.id,
+      {
+        name: `Marca Editada ${suffix}`,
+        slug: `marca-editada-${suffix}`,
+        description: "Descripción actualizada",
+      },
+      audit,
+    );
+    await service.archiveBrand(brand.id, audit);
+
+    const taxonomyAfter = await service.adminListTaxonomy();
+    assert.equal(
+      taxonomyAfter.categories.some((cat) => cat.id === parent.id || cat.id === child.id),
+      false,
+    );
+    assert.equal(
+      taxonomyAfter.brands.some((b) => b.id === brand.id),
+      false,
+    );
+    assert.ok(
+      (await db.adminActionLog.count({
+        where: { targetType: "Category", targetId: parent.id },
+      })) >= 2,
+    );
+    assert.ok(
+      (await db.adminActionLog.count({
+        where: { targetType: "Brand", targetId: brand.id },
+      })) >= 3,
+    );
+  });
 });

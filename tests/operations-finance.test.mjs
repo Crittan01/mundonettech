@@ -753,4 +753,69 @@ describe("F4A.1 — serialized dispatch assignment and concurrency", () => {
       50000n,
     );
   });
+
+  it("marks all RBAC-visible unread notifications as read idempotently without crossing role scope", async () => {
+    const suffix = randomUUID().slice(0, 8);
+    const fiscalNotif = await db.notification.create({
+      data: {
+        category: "fiscal.watch",
+        severity: "CRITICAL",
+        title: `Alerta fiscal ${suffix}`,
+        message: "Solo visible para roles con acceso financiero.",
+        href: "/admin/finanzas",
+        deduplicationKey: `test-bulk-fiscal-${suffix}`,
+        entityType: "FiscalYear",
+        entityId: "2026",
+      },
+    });
+    const opsNotif = await db.notification.create({
+      data: {
+        category: "operations.general",
+        severity: "INFO",
+        title: `Aviso operativo ${suffix}`,
+        message: "Visible para CMS_EDITOR.",
+        href: "/admin/hoy",
+        deduplicationKey: `test-bulk-ops-${suffix}`,
+        entityType: "CmsPage",
+        entityId: randomUUID(),
+      },
+    });
+
+    const cmsAudit = {
+      actorAdminUserId: cmsAdminId,
+      ipHash: randomBytes(32),
+      userAgentHash: randomBytes(32),
+    };
+    const cmsMarked = await operations.markAllNotificationsRead(cmsAudit);
+    assert.ok(cmsMarked >= 1);
+    assert.equal(
+      await db.notificationRead.count({
+        where: { notificationId: opsNotif.id, adminUserId: cmsAdminId },
+      }),
+      1,
+    );
+    assert.equal(
+      await db.notificationRead.count({
+        where: { notificationId: fiscalNotif.id, adminUserId: cmsAdminId },
+      }),
+      0,
+    );
+
+    const cmsRepeat = await operations.markAllNotificationsRead(cmsAudit);
+    assert.equal(cmsRepeat, 0);
+
+    const superMarked = await operations.markAllNotificationsRead(audit);
+    assert.ok(superMarked >= 1);
+    assert.equal(
+      await db.notificationRead.count({
+        where: { notificationId: fiscalNotif.id, adminUserId: adminId },
+      }),
+      1,
+    );
+    assert.ok(
+      (await db.adminActionLog.count({
+        where: { action: "NOTIFICATIONS_MARKED_ALL_READ", actorAdminUserId: adminId },
+      })) >= 1,
+    );
+  });
 });

@@ -948,21 +948,15 @@ export function AdminShellClient({
               <Link
                 href="/admin/notificaciones"
                 prefetch={false}
-                aria-label={
-                  unreadNotificationsCount > 0
-                    ? `Notificaciones (${unreadNotificationsCount} sin leer)`
-                    : "Notificaciones"
-                }
                 data-testid="admin-topbar-notifications-link"
                 className="relative inline-flex min-h-10 min-w-10 items-center justify-center rounded-full border border-input bg-card px-2.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
               >
                 <Bell className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                <span className="sr-only">Notificaciones</span>
                 {unreadNotificationsCount > 0 ? (
-                  <span
-                    aria-hidden="true"
-                    className="ml-1 rounded-full bg-primary px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary-foreground tabular-nums"
-                  >
+                  <span className="ml-1 rounded-full bg-primary px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary-foreground tabular-nums">
                     {unreadNotificationsCount > 99 ? "99+" : unreadNotificationsCount}
+                    <span className="sr-only"> sin leer</span>
                   </span>
                 ) : null}
               </Link>
