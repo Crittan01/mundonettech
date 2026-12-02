@@ -455,24 +455,22 @@ export class PostSaleService {
                 "A serialized unit is not available for this return.",
               );
             }
-            const [warranty, activeReturnUnit] = await Promise.all([
-              tx.warrantyClaim.findFirst({
-                where: {
-                  serializedUnitId: { in: requested.serials },
-                  status: { in: ["REQUESTED", "UNDER_REVIEW", "APPROVED"] },
+            const warranty = await tx.warrantyClaim.findFirst({
+              where: {
+                serializedUnitId: { in: requested.serials },
+                status: { in: ["REQUESTED", "UNDER_REVIEW", "APPROVED"] },
+              },
+              select: { id: true },
+            });
+            const activeReturnUnit = await tx.returnRequestUnit.findFirst({
+              where: {
+                serializedUnitId: { in: requested.serials },
+                returnRequestItem: {
+                  returnRequest: { status: { in: [...activeReturnStatuses] } },
                 },
-                select: { id: true },
-              }),
-              tx.returnRequestUnit.findFirst({
-                where: {
-                  serializedUnitId: { in: requested.serials },
-                  returnRequestItem: {
-                    returnRequest: { status: { in: [...activeReturnStatuses] } },
-                  },
-                },
-                select: { id: true },
-              }),
-            ]);
+              },
+              select: { id: true },
+            });
             if (warranty || activeReturnUnit) {
               throw new PostSaleError(
                 "CONFLICT",
@@ -648,26 +646,24 @@ export class PostSaleService {
         if (now.getTime() > warrantyDueAt.getTime()) {
           throw new PostSaleError("EXPIRED", "The product warranty period has ended.");
         }
-        const [existingClaim, existingReturn] = await Promise.all([
-          tx.warrantyClaim.findFirst({
-            where: {
-              serializedUnitId: unit.id,
-              status: { in: ["REQUESTED", "UNDER_REVIEW", "APPROVED"] },
-            },
-            select: { id: true },
-          }),
-          tx.returnRequestUnit.findFirst({
-            where: {
-              serializedUnitId: unit.id,
-              returnRequestItem: {
-                returnRequest: {
-                  status: { in: ["REQUESTED", "AWAITING_RETURN", "RECEIVED", "COMPLETED"] },
-                },
+        const existingClaim = await tx.warrantyClaim.findFirst({
+          where: {
+            serializedUnitId: unit.id,
+            status: { in: ["REQUESTED", "UNDER_REVIEW", "APPROVED"] },
+          },
+          select: { id: true },
+        });
+        const existingReturn = await tx.returnRequestUnit.findFirst({
+          where: {
+            serializedUnitId: unit.id,
+            returnRequestItem: {
+              returnRequest: {
+                status: { in: ["REQUESTED", "AWAITING_RETURN", "RECEIVED", "COMPLETED"] },
               },
             },
-            select: { id: true },
-          }),
-        ]);
+          },
+          select: { id: true },
+        });
         if (existingClaim || existingReturn) {
           throw new PostSaleError(
             "CONFLICT",

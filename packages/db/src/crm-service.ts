@@ -344,10 +344,8 @@ export class CrmService {
         await acquireOperationLocks(tx, [`crm-organization:${values.organizationId}`]);
       }
       await this.assertOrganization(tx, values.organizationId);
-      const [now, retentionReviewAt] = await Promise.all([
-        crmNow(tx),
-        crmRetentionReviewAt(tx, this.retentionMonths),
-      ]);
+      const now = await crmNow(tx);
+      const retentionReviewAt = await crmRetentionReviewAt(tx, this.retentionMonths);
       const contact = await tx.contact.create({
         data: {
           organizationId: values.organizationId,
@@ -391,10 +389,8 @@ export class CrmService {
         "Customer names must be complete before CRM synchronization.",
       );
     }
-    const [now, retentionReviewAt] = await Promise.all([
-      crmNow(tx),
-      crmRetentionReviewAt(tx, this.retentionMonths),
-    ]);
+    const now = await crmNow(tx);
+    const retentionReviewAt = await crmRetentionReviewAt(tx, this.retentionMonths);
     const normalizedEmail = normalizeEmail(customer.email);
     const emailVerifiedAt = customer.authUserId && customer.status === "ACTIVE" ? now : null;
     let existing: Contact | null = await tx.contact.findFirst({

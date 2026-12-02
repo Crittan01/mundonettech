@@ -79,50 +79,48 @@ export async function peekCustomerAnonymizationScope(
       reviewIds: [],
     };
   }
-  const [carts, orders, segmentIds, attributedReferrals, tickets, reviews] = await Promise.all([
-    tx.$queryRaw<Array<{ id: string; couponId: string | null }>>`
-      SELECT "id", "couponId" FROM "Cart"
-      WHERE "customerId" = ANY(${uniqueCustomerIds}::uuid[]) AND "status" = 'ACTIVE'
-      ORDER BY "id"
-    `,
-    tx.$queryRaw<Array<{ id: string }>>`
-      SELECT "id" FROM "Order"
-      WHERE "customerId" = ANY(${uniqueCustomerIds}::uuid[]) AND "anonymizedAt" IS NULL
-      ORDER BY "id"
-    `,
-    peekEnteredSegmentIds(tx, uniqueCustomerIds),
-    tx.referral.findMany({
-      where: {
-        status: "ATTRIBUTED",
-        OR: [
-          { referrerCustomerId: { in: uniqueCustomerIds } },
-          { referredCustomerId: { in: uniqueCustomerIds } },
-        ],
-      },
-      select: { referrerCustomerId: true, referredCustomerId: true },
-    }),
-    tx.supportTicket.findMany({
-      where: {
-        OR: [
-          { requesterCustomerId: { in: uniqueCustomerIds } },
-          { order: { customerId: { in: uniqueCustomerIds } } },
-        ],
-      },
-      select: { id: true, contactEmailSnapshot: true },
-      orderBy: { id: "asc" },
-    }),
-    tx.review.findMany({
-      where: {
-        authorDisplayName: { not: "Cliente verificado" },
-        OR: [
-          { requesterCustomerId: { in: uniqueCustomerIds } },
-          { orderItem: { order: { customerId: { in: uniqueCustomerIds } } } },
-        ],
-      },
-      select: { id: true },
-      orderBy: { id: "asc" },
-    }),
-  ]);
+  const carts = await tx.$queryRaw<Array<{ id: string; couponId: string | null }>>`
+    SELECT "id", "couponId" FROM "Cart"
+    WHERE "customerId" = ANY(${uniqueCustomerIds}::uuid[]) AND "status" = 'ACTIVE'
+    ORDER BY "id"
+  `;
+  const orders = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "Order"
+    WHERE "customerId" = ANY(${uniqueCustomerIds}::uuid[]) AND "anonymizedAt" IS NULL
+    ORDER BY "id"
+  `;
+  const segmentIds = await peekEnteredSegmentIds(tx, uniqueCustomerIds);
+  const attributedReferrals = await tx.referral.findMany({
+    where: {
+      status: "ATTRIBUTED",
+      OR: [
+        { referrerCustomerId: { in: uniqueCustomerIds } },
+        { referredCustomerId: { in: uniqueCustomerIds } },
+      ],
+    },
+    select: { referrerCustomerId: true, referredCustomerId: true },
+  });
+  const tickets = await tx.supportTicket.findMany({
+    where: {
+      OR: [
+        { requesterCustomerId: { in: uniqueCustomerIds } },
+        { order: { customerId: { in: uniqueCustomerIds } } },
+      ],
+    },
+    select: { id: true, contactEmailSnapshot: true },
+    orderBy: { id: "asc" },
+  });
+  const reviews = await tx.review.findMany({
+    where: {
+      authorDisplayName: { not: "Cliente verificado" },
+      OR: [
+        { requesterCustomerId: { in: uniqueCustomerIds } },
+        { orderItem: { order: { customerId: { in: uniqueCustomerIds } } } },
+      ],
+    },
+    select: { id: true },
+    orderBy: { id: "asc" },
+  });
   const cartIds = carts.map((cart) => cart.id);
   const reservedUsages =
     cartIds.length > 0
@@ -572,41 +570,38 @@ export class AccountService {
         typeof customer.email === "string" && customer.email.trim().length > 0
           ? newsletterAnonymousHash(normalizeEmail(customer.email))
           : null;
-      const [activeMarketingConsents, activeAnonNewsletterConsents, activeAdvertisingConsents] =
-        await Promise.all([
-          tx.consent.findMany({
+      const activeMarketingConsents = await tx.consent.findMany({
+        where: {
+          customerId,
+          purpose: "MARKETING_EMAIL",
+          status: "GRANTED",
+          revokedBy: null,
+        },
+        select: { id: true },
+        orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+      });
+      const activeAnonNewsletterConsents = customerAnonNewsletterHash
+        ? await tx.consent.findMany({
             where: {
-              customerId,
+              anonymousSubjectHash: customerAnonNewsletterHash,
               purpose: "MARKETING_EMAIL",
               status: "GRANTED",
               revokedBy: null,
             },
             select: { id: true },
             orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
-          }),
-          customerAnonNewsletterHash
-            ? tx.consent.findMany({
-                where: {
-                  anonymousSubjectHash: customerAnonNewsletterHash,
-                  purpose: "MARKETING_EMAIL",
-                  status: "GRANTED",
-                  revokedBy: null,
-                },
-                select: { id: true },
-                orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
-              })
-            : Promise.resolve([]),
-          tx.consent.findMany({
-            where: {
-              customerId,
-              purpose: "ADVERTISING",
-              status: "GRANTED",
-              revokedBy: null,
-            },
-            select: { id: true },
-            orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
-          }),
-        ]);
+          })
+        : [];
+      const activeAdvertisingConsents = await tx.consent.findMany({
+        where: {
+          customerId,
+          purpose: "ADVERTISING",
+          status: "GRANTED",
+          revokedBy: null,
+        },
+        select: { id: true },
+        orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+      });
       const currentlyGranted = activeMarketingConsents.length > 0;
       const hasActiveAnonNewsletterGrant = activeAnonNewsletterConsents.length > 0;
       const currentlyAdvertisingGranted = activeAdvertisingConsents.length > 0;
@@ -1170,10 +1165,10 @@ export class AccountService {
         scope: peekScope,
       });
       customer = locked.customers.find((item) => item.id === customerId);
-      const [verifiedScope, verifiedContactIds] = await Promise.all([
-        peekCustomerAnonymizationScope(tx, [customerId]),
-        options.skipCrmCascade ? Promise.resolve([]) : findCustomerCrmLineageIds(tx, [customerId]),
-      ]);
+      const verifiedScope = await peekCustomerAnonymizationScope(tx, [customerId]);
+      const verifiedContactIds = options.skipCrmCascade
+        ? []
+        : await findCustomerCrmLineageIds(tx, [customerId]);
       if (
         hasNewIds(peekScope.cartIds, verifiedScope.cartIds) ||
         hasNewIds(peekScope.couponIds, verifiedScope.couponIds) ||
@@ -1208,106 +1203,93 @@ export class AccountService {
     }
     const nowRows = await tx.$queryRaw<Array<{ now: Date }>>`SELECT CURRENT_TIMESTAMP AS now`;
     const now = nowRows[0]!.now;
-    const [
-      blockingOrder,
-      blockingPayment,
-      blockingRefund,
-      blockingReturn,
-      blockingWarranty,
-      blockingPaymentTransaction,
-      blockingTaxInvoice,
-      blockingCreditNote,
-      blockingUninvoicedOrder,
-      blockingUncreditedRefund,
-    ] = await Promise.all([
-      tx.order.findFirst({
-        where: {
-          customerId,
-          OR: [
-            { orderStatus: "PENDING" },
-            {
-              orderStatus: "CONFIRMED",
-              OR: [
-                { fulfillmentStatus: { not: "FULFILLED" } },
-                { paymentStatus: { in: ["UNPAID", "PARTIALLY_PAID"] } },
-                { shipments: { some: { status: { notIn: ["DELIVERED", "CANCELLED"] } } } },
-              ],
-            },
-          ],
-        },
-        select: { id: true },
-      }),
-      tx.paymentAttempt.findFirst({
-        where: {
-          order: { customerId },
-          status: { in: ["REQUIRES_ACTION", "PENDING", "PROCESSING", "AUTHORIZED"] },
-        },
-        select: { id: true },
-      }),
-      tx.orderRefund.findFirst({
-        where: {
-          order: { customerId },
-          status: { in: ["REQUESTED", "APPROVED", "PROCESSING", "FAILED"] },
-        },
-        select: { id: true },
-      }),
-      tx.returnRequest.findFirst({
-        where: {
-          order: { customerId },
-          status: { in: ["REQUESTED", "AWAITING_RETURN", "RECEIVED"] },
-        },
-        select: { id: true },
-      }),
-      tx.warrantyClaim.findFirst({
-        where: {
-          order: { customerId },
-          status: { in: ["REQUESTED", "UNDER_REVIEW", "APPROVED"] },
-        },
-        select: { id: true },
-      }),
-      tx.paymentTransaction.findFirst({
-        where: {
-          attempt: { order: { customerId } },
-          status: { in: ["PENDING", "PROCESSING"] },
-        },
-        select: { id: true },
-      }),
-      tx.taxInvoice.findFirst({
-        where: {
-          order: { customerId },
-          status: { not: "ACCEPTED" },
-        },
-        select: { id: true },
-      }),
-      tx.creditNote.findFirst({
-        where: {
-          invoice: { order: { customerId } },
-          status: { not: "ACCEPTED" },
-        },
-        select: { id: true },
-      }),
-      tx.order.findFirst({
-        where: {
+    const blockingOrder = await tx.order.findFirst({
+      where: {
+        customerId,
+        OR: [
+          { orderStatus: "PENDING" },
+          {
+            orderStatus: "CONFIRMED",
+            OR: [
+              { fulfillmentStatus: { not: "FULFILLED" } },
+              { paymentStatus: { in: ["UNPAID", "PARTIALLY_PAID"] } },
+              { shipments: { some: { status: { notIn: ["DELIVERED", "CANCELLED"] } } } },
+            ],
+          },
+        ],
+      },
+      select: { id: true },
+    });
+    const blockingPayment = await tx.paymentAttempt.findFirst({
+      where: {
+        order: { customerId },
+        status: { in: ["REQUIRES_ACTION", "PENDING", "PROCESSING", "AUTHORIZED"] },
+      },
+      select: { id: true },
+    });
+    const blockingRefund = await tx.orderRefund.findFirst({
+      where: {
+        order: { customerId },
+        status: { in: ["REQUESTED", "APPROVED", "PROCESSING", "FAILED"] },
+      },
+      select: { id: true },
+    });
+    const blockingReturn = await tx.returnRequest.findFirst({
+      where: {
+        order: { customerId },
+        status: { in: ["REQUESTED", "AWAITING_RETURN", "RECEIVED"] },
+      },
+      select: { id: true },
+    });
+    const blockingWarranty = await tx.warrantyClaim.findFirst({
+      where: {
+        order: { customerId },
+        status: { in: ["REQUESTED", "UNDER_REVIEW", "APPROVED"] },
+      },
+      select: { id: true },
+    });
+    const blockingPaymentTransaction = await tx.paymentTransaction.findFirst({
+      where: {
+        attempt: { order: { customerId } },
+        status: { in: ["PENDING", "PROCESSING"] },
+      },
+      select: { id: true },
+    });
+    const blockingTaxInvoice = await tx.taxInvoice.findFirst({
+      where: {
+        order: { customerId },
+        status: { not: "ACCEPTED" },
+      },
+      select: { id: true },
+    });
+    const blockingCreditNote = await tx.creditNote.findFirst({
+      where: {
+        invoice: { order: { customerId } },
+        status: { not: "ACCEPTED" },
+      },
+      select: { id: true },
+    });
+    const blockingUninvoicedOrder = await tx.order.findFirst({
+      where: {
+        customerId,
+        taxRegime: "RESPONSABLE_IVA",
+        paymentStatus: { in: ["PAID", "PARTIALLY_REFUNDED", "REFUNDED"] },
+        OR: [{ taxInvoice: null }, { taxInvoice: { is: { status: { not: "ACCEPTED" } } } }],
+      },
+      select: { id: true },
+    });
+    const blockingUncreditedRefund = await tx.orderRefund.findFirst({
+      where: {
+        order: {
           customerId,
           taxRegime: "RESPONSABLE_IVA",
-          paymentStatus: { in: ["PAID", "PARTIALLY_REFUNDED", "REFUNDED"] },
-          OR: [{ taxInvoice: null }, { taxInvoice: { is: { status: { not: "ACCEPTED" } } } }],
+          taxInvoice: { is: { status: "ACCEPTED" } },
         },
-        select: { id: true },
-      }),
-      tx.orderRefund.findFirst({
-        where: {
-          order: {
-            customerId,
-            taxRegime: "RESPONSABLE_IVA",
-            taxInvoice: { is: { status: "ACCEPTED" } },
-          },
-          status: "COMPLETED",
-          OR: [{ creditNote: null }, { creditNote: { is: { status: { not: "ACCEPTED" } } } }],
-        },
-        select: { id: true },
-      }),
-    ]);
+        status: "COMPLETED",
+        OR: [{ creditNote: null }, { creditNote: { is: { status: { not: "ACCEPTED" } } } }],
+      },
+      select: { id: true },
+    });
     if (
       blockingOrder ||
       blockingPayment ||

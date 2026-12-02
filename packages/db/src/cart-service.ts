@@ -507,26 +507,24 @@ async function storedSnapshot(
   now: Date,
 ): Promise<CartSnapshot> {
   const cart = await loadCart(tx, cartId);
-  const [availability, bundles] = await Promise.all([
-    availabilityFor(
-      tx,
-      cart.items.map((item) => item.variantId),
-    ),
-    cart.items.some((item) => item.bundleId)
-      ? tx.bundle.findMany({
-          where: {
-            id: {
-              in: [
-                ...new Set(
-                  cart.items.map((item) => item.bundleId).filter((id): id is string => id !== null),
-                ),
-              ],
-            },
+  const availability = await availabilityFor(
+    tx,
+    cart.items.map((item) => item.variantId),
+  );
+  const bundles = cart.items.some((item) => item.bundleId)
+    ? await tx.bundle.findMany({
+        where: {
+          id: {
+            in: [
+              ...new Set(
+                cart.items.map((item) => item.bundleId).filter((id): id is string => id !== null),
+              ),
+            ],
           },
-          include: { items: true },
-        })
-      : [],
-  ]);
+        },
+        include: { items: true },
+      })
+    : [];
   const bundleMap = new Map(bundles.map((bundle) => [bundle.id, bundle]));
   const issues = parseIssues(cart.pricingIssues);
   return {
@@ -711,26 +709,24 @@ export class CartService {
         ]),
       ),
     ];
-    const [availability, tiers, bundleRecords] = await Promise.all([
-      availabilityFor(tx, variantIds),
-      cart.items.length
-        ? tx.wholesaleTier.findMany({
-            where: {
-              active: true,
-              deletedAt: null,
-              OR: [
-                { scope: "GLOBAL" },
-                { scope: "VARIANT", variantId: { in: [...new Set(variantIds)] } },
-                { scope: "PRODUCT", productId: { in: productIds } },
-                { scope: "CATEGORY", categoryId: { in: categoryIds } },
-              ],
-            },
-          })
-        : [],
-      bundleIds.length
-        ? tx.bundle.findMany({ where: { id: { in: bundleIds } }, include: { items: true } })
-        : [],
-    ]);
+    const availability = await availabilityFor(tx, variantIds);
+    const tiers = cart.items.length
+      ? await tx.wholesaleTier.findMany({
+          where: {
+            active: true,
+            deletedAt: null,
+            OR: [
+              { scope: "GLOBAL" },
+              { scope: "VARIANT", variantId: { in: [...new Set(variantIds)] } },
+              { scope: "PRODUCT", productId: { in: productIds } },
+              { scope: "CATEGORY", categoryId: { in: categoryIds } },
+            ],
+          },
+        })
+      : [];
+    const bundleRecords = bundleIds.length
+      ? await tx.bundle.findMany({ where: { id: { in: bundleIds } }, include: { items: true } })
+      : [];
     const tierInputs: PricingTier[] = tiers.map((tier) => ({
       id: tier.id,
       scope: tier.scope,
@@ -1160,13 +1156,11 @@ export class CartService {
         throw new CartStateError("B2B carts are mutable only through proposal versioning.");
       }
       const uniqueVariantIds = [...new Set(items.map((item) => item.variantId))];
-      const [variants, availability] = await Promise.all([
-        tx.productVariant.findMany({
-          where: { id: { in: uniqueVariantIds }, deletedAt: null },
-          include: { product: { include: { brand: true, category: true } } },
-        }),
-        availabilityFor(tx, uniqueVariantIds),
-      ]);
+      const variants = await tx.productVariant.findMany({
+        where: { id: { in: uniqueVariantIds }, deletedAt: null },
+        include: { product: { include: { brand: true, category: true } } },
+      });
+      const availability = await availabilityFor(tx, uniqueVariantIds);
       const variantMap = new Map(variants.map((variant) => [variant.id, variant]));
       const qtyByVariant = new Map<string, number>();
       const standaloneByVariant = new Map<string, (typeof cart.items)[number]>();

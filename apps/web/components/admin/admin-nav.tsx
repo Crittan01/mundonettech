@@ -10,6 +10,7 @@ import {
   Inbox,
   LayoutDashboard,
   LayoutGrid,
+  Loader2,
   Megaphone,
   Package,
   Search,
@@ -19,7 +20,7 @@ import {
   TrendingUp,
   Truck,
 } from "lucide-react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Suspense,
@@ -106,6 +107,17 @@ function GroupIcon({ groupId }: { readonly groupId: string }) {
   }
 }
 
+function SidebarLinkPendingIndicator() {
+  const { pending } = useLinkStatus();
+  if (!pending) return null;
+  return (
+    <Loader2
+      className="size-3.5 shrink-0 animate-spin text-brand-cyan motion-reduce:animate-none"
+      aria-label="Cargando sección"
+    />
+  );
+}
+
 function SidebarNavLink({
   item,
   active,
@@ -144,6 +156,7 @@ function SidebarNavLink({
         <span className="truncate">{item.label}</span>
       </span>
       <span className="flex shrink-0 items-center gap-1.5">
+        <SidebarLinkPendingIndicator />
         {badgeCount > 0 ? (
           <span
             data-testid={badgeTestId}

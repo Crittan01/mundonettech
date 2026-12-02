@@ -243,17 +243,13 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
   const [queueData, blockedPage] = await Promise.all([
     inInventoryTransaction(db, async (tx) => {
       await assertAdminActorInTransaction(tx, session.profile.id, "payments:read");
-      const [bankTotal, codTotal, refundsTotal, compensationsTotal, voidsTotal] = await Promise.all(
-        [
-          showBank ? tx.paymentAttempt.count({ where: bankWhere }) : Promise.resolve(0),
-          showCod ? tx.paymentAttempt.count({ where: codWhere }) : Promise.resolve(0),
-          showRefunds ? tx.orderRefund.count({ where: refundsWhere }) : Promise.resolve(0),
-          showCompensations
-            ? tx.paymentTransaction.count({ where: compensationsWhere })
-            : Promise.resolve(0),
-          showVoids ? tx.paymentAttempt.count({ where: voidsWhere }) : Promise.resolve(0),
-        ],
-      );
+      const bankTotal = showBank ? await tx.paymentAttempt.count({ where: bankWhere }) : 0;
+      const codTotal = showCod ? await tx.paymentAttempt.count({ where: codWhere }) : 0;
+      const refundsTotal = showRefunds ? await tx.orderRefund.count({ where: refundsWhere }) : 0;
+      const compensationsTotal = showCompensations
+        ? await tx.paymentTransaction.count({ where: compensationsWhere })
+        : 0;
+      const voidsTotal = showVoids ? await tx.paymentAttempt.count({ where: voidsWhere }) : 0;
       const maxQueueTotal = Math.max(
         bankTotal,
         codTotal,
@@ -264,83 +260,85 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
       const totalPages = Math.max(1, Math.ceil(maxQueueTotal / pageSize));
       const page = Math.min(requestedPage, totalPages);
       const skip = (page - 1) * pageSize;
-      const [bankAttempts, codAttempts, refunds, compensations, successfulAttempts] =
-        await Promise.all([
-          showBank && bankTotal > 0
-            ? tx.paymentAttempt.findMany({
-                where: bankWhere,
-                select: {
-                  id: true,
-                  amountCents: true,
-                  reference: true,
-                  order: { select: { id: true, orderNumber: true, emailSnapshot: true } },
-                },
-                orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-                skip,
-                take: pageSize,
-              })
-            : Promise.resolve([]),
-          showCod && codTotal > 0
-            ? tx.paymentAttempt.findMany({
-                where: codWhere,
-                select: {
-                  id: true,
-                  amountCents: true,
-                  order: { select: { id: true, orderNumber: true, emailSnapshot: true } },
-                  codReconciliation: { select: { status: true } },
-                },
-                orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-                skip,
-                take: pageSize,
-              })
-            : Promise.resolve([]),
-          showRefunds && refundsTotal > 0
-            ? tx.orderRefund.findMany({
-                where: refundsWhere,
-                select: {
-                  id: true,
-                  reason: true,
-                  status: true,
-                  totalCents: true,
-                  order: { select: { id: true, orderNumber: true, emailSnapshot: true } },
-                },
-                orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-                skip,
-                take: pageSize,
-              })
-            : Promise.resolve([]),
-          showCompensations && compensationsTotal > 0
-            ? tx.paymentTransaction.findMany({
-                where: compensationsWhere,
-                select: {
-                  id: true,
-                  kind: true,
-                  provider: true,
-                  amountCents: true,
-                  status: true,
-                  attempt: { select: { order: { select: { id: true, orderNumber: true } } } },
-                },
-                orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-                skip,
-                take: pageSize,
-              })
-            : Promise.resolve([]),
-          showVoids && voidsTotal > 0
-            ? tx.paymentAttempt.findMany({
-                where: voidsWhere,
-                select: {
-                  id: true,
-                  provider: true,
-                  reference: true,
-                  amountCents: true,
-                  order: { select: { id: true, orderNumber: true } },
-                },
-                orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-                skip,
-                take: pageSize,
-              })
-            : Promise.resolve([]),
-        ]);
+      const bankAttempts =
+        showBank && bankTotal > 0
+          ? await tx.paymentAttempt.findMany({
+              where: bankWhere,
+              select: {
+                id: true,
+                amountCents: true,
+                reference: true,
+                order: { select: { id: true, orderNumber: true, emailSnapshot: true } },
+              },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+              skip,
+              take: pageSize,
+            })
+          : [];
+      const codAttempts =
+        showCod && codTotal > 0
+          ? await tx.paymentAttempt.findMany({
+              where: codWhere,
+              select: {
+                id: true,
+                amountCents: true,
+                order: { select: { id: true, orderNumber: true, emailSnapshot: true } },
+                codReconciliation: { select: { status: true } },
+              },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+              skip,
+              take: pageSize,
+            })
+          : [];
+      const refunds =
+        showRefunds && refundsTotal > 0
+          ? await tx.orderRefund.findMany({
+              where: refundsWhere,
+              select: {
+                id: true,
+                reason: true,
+                status: true,
+                totalCents: true,
+                order: { select: { id: true, orderNumber: true, emailSnapshot: true } },
+              },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+              skip,
+              take: pageSize,
+            })
+          : [];
+      const compensations =
+        showCompensations && compensationsTotal > 0
+          ? await tx.paymentTransaction.findMany({
+              where: compensationsWhere,
+              select: {
+                id: true,
+                kind: true,
+                provider: true,
+                amountCents: true,
+                status: true,
+                attempt: { select: { order: { select: { id: true, orderNumber: true } } } },
+              },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+              skip,
+              take: pageSize,
+            })
+          : [];
+      const successfulAttempts =
+        showVoids && voidsTotal > 0
+          ? await tx.paymentAttempt.findMany({
+              where: voidsWhere,
+              select: {
+                id: true,
+                provider: true,
+                reference: true,
+                amountCents: true,
+                order: { select: { id: true, orderNumber: true } },
+              },
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+              skip,
+              take: pageSize,
+            })
+          : [];
       return {
         bankAttempts,
         codAttempts,

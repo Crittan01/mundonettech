@@ -836,28 +836,26 @@ export class ChannelCatalogService {
       );
     }
     if (options.kind === "PUBLISH" && offer && !offer.externalItemId) {
-      const [latestUncertain, latestReconcile] = await Promise.all([
-        tx.channelSyncJob.findFirst({
-          where: {
-            listingId: options.listing.id,
-            offerId: offer.id,
-            kind: "PUBLISH",
-            status: "UNCERTAIN",
-          },
-          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          select: { createdAt: true },
-        }),
-        tx.channelSyncJob.findFirst({
-          where: {
-            listingId: options.listing.id,
-            kind: "RECONCILE_REMOTE",
-            status: "SUCCEEDED",
-            OR: [{ offerId: offer.id }, { offerId: null }],
-          },
-          orderBy: [{ completedAt: "desc" }, { id: "desc" }],
-          select: { completedAt: true },
-        }),
-      ]);
+      const latestUncertain = await tx.channelSyncJob.findFirst({
+        where: {
+          listingId: options.listing.id,
+          offerId: offer.id,
+          kind: "PUBLISH",
+          status: "UNCERTAIN",
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { createdAt: true },
+      });
+      const latestReconcile = await tx.channelSyncJob.findFirst({
+        where: {
+          listingId: options.listing.id,
+          kind: "RECONCILE_REMOTE",
+          status: "SUCCEEDED",
+          OR: [{ offerId: offer.id }, { offerId: null }],
+        },
+        orderBy: [{ completedAt: "desc" }, { id: "desc" }],
+        select: { completedAt: true },
+      });
       if (
         latestUncertain &&
         (!latestReconcile?.completedAt || latestReconcile.completedAt <= latestUncertain.createdAt)

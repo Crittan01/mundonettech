@@ -84,20 +84,18 @@ export class AdminHelpService {
     assertUuid(adminUserId, "adminUserId");
     return this.db.$transaction(async (tx) => {
       const actor = await assertAdminActorInTransaction(tx, adminUserId, "dashboard:read");
-      const [notes, unreadCount] = await Promise.all([
-        tx.adminReleaseNote.findMany({
-          where: { targetRoles: { has: actor.role } },
-          include: { reads: { where: { adminUserId: actor.id }, select: { readAt: true } } },
-          orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
-          take: maxReleaseNotesPageSize,
-        }),
-        tx.adminReleaseNote.count({
-          where: {
-            targetRoles: { has: actor.role },
-            reads: { none: { adminUserId: actor.id } },
-          },
-        }),
-      ]);
+      const notes = await tx.adminReleaseNote.findMany({
+        where: { targetRoles: { has: actor.role } },
+        include: { reads: { where: { adminUserId: actor.id }, select: { readAt: true } } },
+        orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+        take: maxReleaseNotesPageSize,
+      });
+      const unreadCount = await tx.adminReleaseNote.count({
+        where: {
+          targetRoles: { has: actor.role },
+          reads: { none: { adminUserId: actor.id } },
+        },
+      });
       const views: AdminReleaseNoteView[] = notes.map((note) => ({
         id: note.id,
         slug: note.slug,

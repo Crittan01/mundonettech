@@ -100,14 +100,12 @@ async function assertReservationBalance(
   reservationKey: string,
   movements: readonly StockMovementInput[],
 ): Promise<void> {
-  const [reserved, consumed] = await Promise.all([
-    tx.inventoryLedger.findMany({
-      where: { operationKey: reservationKey, entryType: "RESERVATION" },
-    }),
-    tx.inventoryLedger.findMany({
-      where: { referenceKey: reservationKey, entryType: { in: ["RELEASE", "FULFILLMENT"] } },
-    }),
-  ]);
+  const reserved = await tx.inventoryLedger.findMany({
+    where: { operationKey: reservationKey, entryType: "RESERVATION" },
+  });
+  const consumed = await tx.inventoryLedger.findMany({
+    where: { referenceKey: reservationKey, entryType: { in: ["RELEASE", "FULFILLMENT"] } },
+  });
   if (reserved.length === 0) {
     throw new InventoryNotFoundError("The original stock reservation does not exist.");
   }

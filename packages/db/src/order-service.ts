@@ -888,29 +888,31 @@ export class OrderService {
           }),
         };
       });
-      const [departments, municipalities, customer] = await Promise.all([
-        tx.daneDepartment.findMany({ orderBy: [{ name: "asc" }, { code: "asc" }] }),
-        tx.daneMunicipality.findMany({ orderBy: [{ name: "asc" }, { code: "asc" }] }),
-        cart.customerId
-          ? tx.customer.findFirst({
-              where: {
-                id: cart.customerId,
-                deletedAt: null,
-                status: { not: "ANONYMIZED" },
-              },
-              select: {
-                id: true,
-                email: true,
-                givenName: true,
-                familyName: true,
-                phoneE164: true,
-                documentType: true,
-                documentNumber: true,
-                status: true,
-              },
-            })
-          : null,
-      ]);
+      const departments = await tx.daneDepartment.findMany({
+        orderBy: [{ name: "asc" }, { code: "asc" }],
+      });
+      const municipalities = await tx.daneMunicipality.findMany({
+        orderBy: [{ name: "asc" }, { code: "asc" }],
+      });
+      const customer = cart.customerId
+        ? await tx.customer.findFirst({
+            where: {
+              id: cart.customerId,
+              deletedAt: null,
+              status: { not: "ANONYMIZED" },
+            },
+            select: {
+              id: true,
+              email: true,
+              givenName: true,
+              familyName: true,
+              phoneE164: true,
+              documentType: true,
+              documentNumber: true,
+              status: true,
+            },
+          })
+        : null;
       return {
         cart,
         customer: customer
