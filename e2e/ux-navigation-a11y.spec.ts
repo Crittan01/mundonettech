@@ -683,7 +683,7 @@ test("all 29 customer routes pass WCAG 2.1 AA axe, navigation completeness and z
   const adminContext = await browser.newContext({ viewport: desktopViewport });
   const adminPage = await adminContext.newPage();
   await authenticateAdmin(adminPage, superAdmin);
-  await adminPage.goto(`/admin/contenido/${fixtureIds.cmsPageId}`, {
+  await adminPage.goto(`/admin/paginas/${fixtureIds.cmsPageId}`, {
     waitUntil: "domcontentloaded",
   });
   await adminPage.getByRole("button", { name: "Publicar página" }).click();
@@ -996,11 +996,14 @@ test("all 45 admin routes pass WCAG 2.1 AA axe, RBAC/PII/filter contracts and ze
     "/admin/dashboard",
     "/admin/pedidos",
     `/admin/pedidos/${fixtureIds.customerOrderId}`,
-    "/admin/posventa",
+    "/admin/soporte",
+    "/admin/retractos",
+    "/admin/garantias",
     "/admin/resenas",
     "/admin/crm",
     `/admin/crm/${fixtureIds.contactId}`,
     "/admin/fidelizacion",
+    "/admin/carritos-abandonados",
     "/admin/segmentos",
     "/admin/lifecycle",
     "/admin/analitica-rfm",
@@ -1012,9 +1015,13 @@ test("all 45 admin routes pass WCAG 2.1 AA axe, RBAC/PII/filter contracts and ze
     "/admin/categorias",
     "/admin/catalogo/nuevo",
     `/admin/catalogo/${fixtureIds.productId}`,
-    "/admin/precios",
-    "/admin/precios/nuevo?tipo=cupones",
-    `/admin/precios/cupones/${fixtureIds.couponId}`,
+    "/admin/cupones",
+    "/admin/cupones/nuevo",
+    `/admin/cupones/${fixtureIds.couponId}`,
+    "/admin/mayorista",
+    "/admin/mayorista/nuevo",
+    "/admin/paquetes",
+    "/admin/paquetes/nuevo",
     "/admin/venta-asistida",
     `/admin/venta-asistida/${fixtureIds.assistedCartId}`,
     "/admin/integraciones",
@@ -1023,11 +1030,11 @@ test("all 45 admin routes pass WCAG 2.1 AA axe, RBAC/PII/filter contracts and ze
     "/admin/logistica",
     "/admin/comunicaciones",
     "/admin/facturacion",
-    "/admin/contenido",
-    "/admin/contenido/nuevo",
-    `/admin/contenido/${fixtureIds.cmsPageId}`,
-    "/admin/contenido/medios",
-    "/admin/contenido/redirecciones",
+    "/admin/paginas",
+    "/admin/paginas/nuevo",
+    `/admin/paginas/${fixtureIds.cmsPageId}`,
+    "/admin/medios",
+    "/admin/redirecciones",
     "/admin/configuracion",
     "/admin/usuarios",
     "/admin/seguridad",
@@ -1035,7 +1042,7 @@ test("all 45 admin routes pass WCAG 2.1 AA axe, RBAC/PII/filter contracts and ze
     "/admin/salud",
   ] as const;
 
-  expect(protectedAdminRoutes).toHaveLength(43);
+  expect(protectedAdminRoutes).toHaveLength(50);
 
   await page.setViewportSize(desktopViewport);
   for (const route of protectedAdminRoutes) {
@@ -1048,7 +1055,7 @@ test("all 45 admin routes pass WCAG 2.1 AA axe, RBAC/PII/filter contracts and ze
       `Active nav item on ${route}`,
     ).toHaveCount(1);
 
-    if (route === "/admin/contenido/medios") {
+    if (route === "/admin/medios") {
       await expect(page.locator("body")).not.toContainText(superAdmin.email);
     }
     if (route === "/admin/seguridad") {

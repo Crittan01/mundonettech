@@ -41,14 +41,14 @@ export function resolveLiveEditTarget(
       const matched = pages.find(
         (page) => page.id === pageIdentifier || page.slug === pageIdentifier,
       );
-      if (matched) return `/admin/contenido/${matched.id}${blockHash}`;
+      if (matched) return `/admin/paginas/${matched.id}${blockHash}`;
       if (uuidPattern.test(pageIdentifier)) {
-        return `/admin/contenido/${pageIdentifier}${blockHash}`;
+        return `/admin/paginas/${pageIdentifier}${blockHash}`;
       }
     }
-    return "/admin/contenido";
+    return "/admin/paginas";
   }
-  return "/admin/contenido";
+  return "/admin/paginas";
 }
 
 function labelForKey(key: string): string {
@@ -260,7 +260,7 @@ export function LiveEditOverlay({
         </div>
         <div className="flex items-center gap-2">
           <Link
-            href={currentPageMatch ? `/admin/contenido/${currentPageMatch.id}` : "/admin/contenido"}
+            href={currentPageMatch ? `/admin/paginas/${currentPageMatch.id}` : "/admin/paginas"}
             className="inline-flex min-h-10 items-center gap-1 rounded-md border border-brand-surface-border bg-brand-surface-elevated px-3 py-1.5 font-medium text-brand-surface-foreground outline-hidden transition-colors hover:border-brand-cyan hover:text-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan"
           >
             <span>Abrir CMS</span>

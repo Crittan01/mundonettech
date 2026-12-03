@@ -282,7 +282,12 @@ describe("promotion validation and RBAC", () => {
     expect(hasAdminPermission("CUSTOMER_SUPPORT", "pricing:write")).toBe(false);
     expect(hasAdminPermission("CMS_EDITOR", "sales:read")).toBe(false);
     expect(adminNavigation("STORE_MANAGER").map((entry) => entry.href)).toEqual(
-      expect.arrayContaining(["/admin/precios", "/admin/venta-asistida"]),
+      expect.arrayContaining([
+        "/admin/cupones",
+        "/admin/mayorista",
+        "/admin/paquetes",
+        "/admin/venta-asistida",
+      ]),
     );
   });
 

@@ -549,7 +549,7 @@ test("U2 coupon controls validate inline and persist exact amounts through the r
   test.setTimeout(120_000);
   await authenticateAdmin(page);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/admin/precios/nuevo?tipo=cupones", { waitUntil: "domcontentloaded" });
+  await page.goto("/admin/cupones/nuevo", { waitUntil: "domcontentloaded" });
   const code = `U2-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`;
   await page.getByLabel("Código").fill(code);
   await page.getByLabel("Nombre interno").fill("Cupón inteligente U2");
@@ -574,7 +574,7 @@ test("U2 coupon controls validate inline and persist exact amounts through the r
     "La fecha y hora de fin deben ser posteriores a la fecha y hora de inicio.",
   );
   await page.getByRole("button", { name: "Crear cupón", exact: true }).click();
-  await expect(page).toHaveURL("/admin/precios/nuevo?tipo=cupones");
+  await expect(page).toHaveURL("/admin/cupones/nuevo");
   expect(await db.coupon.count({ where: { code } })).toBe(0);
 
   await page.locator("#coupon-end").fill("2027-01-03T10:00");
@@ -589,7 +589,7 @@ test("U2 coupon controls validate inline and persist exact amounts through the r
   await expect(page.getByLabel("Límite total de usos")).toHaveValue("12");
   await page.getByLabel("Límite por cliente").fill("3");
   await page.getByRole("button", { name: "Crear cupón", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/precios\/cupones\/[0-9a-f-]+\?creado=1/);
+  await expect(page).toHaveURL(/\/admin\/cupones\/[0-9a-f-]+\?creado=1/);
 
   const saved = await db.coupon.findFirstOrThrow({ where: { code } });
   expect(saved.discountType).toBe("FIXED_AMOUNT");
@@ -692,11 +692,13 @@ test("U2 commercial routes pass WCAG 2.1 AA, avoid internal units and fit both v
     "/admin/catalogo",
     "/admin/catalogo/nuevo",
     `/admin/catalogo/${productId}`,
-    "/admin/precios",
-    "/admin/precios/nuevo?tipo=mayoristas",
-    "/admin/precios/nuevo?tipo=cupones",
-    "/admin/precios/nuevo?tipo=bundles",
-    `/admin/precios/cupones/${couponId}`,
+    "/admin/cupones",
+    "/admin/cupones/nuevo",
+    `/admin/cupones/${couponId}`,
+    "/admin/mayorista",
+    "/admin/mayorista/nuevo",
+    "/admin/paquetes",
+    "/admin/paquetes/nuevo",
     "/admin/inventario",
     "/admin/canales",
   ] as const;

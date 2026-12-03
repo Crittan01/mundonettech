@@ -260,7 +260,7 @@ test("PDP, wholesale, coupon, quantities and stock work through real Server Acti
 
 test("bundle CTA persists every component and exact bundle discount", async ({ page }) => {
   await authenticateAdmin(page);
-  await page.goto(`/admin/precios/bundles/${bundleId}`);
+  await page.goto(`/admin/paquetes/${bundleId}`);
   const itemsField = page.getByLabel("Componentes: SKU | cantidad, uno por línea");
   await expect(itemsField).toBeVisible();
   await expect(itemsField).toHaveValue(`${sku} | 2`);
@@ -301,14 +301,14 @@ test("pricing admin writes BigInt tiers, refreshes existing carts and preserves 
 }) => {
   test.setTimeout(90_000);
   await authenticateAdmin(page);
-  await page.goto("/admin/precios/nuevo?tipo=mayoristas");
+  await page.goto("/admin/mayorista/nuevo");
   await page.getByLabel("Alcance").selectOption("PRODUCT");
   await page.getByLabel("SKU o slug; vacío para global").fill(productSlug);
   await page.getByLabel("Cantidad mínima por producto").fill("3");
   await page.getByLabel("Precio unitario").fill("1250000");
   await expect(page.locator('input[name="unitPriceCents"]')).toHaveValue("125000000");
   await page.getByRole("button", { name: "Crear escala" }).click();
-  await expect(page).toHaveURL(/\/admin\/precios\/mayoristas\/[0-9a-f-]+\?creado=1/);
+  await expect(page).toHaveURL(/\/admin\/mayorista\/[0-9a-f-]+\?creado=1/);
   await expect(page.getByText(/Registro creado con persistencia/)).toBeVisible();
   const saved = await db.wholesaleTier.findFirstOrThrow({
     where: { product: { slug: productSlug }, minimumQuantity: 3, deletedAt: null },
@@ -319,7 +319,7 @@ test("pricing admin writes BigInt tiers, refreshes existing carts and preserves 
   ).toBe(1);
 
   await authenticateAdmin(page, 30, financeViewer);
-  await page.goto(`/admin/precios/mayoristas/${saved.id}`);
+  await page.goto(`/admin/mayorista/${saved.id}`);
   await expect(page.getByRole("heading", { name: "Vista de solo lectura" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Guardar escala" })).toHaveCount(0);
   await page.goto("/admin/venta-asistida");
@@ -337,7 +337,7 @@ test("pricing admin writes BigInt tiers, refreshes existing carts and preserves 
   expect(snapshot.totalCents).toBe("375000000");
   expect(snapshot.items[0]?.quantity).toBe(3);
 
-  await page.goto(`/admin/precios/mayoristas/${saved.id}`);
+  await page.goto(`/admin/mayorista/${saved.id}`);
   await page.getByLabel("Precio unitario").fill("1200000");
   await expect(page.locator('input[name="unitPriceCents"]')).toHaveValue("120000000");
   await page.getByRole("button", { name: "Guardar escala" }).click();
@@ -354,9 +354,9 @@ test("pricing admin writes BigInt tiers, refreshes existing carts and preserves 
   expect(snapshot.wholesaleDiscountCents).toBe("75000000");
   expect(snapshot.totalCents).toBe("360000000");
 
-  await page.goto(`/admin/precios/mayoristas/${saved.id}`);
+  await page.goto(`/admin/mayorista/${saved.id}`);
   await page.getByRole("button", { name: "Archivar definitivamente" }).click();
-  await expect(page).toHaveURL(/\/admin\/precios\?vista=mayoristas&archivado=1$/);
+  await expect(page).toHaveURL(/\/admin\/mayorista\?archivado=1$/);
   await page.goto("/carrito");
   snapshot = await currentBrowserCart(page);
   expect(snapshot.subtotalCents).toBe("435000000");
@@ -367,11 +367,11 @@ test("pricing admin writes BigInt tiers, refreshes existing carts and preserves 
   ).toBe(3);
 
   await authenticateAdmin(page, 900);
-  await page.goto("/admin/precios");
+  await page.goto("/admin/cupones");
   await expect(page.getByText(/autenticador/i).first()).toBeVisible();
 
   await authenticateAdmin(page, 30);
-  await page.goto("/admin/precios/nuevo?tipo=cupones");
+  await page.goto("/admin/cupones/nuevo");
   const fixedCode = `FIJO-${randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase()}`;
   await page.getByLabel("Código").fill(fixedCode);
   await page.getByLabel("Nombre interno").fill("Cupón monto fijo E2E");
@@ -381,7 +381,7 @@ test("pricing admin writes BigInt tiers, refreshes existing carts and preserves 
   await page.getByLabel("Monto fijo del cupón").fill("5000");
   await expect(page.locator('input[name="amountCents"]')).toHaveValue("500000");
   await page.getByRole("button", { name: "Crear cupón" }).click();
-  await expect(page).toHaveURL(/\/admin\/precios\/cupones\/[0-9a-f-]+\?creado=1/);
+  await expect(page).toHaveURL(/\/admin\/cupones\/[0-9a-f-]+\?creado=1/);
 });
 
 test("assisted admin emits a one-time link and the customer accepts it exactly once", async ({
@@ -470,8 +470,11 @@ test("new transactional routes reject anonymous admins and invalid payment token
   page,
 }) => {
   for (const route of [
+    "/admin/cupones",
+    "/admin/cupones/nuevo",
+    "/admin/mayorista",
+    "/admin/paquetes",
     "/admin/precios",
-    "/admin/precios/nuevo?tipo=cupones",
     "/admin/venta-asistida",
     `/admin/venta-asistida/${randomUUID()}`,
   ]) {

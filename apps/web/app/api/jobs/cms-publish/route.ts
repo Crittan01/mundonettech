@@ -83,7 +83,7 @@ export async function POST(request: Request) {
       for (const slug of result.affectedSlugs) {
         revalidateTag(`cms:page:${slug}`, { expire: 0 });
       }
-      revalidatePath("/admin/contenido");
+      revalidatePath("/admin/paginas");
     }
 
     return Response.json(

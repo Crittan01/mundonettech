@@ -65,7 +65,7 @@ function redirectSnapshot(formData: FormData): Record<string, string> {
 }
 
 function invalidate(): void {
-  revalidatePath("/admin/contenido/redirecciones");
+  revalidatePath("/admin/redirecciones");
 }
 
 const redirectInputSchema = z

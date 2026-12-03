@@ -343,7 +343,7 @@ const growthRoutes = [
   {
     name: "loyalty",
     route: "/admin/fidelizacion",
-    tabs: ["Movimientos", "Referidos", "Carritos"],
+    tabs: ["Movimientos", "Referidos"],
   },
   {
     name: "newsletter",

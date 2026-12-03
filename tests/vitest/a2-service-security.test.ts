@@ -120,7 +120,7 @@ function source(path: string): string {
 
 describe("A2 — admin RSC masking and least-privilege selects", () => {
   it("masks CMS operators in the page and settings/media DAL contracts", () => {
-    const contentPage = source("apps/web/app/admin/(protected)/contenido/[id]/page.tsx");
+    const contentPage = source("apps/web/app/admin/(protected)/paginas/[id]/page.tsx");
     expect(contentPage).toContain("maskName(version.createdBy.displayName)");
     expect(contentPage).toContain("maskEmail(version.createdBy.email)");
     expect(contentPage).not.toContain("· {version.createdBy.displayName}");

@@ -335,12 +335,12 @@ describe("P6 canonical tokens, StoreSettings policies, legal resolution and admi
       "/admin/configuracion#settings-announcement-message",
     );
     expect(resolveLiveEditTarget(`cms:page:${pageId}:block:${blockId}`, [], false)).toBe(
-      `/admin/contenido/${pageId}#block-${blockId}`,
+      `/admin/paginas/${pageId}#block-${blockId}`,
     );
   });
 
-  it("covers all 33 admin routes in contextual help and builds the 8-role x 3-ring RBAC matrix", () => {
-    expect(adminContextualHelpByPrefix.length).toBeGreaterThanOrEqual(33);
+  it("covers all 39 canonical admin routes in contextual help and builds the 8-role x 3-ring RBAC matrix", () => {
+    expect(adminContextualHelpByPrefix.length).toBeGreaterThanOrEqual(39);
     for (const item of adminNavigation("SUPERADMIN")) {
       const resolved = resolveAdminContextualHelp(item.href);
       expect(resolved.title.length).toBeGreaterThan(3);

@@ -134,19 +134,19 @@ export const adminHelpGuides: readonly AdminHelpGuide[] = [
     title: "Escalas mayoristas, cupones, bundles y venta asistida",
     summary:
       "Configura precios en pesos COP enteros con precedencia clara y genera carritos asistidos de un solo uso.",
-    routeHref: "/admin/precios",
+    routeHref: "/admin/cupones",
     requiredPermission: "pricing:read",
     requiresStepUpMfa: true,
     steps: [
-      "Define escalas mayoristas en /admin/precios respetando la precedencia variante > producto > categoría > global.",
-      "Para campañas promocionales, crea cupones con vigencia exacta en hora Bogotá y tope total/por cliente.",
+      "Define escalas mayoristas en /admin/mayorista respetando la precedencia variante > producto > categoría > global.",
+      "Para campañas promocionales, crea cupones en /admin/cupones y combos en /admin/paquetes con vigencia exacta en hora Bogotá.",
       "En /admin/venta-asistida arma el carrito para el cliente y entrega el enlace de pago único (/pagar/[token]).",
     ],
     securityNotes: [
       "Los valores monetarios se guardan con precisión entera exacta en pesos COP para evitar errores de redondeo.",
       "Los enlaces de venta asistida expiran automáticamente y solo conservan el hash en base de datos.",
     ],
-    keywords: ["precios", "mayorista", "cupones", "bundles", "venta asistida", "pagar"],
+    keywords: ["precios", "mayorista", "cupones", "paquetes", "bundles", "venta asistida", "pagar"],
   },
   {
     id: "playbook-pedidos-despacho-seriales",
@@ -174,19 +174,19 @@ export const adminHelpGuides: readonly AdminHelpGuide[] = [
     title: "Retracto (5 días hábiles CO), garantías, PQR y reseñas",
     summary:
       "Calcula ventanas legales con los 18 festivos oficiales de Colombia, tramita reembolsos exactos y modera reseñas verificadas.",
-    routeHref: "/admin/posventa",
+    routeHref: "/admin/soporte",
     requiredPermission: "postsale:read",
     requiresStepUpMfa: true,
     steps: [
-      "En /admin/posventa revisa solicitudes de retracto por línea entregada y valida el plazo de 5 días hábiles.",
-      "Para garantías con serial o IMEI, registra la recepción de la unidad devuelta antes de aprobar reemplazo o reembolso.",
-      "Atiende PQR dentro de los SLA colombianos (10/15 días hábiles) y modera reseñas en /admin/resenas marcando destacadas.",
+      "En /admin/retractos revisa solicitudes de retracto por línea entregada y valida el plazo de 5 días hábiles.",
+      "En /admin/garantias registra la recepción de la unidad devuelta antes de aprobar reemplazo o reembolso.",
+      "Atiende PQR en /admin/soporte dentro de los SLA colombianos (10/15 días hábiles) y modera reseñas en /admin/resenas.",
     ],
     securityNotes: [
       "Solo las reseñas vinculadas a un pedido entregado pueden aprobarse o marcarse como destacadas en portada.",
       "La aprobación financiera de devoluciones sincroniza el reembolso en la misma transacción.",
     ],
-    keywords: ["posventa", "retracto", "ley 1480", "garantia", "pqr", "resenas", "reembolso"],
+    keywords: ["soporte", "retractos", "ley 1480", "garantias", "pqr", "resenas", "reembolso"],
   },
   {
     id: "playbook-crm-newsletter-b2b",
@@ -234,19 +234,29 @@ export const adminHelpGuides: readonly AdminHelpGuide[] = [
     title: "Contenido CMS, tokens vivos, modo edición y versión de privacidad",
     summary:
       "Edita bloques con tokens {{...}}, activa el modo edición en tienda y recuerda actualizar la versión de privacidad cuando corresponda.",
-    routeHref: "/admin/contenido",
+    routeHref: "/admin/paginas",
     requiredPermission: "content:read",
     requiresStepUpMfa: true,
     steps: [
-      "Administra páginas y bloques en /admin/contenido usando tokens como {{whatsapp}}, {{correo}} o {{promesa_entrega}}.",
-      "Activa el Modo edición en tienda desde /admin/contenido para saltar desde zonas [data-cms-key] directo al editor.",
+      "Administra páginas y bloques en /admin/paginas usando tokens como {{whatsapp}}, {{correo}} o {{promesa_entrega}}.",
+      "Gestiona activos en /admin/medios, reglas SEO en /admin/redirecciones y activa el Modo edición en tienda para saltar directo desde zonas [data-cms-key].",
       "Cuando cambies textos legales o de privacidad, incrementa privacyPolicyVersion en /admin/configuracion para pedir nuevo consentimiento Ley 1581.",
     ],
     securityNotes: [
       "El modo edición opt-in requiere sesión administrativa MFA (aal2) + content:write y jamás altera la caché pública anónima.",
       "Cada cambio guardado en StoreSettings invalida al instante tienda, cabecera, pie, CMS y documentos legales.",
     ],
-    keywords: ["contenido", "cms", "live edit", "configuracion", "tokens", "privacidad", "cookies"],
+    keywords: [
+      "paginas",
+      "medios",
+      "redirecciones",
+      "cms",
+      "live edit",
+      "configuracion",
+      "tokens",
+      "privacidad",
+      "cookies",
+    ],
   },
   {
     id: "playbook-gobierno-seguridad-salud",
@@ -390,18 +400,48 @@ export const adminContextualHelpByPrefix: readonly AdminContextualHelpEntry[] = 
     relatedGuideId: "playbook-catalogo-stock-wac",
   },
   {
-    routePrefix: "/admin/precios",
+    routePrefix: "/admin/cupones",
     area: "comercial",
-    title: "Precios, escalas y cupones",
+    title: "Cupones promocionales",
     purpose:
-      "Configura escalas mayoristas, cupones de descuento y bundles sin errores de redondeo.",
+      "Configura códigos de descuento en porcentaje o pesos COP enteros con vigencia Bogotá y topes de redención.",
     requiresStepUpMfa: true,
     requiredPermission: "pricing:read",
     checklist: [
-      "Confirma vigencia y topes por cliente antes de activar un cupón.",
-      "Evita cambiar composición de bundles presentes en carritos activos.",
+      "Confirma vigencia en hora Bogotá y topes totales y por cliente antes de activar un cupón.",
+      "Revisa exclusiones por producto o categoría antes de publicar la campaña.",
     ],
     securityTip: "Toda cifra se valida con precisión entera exacta en pesos COP y MFA reciente.",
+    relatedGuideId: "playbook-precios-venta-asistida",
+  },
+  {
+    routePrefix: "/admin/mayorista",
+    area: "comercial",
+    title: "Escalas mayoristas",
+    purpose:
+      "Administra precios por volumen respetando la precedencia variante > producto > categoría > global.",
+    requiresStepUpMfa: true,
+    requiredPermission: "pricing:read",
+    checklist: [
+      "Verifica que el precio unitario por escala conserve margen sobre el costo WAC.",
+      "Confirma que no existan escalas duplicadas para la misma referencia y cantidad mínima.",
+    ],
+    securityTip: "Las escalas se persisten en pesos COP enteros con auditoría y step-up MFA.",
+    relatedGuideId: "playbook-precios-venta-asistida",
+  },
+  {
+    routePrefix: "/admin/paquetes",
+    area: "comercial",
+    title: "Paquetes y bundles",
+    purpose:
+      "Define combos de productos con precio especial o descuento entero manteniendo protección de carritos activos.",
+    requiresStepUpMfa: true,
+    requiredPermission: "pricing:read",
+    checklist: [
+      "Evita cambiar la composición de paquetes presentes en carritos activos; archiva y crea uno nuevo.",
+      "Comprueba disponibilidad de todos los SKU componentes antes de activar el paquete.",
+    ],
+    securityTip: "La creación, edición y archivo requieren pricing:write con MFA reciente.",
     relatedGuideId: "playbook-precios-venta-asistida",
   },
   {
@@ -464,18 +504,49 @@ export const adminContextualHelpByPrefix: readonly AdminContextualHelpEntry[] = 
     relatedGuideId: "playbook-pedidos-despacho-seriales",
   },
   {
-    routePrefix: "/admin/posventa",
+    routePrefix: "/admin/soporte",
     area: "pedidos",
-    title: "Posventa (RMA, garantías y PQR)",
+    title: "Soporte y PQR",
     purpose:
-      "Gestiona retractos Ley 1480, cambios, garantías serializadas y tickets PQR con SLA CO.",
+      "Atiende tickets, peticiones, quejas y reclamos con seguimiento de vencimiento SLA en días hábiles CO.",
     requiresStepUpMfa: true,
     requiredPermission: "postsale:read",
     checklist: [
-      "Confirma recepción física y serial RETURNED antes de cerrar una garantía.",
-      "Responde consultas (10 d) y reclamos (15 d) hábiles dentro del vencimiento.",
+      "Prioriza tickets con SLA vencido o próximo a vencer (10 días hábiles consultas / 15 días reclamos).",
+      "Documenta la resolución y el canal antes de pasar el ticket a resuelto o cerrado.",
     ],
-    securityTip: "Aprobar devoluciones requiere step-up MFA vigente.",
+    securityTip: "Responder o cambiar estado de PQR exige postsale:write y step-up MFA vigente.",
+    relatedGuideId: "playbook-posventa-rma-pqr",
+  },
+  {
+    routePrefix: "/admin/retractos",
+    area: "pedidos",
+    title: "Retractos y cambios (Ley 1480)",
+    purpose:
+      "Gestiona devoluciones y cambios dentro de la ventana legal colombiana con reembolso atómico.",
+    requiresStepUpMfa: true,
+    requiredPermission: "postsale:read",
+    checklist: [
+      "Valida los 5 días hábiles desde la entrega usando el calendario oficial de festivos de Colombia.",
+      "Registra la recepción física del artículo antes de aprobar el reembolso o cambio.",
+    ],
+    securityTip:
+      "Aprobar devoluciones sincroniza el reembolso en la misma transacción con MFA vigente.",
+    relatedGuideId: "playbook-posventa-rma-pqr",
+  },
+  {
+    routePrefix: "/admin/garantias",
+    area: "pedidos",
+    title: "Garantías por serial e IMEI",
+    purpose:
+      "Evalúa reclamos técnicos vinculados a seriales despachados y coordina reparación, reposición o devolución.",
+    requiresStepUpMfa: true,
+    requiredPermission: "postsale:read",
+    checklist: [
+      "Confirma el serial o IMEI devuelto y su trazabilidad de despacho antes de emitir decisión.",
+      "Documenta el diagnóstico técnico en la nota de moderación para auditoría.",
+    ],
+    securityTip: "Las transiciones de garantía exigen postsale:write y step-up MFA vigente.",
     relatedGuideId: "playbook-posventa-rma-pqr",
   },
   {
@@ -536,18 +607,33 @@ export const adminContextualHelpByPrefix: readonly AdminContextualHelpEntry[] = 
     relatedGuideId: "playbook-crm-newsletter-b2b",
   },
   {
+    routePrefix: "/admin/carritos-abandonados",
+    area: "clientes",
+    title: "Carritos abandonados",
+    purpose:
+      "Supervisa carritos detectados, recordatorios enviados y conversiones recuperadas respetando consentimiento.",
+    requiresStepUpMfa: false,
+    requiredPermission: "crm:read",
+    checklist: [
+      "Verifica la tasa de recuperación y detecta bloqueos por supresión o falta de consentimiento.",
+      "Coordina con Comunicaciones y Segmentos los ajustes de mensajes de recordatorio.",
+    ],
+    securityTip:
+      "Cada recordatorio valida consentimiento Ley 1581 y bajas RFC 8058 antes de despachar.",
+    relatedGuideId: "playbook-crm-newsletter-b2b",
+  },
+  {
     routePrefix: "/admin/fidelizacion",
     area: "clientes",
-    title: "Lealtad, referidos y recuperación",
-    purpose:
-      "Supervisa puntos otorgados, referidos calificados y recordatorios de carrito abandonado.",
+    title: "Lealtad y referidos",
+    purpose: "Supervisa el libro inmutable de puntos y las atribuciones verificables de referidos.",
     requiresStepUpMfa: false,
     requiredPermission: "crm:read",
     checklist: [
       "Verifica reversiones de puntos tras reembolsos o anulaciones.",
-      "Comprueba que no existan autorreferidos ni envíos sin consentimiento.",
+      "Comprueba que no existan autorreferidos ni recompensas sobre pedidos cancelados.",
     ],
-    securityTip: "Los recordatorios validan supresión RFC 8058 antes de cada despacho.",
+    securityTip: "Los correos permanecen enmascarados en el servidor y el libro es append-only.",
     relatedGuideId: "playbook-crm-newsletter-b2b",
   },
   {
@@ -710,7 +796,7 @@ export const adminContextualHelpByPrefix: readonly AdminContextualHelpEntry[] = 
     relatedGuideId: "playbook-finanzas-rfm-canales",
   },
   {
-    routePrefix: "/admin/contenido/medios",
+    routePrefix: "/admin/medios",
     area: "sistema",
     title: "Mediateca CMS",
     purpose:
@@ -725,7 +811,7 @@ export const adminContextualHelpByPrefix: readonly AdminContextualHelpEntry[] = 
     relatedGuideId: "playbook-cms-live-edit-configuracion",
   },
   {
-    routePrefix: "/admin/contenido/redirecciones",
+    routePrefix: "/admin/redirecciones",
     area: "sistema",
     title: "Redirecciones URL",
     purpose:
@@ -740,7 +826,7 @@ export const adminContextualHelpByPrefix: readonly AdminContextualHelpEntry[] = 
     relatedGuideId: "playbook-cms-live-edit-configuracion",
   },
   {
-    routePrefix: "/admin/contenido/",
+    routePrefix: "/admin/paginas/",
     area: "sistema",
     title: "Editor de página CMS",
     purpose:
@@ -756,9 +842,9 @@ export const adminContextualHelpByPrefix: readonly AdminContextualHelpEntry[] = 
     relatedGuideId: "playbook-cms-live-edit-configuracion",
   },
   {
-    routePrefix: "/admin/contenido",
+    routePrefix: "/admin/paginas",
     area: "sistema",
-    title: "Contenido CMS y modo edición",
+    title: "Páginas CMS y modo edición",
     purpose: "Crea páginas editoriales y activa el modo de edición in-place opt-in en la tienda.",
     requiresStepUpMfa: true,
     requiredPermission: "content:read",

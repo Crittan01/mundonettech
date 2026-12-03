@@ -307,9 +307,9 @@ function invalidateCms(options: { pageId?: string; slugs?: readonly (string | un
   for (const slug of new Set(options.slugs ?? [])) {
     if (slug) updateTag(`cms:page:${slug}`);
   }
-  revalidatePath("/admin/contenido");
+  revalidatePath("/admin/paginas");
   if (options.pageId) {
-    revalidatePath(`/admin/contenido/${options.pageId}`);
+    revalidatePath(`/admin/paginas/${options.pageId}`);
   }
 }
 
@@ -351,7 +351,7 @@ export async function createCmsPageAction(
   } catch (error) {
     return errorMessage(error, values);
   }
-  redirect(`/admin/contenido/${createdId}?created=1`);
+  redirect(`/admin/paginas/${createdId}?created=1`);
 }
 
 export async function updateCmsPageAction(
@@ -800,7 +800,7 @@ export async function updateCmsMediaAltAction(
     updateTag("cms:media");
     updateTag("cms");
     updateTag("storefront:cms");
-    revalidatePath("/admin/contenido/medios");
+    revalidatePath("/admin/medios");
     return actionSuccess("Texto alternativo actualizado.");
   } catch (error) {
     return errorMessage(error, values);
@@ -824,6 +824,6 @@ export async function archiveCmsMediaAction(
   updateTag("cms:media");
   updateTag("cms");
   updateTag("storefront:cms");
-  revalidatePath("/admin/contenido/medios");
-  redirect("/admin/contenido/medios?archived=1");
+  revalidatePath("/admin/medios");
+  redirect("/admin/medios?archived=1");
 }

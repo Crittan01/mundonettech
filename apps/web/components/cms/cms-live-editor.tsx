@@ -90,7 +90,7 @@ export async function CmsLiveEditor({
               Salir de edición en vivo
             </Link>
             <Link
-              href={`/admin/contenido/${page.id}`}
+              href={`/admin/paginas/${page.id}`}
               className="inline-flex min-h-11 items-center rounded-sm py-3 text-primary underline-offset-4 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
             >
               Administración completa

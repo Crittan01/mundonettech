@@ -285,7 +285,7 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
               ) : null}
               {canReadPostSale ? (
                 <Button asChild variant="outline" size="sm">
-                  <Link href={`/admin/posventa?q=${encodedOrderNumber}`}>Posventa, RMA y PQR</Link>
+                  <Link href={`/admin/retractos?q=${encodedOrderNumber}`}>Retractos y cambios</Link>
                 </Button>
               ) : null}
             </>
@@ -683,10 +683,17 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
                       <p className="text-xs text-muted-foreground">
                         Reembolso vinculado a posventa: gestiona su cancelación desde{" "}
                         <Link
-                          href={`/admin/posventa?q=${encodedOrderNumber}`}
+                          href={`/admin/retractos?q=${encodedOrderNumber}`}
                           className="underline"
                         >
-                          Posventa, RMA y PQR
+                          Retractos y cambios
+                        </Link>{" "}
+                        o{" "}
+                        <Link
+                          href={`/admin/garantias?q=${encodedOrderNumber}`}
+                          className="underline"
+                        >
+                          Garantías por serial
                         </Link>
                         .
                       </p>

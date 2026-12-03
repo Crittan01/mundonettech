@@ -154,7 +154,9 @@ describe("F2.1 — CMS and settings RBAC matrix across all 8 retail roles", () =
       expect(hasAdminPermission(role, "settings:write")).toBe(expectedSettingsWrite.has(role));
 
       const nav = adminNavigation(role).map((item) => item.href);
-      expect(nav.includes("/admin/contenido")).toBe(expectedContent.has(role));
+      expect(nav.includes("/admin/paginas")).toBe(expectedContent.has(role));
+      expect(nav.includes("/admin/medios")).toBe(expectedContent.has(role));
+      expect(nav.includes("/admin/redirecciones")).toBe(expectedContent.has(role));
       expect(nav.includes("/admin/configuracion")).toBe(expectedSettingsRead.has(role));
     }
   });

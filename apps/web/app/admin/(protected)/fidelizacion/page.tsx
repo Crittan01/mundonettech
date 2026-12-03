@@ -1,12 +1,11 @@
 import {
-  abandonedCartReminderOutcomeLabels,
-  formatCopCents,
   hasAdminPermission,
   loyaltyTxnTypeLabels,
   referralRejectionReasonLabels,
   referralStatusLabels,
 } from "@mundonettech/core";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 import {
   AdminCard,
@@ -26,7 +25,7 @@ import { single } from "@/lib/admin-search-params";
 import { growthService } from "@/lib/growth";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 
-export const metadata = { title: "Fidelización y recuperación" };
+export const metadata = { title: "Fidelización y referidos" };
 
 const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   timeZone: "America/Bogota",
@@ -34,13 +33,8 @@ const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   timeStyle: "short",
 });
 const numberFormatter = new Intl.NumberFormat("es-CO");
-const abandonedStatusLabels = {
-  DETECTED: "Detectado",
-  RECOVERED: "Recuperado",
-  EXPIRED: "Vencido",
-} as const;
 
-const allowedSections = ["ALL", "LOYALTY", "REFERRALS", "CARTS"] as const;
+const allowedSections = ["ALL", "LOYALTY", "REFERRALS"] as const;
 type GrowthSection = (typeof allowedSections)[number];
 
 const loyaltyColumns: readonly AdminDataTableColumn[] = [
@@ -61,17 +55,7 @@ const referralColumns: readonly AdminDataTableColumn[] = [
   { key: "createdAt", header: "Atribución", sortable: true },
 ];
 
-const cartColumns: readonly AdminDataTableColumn[] = [
-  { key: "detectedAt", header: "Detectado", sortable: true },
-  { key: "customerEmail", header: "Cliente", hideOnMobile: true },
-  { key: "cart", header: "Carrito" },
-  { key: "status", header: "Estado", hideOnMobile: true },
-  { key: "outcome", header: "Último resultado" },
-  { key: "reminderCount", header: "Recordatorios", align: "right", mono: true, sortable: true },
-];
-
 type ReferralStatusKey = keyof typeof referralStatusLabels;
-type AbandonedStatusKey = keyof typeof abandonedStatusLabels;
 
 function referralTone(status: ReferralStatusKey): AdminStatusTone {
   switch (status) {
@@ -83,17 +67,6 @@ function referralTone(status: ReferralStatusKey): AdminStatusTone {
       return "warning";
     case "ATTRIBUTED":
       return "info";
-  }
-}
-
-function abandonedTone(status: AbandonedStatusKey): AdminStatusTone {
-  switch (status) {
-    case "RECOVERED":
-      return "success";
-    case "EXPIRED":
-      return "destructive";
-    case "DETECTED":
-      return "warning";
   }
 }
 
@@ -155,10 +128,17 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
   const session = await requireAdminPage("crm:read");
   const raw = await searchParams;
   const rawSection = single(raw.seccion)?.trim() ?? "ALL";
+  const requestedPage = parsePositivePage(single(raw.pagina));
+  if (rawSection === "CARTS") {
+    redirect(
+      requestedPage > 1
+        ? `/admin/carritos-abandonados?pagina=${requestedPage}`
+        : "/admin/carritos-abandonados",
+    );
+  }
   const seccion: GrowthSection = allowedSections.includes(rawSection as GrowthSection)
     ? (rawSection as GrowthSection)
     : "ALL";
-  const requestedPage = parsePositivePage(single(raw.pagina));
   const canReadFinance = hasAdminPermission(session.profile.role, "finance:read");
   const service = growthService();
   const useSingleAllQuery = seccion === "ALL" || requestedPage === 1;
@@ -169,11 +149,10 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
   });
   const missingTabs: Array<Exclude<GrowthSection, "ALL">> = useSingleAllQuery
     ? []
-    : (["LOYALTY", "REFERRALS", "CARTS"] as const).filter((candidate) => {
+    : (["LOYALTY", "REFERRALS"] as const).filter((candidate) => {
         if (candidate === seccion) return false;
         if (candidate === "LOYALTY") return overview.totals.loyaltyTxns > 0;
-        if (candidate === "REFERRALS") return overview.totals.totalReferrals > 0;
-        return overview.totals.abandonedCarts > 0;
+        return overview.totals.totalReferrals > 0;
       });
   const [singleMissingTab] = missingTabs;
   const supplemental =
@@ -187,17 +166,12 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
   const { pagination } = overview;
   const loyaltyTotalPages = Math.max(1, Math.ceil(overview.totals.loyaltyTxns / 20));
   const referralTotalPages = Math.max(1, Math.ceil(overview.totals.totalReferrals / 20));
-  const cartTotalPages = Math.max(1, Math.ceil(overview.totals.abandonedCarts / 20));
   const ledger =
     useSingleAllQuery || seccion === "LOYALTY" ? overview.ledger : (supplemental?.ledger ?? []);
   const referrals =
     useSingleAllQuery || seccion === "REFERRALS"
       ? overview.referrals
       : (supplemental?.referrals ?? []);
-  const abandonedCarts =
-    useSingleAllQuery || seccion === "CARTS"
-      ? overview.abandonedCarts
-      : (supplemental?.abandonedCarts ?? []);
 
   const loyaltyRows: AdminDataTableRow[] = ledger.map((entry) => ({
     id: entry.id,
@@ -253,46 +227,12 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
     };
   });
 
-  const cartRows: AdminDataTableRow[] = abandonedCarts.map((abandoned) => {
-    const badge = (
-      <AdminStatusBadge
-        tone={abandonedTone(abandoned.status)}
-        label={abandonedStatusLabels[abandoned.status]}
-        dot
-      />
-    );
-    return {
-      id: abandoned.id,
-      sortValues: {
-        detectedAt: abandoned.detectedAt.getTime(),
-        reminderCount: abandoned.reminderCount,
-      },
-      mobileTitle: abandoned.customerEmail,
-      mobileSubtitle: dateFormatter.format(abandoned.detectedAt),
-      mobileBadge: badge,
-      cells: {
-        detectedAt: dateFormatter.format(abandoned.detectedAt),
-        customerEmail: abandoned.customerEmail,
-        cart: (
-          <span className="tabular-nums">
-            {abandoned.itemCount} unidades · {formatCopCents(abandoned.totalCents)}
-          </span>
-        ),
-        status: badge,
-        outcome: abandoned.lastReminderOutcome
-          ? abandonedCartReminderOutcomeLabels[abandoned.lastReminderOutcome]
-          : "Sin intento",
-        reminderCount: abandoned.reminderCount,
-      },
-    };
-  });
-
   return (
     <div className="space-y-8">
       <AdminPageHeader
         eyebrow="Retención y crecimiento"
-        title="Fidelización y recuperación"
-        description="Libro de puntos, referidos verificados y recuperación de carritos. Vista protegida por MFA y permisos CRM; los correos permanecen enmascarados en el servidor."
+        title="Fidelización y referidos"
+        description="Libro inmutable de puntos y atribuciones verificables de referidos. Vista protegida por MFA y permisos CRM; los correos permanecen enmascarados en el servidor."
         links={
           <>
             <Button asChild variant="outline" size="sm">
@@ -303,6 +243,9 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
             </Button>
             <Button asChild variant="outline" size="sm">
               <Link href="/admin/lifecycle">Administrar recorridos de ciclo de vida</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/carritos-abandonados">Carritos abandonados</Link>
             </Button>
             {canReadFinance ? (
               <Button asChild variant="outline" size="sm">
@@ -334,9 +277,7 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
       <AdminTabs
         key={seccion}
         ariaLabel="Secciones de fidelización"
-        defaultTabId={
-          seccion === "REFERRALS" ? "referrals" : seccion === "CARTS" ? "carts" : "loyalty"
-        }
+        defaultTabId={seccion === "REFERRALS" ? "referrals" : "loyalty"}
         tabs={[
           {
             id: "loyalty",
@@ -443,61 +384,6 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
                     }
                     totalPages={referralTotalPages}
                     total={overview.totals.totalReferrals}
-                  />
-                </div>
-              </AdminCard>
-            ),
-          },
-          {
-            id: "carts",
-            label: "Carritos",
-            badge: numberFormatter.format(overview.totals.abandonedCarts),
-            content: (
-              <AdminCard
-                headingId="admin-abandoned"
-                title={`Carritos y recordatorios (${numberFormatter.format(overview.totals.abandonedCarts)})`}
-                description={
-                  overview.totals.abandonedCarts > 0
-                    ? `Mostrando ${numberFormatter.format(cartRows.length)} de ${numberFormatter.format(overview.totals.abandonedCarts)}`
-                    : undefined
-                }
-              >
-                <div className="space-y-4">
-                  <FieldHelpHint
-                    id="carts-impact"
-                    description="Cada recordatorio vuelve a validar actividad, consentimiento y supresión antes de encolar y antes de entregar al proveedor."
-                    impact="Recuperación consentida y cancelación de comunicaciones."
-                  />
-                  {cartRows.length === 0 ? (
-                    <AdminEmptyState
-                      title="Sin carritos para recuperar"
-                      description={
-                        overview.totals.abandonedCarts > 0
-                          ? `No hay más carritos en la página ${pagination.page} (${numberFormatter.format(overview.totals.abandonedCarts)} en total).`
-                          : "No hay carritos abandonados o recuperados registrados."
-                      }
-                    />
-                  ) : (
-                    <AdminDataTable
-                      caption="Estado de carritos y recuperación por correo"
-                      ariaLabel="Tabla de carritos y recordatorios"
-                      columns={cartColumns}
-                      rows={cartRows}
-                      minWidthClass="min-w-[62rem]"
-                    />
-                  )}
-                  <GrowthPagination
-                    section="CARTS"
-                    label="carritos y recordatorios"
-                    page={
-                      seccion === "CARTS"
-                        ? pagination.page
-                        : seccion === "ALL"
-                          ? Math.min(pagination.page, cartTotalPages)
-                          : 1
-                    }
-                    totalPages={cartTotalPages}
-                    total={overview.totals.abandonedCarts}
                   />
                 </div>
               </AdminCard>

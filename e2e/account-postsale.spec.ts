@@ -440,9 +440,8 @@ test("admin moderates RMA, reviews and support with recent MFA and publishes onl
   page,
 }) => {
   await authenticate(page, admin, "admin");
-  await page.goto("/admin/posventa");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Posventa, RMA y PQR");
-  await page.getByRole("tab", { name: /^Retractos/ }).click();
+  await page.goto("/admin/retractos");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Retractos y cambios");
   const transitionSelect = page.locator('select[id^="return-transition-"]').first();
   const htmlId = (await transitionSelect.getAttribute("id"))!;
   const rmaId = htmlId.replace("return-transition-", "");
@@ -478,7 +477,7 @@ test("admin moderates RMA, reviews and support with recent MFA and publishes onl
   await expect(page.getByRole("heading", { name: "Compra verificada E2E" })).toBeVisible();
 
   await authenticate(page, fulfillmentAdmin, "admin");
-  await page.goto("/admin/posventa");
+  await page.goto("/admin/retractos");
   await expect(page.getByText("Vista de solo lectura para tu rol actual.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Aplicar transición" })).toHaveCount(0);
   await expectAccessible(page);
@@ -487,7 +486,7 @@ test("admin moderates RMA, reviews and support with recent MFA and publishes onl
   await expect(page.getByRole("button", { name: "Aplicar decisión" })).toHaveCount(0);
 
   await authenticate(page, cmsAdmin, "admin");
-  await page.goto("/admin/posventa");
+  await page.goto("/admin/retractos");
   await expect(page).toHaveURL(/\/admin\/login\?.*reason=security/);
   await authenticate(page, cmsAdmin, "admin");
   await page.goto("/admin/resenas");

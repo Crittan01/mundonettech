@@ -196,7 +196,7 @@ export default async function B2bPage({ searchParams }: PageProps<"/admin/b2b">)
             </Button>
             {hasAdminPermission(session.profile.role, "pricing:read") ? (
               <Button asChild variant="outline" size="sm">
-                <Link href="/admin/precios">Precios y promociones</Link>
+                <Link href="/admin/mayorista">Escalas mayoristas</Link>
               </Button>
             ) : null}
           </>

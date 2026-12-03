@@ -129,7 +129,9 @@ function invalidate(): void {
   updateTag("catalog:cms-grid");
   updateTag("merchant-feed");
   updateTag("meta-catalog-feed");
-  revalidatePath("/admin/precios", "layout");
+  revalidatePath("/admin/cupones", "layout");
+  revalidatePath("/admin/mayorista", "layout");
+  revalidatePath("/admin/paquetes", "layout");
 }
 
 function message(error: unknown, values: Record<string, string>): ActionState {
@@ -217,7 +219,7 @@ export async function saveWholesaleTierAction(
   } catch (error) {
     return message(error, values);
   }
-  redirect(`/admin/precios/mayoristas/${createdId}?creado=1`);
+  redirect(`/admin/mayorista/${createdId}?creado=1`);
 }
 
 export async function saveCouponAction(
@@ -281,7 +283,7 @@ export async function saveCouponAction(
   } catch (error) {
     return message(error, values);
   }
-  redirect(`/admin/precios/cupones/${createdId}?creado=1`);
+  redirect(`/admin/cupones/${createdId}?creado=1`);
 }
 
 export async function saveBundleAction(
@@ -324,7 +326,7 @@ export async function saveBundleAction(
   } catch (error) {
     return message(error, values);
   }
-  redirect(`/admin/precios/bundles/${createdId}?creado=1`);
+  redirect(`/admin/paquetes/${createdId}?creado=1`);
 }
 
 export async function archivePricingAction(
@@ -345,7 +347,13 @@ export async function archivePricingAction(
     else if (kind === "cupones") await service.archiveCoupon(id, audit);
     else await service.archiveBundle(id, audit);
     invalidate();
-    destination = `/admin/precios?vista=${kind}&archivado=1`;
+    const targetBase =
+      kind === "mayoristas"
+        ? "/admin/mayorista"
+        : kind === "cupones"
+          ? "/admin/cupones"
+          : "/admin/paquetes";
+    destination = `${targetBase}?archivado=1`;
   } catch (error) {
     return message(error, values);
   }
