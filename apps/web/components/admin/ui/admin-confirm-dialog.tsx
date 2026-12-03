@@ -122,15 +122,15 @@ export function AdminConfirmDialog({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         onKeyDown={handleDialogKeyDown}
-        className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"
+        className="w-full max-w-md space-y-5 rounded-3xl border border-border/80 bg-card p-6 text-card-foreground shadow-2xl"
       >
-        <div className="flex items-start gap-3">
+        <div className="flex items-start gap-3.5">
           <span
             aria-hidden="true"
-            className={`mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-xl border ${
+            className={`mt-0.5 inline-flex size-10 shrink-0 items-center justify-center rounded-2xl border shadow-2xs ${
               tone === "destructive"
-                ? "border-destructive/40 bg-secondary text-destructive"
-                : "border-primary/35 bg-accent text-primary"
+                ? "border-destructive/35 bg-destructive/10 text-destructive"
+                : "border-primary/30 bg-accent text-primary"
             }`}
           >
             <AlertTriangle className="size-4" strokeWidth={2} />

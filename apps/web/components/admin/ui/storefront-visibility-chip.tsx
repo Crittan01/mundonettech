@@ -83,7 +83,7 @@ export function StorefrontVisibilityChip({
   return (
     <span className="inline-flex max-w-full flex-wrap items-center gap-2">
       <span
-        className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold sm:whitespace-nowrap ${meta.classes}`}
+        className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold shadow-2xs sm:whitespace-nowrap ${meta.classes}`}
       >
         <StateIcon state={state} />
         <span>{label ?? meta.label}</span>

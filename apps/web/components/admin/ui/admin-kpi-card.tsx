@@ -12,7 +12,7 @@ const valueToneClasses: Readonly<Record<AdminStatusTone, string>> = {
 };
 
 const barToneClasses: Readonly<Record<AdminStatusTone, string>> = {
-  neutral: "bg-border",
+  neutral: "bg-border/90",
   primary: "bg-primary",
   info: "bg-info",
   success: "bg-success",
@@ -21,12 +21,21 @@ const barToneClasses: Readonly<Record<AdminStatusTone, string>> = {
 };
 
 const iconBadgeToneClasses: Readonly<Record<AdminStatusTone, string>> = {
-  neutral: "bg-secondary text-muted-foreground",
-  primary: "bg-primary/10 text-primary",
-  info: "bg-info/10 text-info",
-  success: "bg-success/10 text-success",
-  warning: "bg-warning/10 text-warning",
-  destructive: "bg-destructive/10 text-destructive",
+  neutral: "border-border/80 bg-secondary text-muted-foreground",
+  primary: "border-primary/20 bg-accent text-primary",
+  info: "border-info/25 bg-accent/80 text-info",
+  success: "border-success/25 bg-success/10 text-success",
+  warning: "border-warning/25 bg-warning/10 text-warning",
+  destructive: "border-destructive/25 bg-destructive/10 text-destructive",
+};
+
+const dotRingToneClasses: Readonly<Record<AdminStatusTone, string>> = {
+  neutral: "bg-muted-foreground/60 ring-secondary",
+  primary: "bg-primary ring-accent",
+  info: "bg-info ring-accent",
+  success: "bg-success ring-success/15",
+  warning: "bg-warning ring-warning/15",
+  destructive: "bg-destructive ring-destructive/15",
 };
 
 export function AdminKpiCard({
@@ -46,30 +55,35 @@ export function AdminKpiCard({
 }) {
   return (
     <article
-      className={`group relative overflow-hidden rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-md motion-reduce:transform-none ${className}`.trim()}
+      className={`mnt-admin-surface group relative overflow-hidden rounded-2xl border border-border/80 bg-card p-5 text-card-foreground hover:-translate-y-0.5 hover:border-primary/40 motion-reduce:transform-none sm:p-5 ${className}`.trim()}
     >
       <span
         aria-hidden="true"
-        className={`absolute inset-x-0 top-0 h-0.5 transition-opacity duration-200 ${barToneClasses[tone]}`}
+        className={`absolute inset-x-0 top-0 h-1 transition-opacity duration-200 ${barToneClasses[tone]}`}
       />
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
           {label}
         </p>
         {icon ? (
           <span
-            className={`inline-flex size-8 shrink-0 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105 motion-reduce:transform-none ${iconBadgeToneClasses[tone]}`}
+            className={`inline-flex size-9 shrink-0 items-center justify-center rounded-2xl border shadow-2xs transition-transform duration-200 group-hover:scale-105 motion-reduce:transform-none ${iconBadgeToneClasses[tone]}`}
           >
             {icon}
           </span>
-        ) : null}
+        ) : (
+          <span
+            aria-hidden="true"
+            className={`mt-1 inline-block size-2.5 shrink-0 rounded-full ring-4 ${dotRingToneClasses[tone]}`}
+          />
+        )}
       </div>
       <p
-        className={`mt-2.5 font-mono text-2xl font-bold tracking-tight tabular-nums ${valueToneClasses[tone]}`}
+        className={`mt-3 font-mono text-2xl leading-none font-bold tracking-tight tabular-nums sm:text-[1.75rem] ${valueToneClasses[tone]}`}
       >
         {value}
       </p>
-      {hint ? <p className="mt-1.5 text-xs text-muted-foreground">{hint}</p> : null}
+      {hint ? <p className="mt-2.5 text-xs leading-5 text-muted-foreground">{hint}</p> : null}
     </article>
   );
 }

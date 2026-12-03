@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 const paddingMap = {
   default: "p-5 sm:p-6",
-  compact: "p-4",
+  compact: "p-4 sm:p-5",
   none: "",
 } as const;
 
@@ -43,27 +43,31 @@ export function AdminCard({
       id={id}
       aria-labelledby={resolvedAriaLabelledBy}
       data-testid={dataTestId}
-      className={`rounded-2xl border border-border bg-card text-card-foreground shadow-xs transition-shadow duration-200 hover:shadow-sm ${paddingMap[padding]} ${className}`.trim()}
+      className={`mnt-admin-surface rounded-3xl border border-border/80 bg-card text-card-foreground ${paddingMap[padding]} ${className}`.trim()}
     >
       {title || description || actions || badge ? (
         <div
           className={`flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between ${
-            padding === "none" ? "border-b border-border px-5 py-4" : "mb-4"
+            padding === "none"
+              ? "border-b border-border/75 px-5 py-4 sm:px-6"
+              : "mb-5 border-b border-border/60 pb-4"
           }`}
         >
           <div className="min-w-0 space-y-1">
             {title ? (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <Heading
                   id={headingId}
-                  className="text-lg font-semibold tracking-tight text-foreground sm:text-xl"
+                  className="text-base font-bold tracking-tight text-foreground sm:text-lg"
                 >
                   {title}
                 </Heading>
                 {badge}
               </div>
             ) : null}
-            {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
+            {description ? (
+              <p className="text-sm leading-6 text-muted-foreground">{description}</p>
+            ) : null}
           </div>
           {actions ? (
             <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>

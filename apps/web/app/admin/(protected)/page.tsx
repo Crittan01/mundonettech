@@ -397,22 +397,24 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
             <article
               key={insight.id}
               data-testid={`dashboard-insight-${insight.id}`}
-              className="group flex flex-col justify-between gap-4 rounded-xl border border-border/80 bg-secondary/40 p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card hover:shadow-sm motion-reduce:transform-none"
+              className="group flex flex-col justify-between gap-4 rounded-2xl border border-border/80 bg-secondary/45 p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card hover:shadow-md motion-reduce:transform-none"
             >
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <AdminStatusBadge tone={insight.tone} label={insight.category} dot />
-                  <span className="font-mono text-sm font-bold text-foreground tabular-nums">
+                  <span className="rounded-full border border-border/80 bg-card px-2.5 py-0.5 font-mono text-xs font-bold text-foreground tabular-nums">
                     {insight.metric}
                   </span>
                 </div>
-                <h3 className="text-sm font-semibold text-foreground">{insight.title}</h3>
-                <p className="text-xs leading-relaxed text-muted-foreground">{insight.summary}</p>
+                <h3 className="text-sm font-bold tracking-tight text-foreground">
+                  {insight.title}
+                </h3>
+                <p className="text-xs leading-5 text-muted-foreground">{insight.summary}</p>
               </div>
               <div>
                 <Link
                   href={insight.href}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary underline underline-offset-4 hover:text-primary/80"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-semibold text-primary shadow-2xs outline-hidden transition-all duration-150 group-hover:border-primary group-hover:bg-primary group-hover:text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span>{insight.actionLabel}</span>
                   <ArrowRight

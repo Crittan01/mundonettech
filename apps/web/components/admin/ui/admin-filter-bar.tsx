@@ -25,7 +25,7 @@ export function AdminFilterBar({
       <form
         key={formKey}
         action={action}
-        className="rounded-2xl border border-border bg-card p-4 shadow-xs sm:p-5"
+        className="mnt-admin-surface rounded-3xl border border-border/80 bg-card p-4 sm:p-5"
       >
         <div className={gridClassName}>
           {children}
@@ -33,7 +33,7 @@ export function AdminFilterBar({
             <Link
               href={clearHref}
               prefetch={false}
-              className="inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium text-primary underline-offset-4 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-10 items-center rounded-full border border-border/80 bg-secondary/75 px-4 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary/50 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               {clearLabel}
             </Link>
@@ -41,7 +41,7 @@ export function AdminFilterBar({
         </div>
       </form>
       {summary ? (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="px-1 text-sm text-muted-foreground">
           {summary}
         </p>
       ) : null}

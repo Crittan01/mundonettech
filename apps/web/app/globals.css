@@ -486,4 +486,79 @@
   .mnt-auth-orb-b {
     animation: none;
   }
+
+  .mnt-admin-surface:hover {
+    transform: none;
+  }
+}
+
+/* Flagship Admin Backoffice Studio Surfaces — 100% Semantic Tokens */
+.mnt-admin-canvas {
+  background-color: color-mix(in oklch, var(--secondary) 78%, var(--background));
+  background-image:
+    radial-gradient(
+      62% 38% at 18% 0%,
+      color-mix(in oklch, var(--brand-cyan) 7%, transparent) 0%,
+      transparent 70%
+    ),
+    radial-gradient(
+      48% 34% at 88% 4%,
+      color-mix(in oklch, var(--primary) 6%, transparent) 0%,
+      transparent 72%
+    );
+}
+
+.mnt-admin-surface {
+  box-shadow:
+    0 1px 2px 0 color-mix(in oklch, var(--brand-surface) 4%, transparent),
+    0 10px 28px -18px color-mix(in oklch, var(--brand-surface) 14%, transparent);
+  transition:
+    border-color 180ms ease,
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mnt-admin-surface:hover {
+  box-shadow:
+    0 2px 4px 0 color-mix(in oklch, var(--brand-surface) 5%, transparent),
+    0 16px 34px -18px color-mix(in oklch, var(--brand-surface) 19%, transparent);
+}
+
+.mnt-admin-hero {
+  background-color: var(--card);
+  background-image: radial-gradient(
+    46% 110% at 96% 0%,
+    color-mix(in oklch, var(--brand-cyan) 11%, transparent) 0%,
+    color-mix(in oklch, var(--primary) 4%, transparent) 44%,
+    transparent 76%
+  );
+  box-shadow:
+    0 1px 2px 0 color-mix(in oklch, var(--brand-surface) 4%, transparent),
+    0 14px 34px -22px color-mix(in oklch, var(--brand-surface) 18%, transparent);
+}
+
+.mnt-admin-sidebar-glow {
+  background-image: radial-gradient(
+    90% 34% at 0% 0%,
+    color-mix(in oklch, var(--brand-cyan) 16%, transparent) 0%,
+    transparent 72%
+  );
+}
+
+.mnt-btn-primary {
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in oklch, var(--primary-foreground) 20%, transparent),
+    0 8px 18px -10px color-mix(in oklch, var(--primary) 68%, transparent);
+}
+
+.mnt-btn-primary:hover {
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in oklch, var(--primary-foreground) 24%, transparent),
+    0 12px 22px -10px color-mix(in oklch, var(--primary) 78%, transparent);
+}
+
+.mnt-btn-destructive {
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in oklch, var(--destructive-foreground) 18%, transparent),
+    0 8px 18px -10px color-mix(in oklch, var(--destructive) 62%, transparent);
 }
