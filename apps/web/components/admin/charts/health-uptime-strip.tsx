@@ -26,14 +26,15 @@ export function HealthUptimeStrip({
 }>) {
   const ordered = [...entries].reverse();
   const [selectedIndex, setSelectedIndex] = useState(Math.max(0, ordered.length - 1));
-  const selected = ordered[selectedIndex];
+  const clampedIndex = Math.max(0, Math.min(selectedIndex, ordered.length - 1));
+  const selected = ordered[clampedIndex];
 
   if (!selected) return null;
 
   return (
     <section
       aria-label="Línea de tiempo de salud operativa"
-      className="mnt-admin-surface rounded-3xl border border-border/80 bg-card p-5 sm:p-6"
+      className="mnt-admin-surface rounded-[22px] border border-border/75 bg-card p-5 sm:p-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>

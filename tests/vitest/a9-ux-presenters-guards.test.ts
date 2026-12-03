@@ -249,6 +249,28 @@ describe("A9 UX, accessibility tokens, language guards and navigation contracts"
       ["brandCyan on brandSurfaceElevated", tokens.brandCyan, tokens.brandSurfaceElevated],
       ["brandCyan on brandCyanMuted", tokens.brandCyan, tokens.brandCyanMuted],
       ["brandCyanForeground on brandCyan", tokens.brandCyanForeground, tokens.brandCyan],
+      ["foreground on studioCanvas", tokens.foreground, tokens.studioCanvas],
+      ["mutedForeground on studioCanvas", tokens.mutedForeground, tokens.studioCanvas],
+      ["primary on studioCanvas", tokens.primary, tokens.studioCanvas],
+      ["brandSurfaceForeground on studioFrame", tokens.brandSurfaceForeground, tokens.studioFrame],
+      [
+        "brandSurfaceForeground on studioFrameElevated",
+        tokens.brandSurfaceForeground,
+        tokens.studioFrameElevated,
+      ],
+      [
+        "brandSurfaceForeground on studioHeroAccent",
+        tokens.brandSurfaceForeground,
+        tokens.studioHeroAccent,
+      ],
+      ["brandSurfaceMuted on studioFrame", tokens.brandSurfaceMuted, tokens.studioFrame],
+      [
+        "brandSurfaceMuted on studioFrameElevated",
+        tokens.brandSurfaceMuted,
+        tokens.studioFrameElevated,
+      ],
+      ["brandCyan on studioFrame", tokens.brandCyan, tokens.studioFrame],
+      ["brandCyan on studioFrameElevated", tokens.brandCyan, tokens.studioFrameElevated],
     ];
 
     for (const [label, fg, bg] of textPairs) {

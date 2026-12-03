@@ -15,6 +15,7 @@ export function AdminCard({
   badge,
   actions,
   children,
+  interactive = false,
   className = "",
   padding = "default",
   id,
@@ -29,6 +30,7 @@ export function AdminCard({
   readonly badge?: ReactNode;
   readonly actions?: ReactNode;
   readonly children: ReactNode;
+  readonly interactive?: boolean | undefined;
   readonly className?: string | undefined;
   readonly padding?: keyof typeof paddingMap | undefined;
   readonly id?: string | undefined;
@@ -43,13 +45,15 @@ export function AdminCard({
       id={id}
       aria-labelledby={resolvedAriaLabelledBy}
       data-testid={dataTestId}
-      className={`mnt-admin-surface rounded-3xl border border-border/80 bg-card text-card-foreground ${paddingMap[padding]} ${className}`.trim()}
+      className={`mnt-admin-surface rounded-[22px] border border-border/75 bg-card text-card-foreground ${
+        interactive ? "hover:border-primary/40 motion-safe:hover:-translate-y-0.5" : ""
+      } ${paddingMap[padding]} ${className}`.trim()}
     >
       {title || description || actions || badge ? (
         <div
           className={`flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between ${
             padding === "none"
-              ? "border-b border-border/75 px-5 py-4 sm:px-6"
+              ? "border-b border-border/70 px-5 py-4 sm:px-6"
               : "mb-5 border-b border-border/60 pb-4"
           }`}
         >

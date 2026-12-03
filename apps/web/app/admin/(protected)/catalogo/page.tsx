@@ -1,17 +1,18 @@
 import { hasAdminPermission } from "@mundonettech/core";
 import { CatalogService } from "@mundonettech/db";
+import { Boxes, Globe, Package } from "lucide-react";
 import Link from "next/link";
 
 import {
-  AdminDataTable,
+  CatalogViewSwitcher,
+  type CatalogViewProductItem,
+} from "@/components/admin/catalog-view-switcher";
+import {
   AdminEmptyState,
   AdminFilterBar,
   AdminKpiCard,
   AdminPageHeader,
-  StorefrontVisibilityChip,
   resolveProductStorefrontVisibility,
-  type AdminDataTableColumn,
-  type AdminDataTableRow,
 } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,14 +46,6 @@ function pageHref(q: string, status: string, page: number): string {
   params.set("page", String(page));
   return `/admin/catalogo?${params.toString()}`;
 }
-
-const columns: readonly AdminDataTableColumn[] = [
-  { key: "product", header: "Producto", sortable: true, hideOnMobile: true },
-  { key: "taxonomy", header: "Marca, categoría e impuesto", sortable: true },
-  { key: "visibility", header: "Tienda", sortable: true, hideOnMobile: true },
-  { key: "inventory", header: "Variantes y stock", align: "right", sortable: true, mono: true },
-  { key: "updatedAt", header: "Actualizado", align: "right", sortable: true },
-];
 
 export default async function AdminCatalogPage({ searchParams }: PageProps<"/admin/catalogo">) {
   const session = await requireAdminPage("catalog:read");
@@ -88,62 +81,30 @@ export default async function AdminCatalogPage({ searchParams }: PageProps<"/adm
   ).length;
   const stockOnPage = result.items.reduce((sum, product) => sum + product.totalAvailableStock, 0);
 
-  const rows: AdminDataTableRow[] = result.items.map((product) => {
+  const viewProducts: CatalogViewProductItem[] = result.items.map((product) => {
     const visibilityState = resolveProductStorefrontVisibility({
       status: product.status,
       activeVariantCount: product.activeVariantCount,
       availableStock: product.totalAvailableStock,
     });
-    const taxLabel = taxGroupCodeLabels[product.taxGroup] ?? product.taxGroup;
-    const visibilityChip = <StorefrontVisibilityChip state={visibilityState} />;
-    const stockSummary = `${product.activeVariantCount}/${product.variantCount} activas · ${numberFormatter.format(product.totalAvailableStock)} disp.`;
-    const updatedLabel = dateFormatter.format(product.updatedAt);
-
     return {
       id: product.id,
-      sortValues: {
-        product: product.name,
-        taxonomy: `${product.brand} ${product.category}`,
-        visibility: visibilityState,
-        inventory: product.totalAvailableStock,
-        updatedAt: product.updatedAt.getTime(),
-      },
-      mobileTitle: (
-        <Link
-          href={`/admin/catalogo/${product.id}`}
-          prefetch={false}
-          className="text-foreground underline-offset-4 hover:text-primary hover:underline"
-        >
-          {product.name}
-        </Link>
-      ),
-      mobileSubtitle: <span className="font-mono break-all">{product.slug}</span>,
-      mobileBadge: visibilityChip,
-      cells: {
-        product: (
-          <div className="min-w-0 space-y-1">
-            <Link
-              href={`/admin/catalogo/${product.id}`}
-              prefetch={false}
-              className="font-semibold text-foreground underline-offset-4 hover:text-primary hover:underline"
-            >
-              {product.name}
-            </Link>
-            <p className="font-mono text-xs break-all text-muted-foreground">{product.slug}</p>
-          </div>
-        ),
-        taxonomy: (
-          <div className="space-y-0.5 text-sm">
-            <p className="font-medium text-foreground">
-              {product.brand} · {product.category}
-            </p>
-            <p className="text-xs text-muted-foreground">{taxLabel}</p>
-          </div>
-        ),
-        visibility: visibilityChip,
-        inventory: stockSummary,
-        updatedAt: <span className="text-xs text-muted-foreground">{updatedLabel}</span>,
-      },
+      slug: product.slug,
+      name: product.name,
+      brand: product.brand,
+      category: product.category,
+      taxLabel: taxGroupCodeLabels[product.taxGroup] ?? product.taxGroup,
+      visibilityState,
+      trackSerial: product.trackSerial,
+      variantCount: product.variantCount,
+      activeVariantCount: product.activeVariantCount,
+      totalAvailableStock: product.totalAvailableStock,
+      defaultSku: product.defaultVariantStock?.sku ?? null,
+      defaultLocationName: product.defaultVariantStock?.locationName ?? null,
+      defaultSafetyStock: product.defaultVariantStock?.safetyStock ?? 0,
+      defaultCommitted: product.defaultVariantStock?.committed ?? 0,
+      updatedAtMs: product.updatedAt.getTime(),
+      updatedLabel: dateFormatter.format(product.updatedAt),
     };
   });
 
@@ -152,7 +113,7 @@ export default async function AdminCatalogPage({ searchParams }: PageProps<"/adm
       <AdminPageHeader
         eyebrow="Catálogo"
         title="Catálogo"
-        description="Productos, variantes, disponibilidad en tienda y estados comerciales."
+        description="Productos, variantes, disponibilidad en tienda y barras de salud de inventario. Alterna entre vista de lista o tarjetas."
         actions={
           canWrite ? (
             <Button asChild>
@@ -164,22 +125,32 @@ export default async function AdminCatalogPage({ searchParams }: PageProps<"/adm
 
       <div className="grid gap-4 sm:grid-cols-3">
         <AdminKpiCard
+          variant="hero"
           label="Total en catálogo"
           value={numberFormatter.format(result.total)}
-          hint={hasFilters ? "Coincidencias con el filtro" : "Productos registrados"}
-          tone="primary"
+          icon={<Package className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+          footer={
+            <>
+              <span>{hasFilters ? "Coincidencias con el filtro" : "Productos registrados"}</span>
+              <span className="font-mono text-brand-cyan">
+                Pág. {result.page}/{Math.max(1, result.totalPages)}
+              </span>
+            </>
+          }
         />
         <AdminKpiCard
           label="Visibles en página"
           value={`${visibleOnPage} / ${result.items.length}`}
           hint="Activos con variante y stock"
           tone={visibleOnPage > 0 ? "success" : "warning"}
+          icon={<Globe className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Stock disponible en página"
           value={numberFormatter.format(stockOnPage)}
           hint="Unidades listas para venta"
           tone={stockOnPage > 0 ? "info" : "warning"}
+          icon={<Boxes className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </div>
 
@@ -222,13 +193,8 @@ export default async function AdminCatalogPage({ searchParams }: PageProps<"/adm
         </Button>
       </AdminFilterBar>
 
-      {rows.length > 0 ? (
-        <AdminDataTable
-          caption="Productos administrados del catálogo"
-          ariaLabel="Productos administrados"
-          columns={columns}
-          rows={rows}
-        />
+      {viewProducts.length > 0 ? (
+        <CatalogViewSwitcher products={viewProducts} />
       ) : (
         <AdminEmptyState
           title="No hay productos con estos criterios"
@@ -245,7 +211,7 @@ export default async function AdminCatalogPage({ searchParams }: PageProps<"/adm
 
       {result.total > 0 ? (
         <nav
-          className="flex items-center justify-between border-t border-border/80 pt-4"
+          className="flex items-center justify-between border-t border-border/75 pt-4"
           aria-label="Paginación del catálogo administrativo"
         >
           <span className="text-sm text-muted-foreground">

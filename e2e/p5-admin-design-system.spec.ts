@@ -537,3 +537,70 @@ test("Bloque A exclusive 9-module accordion, Dashboard Insights and /admin/categ
   await page.setViewportSize({ width: 375, height: 812 });
   await expectAccessibleAndNoOverflow(page, "Mobile /admin/categorias");
 });
+
+test("Obsidian Floating Studio: collapsible sidebar, /admin/pedidos SlideOver and /admin/catalogo cards/list toggle", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await authenticateAdmin(page, adminProfile);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // 1. Collapsible Obsidian sidebar persists across reload (256px <-> 76px)
+  await page.goto("/admin", { waitUntil: "domcontentloaded" });
+  const sidebar = page.getByTestId("admin-desktop-sidebar");
+  await expect(sidebar).toHaveAttribute("data-collapsed", "false");
+  await page.getByTestId("admin-sidebar-collapse-toggle").click();
+  await expect(sidebar).toHaveAttribute("data-collapsed", "true");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("admin-desktop-sidebar")).toHaveAttribute("data-collapsed", "true");
+  await expectAccessibleAndNoOverflow(page, "Desktop /admin collapsed sidebar");
+  await page.getByTestId("admin-sidebar-collapse-toggle").click();
+  await expect(page.getByTestId("admin-desktop-sidebar")).toHaveAttribute(
+    "data-collapsed",
+    "false",
+  );
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expectAccessibleAndNoOverflow(page, "Mobile /admin Dashboard");
+
+  // 2. /admin/hoy Bento accessible at 1440px & 375px
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/admin/hoy", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Bandeja de hoy");
+  await expectAccessibleAndNoOverflow(page, "Desktop /admin/hoy");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expectAccessibleAndNoOverflow(page, "Mobile /admin/hoy");
+
+  // 3. /admin/pedidos interactive SlideOver quick view without losing table URL
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/admin/pedidos", { waitUntil: "domcontentloaded" });
+  const quickViewBtn = page.getByTestId(`order-quick-view-${seededOrderId}`);
+  await expect(quickViewBtn).toBeVisible();
+  await quickViewBtn.click();
+  const drawer = page.getByTestId("order-quick-view-drawer");
+  await expect(drawer).toBeVisible();
+  await expect(drawer).toContainText(seededProduct.name);
+  await expectAccessibleAndNoOverflow(page, "Desktop /admin/pedidos SlideOver");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await expect(page).toHaveURL(/\/admin\/pedidos$/);
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.getByTestId(`order-quick-view-mobile-${seededOrderId}`).click();
+  await expect(drawer).toBeVisible();
+  await expectAccessibleAndNoOverflow(page, "Mobile /admin/pedidos SlideOver");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // 4. /admin/catalogo Lista <-> Tarjetas toggle with visual stock health bars
+  await page.goto("/admin/catalogo", { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("catalog-view-list")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("catalog-view-grid").click();
+  await expect(page.getByTestId("catalog-view-grid")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("catalog-cards-grid")).toBeVisible();
+  await expectAccessibleAndNoOverflow(page, "Desktop /admin/catalogo grid view");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expectAccessibleAndNoOverflow(page, "Mobile /admin/catalogo grid view");
+  await page.getByTestId("catalog-view-list").click();
+  await expect(page.getByTestId("catalog-view-list")).toHaveAttribute("aria-pressed", "true");
+});

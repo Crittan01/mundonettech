@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Bell,
+  CheckCircle2,
   Clock,
   CreditCard,
   PackageCheck,
@@ -73,6 +74,11 @@ export default async function TodayPage() {
   });
   const { permissions, totals } = snapshot;
 
+  const totalActionable =
+    (permissions.orders ? totals.pendingOrders + totals.lateShipments : 0) +
+    (permissions.payments ? totals.pendingPayments + totals.pendingRefunds : 0) +
+    totals.unreadNotifications;
+
   const summaryCards = [
     ...(permissions.orders
       ? [
@@ -80,13 +86,13 @@ export default async function TodayPage() {
             label: "Pedidos por alistar",
             value: totals.pendingOrders,
             icon: PackageCheck,
-            urgent: totals.pendingOrders > 0,
+            tone: totals.pendingOrders > 0 ? ("warning" as const) : ("neutral" as const),
           },
           {
             label: "Envíos fuera de promesa",
             value: totals.lateShipments,
             icon: Clock,
-            urgent: totals.lateShipments > 0,
+            tone: totals.lateShipments > 0 ? ("destructive" as const) : ("neutral" as const),
           },
         ]
       : []),
@@ -96,13 +102,13 @@ export default async function TodayPage() {
             label: "Pagos manuales por revisar",
             value: totals.pendingPayments,
             icon: CreditCard,
-            urgent: totals.pendingPayments > 0,
+            tone: totals.pendingPayments > 0 ? ("warning" as const) : ("neutral" as const),
           },
           {
             label: "Reembolsos por revisar",
             value: totals.pendingRefunds,
             icon: RotateCcw,
-            urgent: totals.pendingRefunds > 0,
+            tone: totals.pendingRefunds > 0 ? ("warning" as const) : ("neutral" as const),
           },
         ]
       : []),
@@ -110,12 +116,12 @@ export default async function TodayPage() {
       label: "Notificaciones sin leer",
       value: totals.unreadNotifications,
       icon: Bell,
-      urgent: totals.unreadNotifications > 0,
+      tone: totals.unreadNotifications > 0 ? ("info" as const) : ("neutral" as const),
     },
   ];
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Centro operativo del día"
         title="Bandeja de hoy"
@@ -124,7 +130,7 @@ export default async function TodayPage() {
           <>
             <Link
               href="/admin/notificaciones"
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-2xs transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
             >
               <span>
                 Notificaciones
@@ -136,7 +142,7 @@ export default async function TodayPage() {
             </Link>
             <Link
               href="/admin"
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-2xs transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
             >
               <span>Ver Dashboard</span>
               <ArrowRight className="size-3.5" aria-hidden="true" />
@@ -144,7 +150,7 @@ export default async function TodayPage() {
             {hasAdminPermission(session.profile.role, "finance:read") ? (
               <Link
                 href="/admin/finanzas"
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-2xs transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
               >
                 <span>Ver finanzas</span>
                 <ArrowRight className="size-3.5" aria-hidden="true" />
@@ -154,15 +160,33 @@ export default async function TodayPage() {
         }
       />
 
-      <section aria-label="Resumen operativo" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        {summaryCards.map((card) => {
+      {/* Asymmetric Bento Operational Strip */}
+      <section
+        aria-label="Resumen operativo"
+        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
+      >
+        <AdminKpiCard
+          variant="hero"
+          label="Pendientes del turno"
+          value={numberFormatter.format(totalActionable)}
+          icon={<CheckCircle2 className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+          className="mnt-fade-up"
+          footer={
+            <>
+              <span>{totalActionable === 0 ? "Operación al día" : "Requiere atención"}</span>
+              <span className="font-mono font-semibold text-brand-cyan">Hoy</span>
+            </>
+          }
+        />
+        {summaryCards.map((card, index) => {
           const Icon = card.icon;
           return (
             <AdminKpiCard
               key={card.label}
               label={card.label}
               value={numberFormatter.format(card.value)}
-              tone={card.urgent ? "warning" : "neutral"}
+              tone={card.tone}
+              className={`mnt-fade-up mnt-stagger-${Math.min(index + 1, 6)}`}
               icon={<Icon className="size-4" strokeWidth={1.9} aria-hidden="true" />}
             />
           );
@@ -188,7 +212,7 @@ export default async function TodayPage() {
       {permissions.audit && snapshot.failedOutbox > 0 ? (
         <section
           role="alert"
-          className="flex items-start gap-3.5 rounded-2xl border border-destructive bg-card p-5 shadow-xs"
+          className="flex items-start gap-3.5 rounded-[22px] border border-destructive bg-card p-5 shadow-xs"
         >
           <span className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-destructive text-destructive-foreground">
             <AlertTriangle className="size-4" aria-hidden="true" />
@@ -210,7 +234,7 @@ export default async function TodayPage() {
       ) : null}
 
       {permissions.orders ? (
-        <div className="grid gap-6 xl:grid-cols-2">
+        <div className="grid gap-5 xl:grid-cols-2">
           <AdminCard
             headingId="today-orders"
             title="Pedidos pagados por alistar"
@@ -219,13 +243,21 @@ export default async function TodayPage() {
                 ? `Mostrando ${numberFormatter.format(snapshot.pendingOrders.length)} de ${numberFormatter.format(totals.pendingOrders)}`
                 : undefined
             }
+            badge={
+              <AdminStatusBadge
+                tone={totals.pendingOrders > 0 ? "warning" : "success"}
+                label={`${numberFormatter.format(totals.pendingOrders)}`}
+                dot
+              />
+            }
             actions={
               hasAdminPermission(session.profile.role, "orders:read") ? (
                 <Link
                   href="/admin/pedidos"
-                  className="text-xs font-semibold text-primary underline underline-offset-4"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-full border border-border bg-secondary/75 px-3 text-xs font-semibold text-primary outline-hidden transition-colors hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  Ver todos los pedidos
+                  <span>Ver todos los pedidos</span>
+                  <ArrowRight className="size-3" aria-hidden="true" />
                 </Link>
               ) : undefined
             }
@@ -237,27 +269,28 @@ export default async function TodayPage() {
                 {snapshot.pendingOrders.map((order) => (
                   <li
                     key={order.id}
-                    className="min-w-0 rounded-xl border border-border/80 bg-secondary/45 p-4 transition-colors hover:bg-secondary/75"
+                    className="group min-w-0 rounded-2xl border border-border/75 bg-secondary/40 p-4 transition-[border-color,background-color] duration-150 hover:border-primary/45 hover:bg-card"
                   >
                     <div className="flex flex-wrap justify-between gap-3">
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <Link
                             href={`/admin/pedidos/${order.id}`}
-                            className="font-mono text-sm font-semibold text-primary underline underline-offset-4"
+                            className="font-mono text-sm font-semibold text-primary underline-offset-4 hover:underline"
                           >
                             {order.orderNumber}
                           </Link>
                           <AdminStatusBadge
                             status={order.fulfillmentStatus}
                             label={labelFor(fulfillmentStatusLabels, order.fulfillmentStatus)}
+                            dot
                           />
                         </div>
                         <p className="text-xs text-muted-foreground">
                           {order.recipientName} · {dateFormatter.format(new Date(order.createdAt))}
                         </p>
                       </div>
-                      <p className="font-mono text-sm font-semibold tabular-nums">
+                      <p className="font-mono text-sm font-bold text-foreground tabular-nums">
                         {formatCopCents(order.totalCents)}
                       </p>
                     </div>
@@ -275,13 +308,21 @@ export default async function TodayPage() {
                 ? `Mostrando ${numberFormatter.format(snapshot.lateShipments.length)} de ${numberFormatter.format(totals.lateShipments)}`
                 : undefined
             }
+            badge={
+              <AdminStatusBadge
+                tone={totals.lateShipments > 0 ? "destructive" : "success"}
+                label={`${numberFormatter.format(totals.lateShipments)}`}
+                dot
+              />
+            }
             actions={
               hasAdminPermission(session.profile.role, "fulfillment:read") ? (
                 <Link
                   href="/admin/logistica"
-                  className="text-xs font-semibold text-primary underline underline-offset-4"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-full border border-border bg-secondary/75 px-3 text-xs font-semibold text-primary outline-hidden transition-colors hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  Ver logística
+                  <span>Ver logística</span>
+                  <ArrowRight className="size-3" aria-hidden="true" />
                 </Link>
               ) : undefined
             }
@@ -293,18 +334,19 @@ export default async function TodayPage() {
                 {snapshot.lateShipments.map((shipment) => (
                   <li
                     key={shipment.id}
-                    className="rounded-xl border border-border/80 bg-secondary/45 p-4"
+                    className="rounded-2xl border border-border/75 bg-secondary/40 p-4 transition-[border-color,background-color] duration-150 hover:border-destructive/45 hover:bg-card"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Link
                         href={`/admin/pedidos/${shipment.orderId}`}
-                        className="font-mono text-sm font-semibold text-primary underline underline-offset-4"
+                        className="font-mono text-sm font-semibold text-primary underline-offset-4 hover:underline"
                       >
                         {shipment.orderNumber}
                       </Link>
                       <AdminStatusBadge
                         status={shipment.fulfillmentStatus ?? shipment.status}
                         label={formatShipmentState(shipment.fulfillmentStatus, shipment.status)}
+                        dot
                       />
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">
@@ -319,7 +361,7 @@ export default async function TodayPage() {
       ) : null}
 
       {permissions.payments ? (
-        <div className="grid gap-6 xl:grid-cols-2">
+        <div className="grid gap-5 xl:grid-cols-2">
           <AdminCard
             headingId="today-payments"
             title="Pagos manuales por revisar"
@@ -328,13 +370,21 @@ export default async function TodayPage() {
                 ? `Mostrando ${numberFormatter.format(snapshot.pendingPayments.length)} de ${numberFormatter.format(totals.pendingPayments)}`
                 : undefined
             }
+            badge={
+              <AdminStatusBadge
+                tone={totals.pendingPayments > 0 ? "warning" : "success"}
+                label={`${numberFormatter.format(totals.pendingPayments)}`}
+                dot
+              />
+            }
             actions={
               hasAdminPermission(session.profile.role, "payments:read") ? (
                 <Link
                   href="/admin/pagos"
-                  className="text-xs font-semibold text-primary underline underline-offset-4"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-full border border-border bg-secondary/75 px-3 text-xs font-semibold text-primary outline-hidden transition-colors hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  Ver todos los pagos
+                  <span>Ver todos los pagos</span>
+                  <ArrowRight className="size-3" aria-hidden="true" />
                 </Link>
               ) : undefined
             }
@@ -348,19 +398,20 @@ export default async function TodayPage() {
                 {snapshot.pendingPayments.map((payment) => (
                   <li
                     key={payment.id}
-                    className="flex flex-wrap justify-between gap-3 rounded-xl border border-border/80 bg-secondary/45 p-4"
+                    className="flex flex-wrap justify-between gap-3 rounded-2xl border border-border/75 bg-secondary/40 p-4 transition-[border-color,background-color] duration-150 hover:border-primary/45 hover:bg-card"
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <Link
                           href={`/admin/pedidos/${payment.orderId}`}
-                          className="font-mono text-sm font-semibold text-primary underline underline-offset-4"
+                          className="font-mono text-sm font-semibold text-primary underline-offset-4 hover:underline"
                         >
                           {payment.orderNumber}
                         </Link>
                         <AdminStatusBadge
                           status={payment.status}
                           label={formatPaymentState(payment.status)}
+                          dot
                         />
                       </div>
                       <p className="text-xs text-muted-foreground">
@@ -372,7 +423,7 @@ export default async function TodayPage() {
                         · {dateFormatter.format(new Date(payment.createdAt))}
                       </p>
                     </div>
-                    <p className="font-mono text-sm font-semibold tabular-nums">
+                    <p className="font-mono text-sm font-bold text-foreground tabular-nums">
                       {formatCopCents(payment.amountCents)}
                     </p>
                   </li>
@@ -389,13 +440,21 @@ export default async function TodayPage() {
                 ? `Mostrando ${numberFormatter.format(snapshot.pendingRefunds.length)} de ${numberFormatter.format(totals.pendingRefunds)}`
                 : undefined
             }
+            badge={
+              <AdminStatusBadge
+                tone={totals.pendingRefunds > 0 ? "warning" : "success"}
+                label={`${numberFormatter.format(totals.pendingRefunds)}`}
+                dot
+              />
+            }
             actions={
               hasAdminPermission(session.profile.role, "payments:read") ? (
                 <Link
                   href="/admin/pagos#refunds"
-                  className="text-xs font-semibold text-primary underline underline-offset-4"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-full border border-border bg-secondary/75 px-3 text-xs font-semibold text-primary outline-hidden transition-colors hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  Ver reembolsos
+                  <span>Ver reembolsos</span>
+                  <ArrowRight className="size-3" aria-hidden="true" />
                 </Link>
               ) : undefined
             }
@@ -409,26 +468,27 @@ export default async function TodayPage() {
                 {snapshot.pendingRefunds.map((refund) => (
                   <li
                     key={refund.id}
-                    className="flex flex-wrap justify-between gap-3 rounded-xl border border-border/80 bg-secondary/45 p-4"
+                    className="flex flex-wrap justify-between gap-3 rounded-2xl border border-border/75 bg-secondary/40 p-4 transition-[border-color,background-color] duration-150 hover:border-primary/45 hover:bg-card"
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <Link
                           href={`/admin/pedidos/${refund.orderId}`}
-                          className="font-mono text-sm font-semibold text-primary underline underline-offset-4"
+                          className="font-mono text-sm font-semibold text-primary underline-offset-4 hover:underline"
                         >
                           {refund.orderNumber}
                         </Link>
                         <AdminStatusBadge
                           status={refund.status}
                           label={labelFor(refundStatusLabels, refund.status)}
+                          dot
                         />
                       </div>
                       <p className="text-xs text-muted-foreground">
                         {dateFormatter.format(new Date(refund.createdAt))}
                       </p>
                     </div>
-                    <p className="font-mono text-sm font-semibold tabular-nums">
+                    <p className="font-mono text-sm font-bold text-foreground tabular-nums">
                       {formatCopCents(refund.totalCents)}
                     </p>
                   </li>
@@ -443,10 +503,11 @@ export default async function TodayPage() {
         headingId="today-notifications-banner"
         title="Buzón de notificaciones"
         description="Gestiona alertas informativas, de atención y críticas en su vista dedicada."
+        padding="compact"
         actions={
           <Link
             href="/admin/notificaciones"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-primary underline underline-offset-4"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-secondary/75 px-3.5 text-xs font-semibold text-primary outline-hidden transition-colors hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span>Abrir notificaciones</span>
             <ArrowRight className="size-3.5" aria-hidden="true" />

@@ -243,11 +243,11 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
       sortValues: {
         order: record.orderNumber,
         recognizedAt: new Date(record.recognizedAt).getTime(),
-        gross: Number(record.grossCapturedCents),
-        refunded: Number(record.refundedCents),
-        net: Number(record.netRevenueCents),
-        wac: Number(record.wacCostCents),
-        margin: Number(record.marginCents),
+        gross: BigInt(record.grossCapturedCents),
+        refunded: BigInt(record.refundedCents),
+        net: BigInt(record.netRevenueCents),
+        wac: BigInt(record.wacCostCents),
+        margin: BigInt(record.marginCents),
       },
       mobileTitle: orderLink,
       mobileSubtitle: recognizedLabel,
@@ -280,9 +280,9 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
       sortValues: {
         date: record.snapshotDate,
         fiscalYear: record.fiscalYear,
-        gross: Number(record.grossCapturedCents),
-        refunds: Number(record.refundedCents),
-        net: Number(record.netRevenueCents),
+        gross: BigInt(record.grossCapturedCents),
+        refunds: BigInt(record.refundedCents),
+        net: BigInt(record.netRevenueCents),
         status: statusLabel,
       },
       mobileTitle: formattedDate,
@@ -396,7 +396,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
       {/* Precision Fiscal Watch Monitor (Zero Cartoonish Gauges) */}
       <AdminCard
         headingId="fiscal-watch"
-        title={`Vigilancia anual ${watch.thresholdUvt} UVT`}
+        title={`Vigilancia anual ${numberFormatter.format(watch.thresholdUvt)} UVT`}
         description={`UVT ${watch.uvtYear}: ${formatCopCents(watch.uvtValueCents)} · Umbral ${formatCopCents(watch.thresholdCents)} · Corte ${dateFormatter.format(new Date(`${watch.snapshotDate}T12:00:00-05:00`))}`}
         badge={
           <AdminStatusBadge
@@ -416,6 +416,10 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
           progressBps={progressBps}
           status={watch.status}
           thresholdUvt={watch.thresholdUvt}
+          accumulatedUvt={
+            BigInt(watch.uvtValueCents) > 0n ? Number(gross / BigInt(watch.uvtValueCents)) : 0
+          }
+          remainingFormatted={formatCopCents(watch.remainingCents)}
         />
 
         <dl className="mt-5 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">

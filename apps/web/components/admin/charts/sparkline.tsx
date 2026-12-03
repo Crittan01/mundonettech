@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type CSSProperties } from "react";
 
 type SparklineTone = "cyan" | "success" | "primary";
 
@@ -8,20 +8,37 @@ const strokeVarByTone: Record<SparklineTone, string> = {
   primary: "var(--primary)",
 };
 
+function buildSmoothPath(points: readonly { readonly x: number; readonly y: number }[]): string {
+  if (points.length === 0) return "";
+  if (points.length === 1) return `M${points[0]!.x.toFixed(1)},${points[0]!.y.toFixed(1)}`;
+  let path = `M${points[0]!.x.toFixed(1)},${points[0]!.y.toFixed(1)}`;
+  for (let i = 1; i < points.length; i += 1) {
+    const prev = points[i - 1]!;
+    const curr = points[i]!;
+    const midX = (prev.x + curr.x) / 2;
+    path += ` C${midX.toFixed(1)},${prev.y.toFixed(1)} ${midX.toFixed(1)},${curr.y.toFixed(1)} ${curr.x.toFixed(1)},${curr.y.toFixed(1)}`;
+  }
+  return path;
+}
+
 export function Sparkline({
   values,
   tone = "cyan",
   label,
+  size = "sm",
+  onDark = false,
 }: Readonly<{
   values: readonly number[];
   tone?: SparklineTone;
   label: string;
+  size?: "sm" | "lg";
+  onDark?: boolean;
 }>) {
   const gradientId = useId();
-  const width = 92;
-  const height = 28;
-  const padY = 4;
-  const padX = 2;
+  const width = size === "lg" ? 220 : 96;
+  const height = size === "lg" ? 48 : 30;
+  const padY = size === "lg" ? 6 : 4;
+  const padX = size === "lg" ? 3 : 2;
 
   const series = values.length > 1 ? values : [0, values[0] ?? 0];
   const min = Math.min(...series);
@@ -36,26 +53,35 @@ export function Sparkline({
     return { x, y };
   });
 
-  const linePath = points
-    .map((point, index) => `${index === 0 ? "M" : "L"}${point.x.toFixed(1)},${point.y.toFixed(1)}`)
-    .join(" ");
+  const linePath = buildSmoothPath(points);
   const last = points[points.length - 1]!;
   const first = points[0]!;
   const areaPath = `${linePath} L${last.x.toFixed(1)},${height} L${first.x.toFixed(1)},${height} Z`;
   const stroke = strokeVarByTone[tone];
+  const approxLength = Math.ceil(
+    points.reduce((sum, pt, idx) => {
+      if (idx === 0) return 0;
+      const prev = points[idx - 1]!;
+      return sum + Math.hypot(pt.x - prev.x, pt.y - prev.y);
+    }, 0) * 1.15,
+  );
+  const strokeStyle = {
+    "--mnt-stroke-len": String(Math.max(40, approxLength)),
+  } as CSSProperties;
 
   return (
     <svg
-      width={width}
-      height={height}
+      width={size === "lg" ? undefined : width}
+      height={size === "lg" ? undefined : height}
       viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio={size === "lg" ? "none" : undefined}
       role="img"
       aria-label={label}
-      className="shrink-0 overflow-visible"
+      className={size === "lg" ? "h-12 w-full overflow-visible" : "shrink-0 overflow-visible"}
     >
       <defs>
         <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={stroke} stopOpacity="0.18" />
+          <stop offset="0%" stopColor={stroke} stopOpacity={onDark ? "0.4" : "0.2"} />
           <stop offset="100%" stopColor={stroke} stopOpacity="0" />
         </linearGradient>
       </defs>
@@ -64,17 +90,19 @@ export function Sparkline({
         d={linePath}
         fill="none"
         stroke={stroke}
-        strokeWidth="1.5"
+        strokeWidth={size === "lg" ? "2.25" : "1.7"}
         strokeLinecap="round"
         strokeLinejoin="round"
+        className="mnt-stroke-draw"
+        style={strokeStyle}
       />
       <circle
         cx={last.x}
         cy={last.y}
-        r="2.4"
-        fill="var(--card)"
+        r={size === "lg" ? "3.5" : "2.5"}
+        fill={onDark ? "var(--studio-frame)" : "var(--card)"}
         stroke={stroke}
-        strokeWidth="1.5"
+        strokeWidth={size === "lg" ? "2" : "1.6"}
       />
     </svg>
   );

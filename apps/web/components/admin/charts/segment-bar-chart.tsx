@@ -26,11 +26,11 @@ export function SegmentBarChart({
   return (
     <section
       aria-label="Distribución visual por segmento RFM"
-      className="mnt-admin-surface rounded-3xl border border-border/80 bg-card p-5 sm:p-6"
+      className="mnt-admin-surface rounded-[22px] border border-border/75 bg-card p-5 sm:p-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-base font-semibold tracking-tight text-foreground">
+          <h3 className="text-base font-bold tracking-tight text-foreground">
             Comparativa por segmento RFM
           </h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
@@ -40,13 +40,13 @@ export function SegmentBarChart({
         <div
           role="group"
           aria-label="Métrica de distribución RFM"
-          className="inline-flex rounded-full border border-border bg-secondary p-1"
+          className="inline-flex rounded-full border border-border/80 bg-secondary p-1"
         >
           <button
             type="button"
             aria-pressed={metric === "ltv"}
             onClick={() => setMetric("ltv")}
-            className={`min-h-9 rounded-full px-3.5 text-xs font-semibold outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+            className={`min-h-9 rounded-full px-3.5 text-xs font-semibold outline-hidden transition-[background-color,color,box-shadow,scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.97] ${
               metric === "ltv"
                 ? "bg-card text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -58,7 +58,7 @@ export function SegmentBarChart({
             type="button"
             aria-pressed={metric === "customers"}
             onClick={() => setMetric("customers")}
-            className={`min-h-9 rounded-full px-3.5 text-xs font-semibold outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+            className={`min-h-9 rounded-full px-3.5 text-xs font-semibold outline-hidden transition-[background-color,color,box-shadow,scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.97] ${
               metric === "customers"
                 ? "bg-card text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -69,8 +69,8 @@ export function SegmentBarChart({
         </div>
       </div>
 
-      <div className="mt-5 space-y-3.5">
-        {rows.map((row) => {
+      <div key={metric} className="mt-5 space-y-3.5">
+        {rows.map((row, index) => {
           const ratio =
             metric === "customers"
               ? row.customers / maxCustomers
@@ -82,7 +82,7 @@ export function SegmentBarChart({
           return (
             <div key={row.key} className="space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-medium text-foreground">{row.label}</span>
+                <span className="font-semibold text-foreground">{row.label}</span>
                 <div className="flex items-baseline gap-2.5 font-mono tabular-nums">
                   <span className="font-semibold text-foreground">
                     {metric === "customers"
@@ -92,12 +92,15 @@ export function SegmentBarChart({
                   <span className="text-[11px] text-muted-foreground">{sharePct}% base</span>
                 </div>
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-secondary">
                 <div
-                  className={`h-full rounded-full transition-all duration-300 ${
+                  className={`mnt-bar-grow h-full rounded-full ${
                     metric === "ltv" ? "bg-success" : "bg-brand-cyan"
                   }`}
-                  style={{ width: `${widthPct}%` }}
+                  style={{
+                    width: `${widthPct}%`,
+                    animationDelay: `${index * 55}ms`,
+                  }}
                 />
               </div>
             </div>

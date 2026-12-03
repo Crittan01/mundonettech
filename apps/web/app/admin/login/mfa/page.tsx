@@ -30,6 +30,7 @@ async function AdminMfaContent() {
   const canUseRecoveryCode = Boolean(verified) || session.profile.mfaEnrolledAt !== null;
   return (
     <AuthShell
+      context="admin"
       title="Verifica tu identidad"
       description="El panel exige un segundo factor válido y una sesión reciente."
       footer={
@@ -54,6 +55,7 @@ export default function AdminMfaPage() {
     <Suspense
       fallback={
         <AuthShell
+          context="admin"
           title="Verifica tu identidad"
           description="El panel exige un segundo factor válido y una sesión reciente."
         >

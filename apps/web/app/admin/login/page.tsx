@@ -50,6 +50,7 @@ async function AdminLoginContent({ searchParams }: PageProps<"/admin/login">) {
   const notice = reasonNotice(typeof params.reason === "string" ? params.reason : undefined);
   return (
     <AuthShell
+      context="admin"
       title="Acceso administrativo"
       description="Ingresa con tu cuenta autorizada. Después verificaremos tu autenticador."
       footer={<AdminLoginFooter />}
@@ -57,7 +58,11 @@ async function AdminLoginContent({ searchParams }: PageProps<"/admin/login">) {
       {notice ? (
         <p
           role={notice.tone}
-          className="mb-5 rounded-lg border border-border bg-secondary/50 p-3 text-sm text-secondary-foreground"
+          className={`mb-5 rounded-2xl border p-3.5 text-sm ${
+            notice.tone === "alert"
+              ? "border-warning/40 bg-warning/10 text-foreground"
+              : "border-primary/30 bg-accent/70 text-foreground"
+          }`}
         >
           {notice.text}
         </p>
@@ -72,6 +77,7 @@ export default function AdminLoginPage(props: PageProps<"/admin/login">) {
     <Suspense
       fallback={
         <AuthShell
+          context="admin"
           title="Acceso administrativo"
           description="Ingresa con tu cuenta autorizada. Después verificaremos tu autenticador."
           footer={<AdminLoginFooter />}
