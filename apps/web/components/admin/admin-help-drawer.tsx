@@ -160,10 +160,10 @@ export function AdminHelpDrawer({
         onKeyDown={handlePanelKeyDown}
         className="flex h-full w-full max-w-md flex-col border-l border-border bg-card text-card-foreground shadow-2xl"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
+        <div className="mnt-admin-hero flex items-start justify-between gap-3 border-b border-border/80 px-5 py-4">
           <div className="min-w-0 space-y-1">
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-primary uppercase">
-              <HelpCircle className="size-3.5" aria-hidden="true" />
+            <p className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-accent/85 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-accent-foreground uppercase">
+              <HelpCircle className="size-3.5 text-primary" aria-hidden="true" />
               <span>{areaLabel}</span>
             </p>
             <h2 id={titleId} className="text-lg font-bold tracking-tight">
@@ -178,7 +178,7 @@ export function AdminHelpDrawer({
             type="button"
             onClick={() => onCloseRef.current()}
             aria-label="Cerrar ayuda contextual"
-            className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary/70 text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-2xs outline-hidden transition-colors hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="size-4" aria-hidden="true" />
           </button>

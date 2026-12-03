@@ -141,10 +141,10 @@ function SidebarNavLink({
       prefetch={false}
       aria-current={active ? "page" : undefined}
       {...(onNavigate ? { onClick: onNavigate } : {})}
-      className={`relative flex min-h-10 items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface ${
+      className={`relative flex min-h-10 items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm font-medium outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface ${
         active
-          ? "bg-brand-cyan-muted text-brand-cyan ring-1 ring-brand-cyan/35"
-          : "text-brand-surface-foreground/85 hover:bg-brand-surface-elevated hover:text-brand-surface-foreground"
+          ? "bg-brand-cyan-muted text-brand-cyan shadow-xs ring-1 ring-brand-cyan/40"
+          : "text-brand-surface-foreground/85 hover:bg-brand-surface-elevated/90 hover:text-brand-surface-foreground"
       }`}
     >
       {active ? (
@@ -266,10 +266,10 @@ function SidebarNavList({
                   aria-controls={panelId}
                   data-testid={`admin-nav-group-${group.id}`}
                   onClick={() => toggleGroup(group.id)}
-                  className={`flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold tracking-wide outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface ${
+                  className={`flex min-h-10 w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold tracking-wide outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface ${
                     isOpen || hasActiveChild
-                      ? "bg-brand-surface-elevated/90 text-brand-surface-foreground"
-                      : "text-brand-surface-muted hover:bg-brand-surface-elevated/60 hover:text-brand-surface-foreground"
+                      ? "bg-brand-surface-elevated text-brand-surface-foreground shadow-2xs"
+                      : "text-brand-surface-muted hover:bg-brand-surface-elevated/65 hover:text-brand-surface-foreground"
                   }`}
                 >
                   <span className="flex min-w-0 items-center gap-2">
@@ -833,14 +833,14 @@ export function AdminShellClient({
   }, [helpOpen, mobileOpen, paletteOpen, openPalette, closePalette, closeHelp, closeMobile]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-secondary/75 lg:flex-row">
+    <div className="mnt-admin-canvas flex min-h-screen flex-col lg:flex-row">
       <Suspense fallback={null}>
         <RouteChangeCloser onRouteChange={handleRouteChange} />
       </Suspense>
 
       {/* Desktop Obsidian & Electric Sky Sidebar */}
-      <aside className="hidden border-r border-brand-surface-border bg-brand-surface text-brand-surface-foreground lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col">
-        <div className="flex h-16 shrink-0 items-center border-b border-brand-surface-border px-4">
+      <aside className="mnt-admin-sidebar-glow hidden border-r border-brand-surface-border bg-brand-surface text-brand-surface-foreground lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col">
+        <div className="flex h-16 shrink-0 items-center border-b border-brand-surface-border/80 px-4">
           <Link
             href="/admin"
             prefetch={false}
@@ -849,11 +849,11 @@ export function AdminShellClient({
             <BrandWordmark variant="on-dark" size={30} subtitle="Consola operativa" />
           </Link>
         </div>
-        <div className="border-b border-brand-surface-border px-3 py-3">
+        <div className="border-b border-brand-surface-border/80 px-3 py-3">
           <button
             type="button"
             onClick={openPalette}
-            className="flex min-h-10 w-full items-center justify-between gap-2 rounded-xl border border-brand-surface-input bg-brand-surface-elevated px-3 text-left text-xs font-medium text-brand-surface-muted outline-hidden transition-colors hover:border-brand-cyan hover:text-brand-surface-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan"
+            className="flex min-h-10 w-full items-center justify-between gap-2 rounded-full border border-brand-surface-input/80 bg-brand-surface-elevated/95 px-3.5 text-left text-xs font-medium text-brand-surface-muted shadow-2xs outline-hidden transition-all duration-150 hover:border-brand-cyan hover:text-brand-surface-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan"
           >
             <span className="flex items-center gap-2 truncate">
               <Search
@@ -865,7 +865,7 @@ export function AdminShellClient({
             </span>
             <kbd
               aria-hidden="true"
-              className="rounded border border-brand-surface-border bg-brand-surface px-1.5 py-0.5 font-mono text-[10px] text-brand-cyan after:content-['⌘K']"
+              className="rounded-full border border-brand-surface-border bg-brand-surface px-2 py-0.5 font-mono text-[10px] text-brand-cyan after:content-['⌘K']"
             />
           </button>
         </div>
@@ -890,14 +890,24 @@ export function AdminShellClient({
             />
           </Suspense>
         </nav>
-        <div className="shrink-0 border-t border-brand-surface-border bg-brand-surface-elevated/60 p-3.5">
-          <p className="truncate text-xs font-semibold text-brand-surface-foreground">
-            {maskedEmail}
-          </p>
-          <p className="mt-1 truncate text-[11px] text-brand-surface-muted">{roleLabel}</p>
-          <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-brand-surface-muted">
+        <div className="shrink-0 border-t border-brand-surface-border/80 bg-brand-surface-elevated/70 p-3.5">
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-cyan-muted font-mono text-xs font-bold text-brand-cyan uppercase ring-1 ring-brand-cyan/35"
+            >
+              {maskedEmail.slice(0, 2)}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-semibold text-brand-surface-foreground">
+                {maskedEmail}
+              </p>
+              <p className="truncate text-[11px] text-brand-surface-muted">{roleLabel}</p>
+            </div>
+          </div>
+          <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-brand-surface-muted">
             <span>Anillo {ring}</span>
-            <span className="shrink-0 rounded-full bg-brand-cyan-muted px-2 py-0.5 font-mono text-[10px] font-semibold text-brand-cyan">
+            <span className="shrink-0 rounded-full bg-brand-cyan-muted px-2.5 py-0.5 font-mono text-[10px] font-semibold text-brand-cyan ring-1 ring-brand-cyan/30">
               MFA aal2
             </span>
           </div>
@@ -907,7 +917,7 @@ export function AdminShellClient({
       {/* Main Column — children stays OUTSIDE Suspense */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Sticky Topbar (Desktop & Mobile) */}
-        <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur-md">
+        <header className="sticky top-0 z-30 border-b border-border/75 bg-card/88 shadow-2xs backdrop-blur-xl">
           <div className="mx-auto flex h-16 w-full max-w-[1600px] items-center justify-between gap-3 px-4 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
               <Link
@@ -984,7 +994,7 @@ export function AdminShellClient({
                 aria-expanded={mobileOpen}
                 aria-controls={mobileOpen ? "admin-mobile-menu" : undefined}
                 onClick={() => setMobileOpen((open) => !open)}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-input bg-background px-3 py-2 text-xs font-semibold text-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background lg:hidden"
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground shadow-2xs outline-hidden transition-colors hover:border-primary/50 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background lg:hidden"
               >
                 {mobileOpen ? "Cerrar menú" : "Menú de secciones"}
               </button>

@@ -168,11 +168,11 @@ export function AdminDataTable({
           role="region"
           aria-label={ariaLabel}
           tabIndex={0}
-          className="overflow-x-auto rounded-2xl border border-border bg-card shadow-xs outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          className="mnt-admin-surface overflow-x-auto rounded-3xl border border-border/80 bg-card outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
           <table className={`w-full ${minWidthClass} text-left text-sm`}>
             <caption className="sr-only">{caption}</caption>
-            <thead className="border-b border-border bg-secondary/75 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            <thead className="border-b border-border/80 bg-secondary/65 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
               <tr>
                 {columns.map((column) => {
                   const isSorted = sort?.key === column.key;
@@ -188,13 +188,13 @@ export function AdminDataTable({
                       key={column.key}
                       scope="col"
                       aria-sort={ariaSort}
-                      className={`px-4 py-3 ${column.align === "right" ? "text-right" : "text-left"}`}
+                      className={`px-5 py-3.5 ${column.align === "right" ? "text-right" : "text-left"}`}
                     >
                       {column.sortable ? (
                         <button
                           type="button"
                           onClick={() => toggleSort(column.key)}
-                          className={`inline-flex items-center gap-1.5 rounded-sm font-semibold text-foreground outline-hidden transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring ${
+                          className={`-mx-2 inline-flex items-center gap-1.5 rounded-full px-2 py-1 font-semibold text-foreground outline-hidden transition-colors hover:bg-card hover:text-primary focus-visible:ring-2 focus-visible:ring-ring ${
                             column.align === "right" ? "flex-row-reverse" : ""
                           }`}
                         >
@@ -229,16 +229,16 @@ export function AdminDataTable({
                 })}
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody className="divide-y divide-border/70">
               {sortedRows.map((row) => (
                 <tr
                   key={row.id}
                   data-testid={row.testId}
-                  className="align-top transition-colors hover:bg-secondary/35"
+                  className="align-top transition-colors duration-150 hover:bg-accent/35"
                 >
                   {columns.map((column, index) => {
                     const content = row.cells[column.key] ?? "—";
-                    const cellClass = `px-4 py-3.5 ${
+                    const cellClass = `px-5 py-4 ${
                       column.align === "right" ? "text-right" : "text-left"
                     } ${column.mono ? "font-mono tabular-nums" : ""}`.trim();
                     if (index === 0) {
@@ -300,7 +300,7 @@ export function AdminDataTable({
                         : null,
                     )
                   }
-                  className="inline-flex min-h-10 items-center gap-1 rounded-md border border-input bg-background px-3 text-xs font-medium text-foreground outline-hidden hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-2xs outline-hidden transition-colors hover:border-primary/50 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {sort.direction === "asc" ? (
                     <>
@@ -323,7 +323,7 @@ export function AdminDataTable({
             <article
               key={row.id}
               data-testid={row.testId ? `${row.testId}-card` : undefined}
-              className="space-y-3 rounded-2xl border border-border bg-card p-4 text-sm shadow-xs"
+              className="mnt-admin-surface space-y-3 rounded-2xl border border-border/80 bg-card p-4 text-sm"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0 space-y-1">

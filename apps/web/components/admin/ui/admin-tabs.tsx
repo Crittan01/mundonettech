@@ -51,11 +51,11 @@ export function AdminTabs({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div
         role="tablist"
         aria-label={ariaLabel}
-        className="flex flex-wrap gap-1.5 rounded-2xl border border-border bg-secondary/70 p-1.5"
+        className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl border border-border/80 bg-secondary/85 p-1.5 shadow-2xs sm:rounded-full"
       >
         {tabs.map((tab, index) => {
           const active = activeTab?.id === tab.id;
@@ -88,10 +88,10 @@ export function AdminTabs({
                   focusAndSelect(tabs.length - 1);
                 }
               }}
-              className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+              className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-4 py-2 text-sm outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] motion-reduce:transform-none sm:rounded-full ${
                 active
-                  ? "bg-card text-foreground shadow-xs ring-1 ring-border"
-                  : "text-muted-foreground hover:text-foreground"
+                  ? "bg-card font-semibold text-foreground shadow-sm ring-1 ring-border/80"
+                  : "font-medium text-muted-foreground hover:bg-card/65 hover:text-foreground"
               }`}
             >
               <span>{tab.label}</span>
@@ -129,7 +129,7 @@ export function AdminLinkTabs({
   return (
     <nav
       aria-label={ariaLabel}
-      className="flex flex-wrap gap-1.5 rounded-2xl border border-border bg-secondary/70 p-1.5"
+      className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl border border-border/80 bg-secondary/85 p-1.5 shadow-2xs sm:rounded-full"
     >
       {items.map((item) => (
         <Link
@@ -137,10 +137,10 @@ export function AdminLinkTabs({
           href={item.href}
           prefetch={false}
           aria-current={item.active ? "page" : undefined}
-          className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+          className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-4 py-2 text-sm outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring sm:rounded-full ${
             item.active
-              ? "bg-card text-foreground shadow-xs ring-1 ring-border"
-              : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
+              ? "bg-card font-semibold text-foreground shadow-sm ring-1 ring-border/80"
+              : "font-medium text-muted-foreground hover:bg-card/70 hover:text-foreground"
           }`}
         >
           <span>{item.label}</span>

@@ -95,13 +95,11 @@ export function AreaTrendChart({
   return (
     <section
       aria-label={title}
-      className="rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-6"
+      className="mnt-admin-surface rounded-3xl border border-border/80 bg-card p-5 sm:p-6"
     >
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border/60 pb-4">
         <div>
-          <h2 className="text-base font-semibold tracking-tight text-foreground sm:text-lg">
-            {title}
-          </h2>
+          <h2 className="text-base font-bold tracking-tight text-foreground sm:text-lg">{title}</h2>
           <p className="mt-1 text-xs text-muted-foreground">{subtitle}</p>
         </div>
 
