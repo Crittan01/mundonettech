@@ -307,4 +307,135 @@ describe("P6 AdminHelpService, RBAC unread counters and StoreSettings policies",
     });
     assert.ok(settingsLog, "Expected STORE_SETTINGS_UPDATED AdminActionLog record");
   });
+
+  it("persists Bloque B AdminHelpProgress & AdminHelpFeedback with RBAC, audit & SUPERADMIN role simulation", async () => {
+    // 1. SUPERADMIN role simulation honors previewRole, while CMS_EDITOR previewRole is strictly ignored
+    const superSimulatedFulfillment = await helpService.listReleaseNotesForAdmin(superAdmin.id, {
+      previewRole: "FULFILLMENT",
+    });
+    assert.ok(superSimulatedFulfillment.notes.length >= 1);
+    assert.ok(
+      superSimulatedFulfillment.notes.every(
+        (note) => note.targetRoles.includes("FULFILLMENT") && note.readAt === null,
+      ),
+    );
+
+    const cmsAttemptedEscalation = await helpService.listReleaseNotesForAdmin(cmsEditor.id, {
+      previewRole: "SUPERADMIN",
+    });
+    assert.ok(
+      cmsAttemptedEscalation.notes.every((note) => note.targetRoles.includes("CMS_EDITOR")),
+      "Non-SUPERADMIN previewRole must never escalate release note visibility",
+    );
+
+    // 2. Progress lifecycle: progress -> complete -> reset for authorized guide
+    const p1 = await helpService.saveHelpProgress(
+      { guideId: "mod-paginas", currentStep: 1, intent: "progress" },
+      auditFor(cmsEditor.id),
+    );
+    assert.equal(p1.guideId, "mod-paginas");
+    assert.equal(p1.currentStep, 1);
+    assert.equal(p1.completedAt, null);
+
+    const p2 = await helpService.saveHelpProgress(
+      { guideId: "mod-paginas", currentStep: 99, intent: "complete" },
+      auditFor(cmsEditor.id),
+    );
+    assert.equal(typeof p2.completedAt, "string");
+    assert.ok(p2.currentStep >= 1);
+
+    const listAfterComplete = await helpService.listHelpProgress(cmsEditor.id);
+    assert.equal(
+      listAfterComplete.some((item) => item.guideId === "mod-paginas" && item.completedAt !== null),
+      true,
+    );
+
+    const p3 = await helpService.saveHelpProgress(
+      { guideId: "mod-paginas", currentStep: 0, intent: "reset" },
+      auditFor(cmsEditor.id),
+    );
+    assert.equal(p3.currentStep, 0);
+    assert.equal(p3.completedAt, null);
+
+    // 3. Negative RBAC & validation on progress
+    await assert.rejects(
+      () =>
+        helpService.saveHelpProgress(
+          { guideId: "mod-usuarios", currentStep: 1, intent: "progress" },
+          auditFor(cmsEditor.id),
+        ),
+      AdminHelpForbiddenError,
+    );
+    await assert.rejects(
+      () =>
+        helpService.saveHelpProgress(
+          { guideId: "guia-inexistente-xyz", currentStep: 1, intent: "progress" },
+          auditFor(superAdmin.id),
+        ),
+      AdminHelpNotFoundError,
+    );
+
+    // 4. Feedback upsert, comment normalization, negative RBAC, and zero PII comment in AdminActionLog
+    const fbAudit = auditFor(cmsEditor.id);
+    const fb1 = await helpService.submitHelpFeedback(
+      {
+        guideId: "mod-paginas",
+        isHelpful: false,
+        comment: "  Faltó aclarar el flujo de programación.  ",
+      },
+      fbAudit,
+    );
+    assert.equal(fb1.isHelpful, false);
+    assert.equal(fb1.comment, "Faltó aclarar el flujo de programación.");
+
+    const fetchedFb = await helpService.getHelpFeedback(cmsEditor.id, "mod-paginas");
+    assert.equal(fetchedFb?.isHelpful, false);
+    assert.equal(fetchedFb?.comment, "Faltó aclarar el flujo de programación.");
+
+    const fb2 = await helpService.submitHelpFeedback(
+      { guideId: "mod-paginas", isHelpful: true, comment: "" },
+      auditFor(cmsEditor.id),
+    );
+    assert.equal(fb2.isHelpful, true);
+    assert.equal(fb2.comment, null);
+
+    const fbLog = await db.adminActionLog.findFirst({
+      where: {
+        actorAdminUserId: cmsEditor.id,
+        action: "HELP_FEEDBACK_SUBMITTED",
+        requestId: fbAudit.requestId,
+      },
+    });
+    assert.ok(fbLog, "Expected HELP_FEEDBACK_SUBMITTED AdminActionLog record");
+    assert.equal(
+      JSON.stringify(fbLog.metadata ?? {}).includes("programación"),
+      false,
+      "Feedback free-text comment must never be copied into AdminActionLog metadata",
+    );
+
+    await assert.rejects(
+      () =>
+        helpService.submitHelpFeedback(
+          { guideId: "mod-usuarios", isHelpful: true },
+          auditFor(cmsEditor.id),
+        ),
+      AdminHelpForbiddenError,
+    );
+    await assert.rejects(
+      () =>
+        helpService.submitHelpFeedback(
+          { guideId: "mod-paginas", isHelpful: true, comment: "bad\u0007control" },
+          auditFor(cmsEditor.id),
+        ),
+      /printable/i,
+    );
+    await assert.rejects(
+      () =>
+        helpService.submitHelpFeedback(
+          { guideId: "mod-paginas", isHelpful: true, comment: "x".repeat(1001) },
+          auditFor(cmsEditor.id),
+        ),
+      /1000/,
+    );
+  });
 });

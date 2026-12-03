@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
 export const operationsTables = [
+  "AdminHelpFeedback",
+  "AdminHelpProgress",
   "AdminReleaseNote",
   "AdminReleaseNoteRead",
   "Notification",
@@ -49,6 +51,16 @@ export async function seedOperationsFixture(client, { adminId, catalog, checkout
   await client.query(
     `INSERT INTO "AdminReleaseNoteRead" ("releaseNoteId", "adminUserId") VALUES ($1, $2)`,
     [releaseNoteId, adminId],
+  );
+  await client.query(
+    `INSERT INTO "AdminHelpProgress" ("adminUserId", "guideId", "version", "currentStep")
+     VALUES ($1, 'onboarding-superadmin', 1, 1)`,
+    [adminId],
+  );
+  await client.query(
+    `INSERT INTO "AdminHelpFeedback" ("adminUserId", "guideId", "isHelpful", "comment")
+     VALUES ($1, 'onboarding-superadmin', true, 'Guía clara y precisa para el equipo.')`,
+    [adminId],
   );
   const ipHash = randomBytes(32);
   await client.query(

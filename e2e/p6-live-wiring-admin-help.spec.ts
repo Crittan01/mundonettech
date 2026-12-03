@@ -287,10 +287,10 @@ test("P6 Opt-in Live Edit (aal2) respects RBAC, has zero public cache footprint 
   await expect(page.getByTestId("live-edit-bar")).toHaveCount(0);
 });
 
-test("P6 /admin/ayuda, contextual ? drawer, PG release notes and RBAC unread counters", async ({
+test("P6 /admin/ayuda, Bloque B role-based training, contextual ? drawer, PG release notes and RBAC unread counters", async ({
   page,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await authenticateAdmin(page, cmsEditorProfile);
@@ -305,7 +305,46 @@ test("P6 /admin/ayuda, contextual ? drawer, PG release notes and RBAC unread cou
 
   await expectAccessibleAndNoOverflow(page, "Admin Ayuda 1440px");
 
-  // Mark one release note as read and verify persistence after reload + decremented badge
+  // Non-SUPERADMIN cannot escalate via ?rol=SUPERADMIN (silently clamped, no simulation banner, no /admin/usuarios)
+  await page.goto("/admin/ayuda?rol=SUPERADMIN&tab=modulos", { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("help-role-simulation-banner")).toHaveCount(0);
+  await expect(page.getByTestId("help-role-simulator-select")).toHaveCount(0);
+  await expect(page.getByTestId("module-guide-card-mod-usuarios")).toHaveCount(0);
+  await expect(page.getByTestId("module-guide-card-mod-paginas")).toBeVisible();
+
+  // Day 1 onboarding interactive progress persists in PostgreSQL across reload
+  await page.goto("/admin/ayuda?tab=dia-1", { waitUntil: "domcontentloaded" });
+  const day1Guide = page.getByTestId("interactive-guide-onboarding-cms-editor");
+  await expect(day1Guide).toBeVisible();
+  await day1Guide.getByTestId("interactive-guide-next-onboarding-cms-editor").click();
+  await expect(day1Guide).toContainText("Avance guardado en tu perfil.");
+  // Jump to last step and complete guide
+  const stepButtons = day1Guide.locator('ol[aria-label="Selector de pasos"] button');
+  await stepButtons.last().click();
+  await day1Guide.getByTestId("interactive-guide-complete-onboarding-cms-editor").click();
+  await expect(day1Guide).toContainText("Completado");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("interactive-guide-onboarding-cms-editor")).toContainText(
+    "Completado",
+  );
+
+  // Module detail view + feedback persistence in PostgreSQL
+  await page.goto("/admin/ayuda?guia=mod-paginas", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { name: "Páginas CMS", exact: true })).toBeVisible();
+  await page.getByTestId("help-feedback-yes-mod-paginas").click();
+  await expect(page.getByTestId("help-feedback-yes-mod-paginas")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByTestId("help-feedback-mod-paginas")).toContainText("Gracias");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("help-feedback-yes-mod-paginas")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  // Release notes tab: mark one release note as read and verify persistence after reload + decremented badge
+  await page.goto("/admin/ayuda?tab=novedades", { waitUntil: "domcontentloaded" });
   const firstMarkButton = page.locator('[data-testid^="mark-release-read-"]').first();
   await expect(firstMarkButton).toBeVisible();
   await firstMarkButton.click();
@@ -322,8 +361,7 @@ test("P6 /admin/ayuda, contextual ? drawer, PG release notes and RBAC unread cou
   ).trim();
   expect(Number.parseInt(afterCountText, 10)).toBe(initialCount - 1);
 
-  // Switch to Playbooks tab and test `?` shortcut immunity inside input vs outside input
-  await page.getByRole("tab", { name: /Guías y playbooks/i }).click();
+  // Test `?` shortcut immunity inside unified search input vs outside input
   const searchInput = page.locator("#admin-help-guide-search");
   await searchInput.click();
   await page.keyboard.press("?");
@@ -338,9 +376,25 @@ test("P6 /admin/ayuda, contextual ? drawer, PG release notes and RBAC unread cou
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
 
-  // Check RBAC Matrix tab & mobile 375px layout with zero overflow
-  await page.getByRole("tab", { name: /Matriz RBAC/i }).click();
+  // Contextual `?` drawer on /admin/paginas jumps directly to /admin/ayuda?guia=mod-paginas
+  await page.goto("/admin/paginas", { waitUntil: "domcontentloaded" });
+  await page.getByTestId("admin-contextual-help-trigger").click();
+  await expect(page.getByTestId("admin-contextual-help-drawer")).toBeVisible();
+  await page.getByTestId("drawer-open-module-guide").click();
+  await page.waitForURL("**/admin/ayuda?guia=mod-paginas");
+  await expect(page.getByRole("heading", { name: "Páginas CMS", exact: true })).toBeVisible();
+
+  // Check Referencia y RBAC tab & mobile 375px layout with zero overflow
+  await page.goto("/admin/ayuda?tab=referencia", { waitUntil: "domcontentloaded" });
   await expect(page.getByText("Tu rol", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 375, height: 812 });
   await expectAccessibleAndNoOverflow(page, "Admin Ayuda 375px");
+
+  // SUPERADMIN role simulator previews FULFILLMENT modules safely in read-only mode
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await authenticateAdmin(page, adminProfile);
+  await page.goto("/admin/ayuda?rol=FULFILLMENT&tab=modulos", { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("help-role-simulation-banner")).toBeVisible();
+  await expect(page.getByTestId("module-guide-card-mod-logistica")).toBeVisible();
+  await expect(page.getByTestId("module-guide-card-mod-usuarios")).toHaveCount(0);
 });
