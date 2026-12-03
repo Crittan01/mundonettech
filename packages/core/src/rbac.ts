@@ -275,10 +275,13 @@ export function adminNavigation(role: AdminRoleValue): readonly {
     | "/admin/hoy"
     | "/admin/notificaciones"
     | "/admin/pedidos"
-    | "/admin/posventa"
+    | "/admin/soporte"
+    | "/admin/retractos"
+    | "/admin/garantias"
     | "/admin/crm"
     | "/admin/newsletter"
     | "/admin/fidelizacion"
+    | "/admin/carritos-abandonados"
     | "/admin/segmentos"
     | "/admin/lifecycle"
     | "/admin/analitica-rfm"
@@ -288,7 +291,9 @@ export function adminNavigation(role: AdminRoleValue): readonly {
     | "/admin/catalogo"
     | "/admin/inventario"
     | "/admin/categorias"
-    | "/admin/precios"
+    | "/admin/cupones"
+    | "/admin/mayorista"
+    | "/admin/paquetes"
     | "/admin/venta-asistida"
     | "/admin/integraciones"
     | "/admin/canales"
@@ -296,9 +301,9 @@ export function adminNavigation(role: AdminRoleValue): readonly {
     | "/admin/logistica"
     | "/admin/comunicaciones"
     | "/admin/facturacion"
-    | "/admin/contenido"
-    | "/admin/contenido/medios"
-    | "/admin/contenido/redirecciones"
+    | "/admin/paginas"
+    | "/admin/medios"
+    | "/admin/redirecciones"
     | "/admin/configuracion"
     | "/admin/usuarios"
     | "/admin/seguridad"
@@ -315,13 +320,18 @@ export function adminNavigation(role: AdminRoleValue): readonly {
       ? [{ href: "/admin/pedidos" as const, label: "Pedidos" }]
       : []),
     ...(hasAdminPermission(role, "postsale:read")
-      ? [{ href: "/admin/posventa" as const, label: "Servicio al cliente" }]
+      ? [
+          { href: "/admin/soporte" as const, label: "Soporte y PQR" },
+          { href: "/admin/retractos" as const, label: "Retractos y cambios" },
+          { href: "/admin/garantias" as const, label: "Garantías por serial" },
+        ]
       : []),
     ...(hasAdminPermission(role, "crm:read")
       ? [
           { href: "/admin/crm" as const, label: "Clientes (CRM 360)" },
           { href: "/admin/newsletter" as const, label: "Suscriptores" },
           { href: "/admin/fidelizacion" as const, label: "Fidelización" },
+          { href: "/admin/carritos-abandonados" as const, label: "Carritos abandonados" },
           { href: "/admin/segmentos" as const, label: "Segmentos" },
           { href: "/admin/lifecycle" as const, label: "Ciclo de vida" },
         ]
@@ -346,7 +356,11 @@ export function adminNavigation(role: AdminRoleValue): readonly {
         ]
       : []),
     ...(hasAdminPermission(role, "pricing:read")
-      ? [{ href: "/admin/precios" as const, label: "Promociones y precios" }]
+      ? [
+          { href: "/admin/cupones" as const, label: "Cupones" },
+          { href: "/admin/mayorista" as const, label: "Escalas mayoristas" },
+          { href: "/admin/paquetes" as const, label: "Paquetes y bundles" },
+        ]
       : []),
     ...(hasAdminPermission(role, "sales:read")
       ? [{ href: "/admin/venta-asistida" as const, label: "Venta asistida" }]
@@ -371,9 +385,9 @@ export function adminNavigation(role: AdminRoleValue): readonly {
       : []),
     ...(hasAdminPermission(role, "content:read")
       ? [
-          { href: "/admin/contenido" as const, label: "Páginas CMS" },
-          { href: "/admin/contenido/medios" as const, label: "Mediateca" },
-          { href: "/admin/contenido/redirecciones" as const, label: "Redirecciones SEO" },
+          { href: "/admin/paginas" as const, label: "Páginas CMS" },
+          { href: "/admin/medios" as const, label: "Mediateca" },
+          { href: "/admin/redirecciones" as const, label: "Redirecciones SEO" },
         ]
       : []),
     ...(hasAdminPermission(role, "settings:read")

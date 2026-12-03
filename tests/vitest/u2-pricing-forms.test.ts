@@ -332,6 +332,8 @@ describe("U2 coupon validity", () => {
       }),
     );
     expect(updated.status).toBe("success");
-    expect(revalidatePath).toHaveBeenCalledWith("/admin/precios", "layout");
+    expect(revalidatePath).toHaveBeenCalledWith("/admin/cupones", "layout");
+    expect(revalidatePath).toHaveBeenCalledWith("/admin/mayorista", "layout");
+    expect(revalidatePath).toHaveBeenCalledWith("/admin/paquetes", "layout");
   });
 });

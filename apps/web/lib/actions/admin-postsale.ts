@@ -115,7 +115,9 @@ function failure(error: unknown, values: Record<string, string>): ActionState {
 }
 
 function revalidateAdmin(orderId?: string | null): void {
-  revalidatePath("/admin/posventa");
+  revalidatePath("/admin/soporte");
+  revalidatePath("/admin/retractos");
+  revalidatePath("/admin/garantias");
   revalidatePath("/admin/resenas");
   revalidatePath("/admin/pedidos");
   revalidatePath("/admin/pagos");

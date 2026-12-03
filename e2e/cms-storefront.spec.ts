@@ -432,7 +432,7 @@ test("renaming an already public CMS page invalidates old/new URLs and sitemap i
 
   await page.goto(`/pagina/${previousSlug}`);
   await expect(page.getByRole("heading", { level: 1, name: renewedHeading })).toBeVisible();
-  await page.goto(`/admin/contenido/${pageId}`);
+  await page.goto(`/admin/paginas/${pageId}`);
   const form = page.locator("form").filter({
     has: page.getByRole("button", { name: "Guardar página", exact: true }),
   });
@@ -523,9 +523,9 @@ test("authenticated CMS editor enforces step-up MFA, previews, edits tokens/SEO,
     mfaAgeSeconds: 900,
   });
 
-  await page.goto("/admin/contenido");
-  await expect(page).toHaveURL(/\/admin\/contenido$/);
-  await expect(page.getByRole("heading", { name: "Contenido", exact: true })).toBeVisible();
+  await page.goto("/admin/paginas");
+  await expect(page).toHaveURL(/\/admin\/paginas$/);
+  await expect(page.getByRole("heading", { name: "Páginas CMS", exact: true })).toBeVisible();
 
   await page.goto(`/pagina/${draftSlug}?liveEdit=1`);
   await expect(page.locator("[data-live-edit]")).toBeVisible();
@@ -685,8 +685,8 @@ test("CMS editor enforces RBAC, step-up MFA, reserved-route guards, immediate re
     aal: "aal2",
     mfaAgeSeconds: 30,
   });
-  await page.goto("/admin/contenido/redirecciones");
-  await expect(page).not.toHaveURL(/\/admin\/contenido\/redirecciones$/);
+  await page.goto("/admin/redirecciones");
+  await expect(page).not.toHaveURL(/\/admin\/redirecciones$/);
   await expect(page.getByRole("heading", { name: "Redirecciones persistentes" })).toHaveCount(0);
 
   await authenticateAdmin(page, {
@@ -696,7 +696,7 @@ test("CMS editor enforces RBAC, step-up MFA, reserved-route guards, immediate re
     mfaAgeSeconds: 900,
   });
   const source = `/legacy-${randomUUID()}`;
-  await page.goto("/admin/contenido/redirecciones");
+  await page.goto("/admin/redirecciones");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Redirecciones persistentes");
   await expect(page.getByRole("heading", { name: /step-up MFA/i })).toBeVisible();
 
@@ -751,7 +751,7 @@ test("CMS editor enforces RBAC, step-up MFA, reserved-route guards, immediate re
   const record = await db.urlRedirect.findFirstOrThrow({
     where: { fromPath: source, deletedAt: null },
   });
-  await page.goto("/admin/contenido/redirecciones");
+  await page.goto("/admin/redirecciones");
   const updatedArticle = page.locator("article").filter({ hasText: source });
   await updatedArticle.getByText("Editar", { exact: true }).click();
   await updatedArticle.getByRole("button", { name: "Desactivar", exact: true }).click();
@@ -793,7 +793,7 @@ test("archiving a public CMS page removes the rendered page and sitemap but pres
   });
   await page.goto(`/pagina/${publishedSlug}`);
   await expect(page.getByRole("heading", { level: 1, name: renewedHeading })).toBeVisible();
-  await page.goto(`/admin/contenido/${pageId}`);
+  await page.goto(`/admin/paginas/${pageId}`);
   await page.getByRole("button", { name: "Archivar página", exact: true }).click();
   await expect(page.getByText(/· Archivada ·/)).toBeVisible();
   expect((await db.cmsPage.findUniqueOrThrow({ where: { id: pageId } })).status).toBe("ARCHIVED");

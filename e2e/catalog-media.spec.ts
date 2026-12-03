@@ -506,7 +506,7 @@ test.describe.serial("Admin CMS media Route Handler → R2 → metadata lifecycl
     const alt = `CMS imagen E2E ${runSuffix}`;
     const updatedAlt = `CMS imagen actualizada E2E ${runSuffix}`;
     await authenticateAdmin(page, writer);
-    await page.goto("/admin/contenido/medios");
+    await page.goto("/admin/medios");
     const form = page.getByRole("form", { name: "Subir medio CMS" });
     await form.getByLabel("Texto alternativo").fill(alt);
     await form.getByLabel("Imagen JPEG, PNG, WebP, HEIC o AVIF").setInputFiles({

@@ -145,10 +145,13 @@ const expectedAdminNavigationPermissions: ReadonlyArray<readonly [string, AdminP
     ["/admin/hoy", null],
     ["/admin/notificaciones", null],
     ["/admin/pedidos", "orders:read"],
-    ["/admin/posventa", "postsale:read"],
+    ["/admin/soporte", "postsale:read"],
+    ["/admin/retractos", "postsale:read"],
+    ["/admin/garantias", "postsale:read"],
     ["/admin/crm", "crm:read"],
     ["/admin/newsletter", "crm:read"],
     ["/admin/fidelizacion", "crm:read"],
+    ["/admin/carritos-abandonados", "crm:read"],
     ["/admin/segmentos", "crm:read"],
     ["/admin/lifecycle", "crm:read"],
     ["/admin/b2b", "b2b:read"],
@@ -158,7 +161,9 @@ const expectedAdminNavigationPermissions: ReadonlyArray<readonly [string, AdminP
     ["/admin/catalogo", "catalog:read"],
     ["/admin/inventario", "catalog:read"],
     ["/admin/categorias", "catalog:read"],
-    ["/admin/precios", "pricing:read"],
+    ["/admin/cupones", "pricing:read"],
+    ["/admin/mayorista", "pricing:read"],
+    ["/admin/paquetes", "pricing:read"],
     ["/admin/venta-asistida", "sales:read"],
     ["/admin/integraciones", "integrations:read"],
     ["/admin/canales", "integrations:read"],
@@ -166,9 +171,9 @@ const expectedAdminNavigationPermissions: ReadonlyArray<readonly [string, AdminP
     ["/admin/logistica", "fulfillment:read"],
     ["/admin/comunicaciones", "communications:read"],
     ["/admin/facturacion", "invoices:read"],
-    ["/admin/contenido", "content:read"],
-    ["/admin/contenido/medios", "content:read"],
-    ["/admin/contenido/redirecciones", "content:read"],
+    ["/admin/paginas", "content:read"],
+    ["/admin/medios", "content:read"],
+    ["/admin/redirecciones", "content:read"],
     ["/admin/configuracion", "settings:read"],
     ["/admin/usuarios", "users:read"],
     ["/admin/seguridad", null],
@@ -379,13 +384,13 @@ describe("A9 UX, accessibility tokens, language guards and navigation contracts"
     expect(isReservedRedirectSource(normalizeRedirectPath("/comparar/"))).toBe(true);
   });
 
-  it("enforces full 34-route adminNavigation RBAC parity across all 8 roles with Spanish labels", () => {
-    expect(expectedAdminNavigationPermissions).toHaveLength(34);
+  it("enforces full 39-route adminNavigation RBAC parity across all 8 roles with Spanish labels", () => {
+    expect(expectedAdminNavigationPermissions).toHaveLength(39);
     expect(adminRoles).toHaveLength(8);
 
     const superAdminItems = adminNavigation("SUPERADMIN");
-    expect(superAdminItems).toHaveLength(34);
-    expect(new Set(superAdminItems.map((entry) => entry.href)).size).toBe(34);
+    expect(superAdminItems).toHaveLength(39);
+    expect(new Set(superAdminItems.map((entry) => entry.href)).size).toBe(39);
 
     for (const role of adminRoles) {
       const items = adminNavigation(role);
@@ -408,9 +413,9 @@ describe("A9 UX, accessibility tokens, language guards and navigation contracts"
     }
 
     const cmsHrefs = adminNavigation("CMS_EDITOR").map((entry) => entry.href);
-    expect(cmsHrefs).toContain("/admin/contenido");
-    expect(cmsHrefs).toContain("/admin/contenido/medios");
-    expect(cmsHrefs).toContain("/admin/contenido/redirecciones");
+    expect(cmsHrefs).toContain("/admin/paginas");
+    expect(cmsHrefs).toContain("/admin/medios");
+    expect(cmsHrefs).toContain("/admin/redirecciones");
     expect(cmsHrefs).not.toContain("/admin/finanzas");
     expect(cmsHrefs).not.toContain("/admin/usuarios");
 
@@ -419,7 +424,7 @@ describe("A9 UX, accessibility tokens, language guards and navigation contracts"
     expect(financeHrefs).toContain("/admin/analitica-rfm");
     expect(financeHrefs).toContain("/admin/auditoria");
     expect(financeHrefs).toContain("/admin/salud");
-    expect(financeHrefs).not.toContain("/admin/contenido/medios");
+    expect(financeHrefs).not.toContain("/admin/medios");
     expect(financeHrefs).not.toContain("/admin/usuarios");
   });
 

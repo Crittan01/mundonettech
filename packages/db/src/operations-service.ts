@@ -343,7 +343,7 @@ export class OperationsService {
         SELECT 'return-pending:' || returns."id", 'postsale.returns', 'WARNING',
           'Devolución por gestionar ' || orders."orderNumber",
           'Una devolución o cambio espera revisión o cierre operativo en posventa.',
-          '/admin/posventa', 'ReturnRequest', returns."id"::text
+          '/admin/retractos', 'ReturnRequest', returns."id"::text
         FROM "ReturnRequest" returns
         JOIN "Order" orders ON orders."id" = returns."orderId"
         WHERE returns."status" IN ('REQUESTED', 'RECEIVED')
@@ -351,7 +351,7 @@ export class OperationsService {
         SELECT 'warranty-pending:' || warranties."id", 'postsale.warranties', 'WARNING',
           'Garantía por revisar ' || orders."orderNumber",
           'Una garantía por serial espera evaluación técnica o decisión en posventa.',
-          '/admin/posventa', 'WarrantyClaim', warranties."id"::text
+          '/admin/garantias', 'WarrantyClaim', warranties."id"::text
         FROM "WarrantyClaim" warranties
         JOIN "Order" orders ON orders."id" = warranties."orderId"
         WHERE warranties."status" IN ('REQUESTED', 'UNDER_REVIEW')
@@ -363,7 +363,7 @@ export class OperationsService {
             ELSE 'PQR pendiente ' || tickets."ticketNumber"
           END,
           'Una PQR abierta requiere respuesta o cierre dentro del término legal.',
-          '/admin/posventa', 'SupportTicket', tickets."id"::text
+          '/admin/soporte', 'SupportTicket', tickets."id"::text
         FROM "SupportTicket" tickets
         WHERE tickets."status" = 'OPEN'
           OR (tickets."status" IN ('IN_PROGRESS', 'WAITING_CUSTOMER') AND tickets."slaDueAt" < CURRENT_TIMESTAMP)

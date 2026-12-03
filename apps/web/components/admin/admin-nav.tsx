@@ -21,7 +21,7 @@ import {
   Truck,
 } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Suspense,
   useCallback,
@@ -177,14 +177,12 @@ function SidebarNavLink({
 function SidebarNavList({
   items,
   pathname,
-  search = "",
   unreadNotificationsCount = 0,
   unreadReleaseNotesCount = 0,
   onNavigate,
 }: {
   readonly items: readonly AdminNavItem[];
   readonly pathname: string | null;
-  readonly search?: string;
   readonly unreadNotificationsCount?: number;
   readonly unreadReleaseNotesCount?: number;
   readonly onNavigate?: () => void;
@@ -197,10 +195,9 @@ function SidebarNavList({
     ],
     [pinned, groups],
   );
-  const routeKey = pathname ? `${pathname}?${search}` : null;
   const activeGroupId = useMemo(
-    () => resolveActiveAdminNavGroupId(pathname, items, search),
-    [pathname, items, search],
+    () => resolveActiveAdminNavGroupId(pathname, items),
+    [pathname, items],
   );
   const [manualSelection, setManualSelection] = useState<{
     readonly routeKey: string | null;
@@ -209,13 +206,13 @@ function SidebarNavList({
   const accordionIdPrefix = useId();
 
   const openGroupId =
-    manualSelection && manualSelection.routeKey === routeKey
+    manualSelection && manualSelection.routeKey === pathname
       ? manualSelection.groupId
       : activeGroupId;
 
   function toggleGroup(groupId: string) {
     setManualSelection({
-      routeKey,
+      routeKey: pathname,
       groupId: openGroupId === groupId ? null : groupId,
     });
   }
@@ -225,9 +222,7 @@ function SidebarNavList({
       {pinned.length > 0 ? (
         <ul className="space-y-1">
           {pinned.map((item) => {
-            const active = pathname
-              ? isAdminNavItemActive(pathname, item.href, allHrefs, search)
-              : false;
+            const active = pathname ? isAdminNavItemActive(pathname, item.href, allHrefs) : false;
             const badgeCount = item.href === "/admin/notificaciones" ? unreadNotificationsCount : 0;
             const badgeTestId =
               item.href === "/admin/notificaciones" ? "admin-nav-unread-notifications" : undefined;
@@ -307,7 +302,7 @@ function SidebarNavList({
                   >
                     {group.items.map((item) => {
                       const active = pathname
-                        ? isAdminNavItemActive(pathname, item.href, allHrefs, search)
+                        ? isAdminNavItemActive(pathname, item.href, allHrefs)
                         : false;
                       const badgeCount = item.href === "/admin/ayuda" ? unreadReleaseNotesCount : 0;
                       const badgeTestId =
@@ -347,12 +342,10 @@ function ActiveSidebarNavList({
   readonly onNavigate?: () => void;
 }) {
   const pathname = usePathname() ?? "/admin";
-  const searchParams = useSearchParams();
   return (
     <SidebarNavList
       items={items}
       pathname={pathname}
-      search={searchParams.toString()}
       unreadNotificationsCount={unreadNotificationsCount}
       unreadReleaseNotesCount={unreadReleaseNotesCount}
       {...(onNavigate ? { onNavigate } : {})}
@@ -487,8 +480,6 @@ function AdminCommandPaletteContent({
 }) {
   const router = useRouter();
   const pathname = usePathname() ?? "/admin";
-  const searchParams = useSearchParams();
-  const currentSearch = searchParams.toString();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -665,8 +656,7 @@ function AdminCommandPaletteContent({
             {filtered.map((entry, index) => {
               const selected = index === clampedIndex;
               const isCurrent =
-                !entry.external &&
-                isAdminNavItemActive(pathname, entry.href, allHrefs, currentSearch);
+                !entry.external && isAdminNavItemActive(pathname, entry.href, allHrefs);
               return (
                 <button
                   key={entry.id}

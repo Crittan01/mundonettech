@@ -519,7 +519,7 @@ export class OrderRefundService {
         });
         if (linkedReturn || linkedWarranty) {
           throw new RefundConflictError(
-            "Cancel the linked post-sale return or warranty from /admin/posventa instead.",
+            "Cancel the linked post-sale return or warranty from /admin/retractos or /admin/garantias instead.",
           );
         }
       }

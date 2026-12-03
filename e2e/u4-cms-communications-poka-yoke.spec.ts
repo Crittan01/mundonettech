@@ -252,7 +252,7 @@ test("U4 CMS inserts tokens and blocks at the cursor, validates inline and persi
   const csp = await attachCspCollector(page);
   await authenticateAdmin(page);
   const slug = `u4-editor-${randomUUID()}`;
-  await page.goto("/admin/contenido/nuevo", { waitUntil: "domcontentloaded" });
+  await page.goto("/admin/paginas/nuevo", { waitUntil: "domcontentloaded" });
 
   const slugInput = page.locator("#cms-page-new-slug");
   await slugInput.fill("Slug Inválido");
@@ -287,7 +287,7 @@ test("U4 CMS inserts tokens and blocks at the cursor, validates inline and persi
     .click();
   await expect(editor).toHaveValue(/Contenido conservado\. Garantía: \{\{garantia\}\}/);
   await page.getByRole("button", { name: "Crear página", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/contenido\/[0-9a-f-]+\?created=1$/);
+  await expect(page).toHaveURL(/\/admin\/paginas\/[0-9a-f-]+\?created=1$/);
 
   const created = await db.cmsPage.findFirstOrThrow({
     where: { slug },
@@ -324,7 +324,7 @@ test("U4 CMS inserts tokens and blocks at the cursor, validates inline and persi
   await expect
     .poll(async () => db.cmsBlockVersion.count({ where: { blockId: created.blocks[0]!.id } }))
     .toBe(2);
-  await csp.assertZeroCspViolations("/admin/contenido/*");
+  await csp.assertZeroCspViolations("/admin/paginas/*");
 });
 
 test("U4 redirects reject unsafe paths and cycles, preview active chains and persist through the real action", async ({
@@ -343,7 +343,7 @@ test("U4 redirects reject unsafe paths and cycles, preview active chains and per
   );
   redirectIds.add(seed.id);
 
-  await page.goto("/admin/contenido/redirecciones", { waitUntil: "domcontentloaded" });
+  await page.goto("/admin/redirecciones", { waitUntil: "domcontentloaded" });
   await page.locator("summary").filter({ hasText: "Crear redirección" }).click();
   const from = page.locator("#redirect-new-from");
   const to = page.locator("#redirect-new-to");
@@ -389,7 +389,7 @@ test("U4 redirects reject unsafe paths and cycles, preview active chains and per
 
   await from.fill("/anterior/../admin");
   await expect(page.locator("#redirect-new-from-error")).toContainText("traversal");
-  await csp.assertZeroCspViolations("/admin/contenido/redirecciones");
+  await csp.assertZeroCspViolations("/admin/redirecciones");
 });
 
 test("U4 email derives allowed variables, previews safely and persists a draft without changing the active template", async ({
@@ -474,14 +474,14 @@ test("U4 email derives allowed variables, previews safely and persists a draft w
 });
 
 const cmsVisualRoutes = [
-  { path: "/admin/contenido", tabs: [] },
-  { path: "/admin/contenido/nuevo", tabs: [] },
+  { path: "/admin/paginas", tabs: [] },
+  { path: "/admin/paginas/nuevo", tabs: [] },
   {
-    path: "/admin/contenido/[id]",
+    path: "/admin/paginas/[id]",
     tabs: ["Página y publicación", "Bloques y versiones"],
   },
-  { path: "/admin/contenido/medios", tabs: [] },
-  { path: "/admin/contenido/redirecciones", tabs: [] },
+  { path: "/admin/medios", tabs: [] },
+  { path: "/admin/redirecciones", tabs: [] },
   { path: "/admin/comunicaciones", tabs: ["Plantillas y versiones", "Eventos de correo"] },
 ] as const;
 
@@ -493,7 +493,7 @@ for (const route of cmsVisualRoutes) {
     const csp = await attachCspCollector(page);
     await authenticateAdmin(page);
     const routePath =
-      route.path === "/admin/contenido/[id]" ? `/admin/contenido/${fixturePageId}` : route.path;
+      route.path === "/admin/paginas/[id]" ? `/admin/paginas/${fixturePageId}` : route.path;
     const response = await page.goto(routePath, { waitUntil: "domcontentloaded" });
     expect(response?.status(), `Status for ${routePath}`).toBe(200);
     await expect(page.locator("h1").first()).toBeVisible();
@@ -542,7 +542,7 @@ for (const route of cmsVisualRoutes) {
 test("U4 CMS deep link selects the mounted block tab", async ({ page }) => {
   const csp = await attachCspCollector(page);
   await authenticateAdmin(page);
-  await page.goto(`/admin/contenido/${fixturePageId}#block-${fixtureBlockId}`, {
+  await page.goto(`/admin/paginas/${fixturePageId}#block-${fixtureBlockId}`, {
     waitUntil: "domcontentloaded",
   });
   await expect(page.getByRole("tab", { name: /^Bloques y versiones/ })).toHaveAttribute(
@@ -550,5 +550,5 @@ test("U4 CMS deep link selects the mounted block tab", async ({ page }) => {
     "true",
   );
   await expect(page.locator(`#block-${fixtureBlockId}`)).toBeVisible();
-  await csp.assertZeroCspViolations(`/admin/contenido/${fixturePageId}#block`);
+  await csp.assertZeroCspViolations(`/admin/paginas/${fixturePageId}#block`);
 });

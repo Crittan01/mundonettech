@@ -248,10 +248,13 @@ test("customer generates and attributes a verifiable referral and admin reviews 
 
   await authenticate(page, admin, "admin");
   await page.goto("/admin/fidelizacion");
-  await expect(page.getByRole("heading", { name: "Fidelización y recuperación" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Fidelización y referidos" })).toBeVisible();
   await page.getByRole("tab", { name: /^Referidos/ }).click();
   await expect(page.getByText(referralCode.code, { exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: /^Carritos/ }).click();
+  await expectAccessible(page);
+
+  await page.goto("/admin/carritos-abandonados");
+  await expect(page.getByRole("heading", { name: "Carritos abandonados" })).toBeVisible();
   await expect(page.getByText("Sin autorización comercial vigente", { exact: true })).toBeVisible();
   const abandoned = await db.abandonedCart.findUniqueOrThrow({ where: { id: abandonedId } });
   expect(abandoned.lastReminderOutcome).toBe("NO_CONSENT");
@@ -262,5 +265,8 @@ test("admin growth route stays closed to roles without CRM permission", async ({
   await authenticate(page, cmsAdmin, "admin");
   await page.goto("/admin/fidelizacion");
   await expect(page).toHaveURL(/\/admin\/login\?reason=security/);
-  await expect(page.getByText("Fidelización y recuperación")).toHaveCount(0);
+  await expect(page.getByText("Fidelización y referidos")).toHaveCount(0);
+  await page.goto("/admin/carritos-abandonados");
+  await expect(page).toHaveURL(/\/admin\/login\?reason=security/);
+  await expect(page.getByText("Carritos abandonados")).toHaveCount(0);
 });

@@ -232,7 +232,7 @@ export function CmsContentEditor({
             <p className="text-xs text-muted-foreground">
               Consulta o sube imágenes y copia su identificador de medio en la{" "}
               <Link
-                href="/admin/contenido/medios"
+                href="/admin/medios"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="font-medium text-primary underline underline-offset-4"

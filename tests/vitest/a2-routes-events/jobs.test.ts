@@ -382,7 +382,7 @@ describe("A2 CMS scheduler", () => {
     for (const tag of ["cms", "seo", "sitemap", "cms:page:pagina-interna"]) {
       expect(current.revalidateTag).toHaveBeenCalledWith(tag, { expire: 0 });
     }
-    expect(current.revalidatePath).toHaveBeenCalledWith("/admin/contenido");
+    expect(current.revalidatePath).toHaveBeenCalledWith("/admin/paginas");
     expect(await response.clone().text()).not.toContain("pagina-interna");
   });
 

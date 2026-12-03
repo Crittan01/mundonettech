@@ -353,28 +353,13 @@ test("U3 post-sale tabs block invalid notes and persist exact real transitions",
   const warranty = await createWarranty(warrantyFixture, true);
   await authenticateAdmin(page);
 
-  await page.goto(`/admin/posventa?q=${returnFixture.orderNumber}`, {
+  await page.goto(`/admin/retractos?q=${returnFixture.orderNumber}`, {
     waitUntil: "domcontentloaded",
   });
-  const returnsTab = page.getByRole("tab", { name: /^Retractos/ });
-  const warrantiesTab = page.getByRole("tab", { name: /^Garantías/ });
-  const ticketsTab = page.getByRole("tab", { name: /^PQR/ });
-  await expect(returnsTab).toHaveAttribute("aria-selected", "true");
-  await returnsTab.focus();
-  await returnsTab.press("ArrowRight");
-  await expect(warrantiesTab).toHaveAttribute("aria-selected", "true");
-  await warrantiesTab.press("End");
-  await expect(ticketsTab).toHaveAttribute("aria-selected", "true");
-  await ticketsTab.press("Home");
-  await expect(returnsTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Retractos y cambios");
   const returnForm = page.locator(`form:has(#return-note-${returnRequest.id})`);
   const returnNote = page.locator(`#return-note-${returnRequest.id}`);
   await returnNote.fill("Retracto aprobado dentro de la ventana legal.");
-  await ticketsTab.click();
-  await expect(ticketsTab).toHaveAttribute("aria-selected", "true");
-  await warrantiesTab.click();
-  await expect(warrantiesTab).toHaveAttribute("aria-selected", "true");
-  await returnsTab.click();
   await expect(returnNote).toHaveValue("Retracto aprobado dentro de la ventana legal.");
 
   await returnForm.getByRole("button", { name: "Aplicar transición", exact: true }).click();
@@ -419,7 +404,10 @@ test("U3 post-sale tabs block invalid notes and persist exact real transitions",
     (await db.orderRefund.findUniqueOrThrow({ where: { id: approvedReturn.refund!.id } })).status,
   ).toBe("CANCELLED");
 
-  await ticketsTab.click();
+  await page.goto(`/admin/soporte?q=${returnFixture.orderNumber}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Soporte y PQR");
   const reply = page.locator(`#admin-reply-${ticket.id}`);
   const replyForm = page.locator(`form:has(#admin-reply-${ticket.id})`);
   await reply.fill("x");
@@ -455,15 +443,8 @@ test("U3 post-sale tabs block invalid notes and persist exact real transitions",
   await page.goto(`/admin/posventa?q=${warrantyFixture.orderNumber}&tipo=WARRANTIES`, {
     waitUntil: "domcontentloaded",
   });
-  await expect(page.getByRole("tab", { name: /^Garantías/ })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  await page.getByRole("tab", { name: /^Retractos/ }).click();
-  await expect(
-    page.getByRole("tabpanel", { name: /^Retractos/ }).getByText("Filtro activo en otra cola"),
-  ).toBeVisible();
-  await page.getByRole("tab", { name: /^Garantías/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/garantias\\?q=${warrantyFixture.orderNumber}$`));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Garantías por serial");
   const warrantyNote = page.locator(`#warranty-note-${warranty.id}`);
   const warrantyForm = page.locator(`form:has(#warranty-note-${warranty.id})`);
   await warrantyForm.getByRole("button", { name: "Aplicar transición" }).click();
@@ -601,24 +582,27 @@ test("U3 post-sale and review interfaces pass axe and fit 375px and 1440px", asy
   await createWarranty(warrantyFixture, false);
   await authenticateAdmin(page);
 
-  await page.goto(`/admin/posventa?q=${runSuffix}`, { waitUntil: "domcontentloaded" });
-  const tabs = ["Retractos", "Garantías", "PQR"] as const;
-  for (const viewport of [
-    { width: 375, height: 812, label: "375px" },
-    { width: 1440, height: 900, label: "1440px" },
-  ]) {
-    await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    for (const label of tabs) {
-      const tab = page.getByRole("tab", { name: new RegExp(`^${label}`) });
-      await tab.click();
-      await expect(tab).toHaveAttribute("aria-selected", "true");
-      const panelId = await tab.getAttribute("aria-controls");
-      expect(panelId).toBeTruthy();
-      await expect(page.locator(`[id="${panelId}"]`)).toBeVisible();
+  const queues = [
+    { label: "Retractos", path: `/admin/retractos?q=${runSuffix}` },
+    { label: "Garantías", path: `/admin/garantias?q=${runSuffix}` },
+    { label: "Soporte", path: `/admin/soporte?q=${runSuffix}` },
+  ] as const;
+  for (const queue of queues) {
+    await page.goto(queue.path, { waitUntil: "domcontentloaded" });
+    await expect(page.locator("h1").first()).toBeVisible();
+    for (const viewport of [
+      { width: 375, height: 812, label: "375px" },
+      { width: 1440, height: 900, label: "1440px" },
+    ]) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
       const visibleText = await page.locator("#admin-content").innerText();
       expect(visibleText).not.toMatch(/centavos|\bbps\b|puntos básicos/i);
-      await expectAccessibleAndNoOverflow(page, `${label} ${viewport.label}`);
-      await capture(page, testInfo, `admin-posventa-${label.toLowerCase()}-${viewport.label}`);
+      await expectAccessibleAndNoOverflow(page, `${queue.label} ${viewport.label}`);
+      await capture(
+        page,
+        testInfo,
+        `admin-posventa-${queue.label.toLowerCase()}-${viewport.label}`,
+      );
     }
   }
 

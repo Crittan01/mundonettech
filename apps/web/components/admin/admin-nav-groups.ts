@@ -89,44 +89,29 @@ const itemMetadataByHref: Readonly<Record<string, AdminNavMetadata>> = {
     description: "Organizaciones, contactos 360, duplicados, tareas y retención.",
     keywords: ["contactos", "clientes", "crm", "organizaciones", "duplicados", "habeas data"],
   },
-  "/admin/resenas": {
-    groupId: "ventas",
-    groupTitle: "Ventas",
-    description: "Moderación MFA de reseñas de compras entregadas.",
-    keywords: ["calificaciones", "opiniones", "moderacion", "resenas"],
-  },
-  "/admin/posventa": {
-    groupId: "servicio",
-    groupTitle: "Servicio al cliente",
-    description: "Retractos, cambios, garantías serializadas y tickets PQR.",
-    keywords: [
-      "servicio al cliente",
-      "rma",
-      "retracto",
-      "garantias",
-      "devoluciones",
-      "pqr",
-      "soporte",
-      "posventa",
-    ],
-  },
-  "/admin/posventa?tipo=TICKETS": {
+  "/admin/soporte": {
     groupId: "servicio",
     groupTitle: "Servicio al cliente",
     description: "Tickets PQR, mensajes de soporte y seguimiento de SLA.",
     keywords: ["soporte", "pqr", "tickets", "servicio al cliente", "sla", "ayuda"],
   },
-  "/admin/posventa?tipo=RETURNS": {
+  "/admin/retractos": {
     groupId: "servicio",
     groupTitle: "Servicio al cliente",
     description: "Solicitudes de retracto Ley 1480, devoluciones y cambios.",
     keywords: ["retracto", "retractos", "devoluciones", "cambios", "rma", "ley 1480"],
   },
-  "/admin/posventa?tipo=WARRANTIES": {
+  "/admin/garantias": {
     groupId: "servicio",
     groupTitle: "Servicio al cliente",
     description: "Reclamos de garantía técnica por serial o IMEI.",
     keywords: ["garantias", "serial", "imei", "reclamos", "reparacion", "reposicion"],
+  },
+  "/admin/resenas": {
+    groupId: "servicio",
+    groupTitle: "Servicio al cliente",
+    description: "Moderación MFA de reseñas de compras entregadas.",
+    keywords: ["calificaciones", "opiniones", "moderacion", "resenas"],
   },
   "/admin/catalogo": {
     groupId: "catalogo",
@@ -146,25 +131,19 @@ const itemMetadataByHref: Readonly<Record<string, AdminNavMetadata>> = {
     description: "Árbol de categorías, subcategorías y marcas del catálogo.",
     keywords: ["categorias", "subcategorias", "marcas", "taxonomia", "catalogo"],
   },
-  "/admin/precios": {
-    groupId: "promociones",
-    groupTitle: "Promociones",
-    description: "Cupones de descuento, escalas mayoristas y paquetes promocionales.",
-    keywords: ["promociones", "cupones", "descuentos", "mayorista", "bundles", "tarifas"],
-  },
-  "/admin/precios?vista=cupones": {
+  "/admin/cupones": {
     groupId: "promociones",
     groupTitle: "Promociones",
     description: "Cupones promocionales, vigencias, topes y reglas de uso.",
     keywords: ["cupones", "promociones", "codigos", "descuentos", "ofertas"],
   },
-  "/admin/precios?vista=mayoristas": {
+  "/admin/mayorista": {
     groupId: "promociones",
     groupTitle: "Promociones",
     description: "Escalas de precio por volumen para compras mayoristas.",
     keywords: ["mayoristas", "escalas", "volumen", "tarifas", "precios"],
   },
-  "/admin/precios?vista=bundles": {
+  "/admin/paquetes": {
     groupId: "promociones",
     groupTitle: "Promociones",
     description: "Paquetes y combos promocionales con precio especial.",
@@ -194,7 +173,7 @@ const itemMetadataByHref: Readonly<Record<string, AdminNavMetadata>> = {
     description: "Recorridos automatizados de ciclo de vida y mensajes sellados.",
     keywords: ["journeys", "automatizacion", "ciclo de vida", "mensajes", "correos"],
   },
-  "/admin/fidelizacion?seccion=CARTS": {
+  "/admin/carritos-abandonados": {
     groupId: "marketing",
     groupTitle: "Marketing",
     description: "Seguimiento y recuperación de carritos abandonados.",
@@ -242,19 +221,19 @@ const itemMetadataByHref: Readonly<Record<string, AdminNavMetadata>> = {
     description: "Recencia, frecuencia y LTV financiero neto en COP.",
     keywords: ["rfm", "ltv", "valor cliente", "analitica", "insights"],
   },
-  "/admin/contenido": {
+  "/admin/paginas": {
     groupId: "contenido",
     groupTitle: "Contenido",
     description: "Páginas CMS por bloques, versiones y programación.",
     keywords: ["cms", "paginas", "editorial", "bloques", "contenido"],
   },
-  "/admin/contenido/medios": {
+  "/admin/medios": {
     groupId: "contenido",
     groupTitle: "Contenido",
     description: "Mediateca R2 validada y activos editoriales.",
     keywords: ["imagenes", "archivos", "r2", "galeria", "mediateca"],
   },
-  "/admin/contenido/redirecciones": {
+  "/admin/redirecciones": {
     groupId: "contenido",
     groupTitle: "Contenido",
     description: "Grafo auditado de redirecciones 301/302/307/308.",
@@ -308,100 +287,19 @@ function normalizeAdminPathname(pathname: string): string {
   return pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
 }
 
-function splitHrefParts(href: string): {
-  readonly path: string;
-  readonly query: URLSearchParams | null;
-} {
-  const queryIndex = href.indexOf("?");
-  if (queryIndex === -1) {
-    return { path: normalizeAdminPathname(href), query: null };
-  }
-  return {
-    path: normalizeAdminPathname(href.slice(0, queryIndex)),
-    query: new URLSearchParams(href.slice(queryIndex + 1)),
-  };
-}
-
-function expandSidebarItems(items: readonly AdminNavItem[]): readonly AdminNavItem[] {
-  const expanded: AdminNavItem[] = [];
-  for (const item of items) {
-    if (item.href === "/admin/posventa") {
-      expanded.push(
-        { href: "/admin/posventa?tipo=TICKETS", label: "Soporte y PQR" },
-        { href: "/admin/posventa?tipo=RETURNS", label: "Retractos y cambios" },
-        { href: "/admin/posventa?tipo=WARRANTIES", label: "Garantías por serial" },
-      );
-      continue;
-    }
-    if (item.href === "/admin/precios") {
-      expanded.push(
-        { href: "/admin/precios?vista=cupones", label: "Cupones" },
-        { href: "/admin/precios?vista=mayoristas", label: "Escalas mayoristas" },
-        { href: "/admin/precios?vista=bundles", label: "Paquetes y bundles" },
-      );
-      continue;
-    }
-    if (item.href === "/admin/fidelizacion") {
-      expanded.push(item, {
-        href: "/admin/fidelizacion?seccion=CARTS",
-        label: "Carritos abandonados",
-      });
-      continue;
-    }
-    expanded.push(item);
-  }
-  return expanded;
-}
-
 export function isAdminNavItemActive(
   pathname: string,
   href: string,
   allHrefs: readonly string[],
-  search = "",
 ): boolean {
   const normalizedPath = normalizeAdminPathname(pathname);
-  const { path: normalizedHref, query: targetQuery } = splitHrefParts(href);
-  const currentQuery = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
-
-  if (targetQuery) {
-    if (normalizedHref === "/admin/precios") {
-      const targetVista = targetQuery.get("vista");
-      if (normalizedPath === "/admin/precios") {
-        const currentVista = currentQuery.get("vista") ?? "mayoristas";
-        return targetVista === currentVista;
-      }
-      if (targetVista && normalizedPath.startsWith(`/admin/precios/${targetVista}/`)) {
-        return true;
-      }
-      if (normalizedPath === "/admin/precios/nuevo") {
-        const currentTipo = currentQuery.get("tipo") ?? "mayoristas";
-        return targetVista === currentTipo;
-      }
-      return false;
-    }
-    if (normalizedHref === "/admin/posventa") {
-      if (normalizedPath !== "/admin/posventa") return false;
-      const currentTipo = currentQuery.get("tipo");
-      if (!currentTipo) return targetQuery.get("tipo") === "TICKETS";
-      return currentTipo === targetQuery.get("tipo");
-    }
-    if (normalizedPath !== normalizedHref) return false;
-    for (const [key, value] of targetQuery.entries()) {
-      if (currentQuery.get(key) !== value) return false;
-    }
-    return true;
-  }
-
-  if (normalizedHref === "/admin/fidelizacion" && currentQuery.get("seccion") === "CARTS") {
-    return false;
-  }
+  const normalizedHref = normalizeAdminPathname(href);
 
   if (normalizedPath === normalizedHref) return true;
   if (normalizedHref === "/admin") return false;
   if (!normalizedPath.startsWith(`${normalizedHref}/`)) return false;
   return !allHrefs.some((other) => {
-    const { path: normalizedOther, query: otherQuery } = splitHrefParts(other);
-    if (otherQuery) return false;
+    const normalizedOther = normalizeAdminPathname(other);
     return (
       normalizedOther !== normalizedHref &&
       normalizedOther.length > normalizedHref.length &&
@@ -460,7 +358,7 @@ function bucketItemsIntoGroups(items: readonly AdminNavItem[]): SplitAdminNaviga
 }
 
 export function splitAdminNavigation(items: readonly AdminNavItem[]): SplitAdminNavigation {
-  return bucketItemsIntoGroups(expandSidebarItems(items));
+  return bucketItemsIntoGroups(items);
 }
 
 export function groupAdminNavigation(items: readonly AdminNavItem[]): readonly AdminNavGroup[] {
@@ -472,15 +370,11 @@ export function groupAdminNavigation(items: readonly AdminNavItem[]): readonly A
 export function resolveActiveAdminNavGroupId(
   pathname: string | null,
   items: readonly AdminNavItem[],
-  search = "",
 ): string | null {
   if (!pathname) return null;
   const normalizedPath = normalizeAdminPathname(pathname);
-  const expanded = expandSidebarItems(items);
-  const allHrefs = expanded.map((item) => item.href);
-  const active = expanded.find((item) =>
-    isAdminNavItemActive(normalizedPath, item.href, allHrefs, search),
-  );
+  const allHrefs = items.map((item) => item.href);
+  const active = items.find((item) => isAdminNavItemActive(normalizedPath, item.href, allHrefs));
   if (!active) return null;
   const meta = getAdminNavMetadata(active.href);
   if (meta.pinned) return null;
@@ -530,12 +424,6 @@ export function resolveAdminBreadcrumb(
     const remainder = normalizedPath.slice(active.href.length + 1);
     if (remainder === "nuevo") {
       subLabel = "Nuevo registro";
-    } else if (remainder.startsWith("cupones/")) {
-      subLabel = "Detalle de cupón";
-    } else if (remainder.startsWith("mayoristas/")) {
-      subLabel = "Detalle mayorista";
-    } else if (remainder.startsWith("bundles/")) {
-      subLabel = "Detalle de paquete";
     } else if (remainder.length > 0) {
       subLabel = "Detalle";
     }

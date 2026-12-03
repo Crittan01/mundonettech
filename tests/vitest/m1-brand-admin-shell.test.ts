@@ -73,12 +73,9 @@ describe("M1 — Admin grouped sidebar, breadcrumb, RBAC filtering and search no
     expect(isAdminNavItemActive("/admin/", "/admin", allHrefs)).toBe(true);
     expect(isAdminNavItemActive("/admin/pedidos/", "/admin/pedidos", allHrefs)).toBe(true);
     expect(isAdminNavItemActive("/admin/hoy", "/admin", allHrefs)).toBe(false);
-    expect(isAdminNavItemActive("/admin/contenido/medios", "/admin/contenido", allHrefs)).toBe(
-      false,
-    );
-    expect(
-      isAdminNavItemActive("/admin/contenido/medios", "/admin/contenido/medios", allHrefs),
-    ).toBe(true);
+    expect(isAdminNavItemActive("/admin/medios", "/admin/paginas", allHrefs)).toBe(false);
+    expect(isAdminNavItemActive("/admin/medios", "/admin/medios", allHrefs)).toBe(true);
+    expect(isAdminNavItemActive("/admin/paginas/123", "/admin/paginas", allHrefs)).toBe(true);
 
     expect(resolveAdminBreadcrumb(null, items)).toEqual({
       groupTitle: null,
@@ -128,23 +125,29 @@ describe("M1 — Admin grouped sidebar, breadcrumb, RBAC filtering and search no
       itemHref: "/admin/pedidos",
       subLabel: "Detalle",
     });
-    expect(resolveAdminBreadcrumb("/admin/precios/cupones/abc", items)).toEqual({
+    expect(resolveAdminBreadcrumb("/admin/cupones/abc", items)).toEqual({
       groupTitle: "Promociones",
-      itemLabel: "Promociones y precios",
-      itemHref: "/admin/precios",
-      subLabel: "Detalle de cupón",
+      itemLabel: "Cupones",
+      itemHref: "/admin/cupones",
+      subLabel: "Detalle",
     });
-    expect(resolveAdminBreadcrumb("/admin/precios/mayoristas/abc", items)).toEqual({
+    expect(resolveAdminBreadcrumb("/admin/mayorista/nuevo", items)).toEqual({
       groupTitle: "Promociones",
-      itemLabel: "Promociones y precios",
-      itemHref: "/admin/precios",
-      subLabel: "Detalle mayorista",
+      itemLabel: "Escalas mayoristas",
+      itemHref: "/admin/mayorista",
+      subLabel: "Nuevo registro",
     });
-    expect(resolveAdminBreadcrumb("/admin/precios/bundles/abc", items)).toEqual({
+    expect(resolveAdminBreadcrumb("/admin/paquetes/abc", items)).toEqual({
       groupTitle: "Promociones",
-      itemLabel: "Promociones y precios",
-      itemHref: "/admin/precios",
-      subLabel: "Detalle de paquete",
+      itemLabel: "Paquetes y bundles",
+      itemHref: "/admin/paquetes",
+      subLabel: "Detalle",
+    });
+    expect(resolveAdminBreadcrumb("/admin/paginas/abc", items)).toEqual({
+      groupTitle: "Contenido",
+      itemLabel: "Páginas CMS",
+      itemHref: "/admin/paginas",
+      subLabel: "Detalle",
     });
     expect(resolveAdminBreadcrumb("/admin/ruta-no-autorizada", items)).toEqual({
       groupTitle: "Administración",
@@ -216,6 +219,7 @@ describe("M1 — Admin grouped sidebar, breadcrumb, RBAC filtering and search no
       "Soporte y PQR",
       "Retractos y cambios",
       "Garantías por serial",
+      "Reseñas",
     ]);
     expect(
       superSplit.groups.find((g) => g.id === "promociones")?.items.map((i) => i.label),
@@ -224,41 +228,22 @@ describe("M1 — Admin grouped sidebar, breadcrumb, RBAC filtering and search no
       superSplit.groups.find((g) => g.id === "marketing")?.items.map((i) => i.label),
     ).toContain("Carritos abandonados");
 
-    const expandedHrefs = [
-      ...superSplit.pinned.map((i) => i.href),
-      ...superSplit.groups.flatMap((g) => g.items.map((i) => i.href)),
-    ];
+    const allSuperHrefs = superItems.map((i) => i.href);
+    expect(allSuperHrefs.every((href) => !href.includes("?"))).toBe(true);
+    expect(isAdminNavItemActive("/admin/cupones", "/admin/cupones", allSuperHrefs)).toBe(true);
+    expect(isAdminNavItemActive("/admin/cupones/nuevo", "/admin/cupones", allSuperHrefs)).toBe(
+      true,
+    );
+    expect(isAdminNavItemActive("/admin/cupones", "/admin/paquetes", allSuperHrefs)).toBe(false);
     expect(
       isAdminNavItemActive(
-        "/admin/precios",
-        "/admin/precios?vista=cupones",
-        expandedHrefs,
-        "vista=cupones",
+        "/admin/carritos-abandonados",
+        "/admin/carritos-abandonados",
+        allSuperHrefs,
       ),
     ).toBe(true);
     expect(
-      isAdminNavItemActive(
-        "/admin/precios",
-        "/admin/precios?vista=bundles",
-        expandedHrefs,
-        "vista=cupones",
-      ),
-    ).toBe(false);
-    expect(
-      isAdminNavItemActive(
-        "/admin/fidelizacion",
-        "/admin/fidelizacion?seccion=CARTS",
-        expandedHrefs,
-        "seccion=CARTS",
-      ),
-    ).toBe(true);
-    expect(
-      isAdminNavItemActive(
-        "/admin/fidelizacion",
-        "/admin/fidelizacion",
-        expandedHrefs,
-        "seccion=CARTS",
-      ),
+      isAdminNavItemActive("/admin/carritos-abandonados", "/admin/fidelizacion", allSuperHrefs),
     ).toBe(false);
 
     expect(resolveActiveAdminNavGroupId("/admin", superItems)).toBeNull();
@@ -268,19 +253,22 @@ describe("M1 — Admin grouped sidebar, breadcrumb, RBAC filtering and search no
     expect(resolveActiveAdminNavGroupId("/admin/categorias", superItems)).toBe("catalogo");
     expect(resolveActiveAdminNavGroupId("/admin/pedidos/123", superItems)).toBe("ventas");
     expect(resolveActiveAdminNavGroupId("/admin/crm", superItems)).toBe("ventas");
-    expect(resolveActiveAdminNavGroupId("/admin/posventa", superItems, "tipo=RETURNS")).toBe(
-      "servicio",
-    );
-    expect(resolveActiveAdminNavGroupId("/admin/precios", superItems, "vista=cupones")).toBe(
-      "promociones",
-    );
+    expect(resolveActiveAdminNavGroupId("/admin/retractos", superItems)).toBe("servicio");
+    expect(resolveActiveAdminNavGroupId("/admin/soporte", superItems)).toBe("servicio");
+    expect(resolveActiveAdminNavGroupId("/admin/garantias", superItems)).toBe("servicio");
+    expect(resolveActiveAdminNavGroupId("/admin/resenas", superItems)).toBe("servicio");
+    expect(resolveActiveAdminNavGroupId("/admin/cupones", superItems)).toBe("promociones");
+    expect(resolveActiveAdminNavGroupId("/admin/mayorista/nuevo", superItems)).toBe("promociones");
+    expect(resolveActiveAdminNavGroupId("/admin/paquetes/123", superItems)).toBe("promociones");
     expect(resolveActiveAdminNavGroupId("/admin/fidelizacion", superItems)).toBe("promociones");
-    expect(resolveActiveAdminNavGroupId("/admin/fidelizacion", superItems, "seccion=CARTS")).toBe(
+    expect(resolveActiveAdminNavGroupId("/admin/carritos-abandonados", superItems)).toBe(
       "marketing",
     );
     expect(resolveActiveAdminNavGroupId("/admin/logistica", superItems)).toBe("logistica");
     expect(resolveActiveAdminNavGroupId("/admin/finanzas", superItems)).toBe("finanzas");
-    expect(resolveActiveAdminNavGroupId("/admin/contenido", superItems)).toBe("contenido");
+    expect(resolveActiveAdminNavGroupId("/admin/paginas", superItems)).toBe("contenido");
+    expect(resolveActiveAdminNavGroupId("/admin/medios", superItems)).toBe("contenido");
+    expect(resolveActiveAdminNavGroupId("/admin/redirecciones", superItems)).toBe("contenido");
     expect(resolveActiveAdminNavGroupId("/admin/ayuda", superItems)).toBe("sistema");
   });
 

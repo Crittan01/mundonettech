@@ -362,19 +362,44 @@ describe("P5 admin design system primitives & structural coverage", () => {
     }
   });
 
-  it("ensures 100 % of protected /admin routes import @/components/admin/ui and contain zero raw <table>", () => {
+  it("ensures 100 % of protected /admin routes import @/components/admin/ui (directly or via shared view) and contain zero raw <table>", () => {
     const pages = walkAdminPages(path.join(root, "apps/web/app/admin/(protected)"));
-    expect(pages.length).toBe(45);
+    expect(pages.length).toBe(63);
+    const legacyRedirectPages = new Set([
+      "apps/web/app/admin/(protected)/dashboard/page.tsx",
+      "apps/web/app/admin/(protected)/posventa/page.tsx",
+      "apps/web/app/admin/(protected)/precios/page.tsx",
+      "apps/web/app/admin/(protected)/precios/nuevo/page.tsx",
+      "apps/web/app/admin/(protected)/precios/[tipo]/[id]/page.tsx",
+      "apps/web/app/admin/(protected)/contenido/page.tsx",
+      "apps/web/app/admin/(protected)/contenido/nuevo/page.tsx",
+      "apps/web/app/admin/(protected)/contenido/[id]/page.tsx",
+      "apps/web/app/admin/(protected)/contenido/medios/page.tsx",
+      "apps/web/app/admin/(protected)/contenido/redirecciones/page.tsx",
+    ]);
     for (const file of pages) {
       const content = readFileSync(file, "utf8");
       const rel = path.relative(root, file);
-      if (rel === "apps/web/app/admin/(protected)/dashboard/page.tsx") {
+      if (legacyRedirectPages.has(rel)) {
         expect(content, `${rel} must guard session before redirecting`).toContain(
-          "requireAdminPage()",
+          "requireAdminPage(",
         );
-        expect(content, `${rel} must redirect to /admin`).toContain('redirect("/admin');
+        expect(content, `${rel} must call redirect`).toContain("redirect(");
         continue;
       }
+      const usesUiOrSharedView =
+        content.includes("@/components/admin/ui") || content.includes("@/components/admin/views/");
+      expect(usesUiOrSharedView, `${rel} must import @/components/admin/ui or shared view`).toBe(
+        true,
+      );
+      expect(content, `${rel} must not contain raw <table>`).not.toMatch(/<table\b/i);
+    }
+
+    const viewFiles = walkFiles(path.join(root, "apps/web/components/admin/views"));
+    expect(viewFiles.length).toBeGreaterThanOrEqual(4);
+    for (const file of viewFiles) {
+      const content = readFileSync(file, "utf8");
+      const rel = path.relative(root, file);
       expect(content, `${rel} must import @/components/admin/ui`).toContain(
         "@/components/admin/ui",
       );

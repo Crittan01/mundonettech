@@ -635,7 +635,7 @@ describe("A2 — regresiones de acciones administrativas con persistencia real",
     expect((await database.urlRedirectCacheState.findFirstOrThrow()).version).toBe(
       generation.version + 1n,
     );
-    expect(a4RevalidatePath).toHaveBeenCalledWith("/admin/contenido/redirecciones");
+    expect(a4RevalidatePath).toHaveBeenCalledWith("/admin/redirecciones");
     expect(
       await database.adminActionLog.count({
         where: { targetType: "UrlRedirect", targetId: redirect.id, action: "URL_REDIRECT_CREATED" },

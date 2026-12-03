@@ -152,7 +152,9 @@ function cents(value: string): bigint {
 
 function revalidatePaymentViews(orderId?: string): void {
   revalidatePath("/admin/pagos");
-  revalidatePath("/admin/posventa");
+  revalidatePath("/admin/soporte");
+  revalidatePath("/admin/retractos");
+  revalidatePath("/admin/garantias");
   revalidatePath("/admin/finanzas");
   revalidatePath("/admin/pedidos");
   revalidatePath("/admin/hoy");

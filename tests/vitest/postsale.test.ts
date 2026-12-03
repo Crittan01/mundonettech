@@ -64,7 +64,12 @@ describe("F4A.2 — RBAC and real review projections", () => {
     expect(hasAdminPermission("CMS_EDITOR", "reviews:write")).toBe(true);
     expect(hasAdminPermission("CMS_EDITOR", "postsale:read")).toBe(false);
     expect(adminNavigation("CUSTOMER_SUPPORT").map((item) => item.href)).toEqual(
-      expect.arrayContaining(["/admin/posventa", "/admin/resenas"]),
+      expect.arrayContaining([
+        "/admin/soporte",
+        "/admin/retractos",
+        "/admin/garantias",
+        "/admin/resenas",
+      ]),
     );
   });
 

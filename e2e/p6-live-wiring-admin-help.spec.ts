@@ -247,7 +247,7 @@ test("P6 Opt-in Live Edit (aal2) respects RBAC, has zero public cache footprint 
 
   // CMS_EDITOR (content:write, NO settings:write) activates opt-in Live Edit without settings:* links
   await authenticateAdmin(page, cmsEditorProfile);
-  await page.goto("/admin/contenido", { waitUntil: "domcontentloaded" });
+  await page.goto("/admin/paginas", { waitUntil: "domcontentloaded" });
   await expect(page.getByTestId("cms-privacy-version-notice")).toBeVisible();
   await expect(
     page.getByTestId("cms-privacy-version-notice").locator('a[href*="/admin/configuracion"]'),
@@ -271,7 +271,7 @@ test("P6 Opt-in Live Edit (aal2) respects RBAC, has zero public cache footprint 
 
   // SUPERADMIN (content:write + settings:write) clicks settings:announcement-bar and lands on /admin/configuracion
   await authenticateAdmin(page, adminProfile);
-  await page.goto("/admin/contenido", { waitUntil: "domcontentloaded" });
+  await page.goto("/admin/paginas", { waitUntil: "domcontentloaded" });
   await page.getByTestId("enable-live-edit-button").click();
   await page.waitForURL("**/");
   await expect(page.getByTestId("live-edit-bar")).toBeVisible();

@@ -55,7 +55,9 @@ function revalidateOperations(orderId?: string): void {
   revalidatePath("/admin/pedidos");
   revalidatePath("/admin/finanzas");
   revalidatePath("/admin/pagos");
-  revalidatePath("/admin/posventa");
+  revalidatePath("/admin/soporte");
+  revalidatePath("/admin/retractos");
+  revalidatePath("/admin/garantias");
   if (orderId) revalidatePath(`/admin/pedidos/${orderId}`);
 }
 
