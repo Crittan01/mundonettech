@@ -112,9 +112,9 @@ export function AreaTrendChart({
                 type="button"
                 aria-pressed={!hidden}
                 onClick={() => toggleSeries(item.key)}
-                className={`inline-flex min-h-8 items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                className={`inline-flex min-h-9 items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
                   hidden
-                    ? "border-border bg-background text-muted-foreground opacity-60"
+                    ? "border-dashed border-border bg-card text-muted-foreground line-through hover:border-primary/50"
                     : "border-border bg-secondary/75 text-foreground hover:border-primary"
                 }`}
               >

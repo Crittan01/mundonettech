@@ -451,7 +451,7 @@ export const adminRolePlaybooks: readonly AdminRolePlaybook[] = [
         title: "Calificar la oportunidad y revisar la organización en CRM",
         route: "/admin/b2b",
         moduleLabel: "Canal B2B",
-        ownerRoles: ["SUPERADMIN", "OPERATIONS_MANAGER", "STORE_MANAGER", "CUSTOMER_SUPPORT"],
+        ownerRoles: ["SUPERADMIN", "OPERATIONS_MANAGER", "STORE_MANAGER"],
         action:
           "Revisa NIT, requerimiento y contacto en /admin/b2b/[id] y confirma que la organización esté verificada en CRM.",
         verification: "Oportunidad calificada con requisitos claros de cantidades y entrega.",
@@ -618,7 +618,7 @@ export const adminRolePlaybooks: readonly AdminRolePlaybook[] = [
         title: "Mantener TOTP aal2 y códigos de respaldo vigentes",
         route: "/admin/seguridad",
         moduleLabel: "Seguridad",
-        ownerRoles: adminRoles,
+        ownerRoles: ["SUPERADMIN", "OPERATIONS_MANAGER", "FINANCE_ANALYST"],
         action:
           "Verifica tu autenticador activo y guarda tus códigos de recuperación en un gestor seguro.",
         verification: "Sesión aal2 vigente con códigos de respaldo custodiados.",

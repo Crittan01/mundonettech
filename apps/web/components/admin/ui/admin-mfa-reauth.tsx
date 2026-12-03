@@ -416,13 +416,13 @@ export function AdminMfaReauth({
             startTransition(() => stepUpAction(formData));
           }}
           aria-busy={stepping}
-          className="space-y-4 rounded-2xl border border-warning/45 bg-card p-5 shadow-xs"
+          className="mnt-admin-surface space-y-4 rounded-3xl border border-warning/45 bg-card p-5"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-3">
               <span
                 aria-hidden="true"
-                className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-warning/40 bg-secondary text-warning"
+                className="mt-0.5 inline-flex size-10 shrink-0 items-center justify-center rounded-2xl border border-warning/40 bg-warning/10 text-warning shadow-2xs"
               >
                 <KeyRound className="size-4" strokeWidth={2} />
               </span>
@@ -529,12 +529,12 @@ export function AdminMfaReauth({
                 aria-labelledby={modalTitleId}
                 aria-describedby={modalDescriptionId}
                 onKeyDown={handleModalKeyDown}
-                className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-2xl"
+                className="w-full max-w-md space-y-4 rounded-3xl border border-border/80 bg-card p-6 text-card-foreground shadow-2xl"
               >
                 <div className="flex items-start gap-3">
                   <span
                     aria-hidden="true"
-                    className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-primary/35 bg-accent text-primary"
+                    className="mt-0.5 inline-flex size-10 shrink-0 items-center justify-center rounded-2xl border border-primary/35 bg-accent text-primary shadow-2xs"
                   >
                     <KeyRound className="size-4" strokeWidth={2} />
                   </span>

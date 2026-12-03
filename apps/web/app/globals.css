@@ -489,6 +489,8 @@
 
   .mnt-admin-surface:hover {
     transform: none;
+    translate: none;
+    scale: none;
   }
 }
 
@@ -515,7 +517,9 @@
   transition:
     border-color 180ms ease,
     box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    translate 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    scale 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .mnt-admin-surface:hover {

@@ -378,7 +378,7 @@ export function AdminHelpClient({
                   type="button"
                   onClick={() => setQuery("")}
                   aria-label="Limpiar búsqueda"
-                  className="absolute top-1/2 right-2.5 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground"
+                  className="absolute top-1/2 right-1.5 inline-flex size-9 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground outline-hidden transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <X className="size-3.5" aria-hidden="true" />
                 </button>
@@ -489,7 +489,7 @@ export function AdminHelpClient({
                               {allowedHrefSet.has(item.route) ? (
                                 <Link
                                   href={item.route}
-                                  className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                                  className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-border bg-card px-2.5 text-xs font-semibold text-primary outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                   <span>Abrir</span>
                                   <ExternalLink className="size-3" aria-hidden="true" />
@@ -639,8 +639,9 @@ export function AdminHelpClient({
                   >
                     <button
                       type="button"
+                      aria-pressed={selectedGroup === ""}
                       onClick={() => setSelectedGroup("")}
-                      className={`min-h-9 rounded-full border px-3 text-xs font-semibold transition-colors ${
+                      className={`min-h-9 rounded-full border px-3 text-xs font-semibold outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
                         selectedGroup === ""
                           ? "border-primary bg-primary text-primary-foreground"
                           : "border-border bg-card text-foreground hover:border-primary"
@@ -652,8 +653,9 @@ export function AdminHelpClient({
                       <button
                         key={groupId}
                         type="button"
+                        aria-pressed={selectedGroup === groupId}
                         onClick={() => setSelectedGroup(groupId)}
-                        className={`min-h-9 rounded-full border px-3 text-xs font-semibold transition-colors ${
+                        className={`min-h-9 rounded-full border px-3 text-xs font-semibold outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
                           selectedGroup === groupId
                             ? "border-primary bg-primary text-primary-foreground"
                             : "border-border bg-card text-foreground hover:border-primary"
@@ -690,7 +692,7 @@ export function AdminHelpClient({
                         <article
                           key={mod.id}
                           data-testid={`module-guide-card-${mod.id}`}
-                          className="flex flex-col justify-between gap-4 rounded-2xl border border-border/80 bg-card p-5 shadow-xs transition-colors hover:border-primary/40"
+                          className="mnt-admin-surface flex flex-col justify-between gap-4 rounded-2xl border border-border/80 bg-card p-5 hover:border-primary/40"
                         >
                           <div className="space-y-2.5">
                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -772,7 +774,7 @@ export function AdminHelpClient({
                               <Scale className="size-3 text-primary" aria-hidden="true" />
                               {rule.category}
                             </span>
-                            <span className="rounded-full bg-primary/15 px-2.5 py-0.5 font-mono text-xs font-bold text-primary">
+                            <span className="rounded-full border border-primary/20 bg-accent px-2.5 py-0.5 font-mono text-xs font-bold text-accent-foreground">
                               {rule.value}
                             </span>
                           </div>
@@ -855,7 +857,7 @@ export function AdminHelpClient({
                                 <Link
                                   key={src.guideId}
                                   href={buildHelpHref({ guia: src.guideId, rol: roleParam })}
-                                  className="rounded-full border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-primary hover:border-primary"
+                                  className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3 text-[11px] font-semibold text-primary outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                   {src.guideTitle}
                                 </Link>

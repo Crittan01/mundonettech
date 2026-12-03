@@ -26,7 +26,7 @@ export function SegmentBarChart({
   return (
     <section
       aria-label="Distribución visual por segmento RFM"
-      className="rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-6"
+      className="mnt-admin-surface rounded-3xl border border-border/80 bg-card p-5 sm:p-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -46,7 +46,7 @@ export function SegmentBarChart({
             type="button"
             aria-pressed={metric === "ltv"}
             onClick={() => setMetric("ltv")}
-            className={`min-h-8 rounded-full px-3 text-xs font-semibold outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+            className={`min-h-9 rounded-full px-3.5 text-xs font-semibold outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
               metric === "ltv"
                 ? "bg-card text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -58,7 +58,7 @@ export function SegmentBarChart({
             type="button"
             aria-pressed={metric === "customers"}
             onClick={() => setMetric("customers")}
-            className={`min-h-8 rounded-full px-3 text-xs font-semibold outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+            className={`min-h-9 rounded-full px-3.5 text-xs font-semibold outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
               metric === "customers"
                 ? "bg-card text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground"

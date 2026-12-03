@@ -351,7 +351,10 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
             <p className="mt-1 text-sm text-muted-foreground">
               {numberFormatter.format(operations.failedOutbox)} eventos agotaron sus reintentos.
               Revísalos desde{" "}
-              <Link href="/admin/hoy" className="font-semibold text-primary underline">
+              <Link
+                href="/admin/hoy"
+                className="rounded-sm font-semibold text-primary underline outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              >
                 Bandeja de hoy
               </Link>{" "}
               antes de reprogramar procesos.
@@ -397,7 +400,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
             <article
               key={insight.id}
               data-testid={`dashboard-insight-${insight.id}`}
-              className="group flex flex-col justify-between gap-4 rounded-2xl border border-border/80 bg-secondary/45 p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card hover:shadow-md motion-reduce:transform-none"
+              className="group flex flex-col justify-between gap-4 rounded-2xl border border-border/80 bg-secondary/45 p-5 transition-[border-color,background-color,box-shadow,translate] duration-200 hover:border-primary/40 hover:bg-card hover:shadow-md motion-safe:hover:-translate-y-0.5"
             >
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -418,7 +421,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
                 >
                   <span>{insight.actionLabel}</span>
                   <ArrowRight
-                    className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transform-none"
+                    className="size-3.5 transition-[transform,translate] duration-150 motion-safe:group-hover:translate-x-0.5"
                     aria-hidden="true"
                   />
                 </Link>
@@ -504,7 +507,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
           canReadFinance ? (
             <Link
               href="/admin/finanzas"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+              className="inline-flex min-h-9 items-center gap-1 rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary shadow-2xs outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span>Ver ingresos en Finanzas</span>
               <ArrowRight className="size-3.5" aria-hidden="true" />
@@ -575,14 +578,14 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
         <nav aria-label="Accesos rápidos administrativos" className="flex flex-wrap gap-3">
           <Link
             href="/admin/hoy"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-4 py-2 text-sm font-medium text-foreground transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-4 py-2 text-sm font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span>Bandeja de hoy</span>
             <ArrowRight className="size-3.5" aria-hidden="true" />
           </Link>
           <Link
             href="/admin/notificaciones"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-4 py-2 text-sm font-medium text-foreground transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-4 py-2 text-sm font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span>Notificaciones</span>
             <ArrowRight className="size-3.5" aria-hidden="true" />
@@ -590,7 +593,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
           {canReadOrders ? (
             <Link
               href="/admin/pedidos"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-4 py-2 text-sm font-medium text-foreground transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-4 py-2 text-sm font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span>Pedidos</span>
               <ArrowRight className="size-3.5" aria-hidden="true" />
@@ -599,7 +602,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
           {canReadCatalog ? (
             <Link
               href="/admin/catalogo"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-4 py-2 text-sm font-medium text-foreground transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-4 py-2 text-sm font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span>Catálogo</span>
               <ArrowRight className="size-3.5" aria-hidden="true" />
@@ -608,7 +611,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
           {canReadFinance ? (
             <Link
               href="/admin/finanzas"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-4 py-2 text-sm font-medium text-foreground transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-4 py-2 text-sm font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span>Finanzas</span>
               <ArrowRight className="size-3.5" aria-hidden="true" />
@@ -616,7 +619,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
           ) : null}
           <Link
             href="/admin/seguridad"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-4 py-2 text-sm font-medium text-foreground transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-4 py-2 text-sm font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span>Seguridad y MFA</span>
             <ArrowRight className="size-3.5" aria-hidden="true" />

@@ -151,6 +151,9 @@ function cents(value: string): bigint {
 }
 
 function revalidatePaymentViews(orderId?: string): void {
+  revalidatePath("/admin", "layout");
+  revalidatePath("/admin");
+  revalidatePath("/admin/notificaciones");
   revalidatePath("/admin/pagos");
   revalidatePath("/admin/soporte");
   revalidatePath("/admin/retractos");
@@ -158,7 +161,6 @@ function revalidatePaymentViews(orderId?: string): void {
   revalidatePath("/admin/finanzas");
   revalidatePath("/admin/pedidos");
   revalidatePath("/admin/hoy");
-  revalidatePath("/admin/dashboard");
   if (orderId) revalidatePath(`/admin/pedidos/${orderId}`);
 }
 

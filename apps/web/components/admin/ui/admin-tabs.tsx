@@ -55,7 +55,7 @@ export function AdminTabs({
       <div
         role="tablist"
         aria-label={ariaLabel}
-        className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl border border-border/80 bg-secondary/85 p-1.5 shadow-2xs sm:rounded-full"
+        className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl border border-border/80 bg-secondary/85 p-1.5 shadow-2xs"
       >
         {tabs.map((tab, index) => {
           const active = activeTab?.id === tab.id;
@@ -88,7 +88,7 @@ export function AdminTabs({
                   focusAndSelect(tabs.length - 1);
                 }
               }}
-              className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-4 py-2 text-sm outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] motion-reduce:transform-none sm:rounded-full ${
+              className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-4 py-2 text-sm outline-hidden transition-[color,background-color,box-shadow,scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.98] sm:rounded-full ${
                 active
                   ? "bg-card font-semibold text-foreground shadow-sm ring-1 ring-border/80"
                   : "font-medium text-muted-foreground hover:bg-card/65 hover:text-foreground"

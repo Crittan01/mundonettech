@@ -325,46 +325,58 @@ export class AdminHelpService {
           : input.intent === "complete"
             ? maxStep
             : Math.min(input.currentStep, maxStep);
-      const nowRows = await tx.$queryRaw<Array<{ now: Date }>>`SELECT CURRENT_TIMESTAMP AS now`;
-      const now = nowRows[0]!.now;
-
-      const existing = await tx.adminHelpProgress.findUnique({
-        where: { adminUserId_guideId: { adminUserId: actor.id, guideId } },
-      });
-
-      const completedAt =
-        input.intent === "complete"
-          ? now
-          : input.intent === "reset"
-            ? null
-            : (existing?.completedAt ?? null);
-      const dismissedAt =
-        input.intent === "dismiss"
-          ? now
-          : input.intent === "reset"
-            ? null
-            : (existing?.dismissedAt ?? null);
-
-      const saved = await tx.adminHelpProgress.upsert({
-        where: { adminUserId_guideId: { adminUserId: actor.id, guideId } },
-        create: {
-          adminUserId: actor.id,
-          guideId,
-          version,
-          currentStep: boundedStep,
-          completedAt: input.intent === "complete" ? now : null,
-          dismissedAt: input.intent === "dismiss" ? now : null,
-          createdAt: now,
-          updatedAt: now,
-        },
-        update: {
-          version,
-          currentStep: boundedStep,
-          completedAt,
-          dismissedAt,
-          updatedAt: now,
-        },
-      });
+      const rows = await tx.$queryRaw<
+        Array<{
+          id: string;
+          guideId: string;
+          version: number;
+          currentStep: number;
+          completedAt: Date | null;
+          dismissedAt: Date | null;
+          updatedAt: Date;
+        }>
+      >`
+        INSERT INTO "AdminHelpProgress" (
+          "adminUserId",
+          "guideId",
+          "version",
+          "currentStep",
+          "completedAt",
+          "dismissedAt",
+          "createdAt",
+          "updatedAt"
+        )
+        VALUES (
+          ${actor.id}::uuid,
+          ${guideId},
+          ${version},
+          ${boundedStep},
+          CASE WHEN ${input.intent} = 'complete' THEN clock_timestamp() ELSE NULL END,
+          CASE WHEN ${input.intent} = 'dismiss' THEN clock_timestamp() ELSE NULL END,
+          clock_timestamp(),
+          clock_timestamp()
+        )
+        ON CONFLICT ("adminUserId", "guideId") DO UPDATE SET
+          "version" = EXCLUDED."version",
+          "currentStep" = EXCLUDED."currentStep",
+          "completedAt" = CASE
+            WHEN ${input.intent} = 'complete'
+              THEN GREATEST("AdminHelpProgress"."createdAt", clock_timestamp())
+            WHEN ${input.intent} = 'reset'
+              THEN NULL
+            ELSE "AdminHelpProgress"."completedAt"
+          END,
+          "dismissedAt" = CASE
+            WHEN ${input.intent} = 'dismiss'
+              THEN GREATEST("AdminHelpProgress"."createdAt", clock_timestamp())
+            WHEN ${input.intent} = 'reset'
+              THEN NULL
+            ELSE "AdminHelpProgress"."dismissedAt"
+          END,
+          "updatedAt" = GREATEST("AdminHelpProgress"."createdAt", clock_timestamp())
+        RETURNING "id", "guideId", "version", "currentStep", "completedAt", "dismissedAt", "updatedAt"
+      `;
+      const saved = rows[0]!;
 
       const actionName =
         input.intent === "complete"
@@ -401,6 +413,9 @@ export class AdminHelpService {
     }
     return this.db.$transaction(async (tx) => {
       const actor = await assertAdminActorInTransaction(tx, adminUserId, "dashboard:read");
+      if (getHelpGuideMaxStepForRole(trimmed, actor.role) === null) {
+        return null;
+      }
       const row = await tx.adminHelpFeedback.findUnique({
         where: { adminUserId_guideId: { adminUserId: actor.id, guideId: trimmed } },
       });
@@ -444,25 +459,38 @@ export class AdminHelpService {
           "Help guide is not authorized for the active admin role.",
         );
       }
-      const nowRows = await tx.$queryRaw<Array<{ now: Date }>>`SELECT CURRENT_TIMESTAMP AS now`;
-      const now = nowRows[0]!.now;
-
-      const saved = await tx.adminHelpFeedback.upsert({
-        where: { adminUserId_guideId: { adminUserId: actor.id, guideId } },
-        create: {
-          adminUserId: actor.id,
-          guideId,
-          isHelpful: input.isHelpful,
-          comment,
-          createdAt: now,
-          updatedAt: now,
-        },
-        update: {
-          isHelpful: input.isHelpful,
-          comment,
-          updatedAt: now,
-        },
-      });
+      const rows = await tx.$queryRaw<
+        Array<{
+          id: string;
+          guideId: string;
+          isHelpful: boolean;
+          comment: string | null;
+          updatedAt: Date;
+        }>
+      >`
+        INSERT INTO "AdminHelpFeedback" (
+          "adminUserId",
+          "guideId",
+          "isHelpful",
+          "comment",
+          "createdAt",
+          "updatedAt"
+        )
+        VALUES (
+          ${actor.id}::uuid,
+          ${guideId},
+          ${input.isHelpful},
+          ${comment},
+          clock_timestamp(),
+          clock_timestamp()
+        )
+        ON CONFLICT ("adminUserId", "guideId") DO UPDATE SET
+          "isHelpful" = EXCLUDED."isHelpful",
+          "comment" = EXCLUDED."comment",
+          "updatedAt" = GREATEST("AdminHelpFeedback"."createdAt", clock_timestamp())
+        RETURNING "id", "guideId", "isHelpful", "comment", "updatedAt"
+      `;
+      const saved = rows[0]!;
 
       await recordAdminAction(tx, audit, "HELP_FEEDBACK_SUBMITTED", "AdminHelpFeedback", saved.id, {
         guideId,

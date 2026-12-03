@@ -18,6 +18,7 @@ import { AdminHelpService } from "@mundonettech/db";
 import { z } from "zod";
 
 import { AdminHelpClient } from "@/components/admin/admin-help-client";
+import { CmsStepUp } from "@/components/admin/cms-step-up";
 import {
   AdminModuleGuideView,
   AdminPlaybookDetailView,
@@ -32,20 +33,20 @@ export const metadata = { title: "Centro de ayuda y novedades" };
 const numberFormatter = new Intl.NumberFormat("es-CO");
 
 const helpTabSchema = z.enum(["dia-1", "flujos", "modulos", "referencia", "novedades"]);
-
-const helpSearchParamsSchema = z.object({
-  tab: helpTabSchema.optional(),
-  q: z.string().trim().max(80).optional(),
-  area: z.string().trim().max(40).optional(),
-  guia: z.string().trim().max(80).optional(),
-  flujo: z.string().trim().max(80).optional(),
-  rol: z.string().trim().max(40).optional(),
-});
+const shortTextSchema = z.string().trim().max(80);
+const shortKeySchema = z.string().trim().max(40);
 
 function pickSingleParam(value: string | string[] | undefined): string | undefined {
   if (typeof value === "string") return value;
   if (Array.isArray(value) && typeof value[0] === "string") return value[0];
   return undefined;
+}
+
+function safeParam<T>(schema: z.ZodType<T>, raw: string | string[] | undefined): T | undefined {
+  const single = pickSingleParam(raw);
+  if (single === undefined) return undefined;
+  const result = schema.safeParse(single);
+  return result.success ? result.data : undefined;
 }
 
 function isAdminRoleValue(value: string | undefined): value is AdminRoleValue {
@@ -63,18 +64,15 @@ function buildBackHref(tab: AdminHelpCenterTab, roleParam?: string): string {
 export default async function AdminHelpPage({ searchParams }: PageProps<"/admin/ayuda">) {
   const session = await requireAdminPage("dashboard:read");
   const raw = await searchParams;
-  const parsedResult = helpSearchParamsSchema.safeParse({
-    tab: pickSingleParam(raw.tab),
-    q: pickSingleParam(raw.q),
-    area: pickSingleParam(raw.area),
-    guia: pickSingleParam(raw.guia),
-    flujo: pickSingleParam(raw.flujo),
-    rol: pickSingleParam(raw.rol),
-  });
-  const parsed = parsedResult.success ? parsedResult.data : {};
+  const parsedTab = safeParam(helpTabSchema, raw.tab);
+  const parsedQ = safeParam(shortTextSchema, raw.q);
+  const parsedArea = safeParam(shortKeySchema, raw.area);
+  const parsedGuia = safeParam(shortTextSchema, raw.guia);
+  const parsedFlujo = safeParam(shortTextSchema, raw.flujo);
+  const parsedRol = safeParam(shortKeySchema, raw.rol);
 
   const actualRole = session.profile.role;
-  const requestedRole = isAdminRoleValue(parsed.rol) ? parsed.rol : undefined;
+  const requestedRole = isAdminRoleValue(parsedRol) ? parsedRol : undefined;
   const effectiveRole: AdminRoleValue =
     actualRole === "SUPERADMIN" && requestedRole ? requestedRole : actualRole;
   const isSimulatingRole = actualRole === "SUPERADMIN" && effectiveRole !== "SUPERADMIN";
@@ -87,9 +85,16 @@ export default async function AdminHelpPage({ searchParams }: PageProps<"/admin/
   const modules = getModuleGuidesForRole(effectiveRole);
   const playbooks = getPlaybooksForRole(effectiveRole);
 
-  const selectedModule = parsed.guia ? getModuleGuideById(parsed.guia, effectiveRole) : null;
+  const normalizedInitialArea = (() => {
+    if (!parsedArea) return undefined;
+    if (modules.some((mod) => mod.groupId === parsedArea)) return parsedArea;
+    const byArea = modules.find((mod) => mod.area === parsedArea);
+    return byArea?.groupId;
+  })();
+
+  const selectedModule = parsedGuia ? getModuleGuideById(parsedGuia, effectiveRole) : null;
   const selectedPlaybook =
-    !selectedModule && parsed.flujo ? getPlaybookById(parsed.flujo, effectiveRole) : null;
+    !selectedModule && parsedFlujo ? getPlaybookById(parsedFlujo, effectiveRole) : null;
 
   const helpService = new AdminHelpService(getDatabase());
   const detailGuideId = selectedModule?.id ?? selectedPlaybook?.id ?? null;
@@ -114,17 +119,20 @@ export default async function AdminHelpPage({ searchParams }: PageProps<"/admin/
       .map((item) => ({ id: item.id, title: item.title }));
 
     return (
-      <AdminModuleGuideView
-        guide={selectedModule}
-        effectiveRole={effectiveRole}
-        backHref={buildBackHref("modulos", roleParam)}
-        relatedModules={relatedModules}
-        relatedPlaybooks={relatedPlaybooks}
-        initialProgress={progress}
-        initialFeedback={detailFeedback}
-        isSimulatingRole={isSimulatingRole}
-        roleParam={roleParam}
-      />
+      <div className="space-y-6">
+        <CmsStepUp session={session} />
+        <AdminModuleGuideView
+          guide={selectedModule}
+          effectiveRole={effectiveRole}
+          backHref={buildBackHref("modulos", roleParam)}
+          relatedModules={relatedModules}
+          relatedPlaybooks={relatedPlaybooks}
+          initialProgress={progress}
+          initialFeedback={detailFeedback}
+          isSimulatingRole={isSimulatingRole}
+          roleParam={roleParam}
+        />
+      </div>
     );
   }
 
@@ -141,17 +149,20 @@ export default async function AdminHelpPage({ searchParams }: PageProps<"/admin/
       .map((item) => ({ id: item.id, title: item.title }));
 
     return (
-      <AdminPlaybookDetailView
-        playbook={selectedPlaybook}
-        effectiveRole={effectiveRole}
-        allowedHrefs={allowedHrefs}
-        backHref={buildBackHref("flujos", roleParam)}
-        relatedModules={relatedModules}
-        initialProgress={progress}
-        initialFeedback={detailFeedback}
-        isSimulatingRole={isSimulatingRole}
-        roleParam={roleParam}
-      />
+      <div className="space-y-6">
+        <CmsStepUp session={session} />
+        <AdminPlaybookDetailView
+          playbook={selectedPlaybook}
+          effectiveRole={effectiveRole}
+          allowedHrefs={allowedHrefs}
+          backHref={buildBackHref("flujos", roleParam)}
+          relatedModules={relatedModules}
+          initialProgress={progress}
+          initialFeedback={detailFeedback}
+          isSimulatingRole={isSimulatingRole}
+          roleParam={roleParam}
+        />
+      </div>
     );
   }
 
@@ -191,6 +202,8 @@ export default async function AdminHelpPage({ searchParams }: PageProps<"/admin/
         meta={`Perfil activo: ${roleLabels[effectiveRole]} · Anillo ${ring} · Pulsa ? en cualquier módulo para abrir la guía contextual.`}
       />
 
+      <CmsStepUp session={session} />
+
       <section
         aria-label="Resumen de capacitación y ayuda"
         className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
@@ -228,9 +241,9 @@ export default async function AdminHelpPage({ searchParams }: PageProps<"/admin/
       <AdminHelpClient
         actualRole={actualRole}
         effectiveRole={effectiveRole}
-        initialTab={parsed.tab ?? "dia-1"}
-        initialQuery={parsed.q ?? ""}
-        initialArea={parsed.area}
+        initialTab={parsedTab ?? "dia-1"}
+        initialQuery={parsedQ ?? ""}
+        initialArea={normalizedInitialArea}
         allowedHrefs={allowedHrefs}
         onboarding={onboarding}
         playbooks={playbooks}

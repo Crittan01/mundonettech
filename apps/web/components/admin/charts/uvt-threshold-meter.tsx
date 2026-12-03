@@ -55,7 +55,7 @@ export function UvtThresholdMeter({
         />
       </div>
 
-      <div className="relative flex justify-between font-mono text-[11px] text-muted-foreground tabular-nums">
+      <div className="relative flex flex-wrap justify-between gap-x-3 gap-y-1 font-mono text-[11px] text-muted-foreground tabular-nums">
         <span>0 %</span>
         <span>70 % alerta temprana</span>
         <span>90 % crítico</span>

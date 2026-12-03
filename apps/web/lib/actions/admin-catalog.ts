@@ -447,7 +447,9 @@ async function invalidateCatalog(options: {
   )) {
     updateTag(`brand:${brandSlug}`);
   }
+  updateTag("storefront:home");
   revalidatePath("/admin/catalogo");
+  revalidatePath("/admin/categorias");
   revalidatePath("/admin/inventario");
   revalidatePath(`/admin/catalogo/${options.productId}`);
 }
