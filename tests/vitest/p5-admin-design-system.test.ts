@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -689,5 +689,20 @@ describe("P5 adjustCatalogVariantStockAction security, validation and cache inva
     expect(authSource).toMatch(/import\s*\{[^}]*\bcache\b[^}]*\}\s*from\s*"react"/);
     expect(authSource).toContain("cache(async");
     expect(authSource).toMatch(/export\s+async\s+function\s+getAdminSession\(/);
+
+    const missingLoading: string[] = [];
+    const scanDir = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          scanDir(full);
+        } else if (entry.name === "page.tsx" && !existsSync(path.join(dir, "loading.tsx"))) {
+          missingLoading.push(path.relative(root, full));
+        }
+      }
+    };
+    scanDir(path.join(root, "apps/web/app/admin/(protected)"));
+    scanDir(path.join(root, "apps/web/app/mi-cuenta"));
+    expect(missingLoading).toEqual([]);
   });
 });
