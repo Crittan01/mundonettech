@@ -751,21 +751,19 @@ function AdminCommandPaletteContent({
   if (!hydrated || typeof document === "undefined") return null;
 
   return createPortal(
-    <div
-      className="mnt-backdrop-in fixed inset-0 z-50 flex items-start justify-center bg-studio-frame/75 px-4 pt-16 backdrop-blur-sm sm:pt-24"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-    >
+    <div className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-16 sm:pt-24">
+      <div
+        aria-hidden="true"
+        onMouseDown={onClose}
+        className="mnt-backdrop-in fixed inset-0 bg-studio-frame/75 backdrop-blur-sm"
+      />
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         onKeyDown={handleDialogKeyDown}
-        className="mnt-palette-in w-full max-w-xl overflow-hidden rounded-3xl border border-studio-frame-border bg-studio-frame text-brand-surface-foreground shadow-2xl"
+        className="mnt-palette-in relative z-10 w-full max-w-xl overflow-hidden rounded-3xl border border-studio-frame-border bg-studio-frame text-brand-surface-foreground shadow-2xl"
       >
         <div className="flex items-center gap-3 border-b border-studio-frame-border/90 px-5 py-3.5 transition-shadow focus-within:ring-2 focus-within:ring-brand-cyan focus-within:ring-inset">
           <Search
@@ -1388,7 +1386,7 @@ export function AdminShellClient({
 
           {/* Mobile Obsidian Drawer (preserves #admin-mobile-menu + div backdrop contract) */}
           {mobileOpen ? (
-            <div className="mnt-backdrop-in fixed inset-x-0 top-[5.5rem] bottom-0 z-40 flex lg:hidden">
+            <div className="fixed inset-x-0 top-[5.5rem] bottom-0 z-40 flex lg:hidden">
               <div
                 id="admin-mobile-menu"
                 className="flex h-full w-72 max-w-[85vw] flex-col border-r border-studio-frame-border bg-studio-frame text-brand-surface-foreground shadow-2xl"
@@ -1441,7 +1439,7 @@ export function AdminShellClient({
               <div
                 aria-hidden="true"
                 onMouseDown={() => closeMobile(true)}
-                className="flex-1 cursor-pointer bg-studio-frame/65 backdrop-blur-xs"
+                className="mnt-backdrop-in flex-1 cursor-pointer bg-studio-frame/65 backdrop-blur-xs"
               />
             </div>
           ) : null}

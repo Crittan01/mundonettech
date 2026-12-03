@@ -120,14 +120,12 @@ export function AdminSlideOver({
   }
 
   return createPortal(
-    <div
-      className="mnt-backdrop-in fixed inset-0 z-50 flex justify-end overflow-hidden bg-studio-frame/60 backdrop-blur-xs"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onCloseRef.current();
-        }
-      }}
-    >
+    <div className="fixed inset-0 z-50 flex justify-end overflow-hidden">
+      <div
+        aria-hidden="true"
+        onMouseDown={() => onCloseRef.current()}
+        className="mnt-backdrop-in fixed inset-0 bg-studio-frame/60 backdrop-blur-xs"
+      />
       <div
         ref={panelRef}
         role="dialog"
@@ -136,7 +134,7 @@ export function AdminSlideOver({
         aria-describedby={subtitle ? subtitleId : undefined}
         data-testid={testId}
         onKeyDown={handlePanelKeyDown}
-        className={`mnt-slide-in-right flex h-full w-full ${widthClasses[width]} flex-col border-l border-border/80 bg-card text-card-foreground shadow-2xl`}
+        className={`mnt-slide-in-right relative z-10 flex h-full w-full ${widthClasses[width]} flex-col border-l border-border/80 bg-card text-card-foreground shadow-2xl`}
       >
         <div className="flex items-start justify-between gap-3 border-b border-border/75 bg-studio-canvas/75 px-5 py-4 sm:px-6">
           <div className="min-w-0 space-y-1">
