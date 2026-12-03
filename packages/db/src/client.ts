@@ -34,6 +34,64 @@ function assertTimeout(value: number, name: string): number {
   return value;
 }
 
+type PrismaPgAdapter = Awaited<ReturnType<PrismaPg["connect"]>>;
+type PrismaPgTransaction = Awaited<ReturnType<PrismaPgAdapter["startTransaction"]>>;
+
+/**
+ * Serializes all wire operations on a single pinned PostgreSQL transaction client.
+ * Prisma 7's query compiler can dispatch parallel sub-queries for nested relations
+ * (`include`/`select`) on the same `pg.Client` inside `$transaction`, triggering
+ * `pg@9.0`'s concurrent `client.query()` deprecation warning. Chaining operations
+ * per transaction preserves strict FIFO order on the single connection without
+ * affecting pool concurrency outside transactions.
+ */
+function serializeTransaction(tx: PrismaPgTransaction): PrismaPgTransaction {
+  let tail: Promise<void> = Promise.resolve();
+  const enqueue = <T>(operation: () => Promise<T>): Promise<T> => {
+    const next = tail.then(operation, operation);
+    tail = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  };
+
+  const wrapped: PrismaPgTransaction = {
+    provider: tx.provider,
+    adapterName: tx.adapterName,
+    options: tx.options,
+    queryRaw: (query) => enqueue(() => tx.queryRaw(query)),
+    executeRaw: (query) => enqueue(() => tx.executeRaw(query)),
+    commit: () => enqueue(() => tx.commit()),
+    rollback: () => enqueue(() => tx.rollback()),
+  };
+
+  if (tx.createSavepoint) {
+    const createSavepoint = tx.createSavepoint.bind(tx);
+    wrapped.createSavepoint = (name) => enqueue(() => createSavepoint(name));
+  }
+  if (tx.rollbackToSavepoint) {
+    const rollbackToSavepoint = tx.rollbackToSavepoint.bind(tx);
+    wrapped.rollbackToSavepoint = (name) => enqueue(() => rollbackToSavepoint(name));
+  }
+  if (tx.releaseSavepoint) {
+    const releaseSavepoint = tx.releaseSavepoint.bind(tx);
+    wrapped.releaseSavepoint = (name) => enqueue(() => releaseSavepoint(name));
+  }
+
+  return wrapped;
+}
+
+class SerializedTransactionPrismaPg extends PrismaPg {
+  override async connect(): Promise<PrismaPgAdapter> {
+    const adapter = await super.connect();
+    const startTransaction = adapter.startTransaction.bind(adapter);
+    adapter.startTransaction = async (isolationLevel) =>
+      serializeTransaction(await startTransaction(isolationLevel));
+    return adapter;
+  }
+}
+
 export function createDatabaseClient(options: DatabaseClientOptions): PrismaClient {
   const databaseUrl = parseDatabaseUrl(options.databaseUrl);
   const maxConnections = options.maxConnections ?? 10;
@@ -60,7 +118,7 @@ export function createDatabaseClient(options: DatabaseClientOptions): PrismaClie
     application_name: "backend",
     ...(options.ssl === undefined ? {} : { ssl: options.ssl }),
   });
-  const adapter = new PrismaPg(pool, { disposeExternalPool: true });
+  const adapter = new SerializedTransactionPrismaPg(pool, { disposeExternalPool: true });
 
   return new PrismaClient({ adapter });
 }

@@ -1975,4 +1975,29 @@ describe("A6 — post-sale boundary regressions", () => {
       (error) => error instanceof AccountError && error.code === "CONFLICT",
     );
   });
+
+  it("serializes pinned transaction queries without emitting pg@9 client.query() DeprecationWarning", async () => {
+    const warnings = [];
+    const onWarning = (warning) => {
+      if (warning.name === "DeprecationWarning" && /client\.query\(\)/.test(warning.message)) {
+        warnings.push(warning.message);
+      }
+    };
+    process.on("warning", onWarning);
+    try {
+      const queue = await admin.queue(adminId, { status: "ALL", kind: "ALL", skip: 0, take: 20 });
+      assert.ok(Array.isArray(queue.returns));
+      await db.$transaction(async (tx) => {
+        await Promise.all([
+          tx.adminUser.count(),
+          tx.returnRequest.count(),
+          tx.warrantyClaim.count(),
+          tx.supportTicket.count(),
+        ]);
+      });
+    } finally {
+      process.off("warning", onWarning);
+    }
+    assert.deepEqual(warnings, []);
+  });
 });
