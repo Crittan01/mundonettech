@@ -2,10 +2,24 @@
 
 import {
   adminHelpAreaLabels,
-  adminHelpGuides,
+  canRoleWriteModule,
+  getModuleGuideByPathname,
+  getPlaybookById,
   resolveAdminContextualHelp,
+  type AdminRoleValue,
 } from "@mundonettech/core";
-import { BookOpen, CheckCircle2, HelpCircle, ShieldAlert, X } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  BookOpen,
+  CheckCircle2,
+  GraduationCap,
+  HelpCircle,
+  ShieldAlert,
+  ShieldCheck,
+  Workflow,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useMemo, useRef } from "react";
@@ -13,6 +27,7 @@ import { createPortal } from "react-dom";
 
 import type { AdminNavItem } from "@/components/admin/admin-nav-groups";
 import { lockDocumentScroll } from "@/components/admin/ui/scroll-lock";
+import { roleLabels } from "@/lib/admin-presenters";
 import { useHydrated } from "@/lib/use-hydrated";
 
 const focusableSelector =
@@ -21,11 +36,13 @@ const focusableSelector =
 export function AdminHelpDrawer({
   open,
   onClose,
+  role,
   items,
   unreadReleaseNotesCount,
 }: {
   readonly open: boolean;
   readonly onClose: () => void;
+  readonly role: AdminRoleValue;
   readonly items: readonly AdminNavItem[];
   readonly unreadReleaseNotesCount: number;
 }) {
@@ -62,21 +79,40 @@ export function AdminHelpDrawer({
     };
   }, [open]);
 
-  const contextHelp = useMemo(() => resolveAdminContextualHelp(pathname), [pathname]);
-  const relatedGuide = useMemo(
-    () => adminHelpGuides.find((guide) => guide.id === contextHelp.relatedGuideId) ?? null,
-    [contextHelp.relatedGuideId],
+  const moduleGuide = useMemo(() => getModuleGuideByPathname(pathname, role), [pathname, role]);
+  const fallbackHelp = useMemo(() => resolveAdminContextualHelp(pathname), [pathname]);
+  const canWrite = useMemo(
+    () => (moduleGuide ? canRoleWriteModule(moduleGuide, role) : false),
+    [moduleGuide, role],
   );
-  const allowedHrefs = useMemo(() => new Set(items.map((item) => item.href)), [items]);
+  const relatedPlaybook = useMemo(() => {
+    if (!moduleGuide) return null;
+    for (const playbookId of moduleGuide.relatedPlaybookIds) {
+      const found = getPlaybookById(playbookId, role);
+      if (found) return found;
+    }
+    return null;
+  }, [moduleGuide, role]);
+
+  const title = moduleGuide?.title ?? fallbackHelp.title;
+  const purpose = moduleGuide?.purpose ?? fallbackHelp.purpose;
+  const areaLabel = adminHelpAreaLabels[moduleGuide?.area ?? fallbackHelp.area];
+  const requiresStepUpMfa = moduleGuide
+    ? moduleGuide.requiresStepUpMfa && canWrite
+    : fallbackHelp.requiresStepUpMfa;
+  const checklist = moduleGuide?.checklist ?? fallbackHelp.checklist;
+  const securityTip = moduleGuide?.cautions[0] ?? fallbackHelp.securityTip;
+  const dontTouch = moduleGuide?.dontTouch ?? [];
+
   const quickModules = useMemo(
     () =>
       items
         .filter(
           (item) =>
             item.href !== pathname &&
-            (item.href === "/admin/ayuda" ||
-              item.href === "/admin/hoy" ||
-              item.href === "/admin/notificaciones"),
+            (item.href === "/admin/hoy" ||
+              item.href === "/admin/notificaciones" ||
+              item.href === "/admin/ayuda"),
         )
         .slice(0, 3),
     [items, pathname],
@@ -128,13 +164,13 @@ export function AdminHelpDrawer({
           <div className="min-w-0 space-y-1">
             <p className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-primary uppercase">
               <HelpCircle className="size-3.5" aria-hidden="true" />
-              <span>{adminHelpAreaLabels[contextHelp.area]}</span>
+              <span>{areaLabel}</span>
             </p>
             <h2 id={titleId} className="text-lg font-bold tracking-tight">
-              {contextHelp.title}
+              {title}
             </h2>
             <p id={descriptionId} className="text-xs leading-5 text-muted-foreground">
-              {contextHelp.purpose}
+              {purpose}
             </p>
           </div>
           <button
@@ -150,16 +186,50 @@ export function AdminHelpDrawer({
 
         <div className="flex-1 space-y-5 overflow-y-auto p-5 text-sm">
           <div className="rounded-xl border border-border bg-secondary/45 p-4">
-            <p className="text-xs font-semibold text-foreground">Ruta activa</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-foreground">Tu alcance en esta ruta</p>
+              <span className="font-mono text-[11px] text-muted-foreground">
+                {roleLabels[role]}
+              </span>
+            </div>
             <p className="mt-1 font-mono text-xs break-all text-muted-foreground">{pathname}</p>
             <div className="mt-3 flex flex-wrap gap-2 text-xs">
+              {moduleGuide ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2.5 py-0.5 font-medium text-foreground">
+                  <ShieldCheck className="size-3 text-primary" aria-hidden="true" />
+                  <span>{canWrite ? "Lectura y escritura" : "Solo lectura"}</span>
+                </span>
+              ) : null}
               <span className="rounded-full border border-border bg-background px-2.5 py-0.5 font-medium text-foreground">
-                {contextHelp.requiresStepUpMfa
+                {requiresStepUpMfa
                   ? "Requiere MFA reciente (≤ 10 min) para mutar"
                   : "Consulta operativa sin step-up MFA"}
               </span>
             </div>
           </div>
+
+          {moduleGuide ? (
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href={`/admin/ayuda?guia=${moduleGuide.id}`}
+                onClick={() => onCloseRef.current()}
+                data-testid="drawer-open-module-guide"
+                className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+              >
+                <BookOpen className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>Guía completa e interactiva</span>
+                <ArrowRight className="size-3.5 shrink-0" aria-hidden="true" />
+              </Link>
+              <Link
+                href="/admin/ayuda?tab=dia-1"
+                onClick={() => onCloseRef.current()}
+                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-border bg-secondary px-3.5 text-xs font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+              >
+                <GraduationCap className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                <span>Mi Día 1</span>
+              </Link>
+            </div>
+          ) : null}
 
           <section aria-labelledby="contextual-checklist-heading" className="space-y-2.5">
             <h3
@@ -170,7 +240,7 @@ export function AdminHelpDrawer({
               <span>Lista de verificación operativa</span>
             </h3>
             <ul className="space-y-2">
-              {contextHelp.checklist.map((step) => (
+              {checklist.map((step) => (
                 <li
                   key={step}
                   className="rounded-xl border border-border/80 bg-background px-3.5 py-2.5 text-xs leading-5 text-foreground"
@@ -180,6 +250,26 @@ export function AdminHelpDrawer({
               ))}
             </ul>
           </section>
+
+          {dontTouch.length > 0 ? (
+            <section
+              aria-labelledby="contextual-dont-touch-heading"
+              className="rounded-xl border border-destructive/35 bg-destructive/10 p-4"
+            >
+              <h3
+                id="contextual-dont-touch-heading"
+                className="flex items-center gap-1.5 text-xs font-semibold text-foreground"
+              >
+                <AlertTriangle className="size-4 text-destructive" aria-hidden="true" />
+                <span>Qué NO tocar</span>
+              </h3>
+              <ul className="mt-1.5 space-y-1 text-xs leading-5 text-foreground/90">
+                {dontTouch.map((item) => (
+                  <li key={item}>• {item}</li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
 
           <section
             aria-labelledby="contextual-security-heading"
@@ -192,10 +282,10 @@ export function AdminHelpDrawer({
               <ShieldAlert className="size-4 text-warning" aria-hidden="true" />
               <span>Seguridad y trazabilidad</span>
             </h3>
-            <p className="mt-1.5 text-xs leading-5 text-foreground/90">{contextHelp.securityTip}</p>
+            <p className="mt-1.5 text-xs leading-5 text-foreground/90">{securityTip}</p>
           </section>
 
-          {relatedGuide ? (
+          {relatedPlaybook ? (
             <section
               aria-labelledby="contextual-guide-heading"
               className="space-y-2 rounded-xl border border-border bg-secondary/35 p-4"
@@ -204,20 +294,19 @@ export function AdminHelpDrawer({
                 id="contextual-guide-heading"
                 className="flex items-center gap-1.5 text-xs font-semibold text-foreground"
               >
-                <BookOpen className="size-3.5 text-primary" aria-hidden="true" />
-                <span>Playbook recomendado</span>
+                <Workflow className="size-3.5 text-primary" aria-hidden="true" />
+                <span>Flujo E2E recomendado</span>
               </h3>
-              <p className="text-sm font-semibold text-foreground">{relatedGuide.title}</p>
-              <p className="text-xs leading-5 text-muted-foreground">{relatedGuide.summary}</p>
-              {allowedHrefs.has(relatedGuide.routeHref) ? (
-                <Link
-                  href={relatedGuide.routeHref}
-                  onClick={() => onCloseRef.current()}
-                  className="inline-flex text-xs font-semibold text-primary underline underline-offset-4"
-                >
-                  Ir a {relatedGuide.routeHref}
-                </Link>
-              ) : null}
+              <p className="text-sm font-semibold text-foreground">{relatedPlaybook.title}</p>
+              <p className="text-xs leading-5 text-muted-foreground">{relatedPlaybook.summary}</p>
+              <Link
+                href={`/admin/ayuda?flujo=${relatedPlaybook.id}`}
+                onClick={() => onCloseRef.current()}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-primary underline underline-offset-4"
+              >
+                <span>Abrir flujo paso a paso</span>
+                <ArrowRight className="size-3" aria-hidden="true" />
+              </Link>
             </section>
           ) : null}
 

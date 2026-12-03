@@ -1,5 +1,6 @@
 "use client";
 
+import type { AdminRoleValue } from "@mundonettech/core";
 import {
   Bell,
   ChevronDown,
@@ -47,6 +48,7 @@ import { BrandMark, BrandWordmark } from "@/components/brand/brand-mark";
 
 interface AdminShellClientProps {
   readonly items: readonly AdminNavItem[];
+  readonly role: AdminRoleValue;
   readonly maskedEmail: string;
   readonly roleLabel: string;
   readonly ring: number;
@@ -715,6 +717,7 @@ function isEditableElement(target: EventTarget | null): boolean {
 
 export function AdminShellClient({
   items,
+  role,
   maskedEmail,
   roleLabel,
   ring,
@@ -1080,6 +1083,7 @@ export function AdminShellClient({
           <AdminHelpDrawer
             open={helpOpen}
             onClose={closeHelp}
+            role={role}
             items={items}
             unreadReleaseNotesCount={unreadReleaseNotesCount}
           />

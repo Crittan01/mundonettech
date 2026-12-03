@@ -413,6 +413,8 @@ export const securitySurfaceManifest = {
   "apps/web/lib/actions/admin-help.ts": {
     markReleaseNoteReadAction: [],
     markAllReleaseNotesReadAction: [],
+    saveHelpProgressAction: [],
+    submitHelpFeedbackAction: [],
   },
   "apps/web/lib/actions/admin-integrations.ts": {
     createWompiCredentialAction: [],

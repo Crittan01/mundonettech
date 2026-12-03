@@ -370,8 +370,15 @@ export {
   AdminHelpForbiddenError,
   AdminHelpNotFoundError,
   AdminHelpService,
+  AdminHelpValidationError,
 } from "./admin-help-service.js";
-export type { AdminReleaseNotesList, AdminReleaseNoteView } from "./admin-help-service.js";
+export type {
+  AdminHelpFeedbackView,
+  AdminHelpProgressView,
+  AdminReleaseNotesList,
+  AdminReleaseNoteView,
+  HelpProgressIntent,
+} from "./admin-help-service.js";
 export {
   AdminOperationRateLimitError,
   OperationRateLimitError,

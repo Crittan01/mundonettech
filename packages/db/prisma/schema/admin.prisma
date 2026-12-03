@@ -79,6 +79,8 @@ model AdminUser {
   createdChannelLedgerEntries ChannelLedgerEntry[] @relation("ChannelLedgerEntryCreator")
   reconciledMetaCapiEvents MetaCapiEvent[] @relation("MetaCapiReconciler")
   releaseNoteReads         AdminReleaseNoteRead[]
+  helpProgress             AdminHelpProgress[]
+  helpFeedback             AdminHelpFeedback[]
 
   @@index([role, status])
   @@index([createdAt])
@@ -245,4 +247,36 @@ model AdminReleaseNoteRead {
   @@unique([releaseNoteId, adminUserId])
   @@index([adminUserId, readAt])
   @@map("AdminReleaseNoteRead")
+}
+
+model AdminHelpProgress {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  adminUserId String    @db.Uuid
+  guideId     String    @db.VarChar(100)
+  version     Int
+  currentStep Int       @default(0)
+  completedAt DateTime? @db.Timestamptz(6)
+  dismissedAt DateTime? @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  adminUser   AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Restrict)
+
+  @@unique([adminUserId, guideId])
+  @@index([adminUserId, updatedAt])
+  @@map("AdminHelpProgress")
+}
+
+model AdminHelpFeedback {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  adminUserId String    @db.Uuid
+  guideId     String    @db.VarChar(100)
+  isHelpful   Boolean
+  comment     String?   @db.VarChar(1000)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  adminUser   AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Restrict)
+
+  @@unique([adminUserId, guideId])
+  @@index([guideId, isHelpful])
+  @@map("AdminHelpFeedback")
 }

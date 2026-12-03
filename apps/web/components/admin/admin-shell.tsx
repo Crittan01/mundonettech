@@ -36,6 +36,7 @@ export function AdminShell({
       </a>
       <AdminShellClient
         items={adminNavigation(profile.role)}
+        role={profile.role}
         maskedEmail={maskEmail(profile.email)}
         roleLabel={roleLabels[profile.role]}
         ring={adminRing(profile.role)}
