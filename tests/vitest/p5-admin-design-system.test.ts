@@ -675,4 +675,19 @@ describe("P5 adjustCatalogVariantStockAction security, validation and cache inva
     expect(ok.updateTag).toHaveBeenCalledWith("catalog:product:laptop-pro");
     expect(ok.revalidatePath).toHaveBeenCalledWith(`/admin/catalogo/${productId}`);
   });
+
+  it("wraps ProtectedAdminLayout dynamic auth in Suspense and deduplicates requireAdminPage per request", () => {
+    const layoutSource = readFileSync(
+      path.join(root, "apps/web/app/admin/(protected)/layout.tsx"),
+      "utf8",
+    );
+    expect(layoutSource).not.toMatch(/export\s+default\s+async\s+function/);
+    expect(layoutSource).toContain("<Suspense");
+    expect(layoutSource).toContain("requireAdminPage()");
+
+    const authSource = readFileSync(path.join(root, "apps/web/lib/security/admin-auth.ts"), "utf8");
+    expect(authSource).toMatch(/import\s*\{[^}]*\bcache\b[^}]*\}\s*from\s*"react"/);
+    expect(authSource).toContain("cache(async");
+    expect(authSource).toMatch(/export\s+async\s+function\s+getAdminSession\(/);
+  });
 });

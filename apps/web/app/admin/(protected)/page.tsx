@@ -89,7 +89,6 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
   const canReadOrders = hasAdminPermission(session.profile.role, "orders:read");
   const canReadPayments = hasAdminPermission(session.profile.role, "payments:read");
 
-  const now = await getDatabaseClock(db);
   const [funnel, operations, financeData] = await Promise.all([
     new FunnelService(db).dashboard(session.profile.id, days),
     new OperationsService(db).snapshot(session.profile.id, {
@@ -99,10 +98,11 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
     canReadFinance
       ? (async () => {
           const service = financeService();
-          const [report, history] = await Promise.all([
-            service.report(periodFinanceRange(now, days), 1),
+          const [now, history] = await Promise.all([
+            getDatabaseClock(db),
             service.fiscalHistory(1),
           ]);
+          const report = await service.report(periodFinanceRange(now, days), 1);
           return { summary: report.summary, fiscalWatch: history[0] ?? null };
         })()
       : Promise.resolve(null),

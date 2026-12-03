@@ -507,6 +507,7 @@ function adminSessionHarness(options = {}) {
       },
     },
     "next/server": { connection: async () => undefined },
+    react: { cache: (fn) => fn },
     "@/lib/database-clock": { getDatabaseClock: async () => new Date() },
     "@/lib/db": { getDatabase: () => ({ adminUser: { findFirst: async () => profile } }) },
     "@/lib/env": { getSessionHmacSecret: () => hmacSecret },
@@ -658,6 +659,7 @@ function customerSessionHarness(options = {}) {
       },
     },
     "next/server": { connection: async () => undefined },
+    react: { cache: (fn) => fn },
     "@/lib/db": { getDatabase: () => ({ customer: { findFirst } }) },
     "@/lib/env": { getSessionHmacSecret: () => hmacSecret },
     "@/lib/security/session-policy": {
