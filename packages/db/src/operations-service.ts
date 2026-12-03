@@ -755,4 +755,53 @@ export class OperationsService {
       return read.readAt;
     });
   }
+
+  async markAllNotificationsRead(audit: AdminActionAudit): Promise<number> {
+    assertUuid(audit.actorAdminUserId, "actorAdminUserId");
+    if (audit.requestId !== undefined) assertUuid(audit.requestId, "requestId");
+    if (
+      !(audit.ipHash instanceof Uint8Array) ||
+      audit.ipHash.length !== 32 ||
+      (audit.userAgentHash !== null &&
+        (!(audit.userAgentHash instanceof Uint8Array) || audit.userAgentHash.length !== 32))
+    ) {
+      throw new TypeError("Notification audit hashes must contain exactly 32 bytes.");
+    }
+    return this.db.$transaction(async (tx) => {
+      const actor = await assertAdminActorInTransaction(
+        tx,
+        audit.actorAdminUserId,
+        "dashboard:read",
+      );
+      const unread = await tx.notification.findMany({
+        where: {
+          AND: [
+            { resolvedAt: null },
+            notificationWhereForRole(actor.role),
+            { reads: { none: { adminUserId: actor.id } } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (unread.length === 0) return 0;
+      const result = await tx.notificationRead.createMany({
+        data: unread.map((item) => ({
+          notificationId: item.id,
+          adminUserId: actor.id,
+        })),
+        skipDuplicates: true,
+      });
+      if (result.count > 0) {
+        await recordAdminAction(
+          tx,
+          audit,
+          "NOTIFICATIONS_MARKED_ALL_READ",
+          "Notification",
+          actor.id,
+          { count: result.count },
+        );
+      }
+      return result.count;
+    });
+  }
 }

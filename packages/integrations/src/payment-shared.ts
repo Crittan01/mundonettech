@@ -170,20 +170,18 @@ export async function isCodDistributionSealed(
   orderId: string,
 ): Promise<boolean> {
   assertPaymentUuid(orderId, "orderId");
-  const [fulfillmentStarted, shipmentStarted, packageStarted] = await Promise.all([
-    tx.orderFulfillment.findFirst({
-      where: { orderId, status: { notIn: ["PENDING", "CANCELLED"] } },
-      select: { id: true },
-    }),
-    tx.shipment.findFirst({
-      where: { orderId, status: { notIn: ["PENDING", "CANCELLED"] } },
-      select: { id: true },
-    }),
-    tx.shipmentPackage.findFirst({
-      where: { shipment: { orderId, status: { not: "CANCELLED" } } },
-      select: { id: true },
-    }),
-  ]);
+  const fulfillmentStarted = await tx.orderFulfillment.findFirst({
+    where: { orderId, status: { notIn: ["PENDING", "CANCELLED"] } },
+    select: { id: true },
+  });
+  const shipmentStarted = await tx.shipment.findFirst({
+    where: { orderId, status: { notIn: ["PENDING", "CANCELLED"] } },
+    select: { id: true },
+  });
+  const packageStarted = await tx.shipmentPackage.findFirst({
+    where: { shipment: { orderId, status: { not: "CANCELLED" } } },
+    select: { id: true },
+  });
   return Boolean(fulfillmentStarted || shipmentStarted || packageStarted);
 }
 

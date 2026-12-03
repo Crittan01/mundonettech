@@ -308,22 +308,24 @@ export class CrmMergeService {
         );
       }
       const now = await crmNow(tx);
-      const [
-        sourceIdentities,
-        allTargetIdentities,
-        sourceActivities,
-        sourceTasks,
-        sourceOpportunities,
-      ] = await Promise.all([
-        tx.contactIdentity.findMany({ where: { contactId: source.id, retiredAt: null } }),
-        tx.contactIdentity.findMany({ where: { contactId: target.id } }),
-        tx.contactActivity.findMany({ where: { contactId: source.id }, select: { id: true } }),
-        tx.task.findMany({ where: { contactId: source.id }, select: { id: true } }),
-        tx.opportunity.findMany({
-          where: { contactId: source.id },
-          select: { id: true, organizationId: true },
-        }),
-      ]);
+      const sourceIdentities = await tx.contactIdentity.findMany({
+        where: { contactId: source.id, retiredAt: null },
+      });
+      const allTargetIdentities = await tx.contactIdentity.findMany({
+        where: { contactId: target.id },
+      });
+      const sourceActivities = await tx.contactActivity.findMany({
+        where: { contactId: source.id },
+        select: { id: true },
+      });
+      const sourceTasks = await tx.task.findMany({
+        where: { contactId: source.id },
+        select: { id: true },
+      });
+      const sourceOpportunities = await tx.opportunity.findMany({
+        where: { contactId: source.id },
+        select: { id: true, organizationId: true },
+      });
       const mergedOrganizationId = target.organizationId ?? source.organizationId;
       for (const orgId of [
         mergedOrganizationId,

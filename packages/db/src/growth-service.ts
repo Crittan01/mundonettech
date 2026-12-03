@@ -134,23 +134,19 @@ async function hasSharedReferralIdentity(
   );
   if (referrerPhone && referredPhones.has(referrerPhone)) return true;
 
-  const [referrerLineage, referredLineage] = await Promise.all([
-    findCustomerCrmLineageIds(tx, [referrer.id]),
-    findCustomerCrmLineageIds(tx, [referred.id]),
-  ]);
+  const referrerLineage = await findCustomerCrmLineageIds(tx, [referrer.id]);
+  const referredLineage = await findCustomerCrmLineageIds(tx, [referred.id]);
   if (referrerLineage.length > 0 && referredLineage.length > 0) {
     const referrerLineageSet = new Set(referrerLineage);
     if (referredLineage.some((id) => referrerLineageSet.has(id))) return true;
-    const [referrerIdentities, referredIdentities] = await Promise.all([
-      tx.contactIdentity.findMany({
-        where: { contactId: { in: referrerLineage }, retiredAt: null },
-        select: { kind: true, normalizedValue: true },
-      }),
-      tx.contactIdentity.findMany({
-        where: { contactId: { in: referredLineage }, retiredAt: null },
-        select: { kind: true, normalizedValue: true },
-      }),
-    ]);
+    const referrerIdentities = await tx.contactIdentity.findMany({
+      where: { contactId: { in: referrerLineage }, retiredAt: null },
+      select: { kind: true, normalizedValue: true },
+    });
+    const referredIdentities = await tx.contactIdentity.findMany({
+      where: { contactId: { in: referredLineage }, retiredAt: null },
+      select: { kind: true, normalizedValue: true },
+    });
     const referrerKeys = new Set(
       referrerIdentities.map((identity) => `${identity.kind}:${identity.normalizedValue}`),
     );
@@ -533,22 +529,20 @@ export class GrowthService {
     );
     const customerMap = new Map(customers.map((customer) => [customer.id, customer]));
     const netMerchandiseCents = order.items.reduce((sum, item) => sum + item.lineTotalCents, 0n);
-    const [completedRefunds, paymentTotals, reversals] = await Promise.all([
-      tx.orderRefund.findMany({
-        where: { orderId: order.id, status: "COMPLETED" },
-        select: { subtotalCents: true, totalCents: true },
-      }),
-      tx.$queryRaw<Array<{ captured: bigint; voided: bigint }>>`
+    const completedRefunds = await tx.orderRefund.findMany({
+      where: { orderId: order.id, status: "COMPLETED" },
+      select: { subtotalCents: true, totalCents: true },
+    });
+    const paymentTotals = await tx.$queryRaw<Array<{ captured: bigint; voided: bigint }>>`
         SELECT COALESCE(sum(transaction."amountCents") FILTER (WHERE transaction."kind" = 'CAPTURE'), 0) AS captured,
                COALESCE(sum(transaction."amountCents") FILTER (WHERE transaction."kind" = 'VOID'), 0) AS voided
         FROM "PaymentTransaction" transaction
         JOIN "PaymentAttempt" attempt ON attempt."id" = transaction."attemptId"
         WHERE attempt."orderId" = ${order.id}::uuid AND transaction."status" = 'SUCCEEDED'
-      `,
-      tx.loyaltyTxn.findMany({
-        where: { orderId: order.id, type: { in: ["EARN_REVERSAL", "REFERRAL_REVERSAL"] } },
-      }),
-    ]);
+      `;
+    const reversals = await tx.loyaltyTxn.findMany({
+      where: { orderId: order.id, type: { in: ["EARN_REVERSAL", "REFERRAL_REVERSAL"] } },
+    });
     const completedRefundMerchandiseCents = completedRefunds.reduce(
       (sum, entry) => sum + entry.subtotalCents,
       0n,

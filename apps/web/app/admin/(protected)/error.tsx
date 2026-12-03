@@ -24,7 +24,7 @@ export default function AdminError({
         </Button>
         <Button asChild variant="outline">
           <Link href="/admin" prefetch={false}>
-            Volver al resumen
+            Volver al Dashboard
           </Link>
         </Button>
       </div>

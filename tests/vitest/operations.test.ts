@@ -21,7 +21,7 @@ describe("F4A.1 — RBAC for operational and finance surfaces", () => {
     for (const role of adminRoles) {
       const navigation = adminNavigation(role);
       expect(navigation.some((item) => item.href === "/admin/hoy")).toBe(true);
-      expect(navigation.some((item) => item.href === "/admin/dashboard")).toBe(true);
+      expect(navigation.some((item) => item.href === "/admin/notificaciones")).toBe(true);
       expect(hasAdminPermission(role, "finance:read")).toBe(
         ["SUPERADMIN", "OPERATIONS_MANAGER", "FINANCE_ANALYST"].includes(role),
       );

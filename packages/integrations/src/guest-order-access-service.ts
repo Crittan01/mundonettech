@@ -274,21 +274,19 @@ export class GuestOrderAccessService {
         const nowRows = await tx.$queryRaw<Array<{ now: Date }>>`SELECT CURRENT_TIMESTAMP AS now`;
         const now = nowRows[0]!.now;
         const cooldownStart = new Date(now.getTime() - 60_000);
-        const [orderRecent, latestSent] = await Promise.all([
-          tx.guestOrderChallenge.count({
-            where: { orderId: order.id, createdAt: { gte: new Date(now.getTime() - 3_600_000) } },
-          }),
-          tx.guestOrderChallenge.findFirst({
-            where: {
-              orderId: order.id,
-              OR: [
-                { lastSentAt: { gte: cooldownStart } },
-                { status: "PENDING", createdAt: { gte: cooldownStart } },
-              ],
-            },
-            select: { id: true },
-          }),
-        ]);
+        const orderRecent = await tx.guestOrderChallenge.count({
+          where: { orderId: order.id, createdAt: { gte: new Date(now.getTime() - 3_600_000) } },
+        });
+        const latestSent = await tx.guestOrderChallenge.findFirst({
+          where: {
+            orderId: order.id,
+            OR: [
+              { lastSentAt: { gte: cooldownStart } },
+              { status: "PENDING", createdAt: { gte: cooldownStart } },
+            ],
+          },
+          select: { id: true },
+        });
         if (orderRecent >= 5) {
           throw new GuestOrderAccessError(
             "RATE_LIMIT",
@@ -486,21 +484,19 @@ export class GuestOrderAccessService {
         const nowRows = await tx.$queryRaw<Array<{ now: Date }>>`SELECT CURRENT_TIMESTAMP AS now`;
         const now = nowRows[0]!.now;
         const cooldownStart = new Date(now.getTime() - 60_000);
-        const [orderRecent, latestSent] = await Promise.all([
-          tx.guestOrderChallenge.count({
-            where: { orderId: order.id, createdAt: { gte: new Date(now.getTime() - 3_600_000) } },
-          }),
-          tx.guestOrderChallenge.findFirst({
-            where: {
-              orderId: order.id,
-              OR: [
-                { lastSentAt: { gte: cooldownStart } },
-                { status: "PENDING", createdAt: { gte: cooldownStart } },
-              ],
-            },
-            select: { id: true },
-          }),
-        ]);
+        const orderRecent = await tx.guestOrderChallenge.count({
+          where: { orderId: order.id, createdAt: { gte: new Date(now.getTime() - 3_600_000) } },
+        });
+        const latestSent = await tx.guestOrderChallenge.findFirst({
+          where: {
+            orderId: order.id,
+            OR: [
+              { lastSentAt: { gte: cooldownStart } },
+              { status: "PENDING", createdAt: { gte: cooldownStart } },
+            ],
+          },
+          select: { id: true },
+        });
         // Silently suppress excess per-order requests so callers cannot enumerate valid orders.
         if (orderRecent >= 5 || latestSent) {
           return null;

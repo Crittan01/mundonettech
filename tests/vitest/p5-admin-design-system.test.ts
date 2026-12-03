@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -364,10 +364,17 @@ describe("P5 admin design system primitives & structural coverage", () => {
 
   it("ensures 100 % of protected /admin routes import @/components/admin/ui and contain zero raw <table>", () => {
     const pages = walkAdminPages(path.join(root, "apps/web/app/admin/(protected)"));
-    expect(pages.length).toBe(43);
+    expect(pages.length).toBe(45);
     for (const file of pages) {
       const content = readFileSync(file, "utf8");
       const rel = path.relative(root, file);
+      if (rel === "apps/web/app/admin/(protected)/dashboard/page.tsx") {
+        expect(content, `${rel} must guard session before redirecting`).toContain(
+          "requireAdminPage()",
+        );
+        expect(content, `${rel} must redirect to /admin`).toContain('redirect("/admin');
+        continue;
+      }
       expect(content, `${rel} must import @/components/admin/ui`).toContain(
         "@/components/admin/ui",
       );
@@ -667,5 +674,35 @@ describe("P5 adjustCatalogVariantStockAction security, validation and cache inva
     expect(ok.updateTag).toHaveBeenCalledWith("catalog:inventory");
     expect(ok.updateTag).toHaveBeenCalledWith("catalog:product:laptop-pro");
     expect(ok.revalidatePath).toHaveBeenCalledWith(`/admin/catalogo/${productId}`);
+  });
+
+  it("wraps ProtectedAdminLayout dynamic auth in Suspense and deduplicates requireAdminPage per request", () => {
+    const layoutSource = readFileSync(
+      path.join(root, "apps/web/app/admin/(protected)/layout.tsx"),
+      "utf8",
+    );
+    expect(layoutSource).not.toMatch(/export\s+default\s+async\s+function/);
+    expect(layoutSource).toContain("<Suspense");
+    expect(layoutSource).toContain("requireAdminPage()");
+
+    const authSource = readFileSync(path.join(root, "apps/web/lib/security/admin-auth.ts"), "utf8");
+    expect(authSource).toMatch(/import\s*\{[^}]*\bcache\b[^}]*\}\s*from\s*"react"/);
+    expect(authSource).toContain("cache(async");
+    expect(authSource).toMatch(/export\s+async\s+function\s+getAdminSession\(/);
+
+    const missingLoading: string[] = [];
+    const scanDir = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          scanDir(full);
+        } else if (entry.name === "page.tsx" && !existsSync(path.join(dir, "loading.tsx"))) {
+          missingLoading.push(path.relative(root, full));
+        }
+      }
+    };
+    scanDir(path.join(root, "apps/web/app/admin/(protected)"));
+    scanDir(path.join(root, "apps/web/app/mi-cuenta"));
+    expect(missingLoading).toEqual([]);
   });
 });

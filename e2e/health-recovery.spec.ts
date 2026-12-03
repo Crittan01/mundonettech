@@ -207,7 +207,7 @@ test("health dashboard shows sealed backup and DR evidence without leaking objec
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Salud operativa y recuperación",
   );
-  await expect(page.getByRole("link", { name: "Salud y recuperación" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Salud y respaldos" })).toBeVisible();
   await expect(page.getByText("Bytes cifrados").first()).toBeVisible();
   await expect(page.getByText("122 relaciones verificadas", { exact: false })).toBeVisible();
   await expect(page.getByText("e2e-private-backups").first()).toBeVisible();
@@ -224,7 +224,7 @@ test("health dashboard shows sealed backup and DR evidence without leaking objec
 
   await authenticateAdmin(page, cmsAdmin);
   await page.goto("/admin/hoy");
-  await expect(page.getByRole("link", { name: "Salud y recuperación" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Salud y respaldos" })).toHaveCount(0);
   await page.goto("/admin/salud");
   await expect(page).toHaveURL(/\/admin\/login\?.*reason=security/);
 });

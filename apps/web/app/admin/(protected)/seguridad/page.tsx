@@ -294,6 +294,24 @@ export default async function AdminSecurityPage({ searchParams }: PageProps<"/ad
           },
         ]}
       />
+      <AdminCard title="Tu sesión" headingId="session-info-title">
+        <dl className="grid gap-4 text-sm sm:grid-cols-2">
+          <div className="rounded-xl border border-border/80 bg-secondary/45 p-4">
+            <dt className="text-xs font-medium text-muted-foreground">Último acceso registrado</dt>
+            <dd className="mt-1 font-medium text-foreground">
+              {session.profile.lastSignInAt
+                ? formatter.format(session.profile.lastSignInAt)
+                : "Primer acceso"}
+            </dd>
+          </div>
+          <div className="rounded-xl border border-border/80 bg-secondary/45 p-4">
+            <dt className="text-xs font-medium text-muted-foreground">Último segundo factor</dt>
+            <dd className="mt-1 font-medium text-foreground">
+              {session.lastMfaAt ? formatter.format(session.lastMfaAt) : "No disponible"}
+            </dd>
+          </div>
+        </dl>
+      </AdminCard>
     </div>
   );
 }

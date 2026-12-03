@@ -294,8 +294,8 @@ describe("A2 — contratos RSC y selects mínimos", () => {
     expect(communicationQueries).not.toMatch(/htmlBody|textBody|subjectSnapshot/);
   });
 
-  it("ofrece step-up real en Hoy y restringe formularios Flex", () => {
-    expect(read("apps/web/app/admin/(protected)/hoy/page.tsx")).toContain(
+  it("ofrece step-up real en Notificaciones y restringe formularios Flex", () => {
+    expect(read("apps/web/app/admin/(protected)/notificaciones/page.tsx")).toContain(
       "<CmsStepUp session={session} />",
     );
     const logistics = read("apps/web/app/admin/(protected)/logistica/page.tsx");

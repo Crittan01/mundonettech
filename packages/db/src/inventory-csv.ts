@@ -83,16 +83,14 @@ export async function importInventoryStockCsv(
 
       const locationCodes = [...new Set(rows.map((row) => row.locationCode))];
       const skus = [...new Set(rows.map((row) => row.sku))];
-      const [locationLookup, variantLookup] = await Promise.all([
-        tx.stockLocation.findMany({
-          where: { code: { in: locationCodes }, deletedAt: null },
-          select: { id: true, code: true },
-        }),
-        tx.productVariant.findMany({
-          where: { sku: { in: skus }, deletedAt: null, product: { deletedAt: null } },
-          select: { id: true, sku: true },
-        }),
-      ]);
+      const locationLookup = await tx.stockLocation.findMany({
+        where: { code: { in: locationCodes }, deletedAt: null },
+        select: { id: true, code: true },
+      });
+      const variantLookup = await tx.productVariant.findMany({
+        where: { sku: { in: skus }, deletedAt: null, product: { deletedAt: null } },
+        select: { id: true, sku: true },
+      });
       if (locationLookup.length !== locationCodes.length) {
         throw new InventoryNotFoundError("CSV references a missing or deleted location code.");
       }

@@ -456,3 +456,84 @@ test("P5 AdminMfaReauth preserves unsaved input via inline modal and AdminConfir
   await expect(alertDialog).toBeHidden();
   await expect(revokeTrigger).toBeFocused();
 });
+
+test("Bloque A exclusive 9-module accordion, Dashboard Insights and /admin/categorias CRUD", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await authenticateAdmin(page, adminProfile);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  await page.goto("/admin", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dashboard");
+  await expect(page.getByText("Insights del periodo")).toBeVisible();
+  await expectAccessibleAndNoOverflow(page, "Desktop /admin Dashboard");
+
+  const desktopNav = page.getByRole("navigation", { name: "Navegación administrativa" });
+  await expect(desktopNav.getByRole("link", { name: "Dashboard" })).toBeVisible();
+  await expect(desktopNav.getByRole("link", { name: "Bandeja de hoy" })).toBeVisible();
+  await expect(desktopNav.getByRole("link", { name: "Notificaciones" })).toBeVisible();
+
+  const promocionesBtn = desktopNav.getByTestId("admin-nav-group-promociones");
+  const servicioBtn = desktopNav.getByTestId("admin-nav-group-servicio");
+  const catalogoBtn = desktopNav.getByTestId("admin-nav-group-catalogo");
+
+  await expect(promocionesBtn).toHaveAttribute("aria-expanded", "false");
+  await promocionesBtn.click();
+  await expect(promocionesBtn).toHaveAttribute("aria-expanded", "true");
+  await expect(desktopNav.getByRole("link", { name: "Cupones" })).toBeVisible();
+
+  await servicioBtn.click();
+  await expect(servicioBtn).toHaveAttribute("aria-expanded", "true");
+  await expect(promocionesBtn).toHaveAttribute("aria-expanded", "false");
+  await expect(desktopNav.getByRole("link", { name: "Soporte y PQR" })).toBeVisible();
+  await expect(desktopNav.getByRole("link", { name: "Retractos y cambios" })).toBeVisible();
+  await expect(desktopNav.getByRole("link", { name: "Garantías por serial" })).toBeVisible();
+
+  await catalogoBtn.click();
+  await expect(catalogoBtn).toHaveAttribute("aria-expanded", "true");
+  await expect(servicioBtn).toHaveAttribute("aria-expanded", "false");
+  await desktopNav.getByRole("link", { name: "Categorías y marcas" }).click();
+  await expect(page).toHaveURL(/\/admin\/categorias$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Categorías y marcas");
+  await expectAccessibleAndNoOverflow(page, "Desktop /admin/categorias");
+
+  const categoryName = `Periféricos E2E ${runSuffix}`;
+  const categorySlug = `perifericos-e2e-${runSuffix}`;
+  const categoryForm = page.locator("form").filter({
+    has: page.getByRole("button", { name: "Crear categoría" }),
+  });
+  await categoryForm.getByLabel("Nombre de la categoría").fill(categoryName);
+  await expect(categoryForm.getByLabel("Slug URL")).toHaveValue(categorySlug);
+  await categoryForm.getByRole("button", { name: "Crear categoría" }).click();
+  await expect(page.getByText(`Categoría «${categoryName}» creada correctamente.`)).toBeVisible();
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const createdCategoryItem = page.locator("li").filter({ hasText: `/categoria/${categorySlug}` });
+  await expect(createdCategoryItem).toBeVisible();
+  await createdCategoryItem.getByRole("button", { name: "Archivar" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Confirmar archivo" }).click();
+  await expect(createdCategoryItem).toHaveCount(0);
+
+  await page.getByRole("tab", { name: /^Marcas/ }).click();
+  const brandName = `Marca E2E ${runSuffix}`;
+  const brandSlug = `marca-e2e-${runSuffix}`;
+  const brandForm = page.locator("form").filter({
+    has: page.getByRole("button", { name: "Crear marca" }),
+  });
+  await brandForm.getByLabel("Nombre de la marca").fill(brandName);
+  await expect(brandForm.getByLabel("Slug URL")).toHaveValue(brandSlug);
+  await brandForm.getByRole("button", { name: "Crear marca" }).click();
+  await expect(page.getByText(`Marca «${brandName}» creada correctamente.`)).toBeVisible();
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByRole("tab", { name: /^Marcas/ }).click();
+  const createdBrandItem = page.locator("li").filter({ hasText: `/marca/${brandSlug}` });
+  await expect(createdBrandItem).toBeVisible();
+  await createdBrandItem.getByRole("button", { name: "Archivar" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Confirmar archivo" }).click();
+  await expect(createdBrandItem).toHaveCount(0);
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expectAccessibleAndNoOverflow(page, "Mobile /admin/categorias");
+});

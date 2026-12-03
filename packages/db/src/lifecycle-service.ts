@@ -993,17 +993,15 @@ export class LifecycleService {
       if (message.status !== "QUEUED" || enrollment.status !== "ACTIVE") {
         return false;
       }
-      const [remainingMessages, pendingEmails] = await Promise.all([
-        tx.lifecycleMessage.count({
-          where: { enrollmentId: message.enrollmentId, status: { not: "QUEUED" } },
-        }),
-        tx.emailEvent.count({
-          where: {
-            lifecycleMessage: { enrollmentId: message.enrollmentId },
-            status: { notIn: ["SENT", "DELIVERY_DELAYED", "DELIVERED"] },
-          },
-        }),
-      ]);
+      const remainingMessages = await tx.lifecycleMessage.count({
+        where: { enrollmentId: message.enrollmentId, status: { not: "QUEUED" } },
+      });
+      const pendingEmails = await tx.emailEvent.count({
+        where: {
+          lifecycleMessage: { enrollmentId: message.enrollmentId },
+          status: { notIn: ["SENT", "DELIVERY_DELAYED", "DELIVERED"] },
+        },
+      });
       if (remainingMessages > 0 || pendingEmails > 0) return false;
       const completed = await tx.lifecycleEnrollment.updateMany({
         where: { id: message.enrollmentId, status: "ACTIVE" },

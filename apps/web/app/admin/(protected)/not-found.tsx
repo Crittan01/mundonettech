@@ -13,12 +13,12 @@ export default function AdminNotFound() {
       <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
         <Button asChild>
           <Link href="/admin" prefetch={false}>
-            Volver al resumen administrativo
+            Volver al Dashboard
           </Link>
         </Button>
         <Button asChild variant="outline">
           <Link href="/admin/hoy" prefetch={false}>
-            Ir a operación de hoy
+            Ir a Bandeja de hoy
           </Link>
         </Button>
       </div>

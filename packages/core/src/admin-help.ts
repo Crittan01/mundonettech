@@ -57,7 +57,7 @@ export interface AdminRoleMatrixRow {
 }
 
 export const adminHelpAreaLabels: Readonly<Record<AdminHelpArea, string>> = {
-  operacion: "Operación diaria",
+  operacion: "Dashboard y operación",
   comercial: "Comercial y catálogo",
   pedidos: "Pedidos, envíos y posventa",
   clientes: "Clientes, CRM y crecimiento",
@@ -69,23 +69,32 @@ export const adminHelpGuides: readonly AdminHelpGuide[] = [
   {
     id: "playbook-operacion-diaria",
     area: "operacion",
-    title: "Rutina de arranque diario en /admin/hoy",
+    title: "Rutina diaria: Dashboard, Bandeja de hoy y Notificaciones",
     summary:
-      "Revisa alertas filtradas por tu rol, prioriza pedidos pagados por alistar, envíos vencidos y conciliaciones abiertas.",
+      "Revisa el pulso comercial e insights en /admin, atiende colas accionables en /admin/hoy y gestiona tus alertas en /admin/notificaciones.",
     routeHref: "/admin/hoy",
     requiredPermission: "dashboard:read",
     requiresStepUpMfa: true,
     steps: [
-      "Abre /admin/hoy al iniciar turno y revisa las notificaciones críticas sin leer en la parte superior.",
-      "Verifica la cola de pedidos pagados pendientes de alistamiento y asigna despacho o número de guía.",
-      "Marca cada alerta como leída solo después de verificar el pedido, devolución o conciliación vinculada.",
-      "Consulta /admin/dashboard para detectar caídas en el embudo entre carrito, checkout y pago confirmado.",
+      "Revisa /admin (Dashboard) para consultar ingresos, conversión comercial e insights clave del periodo.",
+      "Abre /admin/hoy (Bandeja de hoy) al iniciar turno para priorizar pedidos pagados por alistar, envíos vencidos, pagos manuales y reembolsos.",
+      "Abre /admin/notificaciones para filtrar alertas críticas o sin leer y márcalas como leídas solo después de verificar el caso vinculado.",
     ],
     securityNotes: [
       "Las alertas ocultan PII innecesaria y filtran automáticamente las colas según tu rol RBAC.",
       "Tu lectura individual queda registrada en el historial de auditoría sin afectar la bandeja de otros operadores.",
     ],
-    keywords: ["hoy", "alertas", "notificaciones", "embudo", "turno", "rutina"],
+    keywords: [
+      "dashboard",
+      "insights",
+      "hoy",
+      "bandeja",
+      "alertas",
+      "notificaciones",
+      "conversion",
+      "turno",
+      "rutina",
+    ],
   },
   {
     id: "playbook-catalogo-stock-wac",
@@ -265,14 +274,29 @@ export const adminContextualHelpByPrefix: readonly AdminContextualHelpEntry[] = 
   {
     routePrefix: "/admin/hoy",
     area: "operacion",
-    title: "Operación del día",
+    title: "Bandeja de hoy",
     purpose:
-      "Concentra alertas RBAC activas, pedidos pagados por alistar y conciliaciones pendientes.",
+      "Concentra el trabajo accionable del día: pedidos pagados por alistar, envíos fuera de promesa, pagos manuales y reembolsos.",
+    requiresStepUpMfa: false,
+    requiredPermission: "dashboard:read",
+    checklist: [
+      "Atiende primero los pedidos pagados por alistar y envíos fuera de promesa.",
+      "Revisa pagos manuales, reembolsos y eventos fallidos de integración antes de cerrar turno.",
+    ],
+    securityTip: "Las colas visibles se filtran automáticamente según tu rol RBAC sin PII cruda.",
+    relatedGuideId: "playbook-operacion-diaria",
+  },
+  {
+    routePrefix: "/admin/notificaciones",
+    area: "operacion",
+    title: "Notificaciones operativas",
+    purpose:
+      "Buzón dedicado de alertas operativas filtrables por severidad y estado de lectura individual.",
     requiresStepUpMfa: true,
     requiredPermission: "dashboard:read",
     checklist: [
-      "Atiende primero alertas CRITICAL (envíos vencidos o pagos tardíos).",
-      "Marca como leídas las alertas una vez resueltas en su vista de detalle.",
+      "Prioriza alertas críticas y de atención usando los filtros superiores.",
+      "Marca cada notificación como leída (o todas en lote) tras confirmar el registro enlazado.",
     ],
     securityTip: "El contador de la barra lateral refleja solo alertas autorizadas para tu rol.",
     relatedGuideId: "playbook-operacion-diaria",
@@ -280,17 +304,30 @@ export const adminContextualHelpByPrefix: readonly AdminContextualHelpEntry[] = 
   {
     routePrefix: "/admin/dashboard",
     area: "operacion",
-    title: "Embudo operativo",
+    title: "Dashboard comercial",
     purpose:
-      "Muestra conversión diaria agregada sin cookies ni PII en zona horaria América/Bogotá.",
+      "Esta ruta redirige al Dashboard principal (/admin) conservando el periodo seleccionado.",
     requiresStepUpMfa: false,
     requiredPermission: "dashboard:read",
-    checklist: [
-      "Compara vistas de producto, carritos creados y pedidos pagados.",
-      "Cruza caídas bruscas con el estado de pagos e integraciones.",
-    ],
+    checklist: ["Consulta el tablero ejecutivo, insights y conversión directamente en /admin."],
     securityTip: "Los contadores son agregados diarios monotónicos sin rastreo individual.",
     relatedGuideId: "playbook-operacion-diaria",
+  },
+  {
+    routePrefix: "/admin/categorias",
+    area: "comercial",
+    title: "Categorías y marcas del catálogo",
+    purpose:
+      "Crea, organiza y archiva el árbol de categorías y las marcas que clasifican el catálogo y la tienda.",
+    requiresStepUpMfa: true,
+    requiredPermission: "catalog:read",
+    checklist: [
+      "Usa slugs limpios en minúsculas para conservar URLs SEO estables en /categoria y /marca.",
+      "Antes de archivar una categoría o marca, reasigna primero sus productos o subcategorías activas.",
+    ],
+    securityTip:
+      "Los cambios requieren catalog:write con MFA reciente (≤ 10 min) e invalidan de inmediato la caché de tienda.",
+    relatedGuideId: "playbook-catalogo-stock-wac",
   },
   {
     routePrefix: "/admin/inventario",
@@ -824,15 +861,17 @@ export const adminContextualHelpByPrefix: readonly AdminContextualHelpEntry[] = 
   {
     routePrefix: "/admin",
     area: "operacion",
-    title: "Resumen general administrativo",
-    purpose: "Vista panorámica ejecutiva con acceso rápido a módulos autorizados para tu rol.",
+    title: "Dashboard principal",
+    purpose:
+      "Vista ejecutiva con KPIs del negocio, insights accionables del periodo y conversión comercial en América/Bogotá.",
     requiresStepUpMfa: false,
     requiredPermission: "dashboard:read",
     checklist: [
-      "Usa ⌘K / Ctrl+K para saltar rápidamente a cualquier módulo autorizado.",
-      "Pulsa ? en cualquier pantalla para abrir la guía contextual de esa vista.",
+      "Alterna entre 7, 30 y 90 días para evaluar tendencia comercial y conversión por etapa.",
+      "Revisa los insights priorizados y usa ⌘K / Ctrl+K para saltar a cualquier módulo autorizado.",
     ],
-    securityTip: "Tu sesión requiere autenticación multifactor TOTP (aal2) activa.",
+    securityTip:
+      "Todos los indicadores respetan tu rol RBAC y tu sesión exige MFA TOTP (aal2) activo.",
     relatedGuideId: "playbook-operacion-diaria",
   },
 ];

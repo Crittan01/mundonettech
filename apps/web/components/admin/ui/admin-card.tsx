@@ -43,7 +43,7 @@ export function AdminCard({
       id={id}
       aria-labelledby={resolvedAriaLabelledBy}
       data-testid={dataTestId}
-      className={`rounded-2xl border border-border bg-card text-card-foreground shadow-xs ${paddingMap[padding]} ${className}`.trim()}
+      className={`rounded-2xl border border-border bg-card text-card-foreground shadow-xs transition-shadow duration-200 hover:shadow-sm ${paddingMap[padding]} ${className}`.trim()}
     >
       {title || description || actions || badge ? (
         <div

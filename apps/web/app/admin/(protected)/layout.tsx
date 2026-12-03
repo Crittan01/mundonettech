@@ -1,11 +1,11 @@
 import { AdminHelpService, OperationsService } from "@mundonettech/db";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { AdminShell } from "@/components/admin/admin-shell";
 import { getDatabase } from "@/lib/db";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 
-export default async function ProtectedAdminLayout({ children }: { children: ReactNode }) {
+async function ProtectedAdminContent({ children }: Readonly<{ children: ReactNode }>) {
   const session = await requireAdminPage();
   const db = getDatabase();
   const [unreadNotificationsCount, unreadReleaseNotesCount] = await Promise.all([
@@ -24,5 +24,21 @@ export default async function ProtectedAdminLayout({ children }: { children: Rea
     >
       {children}
     </AdminShell>
+  );
+}
+
+export default function ProtectedAdminLayout({ children }: Readonly<{ children: ReactNode }>) {
+  return (
+    <Suspense
+      fallback={
+        <main className="flex min-h-screen items-center justify-center bg-secondary/30 px-6">
+          <p role="status" className="text-sm text-muted-foreground">
+            Cargando panel administrativo…
+          </p>
+        </main>
+      }
+    >
+      <ProtectedAdminContent>{children}</ProtectedAdminContent>
+    </Suspense>
   );
 }

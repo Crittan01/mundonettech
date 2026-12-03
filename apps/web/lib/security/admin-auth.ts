@@ -12,6 +12,7 @@ import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { cache } from "react";
 
 import { getDatabaseClock } from "@/lib/database-clock";
 import { getDatabase } from "@/lib/db";
@@ -112,11 +113,17 @@ export async function getAdminSession(
   return { supabase, user: userData.user, profile: profile as AdminSession["profile"], lastMfaAt };
 }
 
+const loadPageAdminSession = cache(async (): Promise<AdminSession> => getAdminSession());
+
 export async function requireAdminPage(
   permission: AdminPermission = "dashboard:read",
 ): Promise<AdminSession> {
   try {
-    return await getAdminSession({ permission });
+    const session = await loadPageAdminSession();
+    if (!hasAdminPermission(session.profile.role, permission)) {
+      throw new AdminAuthorizationError("FORBIDDEN");
+    }
+    return session;
   } catch (error) {
     if (error instanceof AdminAuthorizationError) {
       if (error.code === "AAL1") redirect("/admin/login/mfa");
