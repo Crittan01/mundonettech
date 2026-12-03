@@ -357,6 +357,24 @@ describe("P6 AdminHelpService, RBAC unread counters and StoreSettings policies",
     assert.equal(p3.currentStep, 0);
     assert.equal(p3.completedAt, null);
 
+    // Concurrent complete + progress race must never lose completedAt or fail CHECK constraints
+    await Promise.all([
+      helpService.saveHelpProgress(
+        { guideId: "mod-paginas", currentStep: 99, intent: "complete" },
+        auditFor(cmsEditor.id),
+      ),
+      helpService.saveHelpProgress(
+        { guideId: "mod-paginas", currentStep: 1, intent: "progress" },
+        auditFor(cmsEditor.id),
+      ),
+    ]);
+    const listAfterRace = await helpService.listHelpProgress(cmsEditor.id);
+    const raceRow = listAfterRace.find((item) => item.guideId === "mod-paginas");
+    assert.ok(raceRow?.completedAt, "Concurrent progress update must preserve completedAt");
+
+    // getHelpFeedback enforces role authorization directly
+    assert.equal(await helpService.getHelpFeedback(cmsEditor.id, "mod-usuarios"), null);
+
     // 3. Negative RBAC & validation on progress
     await assert.rejects(
       () =>

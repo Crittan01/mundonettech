@@ -181,7 +181,9 @@ export function buildInteractiveSteps(
       body: `${target.purpose} Acceso para tu rol: ${canWrite ? "Lectura y operación con escritura." : "Consulta en solo lectura."}`,
       href: target.route,
       hrefLabel: `Abrir ${target.title}`,
-      ...(canWrite && target.requiresStepUpMfa ? { gateBadge: "Step-up MFA ≤ 10 min" } : {}),
+      ...(target.requiresStepUpMfa && (target.writePermission === null || canWrite)
+        ? { gateBadge: "Step-up MFA ≤ 10 min" }
+        : {}),
     },
   ];
   for (const proc of procedures) {

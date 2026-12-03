@@ -635,7 +635,7 @@ function AdminCommandPaletteContent({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-9 items-center rounded-md border border-input bg-background px-2.5 text-xs font-medium text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex min-h-9 items-center rounded-full border border-border bg-secondary/75 px-3 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary/50 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             Cerrar
           </button>
@@ -688,7 +688,7 @@ function AdminCommandPaletteContent({
                       {entry.description}
                     </span>
                   </span>
-                  <span className="shrink-0 rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  <span className="shrink-0 rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
                     {entry.groupTitle}
                   </span>
                 </button>
@@ -935,7 +935,7 @@ export function AdminShellClient({
               </Suspense>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={openPalette}
@@ -994,9 +994,19 @@ export function AdminShellClient({
                 aria-expanded={mobileOpen}
                 aria-controls={mobileOpen ? "admin-mobile-menu" : undefined}
                 onClick={() => setMobileOpen((open) => !open)}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground shadow-2xs outline-hidden transition-colors hover:border-primary/50 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background lg:hidden"
+                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground shadow-2xs outline-hidden transition-colors hover:border-primary/50 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:min-h-11 sm:px-4 lg:hidden"
               >
-                {mobileOpen ? "Cerrar menú" : "Menú de secciones"}
+                {mobileOpen ? (
+                  <>
+                    <span>Cerrar</span>
+                    <span className="sr-only sm:not-sr-only"> menú</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Menú</span>
+                    <span className="sr-only sm:not-sr-only"> de secciones</span>
+                  </>
+                )}
               </button>
             </div>
           </div>
@@ -1053,7 +1063,7 @@ export function AdminShellClient({
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => closeMobile(false)}
-                  className="inline-flex min-h-10 items-center rounded-md border border-brand-surface-input bg-brand-surface px-3 text-xs font-medium text-brand-surface-foreground outline-hidden hover:border-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan"
+                  className="inline-flex min-h-10 items-center rounded-full border border-brand-surface-input bg-brand-surface px-3.5 text-xs font-semibold text-brand-surface-foreground outline-hidden transition-colors hover:border-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan"
                 >
                   Ver tienda
                   <span className="sr-only"> (se abre en una nueva pestaña)</span>

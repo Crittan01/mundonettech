@@ -210,7 +210,7 @@ const seeds: readonly ModuleSeed[] = [
     groupTitle: "Ventas",
     area: "pedidos",
     readPermission: "orders:read",
-    writePermission: "fulfillment:write",
+    writePermission: "payments:write",
     requiresStepUpMfa: true,
     summary: "Supervisión integral de órdenes retail y B2B, pagos, bultos, seriales y reembolsos.",
     purpose:
@@ -785,7 +785,7 @@ const seeds: readonly ModuleSeed[] = [
     summary:
       "Existencias por bodega, unidades comprometidas, colchón de seguridad y ajustes auditados.",
     purpose:
-      "Controla la disponibilidad vendible real (`físico - comprometido - colchón`) con bloqueos seguros y registro inmutable en kardex.",
+      "Controla la disponibilidad vendible real (físico - comprometido - colchón) con bloqueos seguros y registro inmutable en kardex.",
     whenToUse: [
       "Para consultar alertas de stock bajo o agotado por variante y bodega.",
       "Para ejecutar ajustes auditados de existencias o colchón en variantes no serializadas.",

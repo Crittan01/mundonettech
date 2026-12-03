@@ -55,7 +55,7 @@ export function AdminKpiCard({
 }) {
   return (
     <article
-      className={`mnt-admin-surface group relative overflow-hidden rounded-2xl border border-border/80 bg-card p-5 text-card-foreground hover:-translate-y-0.5 hover:border-primary/40 motion-reduce:transform-none sm:p-5 ${className}`.trim()}
+      className={`mnt-admin-surface group relative overflow-hidden rounded-2xl border border-border/80 bg-card p-5 text-card-foreground hover:border-primary/40 motion-safe:hover:-translate-y-0.5 sm:p-5 ${className}`.trim()}
     >
       <span
         aria-hidden="true"
@@ -67,7 +67,7 @@ export function AdminKpiCard({
         </p>
         {icon ? (
           <span
-            className={`inline-flex size-9 shrink-0 items-center justify-center rounded-2xl border shadow-2xs transition-transform duration-200 group-hover:scale-105 motion-reduce:transform-none ${iconBadgeToneClasses[tone]}`}
+            className={`inline-flex size-9 shrink-0 items-center justify-center rounded-2xl border shadow-2xs transition-[transform,scale] duration-200 motion-safe:group-hover:scale-105 ${iconBadgeToneClasses[tone]}`}
           >
             {icon}
           </span>

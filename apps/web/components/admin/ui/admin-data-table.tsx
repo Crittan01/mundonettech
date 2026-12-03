@@ -194,7 +194,7 @@ export function AdminDataTable({
                         <button
                           type="button"
                           onClick={() => toggleSort(column.key)}
-                          className={`-mx-2 inline-flex items-center gap-1.5 rounded-full px-2 py-1 font-semibold text-foreground outline-hidden transition-colors hover:bg-card hover:text-primary focus-visible:ring-2 focus-visible:ring-ring ${
+                          className={`-mx-2 inline-flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1 font-semibold text-foreground outline-hidden transition-colors hover:bg-card hover:text-primary focus-visible:ring-2 focus-visible:ring-ring ${
                             column.align === "right" ? "flex-row-reverse" : ""
                           }`}
                         >

@@ -51,7 +51,6 @@ function revalidateOperations(orderId?: string): void {
   revalidatePath("/admin");
   revalidatePath("/admin/hoy");
   revalidatePath("/admin/notificaciones");
-  revalidatePath("/admin/dashboard");
   revalidatePath("/admin/pedidos");
   revalidatePath("/admin/finanzas");
   revalidatePath("/admin/pagos");
@@ -126,7 +125,6 @@ export async function markNotificationReadAction(
     revalidatePath("/admin");
     revalidatePath("/admin/hoy");
     revalidatePath("/admin/notificaciones");
-    revalidatePath("/admin/dashboard");
     revalidatePath("/admin", "layout");
     return actionSuccess("Notificación marcada como leída solo para tu usuario.");
   } catch (error) {
@@ -163,7 +161,6 @@ export async function markAllNotificationsReadAction(
     revalidatePath("/admin");
     revalidatePath("/admin/hoy");
     revalidatePath("/admin/notificaciones");
-    revalidatePath("/admin/dashboard");
     revalidatePath("/admin", "layout");
     if (count === 0) {
       return actionSuccess("No tenías notificaciones pendientes por leer.");

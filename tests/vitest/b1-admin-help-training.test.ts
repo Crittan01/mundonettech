@@ -125,6 +125,19 @@ describe("Bloque B: 8-role RBAC Help & Training Engine", () => {
     expect(canRoleWriteModule(supportPagos!, "CUSTOMER_SUPPORT")).toBe(false);
     expect(getModuleGuideById("mod-usuarios", "CUSTOMER_SUPPORT")).toBeNull();
 
+    // mod-pedidos write procedures match payments:write (FINANCE_ANALYST yes, FULFILLMENT read-only)
+    const financePedidos = getModuleGuideById("mod-pedidos", "FINANCE_ANALYST");
+    const fulfillmentPedidos = getModuleGuideById("mod-pedidos", "FULFILLMENT");
+    expect(financePedidos).not.toBeNull();
+    expect(fulfillmentPedidos).not.toBeNull();
+    expect(canRoleWriteModule(financePedidos!, "FINANCE_ANALYST")).toBe(true);
+    expect(canRoleWriteModule(fulfillmentPedidos!, "FULFILLMENT")).toBe(false);
+
+    // mod-finanzas surfaces Step-up MFA badge even with writePermission === null (CSV export gate)
+    const financeMod = getModuleGuideById("mod-finanzas", "FINANCE_ANALYST");
+    expect(financeMod).not.toBeNull();
+    expect(buildInteractiveSteps(financeMod!, "FINANCE_ANALYST")[0]?.gateBadge).toContain("MFA");
+
     // Read-only role falls back to safe read procedure without write-only procedures
     const readOnlyProcs = getModuleProceduresForRole(supportPagos!, "CUSTOMER_SUPPORT");
     expect(readOnlyProcs.length).toBeGreaterThan(0);

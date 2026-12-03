@@ -2912,9 +2912,21 @@ export class CatalogService {
     try {
       return await this.db.$transaction(async (tx) => {
         await authorizeCatalogMutation(tx, audit);
-        const current = await tx.category.findFirst({
-          where: { id, deletedAt: null },
-        });
+        const locked = await tx.$queryRaw<
+          Array<{
+            id: string;
+            name: string;
+            slug: string;
+            parentId: string | null;
+            position: number;
+          }>
+        >`
+          SELECT "id", "name", "slug", "parentId", "position"
+          FROM "Category"
+          WHERE "id" = ${id}::uuid AND "deletedAt" IS NULL
+          FOR UPDATE
+        `;
+        const current = locked[0];
         if (!current) throw new CatalogNotFoundError("Category not found.");
         const updated = await tx.category.update({
           where: { id },
@@ -2946,13 +2958,18 @@ export class CatalogService {
     try {
       return await this.db.$transaction(async (tx) => {
         await authorizeCatalogMutation(tx, audit);
-        const current = await tx.category.findFirst({
-          where: { id, deletedAt: null },
-        });
+        const locked = await tx.$queryRaw<Array<{ id: string; name: string; slug: string }>>`
+          SELECT "id", "name", "slug"
+          FROM "Category"
+          WHERE "id" = ${id}::uuid AND "deletedAt" IS NULL
+          FOR UPDATE
+        `;
+        const current = locked[0];
         if (!current) throw new CatalogNotFoundError("Category not found.");
+        const nowRows = await tx.$queryRaw<Array<{ now: Date }>>`SELECT CURRENT_TIMESTAMP AS now`;
         const archived = await tx.category.update({
           where: { id },
-          data: { deletedAt: new Date() },
+          data: { deletedAt: nowRows[0]!.now },
         });
         await writeCatalogAudit(tx, audit, "CATEGORY_ARCHIVED", "Category", archived.id, {
           name: current.name,
@@ -3015,9 +3032,13 @@ export class CatalogService {
     try {
       return await this.db.$transaction(async (tx) => {
         await authorizeCatalogMutation(tx, audit);
-        const current = await tx.brand.findFirst({
-          where: { id, deletedAt: null },
-        });
+        const locked = await tx.$queryRaw<Array<{ id: string; name: string; slug: string }>>`
+          SELECT "id", "name", "slug"
+          FROM "Brand"
+          WHERE "id" = ${id}::uuid AND "deletedAt" IS NULL
+          FOR UPDATE
+        `;
+        const current = locked[0];
         if (!current) throw new CatalogNotFoundError("Brand not found.");
         const updated = await tx.brand.update({
           where: { id },
@@ -3039,13 +3060,18 @@ export class CatalogService {
     try {
       return await this.db.$transaction(async (tx) => {
         await authorizeCatalogMutation(tx, audit);
-        const current = await tx.brand.findFirst({
-          where: { id, deletedAt: null },
-        });
+        const locked = await tx.$queryRaw<Array<{ id: string; name: string; slug: string }>>`
+          SELECT "id", "name", "slug"
+          FROM "Brand"
+          WHERE "id" = ${id}::uuid AND "deletedAt" IS NULL
+          FOR UPDATE
+        `;
+        const current = locked[0];
         if (!current) throw new CatalogNotFoundError("Brand not found.");
+        const nowRows = await tx.$queryRaw<Array<{ now: Date }>>`SELECT CURRENT_TIMESTAMP AS now`;
         const archived = await tx.brand.update({
           where: { id },
-          data: { deletedAt: new Date() },
+          data: { deletedAt: nowRows[0]!.now },
         });
         await writeCatalogAudit(tx, audit, "BRAND_ARCHIVED", "Brand", archived.id, {
           name: current.name,

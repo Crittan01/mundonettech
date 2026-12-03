@@ -44,21 +44,27 @@ export function AdminInteractiveGuide({
     readonly key: string;
     readonly step: number;
     readonly completed: boolean;
+    readonly fromSubmit: boolean;
   } | null>(null);
-  const currentStep =
-    override && override.key === syncKey
-      ? Math.min(override.step, maxStep)
-      : Math.min(validProgress?.currentStep ?? 0, maxStep);
-  const isCompleted =
-    override && override.key === syncKey ? override.completed : Boolean(validProgress?.completedAt);
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [state, action, pending] = useActionState(saveHelpProgressAction, initialActionState);
 
-  function setStep(nextStep: number, nextCompleted = isCompleted) {
+  const useOverride =
+    override !== null &&
+    override.key === syncKey &&
+    !(override.fromSubmit && state.status === "error");
+
+  const currentStep = useOverride
+    ? Math.min(override.step, maxStep)
+    : Math.min(validProgress?.currentStep ?? 0, maxStep);
+  const isCompleted = useOverride ? override.completed : Boolean(validProgress?.completedAt);
+
+  function setStep(nextStep: number, nextCompleted = isCompleted, fromSubmit = false) {
     setOverride({
       key: syncKey,
       step: Math.max(0, Math.min(maxStep, nextStep)),
       completed: nextCompleted,
+      fromSubmit,
     });
   }
 
@@ -225,7 +231,7 @@ export function AdminInteractiveGuide({
                   <form
                     action={action}
                     onSubmit={() => {
-                      setStep(currentStep + 1);
+                      setStep(currentStep + 1, isCompleted, true);
                     }}
                   >
                     <input type="hidden" name="guideId" value={guideId} />
@@ -255,7 +261,7 @@ export function AdminInteractiveGuide({
                 <form
                   action={action}
                   onSubmit={() => {
-                    setStep(maxStep, true);
+                    setStep(maxStep, true, true);
                   }}
                 >
                   <input type="hidden" name="guideId" value={guideId} />
@@ -283,7 +289,7 @@ export function AdminInteractiveGuide({
               <form
                 action={action}
                 onSubmit={() => {
-                  setStep(0, false);
+                  setStep(0, false, true);
                 }}
               >
                 <input type="hidden" name="guideId" value={guideId} />

@@ -6,6 +6,7 @@ import { useActionState, useId, useState } from "react";
 
 import { FormMessage } from "@/components/auth/form-message";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { initialActionState } from "@/lib/action-state";
 import { submitHelpFeedbackAction } from "@/lib/actions/admin-help";
 
@@ -16,17 +17,25 @@ export function AdminHelpFeedback({
   readonly guideId: string;
   readonly initialFeedback?: AdminHelpFeedbackView | null;
 }) {
-  const [helpful, setHelpful] = useState<boolean | null>(initialFeedback?.isHelpful ?? null);
+  const [selectedHelpful, setSelectedHelpful] = useState<boolean | null>(
+    initialFeedback?.isHelpful ?? null,
+  );
+  const [submittedFromQuickYes, setSubmittedFromQuickYes] = useState(false);
   const [comment, setComment] = useState(initialFeedback?.comment ?? "");
   const [state, action, pending] = useActionState(submitHelpFeedbackAction, initialActionState);
   const headingId = useId();
   const commentId = useId();
 
+  const helpful =
+    submittedFromQuickYes && state.status === "error"
+      ? (initialFeedback?.isHelpful ?? null)
+      : selectedHelpful;
+
   return (
     <section
       aria-labelledby={headingId}
       data-testid={`help-feedback-${guideId}`}
-      className="space-y-4 rounded-2xl border border-border/80 bg-card p-5 shadow-xs"
+      className="mnt-admin-surface space-y-4 rounded-3xl border border-border/80 bg-card p-5 sm:p-6"
     >
       <div>
         <h3 id={headingId} className="text-base font-bold text-foreground">
@@ -42,7 +51,8 @@ export function AdminHelpFeedback({
         <form
           action={action}
           onSubmit={() => {
-            setHelpful(true);
+            setSubmittedFromQuickYes(true);
+            setSelectedHelpful(true);
           }}
         >
           <input type="hidden" name="guideId" value={guideId} />
@@ -52,7 +62,6 @@ export function AdminHelpFeedback({
             type="submit"
             variant={helpful === true ? "default" : "outline"}
             size="sm"
-            className="rounded-full"
             aria-pressed={helpful === true}
             disabled={pending}
             data-testid={`help-feedback-yes-${guideId}`}
@@ -66,10 +75,12 @@ export function AdminHelpFeedback({
           type="button"
           variant={helpful === false ? "default" : "outline"}
           size="sm"
-          className="rounded-full"
           aria-pressed={helpful === false}
           disabled={pending}
-          onClick={() => setHelpful(false)}
+          onClick={() => {
+            setSubmittedFromQuickYes(false);
+            setSelectedHelpful(false);
+          }}
           data-testid={`help-feedback-no-${guideId}`}
         >
           <ThumbsDown className="mr-1.5 size-4" aria-hidden="true" />
@@ -80,7 +91,10 @@ export function AdminHelpFeedback({
       {helpful === false ? (
         <form
           action={action}
-          className="space-y-3 rounded-xl border border-border bg-secondary/35 p-4"
+          onSubmit={() => {
+            setSubmittedFromQuickYes(false);
+          }}
+          className="space-y-3 rounded-2xl border border-border/80 bg-secondary/35 p-4"
         >
           <input type="hidden" name="guideId" value={guideId} />
           <input type="hidden" name="isHelpful" value="false" />
@@ -88,7 +102,7 @@ export function AdminHelpFeedback({
             <label htmlFor={commentId} className="text-xs font-semibold text-foreground">
               ¿Qué explicación faltó o podemos aclarar? (opcional)
             </label>
-            <textarea
+            <Textarea
               id={commentId}
               name="comment"
               value={comment}
@@ -96,7 +110,7 @@ export function AdminHelpFeedback({
               maxLength={1000}
               rows={3}
               placeholder="Ej. Detallar el paso de conciliación cuando el proveedor responde timeout…"
-              className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-24"
             />
             <p className="text-right font-mono text-[11px] text-muted-foreground tabular-nums">
               {comment.length} / 1000
@@ -105,7 +119,6 @@ export function AdminHelpFeedback({
           <Button
             type="submit"
             size="sm"
-            className="rounded-full"
             disabled={pending}
             data-testid={`help-feedback-submit-${guideId}`}
           >

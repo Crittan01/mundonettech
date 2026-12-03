@@ -260,7 +260,7 @@ export function AdminModuleGuideView({
                         <Link
                           key={pb.id}
                           href={withRoleParam(`/admin/ayuda?flujo=${pb.id}`, roleParam)}
-                          className="inline-flex items-center justify-between gap-2 rounded-xl border border-border bg-secondary/40 px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-primary hover:text-primary"
+                          className="inline-flex min-h-9 items-center justify-between gap-2 rounded-xl border border-border bg-secondary/40 px-3 py-2 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <span className="flex items-center gap-2 truncate">
                             <Workflow
@@ -285,7 +285,7 @@ export function AdminModuleGuideView({
                         <Link
                           key={mod.id}
                           href={withRoleParam(`/admin/ayuda?guia=${mod.id}`, roleParam)}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-3 text-xs font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-3 text-xs font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <BookOpen className="size-3 text-primary" aria-hidden="true" />
                           <span>{mod.title}</span>
@@ -475,7 +475,7 @@ export function AdminPlaybookDetailView({
                   <Link
                     key={mod.id}
                     href={withRoleParam(`/admin/ayuda?guia=${mod.id}`, roleParam)}
-                    className="inline-flex items-center justify-between gap-2 rounded-xl border border-border bg-secondary/40 px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-primary hover:text-primary"
+                    className="inline-flex min-h-9 items-center justify-between gap-2 rounded-xl border border-border bg-secondary/40 px-3 py-2 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span className="flex items-center gap-2 truncate">
                       <BookOpen className="size-3.5 shrink-0 text-primary" aria-hidden="true" />

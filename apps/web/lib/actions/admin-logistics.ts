@@ -182,6 +182,9 @@ const packageSchema = z
   .max(1000);
 
 function revalidateLogistics(orderId?: string | null): void {
+  revalidatePath("/admin", "layout");
+  revalidatePath("/admin");
+  revalidatePath("/admin/notificaciones");
   revalidatePath("/admin/logistica");
   revalidatePath("/admin/pedidos");
   revalidatePath("/admin/hoy");

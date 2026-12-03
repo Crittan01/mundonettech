@@ -98,7 +98,7 @@ export function AdminHelpDrawer({
   const purpose = moduleGuide?.purpose ?? fallbackHelp.purpose;
   const areaLabel = adminHelpAreaLabels[moduleGuide?.area ?? fallbackHelp.area];
   const requiresStepUpMfa = moduleGuide
-    ? moduleGuide.requiresStepUpMfa && canWrite
+    ? moduleGuide.requiresStepUpMfa && (moduleGuide.writePermission === null || canWrite)
     : fallbackHelp.requiresStepUpMfa;
   const checklist = moduleGuide?.checklist ?? fallbackHelp.checklist;
   const securityTip = moduleGuide?.cautions[0] ?? fallbackHelp.securityTip;
@@ -214,7 +214,7 @@ export function AdminHelpDrawer({
                 href={`/admin/ayuda?guia=${moduleGuide.id}`}
                 onClick={() => onCloseRef.current()}
                 data-testid="drawer-open-module-guide"
-                className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground outline-hidden transition-colors hover:bg-primary/92 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
               >
                 <BookOpen className="size-3.5 shrink-0" aria-hidden="true" />
                 <span>Guía completa e interactiva</span>
@@ -223,7 +223,7 @@ export function AdminHelpDrawer({
               <Link
                 href="/admin/ayuda?tab=dia-1"
                 onClick={() => onCloseRef.current()}
-                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-border bg-secondary px-3.5 text-xs font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-border bg-secondary px-3.5 text-xs font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
               >
                 <GraduationCap className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
                 <span>Mi Día 1</span>
@@ -302,7 +302,7 @@ export function AdminHelpDrawer({
               <Link
                 href={`/admin/ayuda?flujo=${relatedPlaybook.id}`}
                 onClick={() => onCloseRef.current()}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-primary underline underline-offset-4"
+                className="inline-flex min-h-9 items-center gap-1 rounded-sm text-xs font-semibold text-primary underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span>Abrir flujo paso a paso</span>
                 <ArrowRight className="size-3" aria-hidden="true" />
@@ -321,7 +321,7 @@ export function AdminHelpDrawer({
                     key={item.href}
                     href={item.href}
                     onClick={() => onCloseRef.current()}
-                    className="inline-flex min-h-9 items-center rounded-full border border-border bg-secondary px-3 text-xs font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+                    className="inline-flex min-h-9 items-center rounded-full border border-border bg-secondary px-3 text-xs font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {item.label}
                   </Link>
@@ -340,11 +340,11 @@ export function AdminHelpDrawer({
           <Link
             href="/admin/ayuda"
             onClick={() => onCloseRef.current()}
-            className="inline-flex min-h-9 items-center gap-2 rounded-full bg-primary px-3.5 font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+            className="inline-flex min-h-9 items-center gap-2 rounded-full bg-primary px-3.5 font-semibold text-primary-foreground outline-hidden transition-colors hover:bg-primary/92 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
           >
             <span>Centro de ayuda y novedades</span>
             {unreadReleaseNotesCount > 0 ? (
-              <span className="rounded-full bg-primary-foreground/20 px-1.5 py-0.5 font-mono text-[10px] tabular-nums">
+              <span className="rounded-full bg-card px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary tabular-nums">
                 {unreadReleaseNotesCount > 99 ? "99+" : unreadReleaseNotesCount}
               </span>
             ) : null}

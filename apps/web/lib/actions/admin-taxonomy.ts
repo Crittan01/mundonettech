@@ -17,7 +17,6 @@ import {
   actionSuccess,
   closedFormObject,
   formSnapshot,
-  formString,
   type ActionState,
 } from "@/lib/action-state";
 import { getDatabase } from "@/lib/db";
@@ -25,6 +24,20 @@ import { AdminAuthorizationError, getAdminSession } from "@/lib/security/admin-a
 import { getRequestSecurityContext } from "@/lib/security/request-context";
 
 const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+const createCategoryFields = ["name", "slug", "description", "parentId", "position"] as const;
+const updateCategoryFields = [
+  "categoryId",
+  "name",
+  "slug",
+  "description",
+  "parentId",
+  "position",
+] as const;
+const archiveCategoryFields = ["categoryId"] as const;
+const createBrandFields = ["name", "slug", "description"] as const;
+const updateBrandFields = ["brandId", "name", "slug", "description"] as const;
+const archiveBrandFields = ["brandId"] as const;
 
 const categorySchema = z.object({
   name: z.string().trim().min(2).max(120),
@@ -49,7 +62,14 @@ function revalidateTaxonomy(options: {
 }): void {
   updateTag("catalog");
   updateTag("storefront:catalog");
+  updateTag("storefront:home");
+  updateTag("storefront:header");
+  updateTag("storefront:footer");
   updateTag("catalog:search");
+  updateTag("catalog:compare");
+  updateTag("catalog:cms-grid");
+  updateTag("merchant-feed");
+  updateTag("meta-catalog-feed");
   updateTag("sitemap");
   for (const slug of new Set(options.categorySlugs ?? [])) {
     if (slug) updateTag(`category:${slug}`);
@@ -57,10 +77,12 @@ function revalidateTaxonomy(options: {
   for (const slug of new Set(options.brandSlugs ?? [])) {
     if (slug) updateTag(`brand:${slug}`);
   }
+  revalidatePath("/");
+  revalidatePath("/productos");
   revalidatePath("/admin/categorias");
   revalidatePath("/admin/catalogo");
   revalidatePath("/admin/catalogo/nuevo");
-  revalidatePath("/productos");
+  revalidatePath("/admin/catalogo/[id]", "page");
 }
 
 async function taxonomyAudit() {
@@ -139,16 +161,19 @@ export async function createCategoryAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const values = formSnapshot(formData);
+  const values = formSnapshot(formData, createCategoryFields);
   try {
     const audit = await taxonomyAudit();
-    closedFormObject(formData, ["name", "slug", "description", "parentId", "position"]);
+    const fields = closedFormObject(formData, createCategoryFields);
+    if (!fields) {
+      return actionError("El formulario contiene campos inesperados o duplicados.", values);
+    }
     const parsed = categorySchema.parse({
-      name: formString(formData, "name"),
-      slug: formString(formData, "slug"),
-      description: formString(formData, "description"),
-      parentId: formString(formData, "parentId"),
-      position: formString(formData, "position") || "0",
+      name: fields.name ?? "",
+      slug: fields.slug ?? "",
+      description: fields.description ?? "",
+      parentId: fields.parentId ?? "",
+      position: (fields.position ?? "").trim() || "0",
     });
     const parentId = parsed.parentId ? z.string().uuid().parse(parsed.parentId) : null;
     const created = await new CatalogService(getDatabase()).createCategory(
@@ -172,24 +197,23 @@ export async function updateCategoryAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const values = formSnapshot(formData);
+  const values = formSnapshot(formData, updateCategoryFields);
   try {
     const audit = await taxonomyAudit();
-    closedFormObject(formData, [
-      "categoryId",
-      "name",
-      "slug",
-      "description",
-      "parentId",
-      "position",
-    ]);
-    const categoryId = z.string().uuid().parse(formString(formData, "categoryId"));
+    const fields = closedFormObject(formData, updateCategoryFields);
+    if (!fields) {
+      return actionError("El formulario contiene campos inesperados o duplicados.", values);
+    }
+    const categoryId = z
+      .string()
+      .uuid()
+      .parse((fields.categoryId ?? "").trim());
     const parsed = categorySchema.parse({
-      name: formString(formData, "name"),
-      slug: formString(formData, "slug"),
-      description: formString(formData, "description"),
-      parentId: formString(formData, "parentId"),
-      position: formString(formData, "position") || "0",
+      name: fields.name ?? "",
+      slug: fields.slug ?? "",
+      description: fields.description ?? "",
+      parentId: fields.parentId ?? "",
+      position: (fields.position ?? "").trim() || "0",
     });
     const parentId = parsed.parentId ? z.string().uuid().parse(parsed.parentId) : null;
     const result = await new CatalogService(getDatabase()).updateCategory(
@@ -214,11 +238,17 @@ export async function archiveCategoryAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const values = formSnapshot(formData);
+  const values = formSnapshot(formData, archiveCategoryFields);
   try {
     const audit = await taxonomyAudit();
-    closedFormObject(formData, ["categoryId"]);
-    const categoryId = z.string().uuid().parse(formString(formData, "categoryId"));
+    const fields = closedFormObject(formData, archiveCategoryFields);
+    if (!fields) {
+      return actionError("El formulario contiene campos inesperados o duplicados.", values);
+    }
+    const categoryId = z
+      .string()
+      .uuid()
+      .parse((fields.categoryId ?? "").trim());
     const archived = await new CatalogService(getDatabase()).archiveCategory(categoryId, audit);
     revalidateTaxonomy({ categorySlugs: [archived.slug] });
     return actionSuccess("Categoría archivada.");
@@ -231,14 +261,17 @@ export async function createBrandAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const values = formSnapshot(formData);
+  const values = formSnapshot(formData, createBrandFields);
   try {
     const audit = await taxonomyAudit();
-    closedFormObject(formData, ["name", "slug", "description"]);
+    const fields = closedFormObject(formData, createBrandFields);
+    if (!fields) {
+      return actionError("El formulario contiene campos inesperados o duplicados.", values);
+    }
     const parsed = brandSchema.parse({
-      name: formString(formData, "name"),
-      slug: formString(formData, "slug"),
-      description: formString(formData, "description"),
+      name: fields.name ?? "",
+      slug: fields.slug ?? "",
+      description: fields.description ?? "",
     });
     const created = await new CatalogService(getDatabase()).createBrand(
       {
@@ -259,15 +292,21 @@ export async function updateBrandAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const values = formSnapshot(formData);
+  const values = formSnapshot(formData, updateBrandFields);
   try {
     const audit = await taxonomyAudit();
-    closedFormObject(formData, ["brandId", "name", "slug", "description"]);
-    const brandId = z.string().uuid().parse(formString(formData, "brandId"));
+    const fields = closedFormObject(formData, updateBrandFields);
+    if (!fields) {
+      return actionError("El formulario contiene campos inesperados o duplicados.", values);
+    }
+    const brandId = z
+      .string()
+      .uuid()
+      .parse((fields.brandId ?? "").trim());
     const parsed = brandSchema.parse({
-      name: formString(formData, "name"),
-      slug: formString(formData, "slug"),
-      description: formString(formData, "description"),
+      name: fields.name ?? "",
+      slug: fields.slug ?? "",
+      description: fields.description ?? "",
     });
     const result = await new CatalogService(getDatabase()).updateBrand(
       brandId,
@@ -289,11 +328,17 @@ export async function archiveBrandAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const values = formSnapshot(formData);
+  const values = formSnapshot(formData, archiveBrandFields);
   try {
     const audit = await taxonomyAudit();
-    closedFormObject(formData, ["brandId"]);
-    const brandId = z.string().uuid().parse(formString(formData, "brandId"));
+    const fields = closedFormObject(formData, archiveBrandFields);
+    if (!fields) {
+      return actionError("El formulario contiene campos inesperados o duplicados.", values);
+    }
+    const brandId = z
+      .string()
+      .uuid()
+      .parse((fields.brandId ?? "").trim());
     const archived = await new CatalogService(getDatabase()).archiveBrand(brandId, audit);
     revalidateTaxonomy({ brandSlugs: [archived.slug] });
     return actionSuccess("Marca archivada.");
