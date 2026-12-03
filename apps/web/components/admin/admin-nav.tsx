@@ -5,21 +5,11 @@ import {
   Bell,
   ChevronDown,
   ExternalLink,
-  FileText,
-  Headset,
   HelpCircle,
-  Inbox,
-  LayoutDashboard,
-  LayoutGrid,
   Loader2,
-  Megaphone,
-  Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
-  Shield,
-  ShoppingBag,
-  Ticket,
-  TrendingUp,
-  Truck,
 } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -31,8 +21,10 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { AdminHelpDrawer } from "@/components/admin/admin-help-drawer";
 import {
@@ -44,7 +36,10 @@ import {
   splitAdminNavigation,
   type AdminNavItem,
 } from "@/components/admin/admin-nav-groups";
+import { AdminGroupIcon, AdminModuleIcon } from "@/components/admin/admin-nav-icons";
+import { lockDocumentScroll } from "@/components/admin/ui/scroll-lock";
 import { BrandMark, BrandWordmark } from "@/components/brand/brand-mark";
+import { useHydrated } from "@/lib/use-hydrated";
 
 interface AdminShellClientProps {
   readonly items: readonly AdminNavItem[];
@@ -68,44 +63,66 @@ interface PaletteEntry {
   readonly external?: boolean;
 }
 
-const focusableSelector =
-  'a[href], button:not([disabled]):not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])';
-
-function PinnedItemIcon({ href, active }: { readonly href: string; readonly active: boolean }) {
-  const iconClass = `size-4 shrink-0 ${active ? "text-brand-cyan" : "text-brand-cyan/80"}`;
-  switch (href) {
-    case "/admin":
-      return <LayoutDashboard className={iconClass} strokeWidth={2} aria-hidden="true" />;
-    case "/admin/hoy":
-      return <Inbox className={iconClass} strokeWidth={2} aria-hidden="true" />;
-    case "/admin/notificaciones":
-      return <Bell className={iconClass} strokeWidth={2} aria-hidden="true" />;
-    default:
-      return <LayoutGrid className={iconClass} strokeWidth={2} aria-hidden="true" />;
-  }
+interface FloatingTooltipState {
+  readonly label: string;
+  readonly detail?: string | undefined;
+  readonly top: number;
+  readonly left: number;
 }
 
-function GroupIcon({ groupId }: { readonly groupId: string }) {
-  const iconClass = "size-3.5 shrink-0 text-brand-cyan/85";
-  switch (groupId) {
-    case "ventas":
-      return <ShoppingBag className={iconClass} strokeWidth={2} aria-hidden="true" />;
-    case "servicio":
-      return <Headset className={iconClass} strokeWidth={2} aria-hidden="true" />;
-    case "catalogo":
-      return <Package className={iconClass} strokeWidth={2} aria-hidden="true" />;
-    case "promociones":
-      return <Ticket className={iconClass} strokeWidth={2} aria-hidden="true" />;
-    case "marketing":
-      return <Megaphone className={iconClass} strokeWidth={2} aria-hidden="true" />;
-    case "logistica":
-      return <Truck className={iconClass} strokeWidth={2} aria-hidden="true" />;
-    case "finanzas":
-      return <TrendingUp className={iconClass} strokeWidth={2} aria-hidden="true" />;
-    case "contenido":
-      return <FileText className={iconClass} strokeWidth={2} aria-hidden="true" />;
-    default:
-      return <Shield className={iconClass} strokeWidth={2} aria-hidden="true" />;
+const focusableSelector =
+  'a[href]:not([tabindex="-1"]), button:not([disabled]):not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])';
+
+const SIDEBAR_STORAGE_KEY = "mnt-admin-sidebar-collapsed";
+const sidebarListeners = new Set<() => void>();
+let inMemorySidebarCollapsed: boolean | null = null;
+
+function readSidebarCollapsedSnapshot(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const stored = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+    if (stored === "1") return true;
+    if (stored === "0") return false;
+  } catch {
+    if (inMemorySidebarCollapsed !== null) return inMemorySidebarCollapsed;
+  }
+  return inMemorySidebarCollapsed ?? false;
+}
+
+function getSidebarCollapsedServerSnapshot(): boolean {
+  return false;
+}
+
+function subscribeSidebarCollapsed(callback: () => void): () => void {
+  sidebarListeners.add(callback);
+  function handleStorage(event: StorageEvent) {
+    if (event.key === SIDEBAR_STORAGE_KEY) {
+      inMemorySidebarCollapsed = event.newValue === "1";
+      callback();
+    }
+  }
+  if (typeof window !== "undefined") {
+    window.addEventListener("storage", handleStorage);
+  }
+  return () => {
+    sidebarListeners.delete(callback);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("storage", handleStorage);
+    }
+  };
+}
+
+function writeSidebarCollapsed(nextCollapsed: boolean): void {
+  inMemorySidebarCollapsed = nextCollapsed;
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, nextCollapsed ? "1" : "0");
+    } catch {
+      // Storage unavailable (private mode or quota) — rely on in-memory reactive state.
+    }
+  }
+  for (const listener of sidebarListeners) {
+    listener();
   }
 }
 
@@ -125,53 +142,109 @@ function SidebarNavLink({
   active,
   badgeCount,
   badgeTestId,
+  collapsed = false,
   pinned = false,
   onNavigate,
+  onTooltipShow,
+  onTooltipHide,
 }: {
   readonly item: AdminNavItem;
   readonly active: boolean;
   readonly badgeCount: number;
   readonly badgeTestId?: string | undefined;
+  readonly collapsed?: boolean;
   readonly pinned?: boolean;
   readonly onNavigate?: (() => void) | undefined;
+  readonly onTooltipShow?:
+    ((target: HTMLElement, label: string, detail?: string) => void) | undefined;
+  readonly onTooltipHide?: (() => void) | undefined;
 }) {
+  const showTip = (element: HTMLElement) => {
+    if (!collapsed || !onTooltipShow) return;
+    onTooltipShow(
+      element,
+      item.label,
+      badgeCount > 0 ? `${badgeCount > 99 ? "99+" : badgeCount} pendientes` : undefined,
+    );
+  };
+
   return (
     <Link
       href={item.href}
       prefetch={false}
       aria-current={active ? "page" : undefined}
+      aria-label={
+        collapsed
+          ? badgeCount > 0
+            ? `${item.label} (${badgeCount} pendientes)`
+            : item.label
+          : undefined
+      }
       {...(onNavigate ? { onClick: onNavigate } : {})}
-      className={`relative flex min-h-10 items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm font-medium outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface ${
+      onMouseEnter={(event) => showTip(event.currentTarget)}
+      onMouseLeave={onTooltipHide}
+      onFocus={(event) => showTip(event.currentTarget)}
+      onBlur={onTooltipHide}
+      className={`group relative flex min-h-10 items-center rounded-xl text-sm font-medium outline-hidden transition-[background-color,color,box-shadow,transform,scale] duration-150 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-studio-frame motion-safe:active:scale-[0.985] ${
+        collapsed ? "justify-center px-0 py-2" : "justify-between gap-2 px-3 py-2"
+      } ${
         active
-          ? "bg-brand-cyan-muted text-brand-cyan shadow-xs ring-1 ring-brand-cyan/40"
-          : "text-brand-surface-foreground/85 hover:bg-brand-surface-elevated/90 hover:text-brand-surface-foreground"
+          ? "mnt-obsidian-nav-active font-semibold text-brand-surface-foreground"
+          : "text-brand-surface-muted hover:bg-studio-frame-elevated/85 hover:text-brand-surface-foreground"
       }`}
     >
       {active ? (
         <span
           aria-hidden="true"
-          className="absolute inset-y-2 left-0 w-0.5 rounded-r-full bg-brand-cyan"
+          className="mnt-obsidian-nav-bar absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-brand-cyan"
         />
       ) : null}
-      <span className="flex min-w-0 items-center gap-2.5">
-        {pinned ? <PinnedItemIcon href={item.href} active={active} /> : null}
-        <span className="truncate">{item.label}</span>
+      <span className={`flex min-w-0 items-center ${collapsed ? "justify-center" : "gap-2.5"}`}>
+        <AdminModuleIcon
+          href={item.href}
+          className={`${pinned || collapsed ? "size-[17px]" : "size-[15px]"} shrink-0 transition-[color,transform,translate] duration-150 ${
+            active
+              ? "text-brand-cyan"
+              : "text-brand-surface-muted group-hover:text-brand-cyan motion-safe:group-hover:scale-105"
+          }`}
+        />
+        {!collapsed ? (
+          <span className="truncate transition-transform duration-150 motion-safe:group-hover:translate-x-0.5">
+            {item.label}
+          </span>
+        ) : (
+          <span className="sr-only">{item.label}</span>
+        )}
       </span>
-      <span className="flex shrink-0 items-center gap-1.5">
-        <SidebarLinkPendingIndicator />
-        {badgeCount > 0 ? (
+      {collapsed ? (
+        badgeCount > 0 ? (
           <span
             data-testid={badgeTestId}
-            className="rounded-full bg-brand-cyan px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-cyan-foreground tabular-nums"
+            className="absolute top-1.5 right-2 size-2 rounded-full bg-brand-cyan ring-2 ring-studio-frame"
           >
-            <span aria-hidden="true">{badgeCount > 99 ? "99+" : badgeCount}</span>
+            <span aria-hidden="true" className="sr-only">
+              {badgeCount > 99 ? "99+" : badgeCount}
+            </span>
             <span className="sr-only"> ({badgeCount} pendientes)</span>
           </span>
-        ) : null}
-        {active ? (
-          <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-cyan" />
-        ) : null}
-      </span>
+        ) : null
+      ) : (
+        <span className="flex shrink-0 items-center gap-1.5">
+          <SidebarLinkPendingIndicator />
+          {badgeCount > 0 ? (
+            <span
+              data-testid={badgeTestId}
+              className="rounded-full bg-brand-cyan px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-cyan-foreground tabular-nums shadow-2xs"
+            >
+              <span aria-hidden="true">{badgeCount > 99 ? "99+" : badgeCount}</span>
+              <span className="sr-only"> ({badgeCount} pendientes)</span>
+            </span>
+          ) : null}
+          {active ? (
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-brand-cyan" />
+          ) : null}
+        </span>
+      )}
     </Link>
   );
 }
@@ -181,13 +254,22 @@ function SidebarNavList({
   pathname,
   unreadNotificationsCount = 0,
   unreadReleaseNotesCount = 0,
+  collapsed = false,
+  onExpandWithGroup,
   onNavigate,
+  onTooltipShow,
+  onTooltipHide,
 }: {
   readonly items: readonly AdminNavItem[];
   readonly pathname: string | null;
   readonly unreadNotificationsCount?: number;
   readonly unreadReleaseNotesCount?: number;
-  readonly onNavigate?: () => void;
+  readonly collapsed?: boolean;
+  readonly onExpandWithGroup?: ((groupId: string) => void) | undefined;
+  readonly onNavigate?: (() => void) | undefined;
+  readonly onTooltipShow?:
+    ((target: HTMLElement, label: string, detail?: string) => void) | undefined;
+  readonly onTooltipHide?: (() => void) | undefined;
 }) {
   const { pinned, groups } = useMemo(() => splitAdminNavigation(items), [items]);
   const allHrefs = useMemo(
@@ -213,6 +295,15 @@ function SidebarNavList({
       : activeGroupId;
 
   function toggleGroup(groupId: string) {
+    if (collapsed && onExpandWithGroup) {
+      setManualSelection({
+        routeKey: pathname,
+        groupId,
+      });
+      onExpandWithGroup(groupId);
+      onTooltipHide?.();
+      return;
+    }
     setManualSelection({
       routeKey: pathname,
       groupId: openGroupId === groupId ? null : groupId,
@@ -220,7 +311,7 @@ function SidebarNavList({
   }
 
   return (
-    <div className="space-y-4 px-3 py-4">
+    <div className={`space-y-4 py-4 ${collapsed ? "px-2.5" : "px-3"}`}>
       {pinned.length > 0 ? (
         <ul className="space-y-1">
           {pinned.map((item) => {
@@ -235,8 +326,11 @@ function SidebarNavList({
                   active={active}
                   badgeCount={badgeCount}
                   badgeTestId={badgeTestId}
+                  collapsed={collapsed}
                   pinned
                   onNavigate={onNavigate}
+                  onTooltipShow={onTooltipShow}
+                  onTooltipHide={onTooltipHide}
                 />
               </li>
             );
@@ -245,84 +339,147 @@ function SidebarNavList({
       ) : null}
 
       {pinned.length > 0 && groups.length > 0 ? (
-        <div className="border-t border-brand-surface-border/70" role="separator" />
+        <div className="border-t border-studio-frame-border/80" role="separator" />
       ) : null}
 
       {groups.length > 0 ? (
         <div className="space-y-1.5">
           {groups.map((group) => {
-            const isOpen = openGroupId === group.id;
+            const isOpen = !collapsed && openGroupId === group.id;
             const hasActiveChild = activeGroupId === group.id;
             const panelId = `${accordionIdPrefix}-group-${group.id}`;
             const groupBadgeCount = group.items.reduce(
               (sum, item) => sum + (item.href === "/admin/ayuda" ? unreadReleaseNotesCount : 0),
               0,
             );
+            const showGroupTooltip = (element: HTMLElement) => {
+              if (!collapsed || !onTooltipShow) return;
+              onTooltipShow(
+                element,
+                group.title,
+                `${group.items.length} ${group.items.length === 1 ? "módulo" : "módulos"}`,
+              );
+            };
+
             return (
               <div key={group.id} className="space-y-1">
                 <button
                   type="button"
                   aria-expanded={isOpen}
                   aria-controls={panelId}
+                  aria-label={
+                    collapsed
+                      ? groupBadgeCount > 0
+                        ? `${group.title} (${groupBadgeCount} pendientes) — expandir grupo`
+                        : `${group.title} — expandir grupo`
+                      : undefined
+                  }
                   data-testid={`admin-nav-group-${group.id}`}
                   onClick={() => toggleGroup(group.id)}
-                  className={`flex min-h-10 w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold tracking-wide outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface ${
+                  onMouseEnter={(event) => showGroupTooltip(event.currentTarget)}
+                  onMouseLeave={onTooltipHide}
+                  onFocus={(event) => showGroupTooltip(event.currentTarget)}
+                  onBlur={onTooltipHide}
+                  className={`group relative flex min-h-10 w-full items-center rounded-xl text-left text-xs font-semibold tracking-wide outline-hidden transition-[background-color,color,box-shadow,transform,scale] duration-150 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-studio-frame motion-safe:active:scale-[0.985] ${
+                    collapsed ? "justify-center px-0 py-2" : "justify-between gap-2 px-3 py-2"
+                  } ${
                     isOpen || hasActiveChild
-                      ? "bg-brand-surface-elevated text-brand-surface-foreground shadow-2xs"
-                      : "text-brand-surface-muted hover:bg-brand-surface-elevated/65 hover:text-brand-surface-foreground"
+                      ? "bg-studio-frame-elevated text-brand-surface-foreground shadow-2xs ring-1 ring-studio-frame-border/75"
+                      : "text-brand-surface-muted hover:bg-studio-frame-elevated/70 hover:text-brand-surface-foreground"
                   }`}
                 >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <GroupIcon groupId={group.id} />
-                    <span className="truncate">{group.title}</span>
+                  {collapsed && hasActiveChild ? (
+                    <span
+                      aria-hidden="true"
+                      className="mnt-obsidian-nav-bar absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-brand-cyan"
+                    />
+                  ) : null}
+                  <span
+                    className={`flex min-w-0 items-center ${collapsed ? "justify-center" : "gap-2.5"}`}
+                  >
+                    <AdminGroupIcon
+                      groupId={group.id}
+                      className={`${collapsed ? "size-[17px]" : "size-4"} shrink-0 transition-[color,transform] duration-150 ${
+                        isOpen || hasActiveChild
+                          ? "text-brand-cyan"
+                          : "text-brand-cyan/75 group-hover:text-brand-cyan motion-safe:group-hover:scale-105"
+                      }`}
+                    />
+                    {!collapsed ? (
+                      <span className="truncate transition-transform duration-150 motion-safe:group-hover:translate-x-0.5">
+                        {group.title}
+                      </span>
+                    ) : null}
                   </span>
-                  <span className="flex shrink-0 items-center gap-1.5">
-                    {!isOpen && groupBadgeCount > 0 ? (
+                  {collapsed ? (
+                    groupBadgeCount > 0 ? (
                       <span
                         data-testid={`admin-nav-group-badge-${group.id}`}
-                        className="rounded-full bg-brand-cyan px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-cyan-foreground tabular-nums"
+                        className="absolute top-1.5 right-2 size-2 rounded-full bg-brand-cyan ring-2 ring-studio-frame"
                       >
-                        <span aria-hidden="true">
+                        <span aria-hidden="true" className="sr-only">
                           {groupBadgeCount > 99 ? "99+" : groupBadgeCount}
                         </span>
                         <span className="sr-only"> ({groupBadgeCount} pendientes)</span>
                       </span>
-                    ) : null}
-                    <ChevronDown
-                      className={`size-3.5 shrink-0 text-brand-surface-muted transition-transform duration-200 ${
-                        isOpen ? "rotate-180 text-brand-cyan" : ""
-                      }`}
-                      strokeWidth={2}
-                      aria-hidden="true"
-                    />
-                  </span>
+                    ) : null
+                  ) : (
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      {!isOpen && groupBadgeCount > 0 ? (
+                        <span
+                          data-testid={`admin-nav-group-badge-${group.id}`}
+                          className="rounded-full bg-brand-cyan px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-cyan-foreground tabular-nums"
+                        >
+                          <span aria-hidden="true">
+                            {groupBadgeCount > 99 ? "99+" : groupBadgeCount}
+                          </span>
+                          <span className="sr-only"> ({groupBadgeCount} pendientes)</span>
+                        </span>
+                      ) : null}
+                      <ChevronDown
+                        className={`size-3.5 shrink-0 text-brand-surface-muted transition-transform duration-200 ${
+                          isOpen
+                            ? "rotate-180 text-brand-cyan"
+                            : "group-hover:text-brand-surface-foreground"
+                        }`}
+                        strokeWidth={2}
+                        aria-hidden="true"
+                      />
+                    </span>
+                  )}
                 </button>
-                {isOpen ? (
-                  <ul
-                    id={panelId}
-                    className="ml-3 space-y-0.5 border-l border-brand-surface-border/70 pl-2.5"
-                  >
-                    {group.items.map((item) => {
-                      const active = pathname
-                        ? isAdminNavItemActive(pathname, item.href, allHrefs)
-                        : false;
-                      const badgeCount = item.href === "/admin/ayuda" ? unreadReleaseNotesCount : 0;
-                      const badgeTestId =
-                        item.href === "/admin/ayuda" ? "admin-nav-unread-releases" : undefined;
-                      return (
-                        <li key={item.href}>
-                          <SidebarNavLink
-                            item={item}
-                            active={active}
-                            badgeCount={badgeCount}
-                            badgeTestId={badgeTestId}
-                            onNavigate={onNavigate}
-                          />
-                        </li>
-                      );
-                    })}
-                  </ul>
-                ) : null}
+                <div
+                  id={panelId}
+                  data-open={isOpen ? "true" : "false"}
+                  aria-hidden={!isOpen}
+                  inert={!isOpen || undefined}
+                  className={`mnt-accordion-grid ${isOpen ? "visible" : "pointer-events-none invisible"}`}
+                >
+                  <div className="min-h-0 overflow-hidden">
+                    <ul className="ml-3.5 space-y-0.5 border-l border-studio-frame-border/80 py-0.5 pl-2.5">
+                      {group.items.map((item) => {
+                        const active = pathname
+                          ? isAdminNavItemActive(pathname, item.href, allHrefs)
+                          : false;
+                        const badgeCount =
+                          item.href === "/admin/ayuda" ? unreadReleaseNotesCount : 0;
+                        const badgeTestId =
+                          item.href === "/admin/ayuda" ? "admin-nav-unread-releases" : undefined;
+                        return (
+                          <li key={item.href}>
+                            <SidebarNavLink
+                              item={item}
+                              active={active}
+                              badgeCount={badgeCount}
+                              badgeTestId={badgeTestId}
+                              onNavigate={onNavigate}
+                            />
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                </div>
               </div>
             );
           })}
@@ -336,12 +493,21 @@ function ActiveSidebarNavList({
   items,
   unreadNotificationsCount = 0,
   unreadReleaseNotesCount = 0,
+  collapsed = false,
+  onExpandWithGroup,
   onNavigate,
+  onTooltipShow,
+  onTooltipHide,
 }: {
   readonly items: readonly AdminNavItem[];
   readonly unreadNotificationsCount?: number;
   readonly unreadReleaseNotesCount?: number;
+  readonly collapsed?: boolean;
+  readonly onExpandWithGroup?: ((groupId: string) => void) | undefined;
   readonly onNavigate?: () => void;
+  readonly onTooltipShow?:
+    ((target: HTMLElement, label: string, detail?: string) => void) | undefined;
+  readonly onTooltipHide?: (() => void) | undefined;
 }) {
   const pathname = usePathname() ?? "/admin";
   return (
@@ -350,6 +516,10 @@ function ActiveSidebarNavList({
       pathname={pathname}
       unreadNotificationsCount={unreadNotificationsCount}
       unreadReleaseNotesCount={unreadReleaseNotesCount}
+      collapsed={collapsed}
+      onExpandWithGroup={onExpandWithGroup}
+      onTooltipShow={onTooltipShow}
+      onTooltipHide={onTooltipHide}
       {...(onNavigate ? { onNavigate } : {})}
     />
   );
@@ -370,20 +540,20 @@ function DesktopBreadcrumbView({
           <Link
             href="/admin"
             prefetch={false}
-            className="rounded-sm font-medium text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-sm font-medium text-muted-foreground outline-hidden transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             Administración
           </Link>
         </li>
         {breadcrumb.groupTitle ? (
           <>
-            <li aria-hidden="true" className="text-muted-foreground">
+            <li aria-hidden="true" className="text-muted-foreground/70">
               /
             </li>
             <li className="text-muted-foreground">{breadcrumb.groupTitle}</li>
           </>
         ) : null}
-        <li aria-hidden="true" className="text-muted-foreground">
+        <li aria-hidden="true" className="text-muted-foreground/70">
           /
         </li>
         <li className="min-w-0 truncate">
@@ -391,7 +561,7 @@ function DesktopBreadcrumbView({
             <Link
               href={breadcrumb.itemHref}
               prefetch={false}
-              className="rounded-sm font-medium text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-sm font-medium text-muted-foreground outline-hidden transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               {breadcrumb.itemLabel}
             </Link>
@@ -403,7 +573,7 @@ function DesktopBreadcrumbView({
         </li>
         {breadcrumb.subLabel ? (
           <>
-            <li aria-hidden="true" className="text-muted-foreground">
+            <li aria-hidden="true" className="text-muted-foreground/70">
               /
             </li>
             <li className="min-w-0 truncate">
@@ -434,7 +604,7 @@ function MobileSectionStripView({
 }) {
   const breadcrumb = useMemo(() => resolveAdminBreadcrumb(pathname, items), [pathname, items]);
   return (
-    <div className="flex h-8 items-center justify-between gap-2 border-t border-border/70 bg-secondary/40 px-4 text-xs text-muted-foreground lg:hidden">
+    <div className="flex h-8 items-center justify-between gap-2 border-t border-border/70 bg-secondary/55 px-4 text-xs text-muted-foreground lg:hidden">
       <span className="truncate">
         {breadcrumb.groupTitle ? `${breadcrumb.groupTitle} · ` : null}
         <strong className="text-foreground">{breadcrumb.itemLabel}</strong>
@@ -482,6 +652,7 @@ function AdminCommandPaletteContent({
 }) {
   const router = useRouter();
   const pathname = usePathname() ?? "/admin";
+  const hydrated = useHydrated();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -577,27 +748,27 @@ function AdminCommandPaletteContent({
     router.push(entry.href);
   }
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-brand-surface/75 px-4 pt-16 backdrop-blur-xs sm:pt-24"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-    >
+  if (!hydrated || typeof document === "undefined") return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-16 sm:pt-24">
+      <div
+        aria-hidden="true"
+        onMouseDown={onClose}
+        className="mnt-backdrop-in fixed inset-0 bg-studio-frame/75 backdrop-blur-sm"
+      />
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         onKeyDown={handleDialogKeyDown}
-        className="w-full max-w-xl overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-2xl"
+        className="mnt-palette-in relative z-10 w-full max-w-xl overflow-hidden rounded-3xl border border-studio-frame-border bg-studio-frame text-brand-surface-foreground shadow-2xl"
       >
-        <div className="flex items-center gap-3 border-b border-border px-4 py-3">
+        <div className="flex items-center gap-3 border-b border-studio-frame-border/90 px-5 py-3.5 transition-shadow focus-within:ring-2 focus-within:ring-brand-cyan focus-within:ring-inset">
           <Search
-            className="size-4 shrink-0 text-muted-foreground"
-            strokeWidth={2}
+            className="size-4 shrink-0 text-brand-cyan"
+            strokeWidth={2.2}
             aria-hidden="true"
           />
           <h2 id={titleId} className="sr-only">
@@ -630,12 +801,12 @@ function AdminCommandPaletteContent({
               }
             }}
             placeholder="Ir a un módulo (ej. pedidos, inventario, finanzas, seguridad)…"
-            className="w-full bg-transparent text-base text-foreground outline-hidden placeholder:text-muted-foreground sm:text-sm"
+            className="w-full rounded-lg bg-transparent text-base text-brand-surface-foreground outline-hidden placeholder:text-brand-surface-muted sm:text-sm"
           />
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-9 items-center rounded-full border border-border bg-secondary/75 px-3 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary/50 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex min-h-8 items-center rounded-full border border-studio-frame-border bg-studio-frame-elevated px-3 text-xs font-semibold text-brand-surface-foreground outline-hidden transition-colors hover:border-brand-cyan hover:text-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan"
           >
             Cerrar
           </button>
@@ -644,7 +815,7 @@ function AdminCommandPaletteContent({
           <p
             role="status"
             aria-live="polite"
-            className="px-4 py-8 text-center text-sm text-muted-foreground"
+            className="px-5 py-10 text-center text-sm text-brand-surface-muted"
           >
             No hay módulos autorizados que coincidan con «{query}».
           </p>
@@ -653,7 +824,7 @@ function AdminCommandPaletteContent({
             id={listboxId}
             role="listbox"
             aria-label="Módulos autorizados"
-            className="max-h-80 overflow-y-auto p-2"
+            className="max-h-80 overflow-y-auto p-2.5"
           >
             {filtered.map((entry, index) => {
               const selected = index === clampedIndex;
@@ -669,26 +840,37 @@ function AdminCommandPaletteContent({
                   aria-selected={selected}
                   onMouseEnter={() => setActiveIndex(index)}
                   onClick={() => executeEntry(entry)}
-                  className={`flex w-full items-start justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                  className={`flex w-full items-start justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-left outline-hidden transition-[background-color,color] duration-150 focus-visible:ring-2 focus-visible:ring-brand-cyan ${
                     selected
-                      ? "bg-accent text-accent-foreground"
-                      : "text-foreground hover:bg-secondary/70"
+                      ? "mnt-obsidian-nav-active text-brand-surface-foreground"
+                      : "text-brand-surface-foreground/90 hover:bg-studio-frame-elevated/75"
                   }`}
                 >
-                  <span className="min-w-0">
-                    <span className="flex items-center gap-2 text-sm font-semibold">
-                      <span>{entry.label}</span>
-                      {isCurrent ? (
-                        <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground">
-                          Actual
-                        </span>
-                      ) : null}
+                  <span className="flex min-w-0 items-start gap-3">
+                    <span
+                      className={`mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-xl border ${
+                        selected
+                          ? "border-brand-cyan/45 bg-brand-cyan-muted text-brand-cyan"
+                          : "border-studio-frame-border bg-studio-frame-elevated text-brand-surface-muted"
+                      }`}
+                    >
+                      <AdminModuleIcon href={entry.href} className="size-4" />
                     </span>
-                    <span className="mt-0.5 block text-xs text-muted-foreground">
-                      {entry.description}
+                    <span className="min-w-0">
+                      <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                        <span>{entry.label}</span>
+                        {isCurrent ? (
+                          <span className="rounded-full bg-brand-cyan px-2 py-0.5 text-[10px] font-bold text-brand-cyan-foreground">
+                            Actual
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="mt-0.5 block text-xs text-brand-surface-muted">
+                        {entry.description}
+                      </span>
                     </span>
                   </span>
-                  <span className="shrink-0 rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  <span className="shrink-0 rounded-full border border-studio-frame-border bg-studio-frame-elevated px-2.5 py-0.5 text-[11px] font-medium text-brand-surface-muted">
                     {entry.groupTitle}
                   </span>
                 </button>
@@ -696,14 +878,16 @@ function AdminCommandPaletteContent({
             })}
           </div>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-secondary/50 px-4 py-2.5 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-studio-frame-border/90 bg-studio-frame-elevated/75 px-5 py-2.5 text-xs text-brand-surface-muted">
           <span>
-            Filtrado para <strong className="text-foreground">{roleLabel}</strong> · Anillo {ring}
+            Filtrado para <strong className="text-brand-surface-foreground">{roleLabel}</strong> ·
+            Anillo {ring}
           </span>
-          <span className="font-mono">↑↓ · Enter · Esc</span>
+          <span className="font-mono text-brand-cyan">↑↓ · Enter · Esc</span>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -729,12 +913,47 @@ export function AdminShellClient({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [tooltip, setTooltip] = useState<FloatingTooltipState | null>(null);
+  const sidebarCollapsed = useSyncExternalStore(
+    subscribeSidebarCollapsed,
+    readSidebarCollapsedSnapshot,
+    getSidebarCollapsedServerSnapshot,
+  );
   const toggleButtonRef = useRef<HTMLButtonElement>(null);
+  const collapseToggleRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  const toggleSidebarCollapsed = useCallback(() => {
+    setTooltip(null);
+    writeSidebarCollapsed(!readSidebarCollapsedSnapshot());
+    window.requestAnimationFrame(() => {
+      collapseToggleRef.current?.focus();
+    });
+  }, []);
+
+  const expandSidebarFromGroup = useCallback(() => {
+    setTooltip(null);
+    writeSidebarCollapsed(false);
+  }, []);
+
+  const showFloatingTooltip = useCallback((target: HTMLElement, label: string, detail?: string) => {
+    const rect = target.getBoundingClientRect();
+    setTooltip({
+      label,
+      detail,
+      top: rect.top + rect.height / 2,
+      left: rect.right + 12,
+    });
+  }, []);
+
+  const hideFloatingTooltip = useCallback(() => {
+    setTooltip(null);
+  }, []);
 
   const openPalette = useCallback(() => {
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setTooltip(null);
     setMobileOpen(false);
     setHelpOpen(false);
     setPaletteOpen(true);
@@ -750,6 +969,7 @@ export function AdminShellClient({
   }, []);
 
   const openHelp = useCallback(() => {
+    setTooltip(null);
     setMobileOpen(false);
     setPaletteOpen(false);
     setHelpOpen(true);
@@ -767,6 +987,7 @@ export function AdminShellClient({
   }, []);
 
   const handleRouteChange = useCallback(() => {
+    setTooltip(null);
     setMobileOpen(false);
     setPaletteOpen(false);
     setHelpOpen(false);
@@ -774,11 +995,7 @@ export function AdminShellClient({
 
   useEffect(() => {
     if (!mobileOpen && !paletteOpen) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
+    return lockDocumentScroll();
   }, [mobileOpen, paletteOpen]);
 
   useEffect(() => {
@@ -795,6 +1012,9 @@ export function AdminShellClient({
   useEffect(() => {
     function handleGlobalKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        if (!paletteOpen && document.querySelector('[aria-modal="true"], dialog[open]')) {
+          return;
+        }
         event.preventDefault();
         if (paletteOpen) {
           closePalette();
@@ -833,44 +1053,131 @@ export function AdminShellClient({
   }, [helpOpen, mobileOpen, paletteOpen, openPalette, closePalette, closeHelp, closeMobile]);
 
   return (
-    <div className="mnt-admin-canvas flex min-h-screen flex-col lg:flex-row">
+    <div className="mnt-obsidian-frame flex min-h-screen flex-col bg-studio-frame text-brand-surface-foreground lg:flex-row">
       <Suspense fallback={null}>
         <RouteChangeCloser onRouteChange={handleRouteChange} />
       </Suspense>
 
-      {/* Desktop Obsidian & Electric Sky Sidebar */}
-      <aside className="mnt-admin-sidebar-glow hidden border-r border-brand-surface-border bg-brand-surface text-brand-surface-foreground lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col">
-        <div className="flex h-16 shrink-0 items-center border-b border-brand-surface-border/80 px-4">
+      {/* Desktop Obsidian Collapsible Sidebar (256px ↔ 76px) */}
+      <aside
+        data-testid="admin-desktop-sidebar"
+        data-collapsed={sidebarCollapsed ? "true" : "false"}
+        className={`hidden shrink-0 flex-col bg-transparent text-brand-surface-foreground transition-[width] duration-250 ease-out lg:sticky lg:top-0 lg:flex lg:h-screen ${
+          sidebarCollapsed ? "lg:w-[76px]" : "lg:w-64"
+        }`}
+      >
+        {/* Brand + Collapse Toggle */}
+        <div
+          className={`flex h-16 shrink-0 items-center border-b border-studio-frame-border/75 ${
+            sidebarCollapsed ? "justify-center px-2" : "justify-between gap-2 px-4"
+          }`}
+        >
           <Link
             href="/admin"
             prefetch={false}
-            className="rounded-md outline-hidden focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface"
+            aria-label={sidebarCollapsed ? "Inicio del panel administrativo" : undefined}
+            onMouseEnter={(event) => {
+              if (sidebarCollapsed) {
+                showFloatingTooltip(event.currentTarget, "Consola operativa", "Inicio /admin");
+              }
+            }}
+            onMouseLeave={hideFloatingTooltip}
+            onFocus={(event) => {
+              if (sidebarCollapsed) {
+                showFloatingTooltip(event.currentTarget, "Consola operativa", "Inicio /admin");
+              }
+            }}
+            onBlur={hideFloatingTooltip}
+            className="rounded-lg outline-hidden focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-studio-frame"
           >
-            <BrandWordmark variant="on-dark" size={30} subtitle="Consola operativa" />
+            {sidebarCollapsed ? (
+              <BrandMark size={32} variant="on-dark" />
+            ) : (
+              <BrandWordmark variant="on-dark" size={30} subtitle="Consola operativa" />
+            )}
           </Link>
+          {!sidebarCollapsed ? (
+            <button
+              ref={collapseToggleRef}
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              data-testid="admin-sidebar-collapse-toggle"
+              aria-label="Colapsar menú lateral"
+              aria-pressed={false}
+              title="Colapsar menú lateral"
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl border border-studio-frame-border bg-studio-frame-elevated/85 text-brand-surface-muted outline-hidden transition-[background-color,color,border-color,scale] duration-150 hover:border-brand-cyan/60 hover:bg-studio-frame-elevated hover:text-brand-surface-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan motion-safe:active:scale-95"
+            >
+              <PanelLeftClose className="size-4" strokeWidth={1.9} aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
-        <div className="border-b border-brand-surface-border/80 px-3 py-3">
+
+        {/* Expand Button (only in collapsed 76px rail) + Quick Search Trigger (⌘K) */}
+        <div
+          className={`space-y-2 border-b border-studio-frame-border/75 py-3 ${
+            sidebarCollapsed ? "px-2.5" : "px-3"
+          }`}
+        >
+          {sidebarCollapsed ? (
+            <button
+              ref={collapseToggleRef}
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              data-testid="admin-sidebar-collapse-toggle"
+              aria-label="Expandir menú lateral"
+              aria-pressed={true}
+              onMouseEnter={(event) =>
+                showFloatingTooltip(event.currentTarget, "Expandir menú lateral")
+              }
+              onMouseLeave={hideFloatingTooltip}
+              onFocus={(event) => showFloatingTooltip(event.currentTarget, "Expandir menú lateral")}
+              onBlur={hideFloatingTooltip}
+              className="flex min-h-10 w-full items-center justify-center rounded-xl border border-studio-frame-border bg-studio-frame-elevated/85 text-brand-surface-muted outline-hidden transition-[background-color,color,border-color,scale] duration-150 hover:border-brand-cyan/60 hover:text-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan motion-safe:active:scale-95"
+            >
+              <PanelLeftOpen className="size-4" strokeWidth={1.9} aria-hidden="true" />
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={openPalette}
-            className="flex min-h-10 w-full items-center justify-between gap-2 rounded-full border border-brand-surface-input/80 bg-brand-surface-elevated/95 px-3.5 text-left text-xs font-medium text-brand-surface-muted shadow-2xs outline-hidden transition-all duration-150 hover:border-brand-cyan hover:text-brand-surface-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan"
+            aria-label={sidebarCollapsed ? "Buscar módulo (⌘K)" : undefined}
+            onMouseEnter={(event) => {
+              if (sidebarCollapsed) {
+                showFloatingTooltip(event.currentTarget, "Buscar módulo", "Atajo ⌘K");
+              }
+            }}
+            onMouseLeave={hideFloatingTooltip}
+            onFocus={(event) => {
+              if (sidebarCollapsed) {
+                showFloatingTooltip(event.currentTarget, "Buscar módulo", "Atajo ⌘K");
+              }
+            }}
+            onBlur={hideFloatingTooltip}
+            className={`flex min-h-10 w-full items-center rounded-xl border border-studio-frame-border bg-studio-frame-elevated/90 text-left text-xs font-medium text-brand-surface-muted shadow-2xs outline-hidden transition-[border-color,background-color,color,scale] duration-150 hover:border-brand-cyan/60 hover:bg-studio-frame-elevated hover:text-brand-surface-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan motion-safe:active:scale-[0.985] ${
+              sidebarCollapsed ? "justify-center px-0" : "justify-between gap-2 px-3"
+            }`}
           >
             <span className="flex items-center gap-2 truncate">
               <Search
                 className="size-3.5 shrink-0 text-brand-cyan"
-                strokeWidth={2}
+                strokeWidth={2.1}
                 aria-hidden="true"
               />
-              <span>Buscar módulo…</span>
+              {!sidebarCollapsed ? <span>Buscar módulo…</span> : null}
             </span>
-            <kbd
-              aria-hidden="true"
-              className="rounded-full border border-brand-surface-border bg-brand-surface px-2 py-0.5 font-mono text-[10px] text-brand-cyan after:content-['⌘K']"
-            />
+            {!sidebarCollapsed ? (
+              <kbd
+                aria-hidden="true"
+                className="rounded-md border border-studio-frame-border bg-studio-frame px-1.5 py-0.5 font-mono text-[10px] text-brand-cyan after:content-['⌘K']"
+              />
+            ) : null}
           </button>
         </div>
+
+        {/* Living Navigation Rail */}
         <nav
           aria-label="Navegación administrativa"
+          onScroll={hideFloatingTooltip}
           className="flex-1 overflow-y-auto overscroll-contain"
         >
           <Suspense
@@ -880,6 +1187,10 @@ export function AdminShellClient({
                 pathname={null}
                 unreadNotificationsCount={unreadNotificationsCount}
                 unreadReleaseNotesCount={unreadReleaseNotesCount}
+                collapsed={sidebarCollapsed}
+                onExpandWithGroup={expandSidebarFromGroup}
+                onTooltipShow={showFloatingTooltip}
+                onTooltipHide={hideFloatingTooltip}
               />
             }
           >
@@ -887,205 +1198,260 @@ export function AdminShellClient({
               items={items}
               unreadNotificationsCount={unreadNotificationsCount}
               unreadReleaseNotesCount={unreadReleaseNotesCount}
+              collapsed={sidebarCollapsed}
+              onExpandWithGroup={expandSidebarFromGroup}
+              onTooltipShow={showFloatingTooltip}
+              onTooltipHide={hideFloatingTooltip}
             />
           </Suspense>
         </nav>
-        <div className="shrink-0 border-t border-brand-surface-border/80 bg-brand-surface-elevated/70 p-3.5">
-          <div className="flex items-center gap-2.5">
-            <span
-              aria-hidden="true"
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-cyan-muted font-mono text-xs font-bold text-brand-cyan uppercase ring-1 ring-brand-cyan/35"
-            >
-              {maskedEmail.slice(0, 2)}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-semibold text-brand-surface-foreground">
-                {maskedEmail}
-              </p>
-              <p className="truncate text-[11px] text-brand-surface-muted">{roleLabel}</p>
+
+        {/* Bottom Operator Identity Card */}
+        <div
+          className={`shrink-0 border-t border-studio-frame-border/75 ${
+            sidebarCollapsed ? "p-2.5" : "p-3"
+          }`}
+        >
+          <div
+            onMouseEnter={(event) => {
+              if (sidebarCollapsed) {
+                showFloatingTooltip(
+                  event.currentTarget,
+                  maskedEmail,
+                  `${roleLabel} · Anillo ${ring} · MFA aal2`,
+                );
+              }
+            }}
+            onMouseLeave={hideFloatingTooltip}
+            className={`rounded-2xl border border-studio-frame-border/80 bg-studio-frame-elevated/85 ${
+              sidebarCollapsed ? "flex justify-center p-2" : "p-2.5"
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <span
+                aria-hidden="true"
+                className="relative inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-cyan-muted font-mono text-xs font-bold text-brand-cyan uppercase ring-1 ring-brand-cyan/40"
+              >
+                {maskedEmail.slice(0, 2)}
+                <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-success ring-2 ring-studio-frame" />
+              </span>
+              {!sidebarCollapsed ? (
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-semibold text-brand-surface-foreground">
+                    {maskedEmail}
+                  </p>
+                  <p className="truncate text-[11px] text-brand-surface-muted">{roleLabel}</p>
+                </div>
+              ) : (
+                <span className="sr-only">
+                  Operador activo: {maskedEmail}, {roleLabel}, Anillo {ring}, MFA aal2
+                </span>
+              )}
             </div>
-          </div>
-          <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-brand-surface-muted">
-            <span>Anillo {ring}</span>
-            <span className="shrink-0 rounded-full bg-brand-cyan-muted px-2.5 py-0.5 font-mono text-[10px] font-semibold text-brand-cyan ring-1 ring-brand-cyan/30">
-              MFA aal2
-            </span>
+            {!sidebarCollapsed ? (
+              <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-studio-frame-border/70 pt-2 text-[11px] text-brand-surface-muted">
+                <span>Anillo {ring}</span>
+                <span className="shrink-0 rounded-full bg-brand-cyan-muted px-2 py-0.5 font-mono text-[10px] font-semibold text-brand-cyan ring-1 ring-brand-cyan/35">
+                  MFA aal2
+                </span>
+              </div>
+            ) : null}
           </div>
         </div>
       </aside>
 
-      {/* Main Column — children stays OUTSIDE Suspense */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Sticky Topbar (Desktop & Mobile) */}
-        <header className="sticky top-0 z-30 border-b border-border/75 bg-card/88 shadow-2xs backdrop-blur-xl">
-          <div className="mx-auto flex h-16 w-full max-w-[1600px] items-center justify-between gap-3 px-4 sm:px-6">
-            <div className="flex min-w-0 items-center gap-3">
-              <Link
-                href="/admin"
-                prefetch={false}
-                className="inline-flex shrink-0 items-center gap-2 rounded-md outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
-              >
-                <BrandMark size={28} variant="on-light" />
-                <span className="text-sm font-bold tracking-tight text-foreground">
-                  Admin<span className="sr-only"> — inicio</span>
-                </span>
-              </Link>
-              <Suspense fallback={<DesktopBreadcrumbView items={items} pathname={null} />}>
-                <ActiveDesktopBreadcrumb items={items} />
-              </Suspense>
-            </div>
+      {/* Collapsed Sidebar Floating Tooltip (never clipped by scroll container) */}
+      {sidebarCollapsed && tooltip ? (
+        <div
+          aria-hidden="true"
+          style={{ top: tooltip.top, left: tooltip.left }}
+          className="pointer-events-none fixed z-50 -translate-y-1/2 rounded-xl border border-studio-frame-border bg-studio-frame px-3 py-1.5 text-brand-surface-foreground shadow-xl"
+        >
+          <p className="text-xs font-semibold whitespace-nowrap">{tooltip.label}</p>
+          {tooltip.detail ? (
+            <p className="mt-0.5 text-[11px] whitespace-nowrap text-brand-cyan">{tooltip.detail}</p>
+          ) : null}
+        </div>
+      ) : null}
 
-            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                onClick={openPalette}
-                className="inline-flex min-h-10 items-center gap-2 rounded-full border border-input bg-secondary/70 px-3 text-xs font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-3.5"
-              >
-                <Search className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-                <span className="sr-only sm:not-sr-only">Ir a módulo</span>
-                <kbd
-                  aria-hidden="true"
-                  className="hidden rounded-full border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] text-secondary-foreground after:content-['⌘K'] sm:inline"
-                />
-              </button>
-              <Link
-                href="/admin/notificaciones"
-                prefetch={false}
-                data-testid="admin-topbar-notifications-link"
-                className="relative inline-flex min-h-10 min-w-10 items-center justify-center rounded-full border border-input bg-card px-2.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-              >
-                <Bell className="size-4 shrink-0 text-primary" aria-hidden="true" />
-                <span className="sr-only">Notificaciones</span>
-                {unreadNotificationsCount > 0 ? (
-                  <span className="ml-1 rounded-full bg-primary px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary-foreground tabular-nums">
-                    {unreadNotificationsCount > 99 ? "99+" : unreadNotificationsCount}
-                    <span className="sr-only"> sin leer</span>
-                  </span>
-                ) : null}
-              </Link>
-              <button
-                type="button"
-                onClick={() => (helpOpen ? closeHelp() : openHelp())}
-                aria-expanded={helpOpen}
-                aria-label="Ayuda contextual"
-                data-testid="admin-contextual-help-trigger"
-                className="relative inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-full border border-input bg-card px-2.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-              >
-                <HelpCircle className="size-4 shrink-0 text-primary" aria-hidden="true" />
-                <span className="hidden sm:inline">?</span>
-                {unreadReleaseNotesCount > 0 ? (
-                  <span aria-hidden="true" className="size-2 rounded-full bg-primary" />
-                ) : null}
-              </button>
-              <Link
-                href="/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hidden min-h-10 items-center gap-1.5 rounded-full border border-input bg-card px-3.5 text-xs font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:inline-flex"
-              >
-                <span>Ver tienda</span>
-                <ExternalLink className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-                <span className="sr-only"> (se abre en una nueva pestaña)</span>
-              </Link>
-              <div className="hidden sm:block">{signOutSlot}</div>
-              <button
-                ref={toggleButtonRef}
-                type="button"
-                aria-expanded={mobileOpen}
-                aria-controls={mobileOpen ? "admin-mobile-menu" : undefined}
-                onClick={() => setMobileOpen((open) => !open)}
-                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground shadow-2xs outline-hidden transition-colors hover:border-primary/50 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:min-h-11 sm:px-4 lg:hidden"
-              >
-                {mobileOpen ? (
-                  <>
-                    <span>Cerrar</span>
-                    <span className="sr-only sm:not-sr-only"> menú</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Menú</span>
-                    <span className="sr-only sm:not-sr-only"> de secciones</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-          <Suspense
-            fallback={
-              <MobileSectionStripView items={items} pathname={null} roleLabel={roleLabel} />
-            }
-          >
-            <ActiveMobileSectionStrip items={items} roleLabel={roleLabel} />
-          </Suspense>
-        </header>
-
-        {/* Mobile Dark Midnight Drawer */}
-        {mobileOpen ? (
-          <div className="fixed inset-x-0 top-24 bottom-0 z-40 flex lg:hidden">
-            <div
-              id="admin-mobile-menu"
-              className="flex h-full w-72 max-w-[85vw] flex-col border-r border-brand-surface-border bg-brand-surface text-brand-surface-foreground shadow-2xl"
-            >
-              <div className="border-b border-brand-surface-border px-4 py-3">
-                <p className="truncate text-xs font-semibold text-brand-surface-foreground">
-                  {maskedEmail}
-                </p>
-                <p className="mt-1 text-[11px] text-brand-surface-muted">
-                  {roleLabel} · Anillo {ring} · MFA aal2
-                </p>
-              </div>
-              <nav
-                aria-label="Secciones administrativas móvil"
-                className="flex-1 overflow-y-auto overscroll-contain"
-              >
-                <Suspense
-                  fallback={
-                    <SidebarNavList
-                      items={items}
-                      pathname={null}
-                      unreadNotificationsCount={unreadNotificationsCount}
-                      unreadReleaseNotesCount={unreadReleaseNotesCount}
-                      onNavigate={() => closeMobile(false)}
-                    />
-                  }
+      {/* Floating Rounded Inner Canvas (Propuesta A Signature Architectural Lift) */}
+      <div className="flex min-w-0 flex-1 flex-col lg:p-2.5 lg:pl-0">
+        <div className="mnt-obsidian-canvas flex min-h-screen min-w-0 flex-1 flex-col overflow-x-clip bg-studio-canvas text-foreground lg:min-h-[calc(100vh-1.25rem)] lg:rounded-[26px] lg:border lg:border-brand-surface-foreground/12 lg:shadow-2xl">
+          {/* Compact Crystalline Topbar */}
+          <header className="mnt-obsidian-topbar sticky top-0 z-30 border-b border-border/75 lg:rounded-t-[26px]">
+            <div className="mx-auto flex h-14 w-full max-w-[1600px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-7">
+              <div className="flex min-w-0 items-center gap-3">
+                <Link
+                  href="/admin"
+                  prefetch={false}
+                  className="inline-flex shrink-0 items-center gap-2 rounded-md outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
                 >
-                  <ActiveSidebarNavList
-                    items={items}
-                    unreadNotificationsCount={unreadNotificationsCount}
-                    unreadReleaseNotesCount={unreadReleaseNotesCount}
-                    onNavigate={() => closeMobile(false)}
-                  />
+                  <BrandMark size={28} variant="on-light" />
+                  <span className="text-sm font-bold tracking-tight text-foreground">
+                    Admin<span className="sr-only"> — inicio</span>
+                  </span>
+                </Link>
+                <Suspense fallback={<DesktopBreadcrumbView items={items} pathname={null} />}>
+                  <ActiveDesktopBreadcrumb items={items} />
                 </Suspense>
-              </nav>
-              <div className="flex items-center justify-between gap-2 border-t border-brand-surface-border bg-brand-surface-elevated p-3">
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                <button
+                  type="button"
+                  onClick={openPalette}
+                  className="inline-flex min-h-9 items-center gap-2 rounded-full border border-border/90 bg-secondary/75 px-3 text-xs font-medium text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,color,scale] duration-150 hover:border-primary/60 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:active:scale-[0.975] sm:px-3.5"
+                >
+                  <Search
+                    className="size-3.5 shrink-0 text-primary"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                  <span className="sr-only sm:not-sr-only">Ir a módulo</span>
+                  <kbd
+                    aria-hidden="true"
+                    className="hidden rounded-full border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] text-secondary-foreground after:content-['⌘K'] sm:inline"
+                  />
+                </button>
+                <Link
+                  href="/admin/notificaciones"
+                  prefetch={false}
+                  data-testid="admin-topbar-notifications-link"
+                  className="relative inline-flex min-h-9 min-w-9 items-center justify-center rounded-full border border-border/90 bg-card px-2.5 text-xs font-semibold text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,color,scale] duration-150 hover:border-primary/60 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:active:scale-[0.975]"
+                >
+                  <Bell className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span className="sr-only">Notificaciones</span>
+                  {unreadNotificationsCount > 0 ? (
+                    <span className="ml-1 rounded-full bg-primary px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary-foreground tabular-nums">
+                      {unreadNotificationsCount > 99 ? "99+" : unreadNotificationsCount}
+                      <span className="sr-only"> sin leer</span>
+                    </span>
+                  ) : null}
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => (helpOpen ? closeHelp() : openHelp())}
+                  aria-expanded={helpOpen}
+                  aria-label="Ayuda contextual"
+                  data-testid="admin-contextual-help-trigger"
+                  className="relative inline-flex min-h-9 min-w-9 items-center justify-center gap-1 rounded-full border border-border/90 bg-card px-2.5 text-xs font-semibold text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,color,scale] duration-150 hover:border-primary/60 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:active:scale-[0.975]"
+                >
+                  <HelpCircle className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span className="hidden sm:inline">?</span>
+                  {unreadReleaseNotesCount > 0 ? (
+                    <span aria-hidden="true" className="size-2 rounded-full bg-primary" />
+                  ) : null}
+                </button>
                 <Link
                   href="/"
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={() => closeMobile(false)}
-                  className="inline-flex min-h-10 items-center rounded-full border border-brand-surface-input bg-brand-surface px-3.5 text-xs font-semibold text-brand-surface-foreground outline-hidden transition-colors hover:border-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan"
+                  className="hidden min-h-9 items-center gap-1.5 rounded-full border border-border/90 bg-card px-3.5 text-xs font-semibold text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,color,scale] duration-150 hover:border-primary/60 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:active:scale-[0.975] sm:inline-flex"
                 >
-                  Ver tienda
+                  <span>Ver tienda</span>
+                  <ExternalLink className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
                   <span className="sr-only"> (se abre en una nueva pestaña)</span>
                 </Link>
-                <div>{signOutSlot}</div>
+                <div className="hidden sm:block">{signOutSlot}</div>
+                <button
+                  ref={toggleButtonRef}
+                  type="button"
+                  aria-expanded={mobileOpen}
+                  aria-controls={mobileOpen ? "admin-mobile-menu" : undefined}
+                  onClick={() => setMobileOpen((open) => !open)}
+                  className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground shadow-2xs outline-hidden transition-colors hover:border-primary/50 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:min-h-10 sm:px-4 lg:hidden"
+                >
+                  {mobileOpen ? (
+                    <>
+                      <span>Cerrar</span>
+                      <span className="sr-only sm:not-sr-only"> menú</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Menú</span>
+                      <span className="sr-only sm:not-sr-only"> de secciones</span>
+                    </>
+                  )}
+                </button>
               </div>
             </div>
-            <div
-              aria-hidden="true"
-              onMouseDown={() => closeMobile(true)}
-              className="flex-1 cursor-pointer bg-brand-surface/65 backdrop-blur-xs"
-            />
-          </div>
-        ) : null}
+            <Suspense
+              fallback={
+                <MobileSectionStripView items={items} pathname={null} roleLabel={roleLabel} />
+              }
+            >
+              <ActiveMobileSectionStrip items={items} roleLabel={roleLabel} />
+            </Suspense>
+          </header>
 
-        <main
-          id="admin-content"
-          tabIndex={-1}
-          className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 outline-hidden sm:px-6 lg:py-8"
-        >
-          {children}
-        </main>
+          {/* Mobile Obsidian Drawer (preserves #admin-mobile-menu + div backdrop contract) */}
+          {mobileOpen ? (
+            <div className="fixed inset-x-0 top-[5.5rem] bottom-0 z-40 flex lg:hidden">
+              <div
+                id="admin-mobile-menu"
+                className="flex h-full w-72 max-w-[85vw] flex-col border-r border-studio-frame-border bg-studio-frame text-brand-surface-foreground shadow-2xl"
+              >
+                <div className="border-b border-studio-frame-border px-4 py-3">
+                  <p className="truncate text-xs font-semibold text-brand-surface-foreground">
+                    {maskedEmail}
+                  </p>
+                  <p className="mt-1 text-[11px] text-brand-surface-muted">
+                    {roleLabel} · Anillo {ring} · MFA aal2
+                  </p>
+                </div>
+                <nav
+                  aria-label="Secciones administrativas móvil"
+                  className="flex-1 overflow-y-auto overscroll-contain"
+                >
+                  <Suspense
+                    fallback={
+                      <SidebarNavList
+                        items={items}
+                        pathname={null}
+                        unreadNotificationsCount={unreadNotificationsCount}
+                        unreadReleaseNotesCount={unreadReleaseNotesCount}
+                        onNavigate={() => closeMobile(false)}
+                      />
+                    }
+                  >
+                    <ActiveSidebarNavList
+                      items={items}
+                      unreadNotificationsCount={unreadNotificationsCount}
+                      unreadReleaseNotesCount={unreadReleaseNotesCount}
+                      onNavigate={() => closeMobile(false)}
+                    />
+                  </Suspense>
+                </nav>
+                <div className="flex items-center justify-between gap-2 border-t border-studio-frame-border bg-studio-frame-elevated p-3">
+                  <Link
+                    href="/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => closeMobile(false)}
+                    className="inline-flex min-h-10 items-center rounded-full border border-studio-frame-border bg-studio-frame px-3.5 text-xs font-semibold text-brand-surface-foreground outline-hidden transition-colors hover:border-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan"
+                  >
+                    Ver tienda
+                    <span className="sr-only"> (se abre en una nueva pestaña)</span>
+                  </Link>
+                  <div>{signOutSlot}</div>
+                </div>
+              </div>
+              <div
+                aria-hidden="true"
+                onMouseDown={() => closeMobile(true)}
+                className="mnt-backdrop-in flex-1 cursor-pointer bg-studio-frame/65 backdrop-blur-xs"
+              />
+            </div>
+          ) : null}
+
+          <main
+            id="admin-content"
+            tabIndex={-1}
+            className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-5 outline-hidden sm:px-6 lg:px-7 lg:py-6"
+          >
+            {children}
+          </main>
+        </div>
       </div>
 
       {paletteOpen ? (

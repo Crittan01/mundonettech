@@ -396,6 +396,7 @@ export type {
   AdminOrderDetail,
   AdminOrderListItem,
   AdminOrderPage,
+  AdminOrderPreviewItem,
   AdminSerialUnit,
   DashboardSnapshot,
   DailyFunnelPoint,

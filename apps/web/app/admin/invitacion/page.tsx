@@ -23,6 +23,7 @@ async function AdminInvitationContent({ searchParams }: PageProps<"/admin/invita
   const email = typeof params.email === "string" ? params.email.slice(0, 320) : "";
   return (
     <AuthShell
+      context="admin"
       title="Activa tu invitación"
       description="Verifica el código recibido y define una contraseña segura. Después configurarás tu autenticador."
       footer={<AdminInvitationFooter />}
@@ -37,6 +38,7 @@ export default function AdminInvitationPage(props: PageProps<"/admin/invitacion"
     <Suspense
       fallback={
         <AuthShell
+          context="admin"
           title="Activa tu invitación"
           description="Verifica el código recibido y define una contraseña segura. Después configurarás tu autenticador."
           footer={<AdminInvitationFooter />}

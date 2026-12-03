@@ -19,7 +19,7 @@ export function AdminEmptyState({
   return (
     <div
       role="status"
-      className={`flex flex-col items-start gap-3 rounded-3xl border border-dashed border-border bg-card/90 p-6 text-sm text-muted-foreground shadow-2xs sm:p-7 ${className}`.trim()}
+      className={`flex flex-col items-start gap-3 rounded-[22px] border border-dashed border-border/90 bg-card/90 p-6 text-sm text-muted-foreground shadow-2xs sm:p-7 ${className}`.trim()}
     >
       <div className="flex items-center gap-3 text-foreground">
         <span

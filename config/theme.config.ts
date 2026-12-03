@@ -33,6 +33,11 @@ const tokens = {
   brandCyan: "oklch(0.6847 0.1479 237.3)",
   brandCyanForeground: "oklch(0.1408 0.0044 285.8)",
   brandCyanMuted: "oklch(0.2935 0.0632 243.2)",
+  studioCanvas: "oklch(0.9718 0.0044 258.3)",
+  studioFrame: "oklch(0.168 0.023 262.4)",
+  studioFrameElevated: "oklch(0.228 0.036 263.5)",
+  studioFrameBorder: "oklch(0.312 0.035 262.8)",
+  studioHeroAccent: "oklch(0.249 0.05 247.8)",
 } as const;
 
 const assetColors = {

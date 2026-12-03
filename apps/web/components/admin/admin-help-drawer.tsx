@@ -31,7 +31,17 @@ import { roleLabels } from "@/lib/admin-presenters";
 import { useHydrated } from "@/lib/use-hydrated";
 
 const focusableSelector =
-  'a[href], button:not([disabled]):not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])';
+  'a[href]:not([tabindex="-1"]), button:not([disabled]):not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])';
+
+function getVisibleFocusables(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll<HTMLElement>(focusableSelector)).filter(
+    (element) =>
+      !element.closest("[inert], [hidden]") &&
+      element.getClientRects().length > 0 &&
+      window.getComputedStyle(element).visibility !== "hidden",
+  );
+}
 
 export function AdminHelpDrawer({
   open,
@@ -68,7 +78,20 @@ export function AdminHelpDrawer({
       closeButtonRef.current?.focus();
     });
 
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      const openModals = document.querySelectorAll('[aria-modal="true"]');
+      if (openModals.length > 0 && openModals[openModals.length - 1] !== panelRef.current) {
+        return;
+      }
+      event.preventDefault();
+      onCloseRef.current();
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+
     return () => {
+      window.removeEventListener("keydown", handleKeyDown);
       window.cancelAnimationFrame(frame);
       releaseScrollLock();
       const target = previousFocusRef.current;
@@ -122,8 +145,8 @@ export function AdminHelpDrawer({
 
   function handlePanelKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     if (event.key !== "Tab") return;
-    const focusables = panelRef.current?.querySelectorAll<HTMLElement>(focusableSelector);
-    if (!focusables || focusables.length === 0) return;
+    const focusables = getVisibleFocusables(panelRef.current);
+    if (focusables.length === 0) return;
     const first = focusables[0];
     const last = focusables[focusables.length - 1];
     if (!first || !last) return;
@@ -142,14 +165,12 @@ export function AdminHelpDrawer({
   }
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-brand-surface/70 backdrop-blur-xs"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onCloseRef.current();
-        }
-      }}
-    >
+    <div className="fixed inset-0 z-50 flex justify-end overflow-hidden">
+      <div
+        aria-hidden="true"
+        onMouseDown={() => onCloseRef.current()}
+        className="mnt-backdrop-in fixed inset-0 bg-studio-frame/60 backdrop-blur-xs"
+      />
       <div
         ref={panelRef}
         role="dialog"
@@ -158,15 +179,15 @@ export function AdminHelpDrawer({
         aria-describedby={descriptionId}
         data-testid="admin-contextual-help-drawer"
         onKeyDown={handlePanelKeyDown}
-        className="flex h-full w-full max-w-md flex-col border-l border-border bg-card text-card-foreground shadow-2xl"
+        className="mnt-slide-in-right relative z-10 flex h-full w-full max-w-md flex-col border-l border-border/80 bg-card text-card-foreground shadow-2xl"
       >
-        <div className="mnt-admin-hero flex items-start justify-between gap-3 border-b border-border/80 px-5 py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-border/75 bg-studio-canvas/75 px-5 py-4">
           <div className="min-w-0 space-y-1">
-            <p className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-accent/85 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-accent-foreground uppercase">
+            <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-primary uppercase">
               <HelpCircle className="size-3.5 text-primary" aria-hidden="true" />
               <span>{areaLabel}</span>
             </p>
-            <h2 id={titleId} className="text-lg font-bold tracking-tight">
+            <h2 id={titleId} className="text-lg font-bold tracking-tight text-foreground">
               {title}
             </h2>
             <p id={descriptionId} className="text-xs leading-5 text-muted-foreground">
@@ -178,7 +199,7 @@ export function AdminHelpDrawer({
             type="button"
             onClick={() => onCloseRef.current()}
             aria-label="Cerrar ayuda contextual"
-            className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-2xs outline-hidden transition-colors hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,scale] duration-150 hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-95"
           >
             <X className="size-4" aria-hidden="true" />
           </button>

@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { storeConfig } from "@mundonettech/config/store";
 import { BrandWordmark } from "@/components/brand/brand-mark";
 
-const authHighlights = [
+const storeAuthHighlights = [
   {
     icon: KeyRound,
     title: "Acceso sin fricción con OTP",
@@ -23,19 +23,46 @@ const authHighlights = [
   },
 ] as const;
 
+const adminAuthHighlights = [
+  {
+    icon: ShieldCheck,
+    title: "Autenticador TOTP aal2 obligatorio",
+    description: "Cada sesión operativa exige doble factor y revalidación step-up (≤ 10 min).",
+  },
+  {
+    icon: KeyRound,
+    title: "Gobierno RBAC en 3 anillos",
+    description: "Mínimo privilegio por rol sobre los 39 módulos, con máscara PII en servidor.",
+  },
+  {
+    icon: Lock,
+    title: "Auditoría inmutable y bóveda AES-256-GCM",
+    description: "Trazabilidad completa de mutaciones administrativas y control anti-selfDealing.",
+  },
+] as const;
+
 export function AuthShell({
   title,
   description,
   children,
   footer,
+  context = "store",
 }: Readonly<{
   title: string;
   description: string;
   children: ReactNode;
   footer?: ReactNode;
+  context?: "store" | "admin";
 }>) {
+  const isAdmin = context === "admin";
+  const highlights = isAdmin ? adminAuthHighlights : storeAuthHighlights;
+
   return (
-    <div className="relative flex min-h-screen flex-col justify-center overflow-hidden bg-brand-surface px-4 py-10 text-brand-surface-foreground sm:px-6 lg:px-8">
+    <div
+      className={`relative flex min-h-screen flex-col justify-center overflow-hidden px-4 py-10 text-brand-surface-foreground sm:px-6 lg:px-8 ${
+        isAdmin ? "mnt-obsidian-frame bg-studio-frame" : "bg-brand-surface"
+      }`}
+    >
       {/* Animated Ambient Obsidian + Electric Sky Backdrop */}
       <div
         aria-hidden="true"
@@ -59,37 +86,52 @@ export function AuthShell({
 
       <div className="relative z-10 mx-auto grid w-full max-w-5xl items-center gap-10 lg:grid-cols-[1.02fr_0.98fr] lg:gap-12">
         {/* Desktop Editorial Security Showcase */}
-        <aside className="hidden flex-col justify-between space-y-8 rounded-3xl border border-brand-surface-border bg-brand-surface-elevated/75 p-9 backdrop-blur-md lg:flex">
+        <aside
+          className={`hidden flex-col justify-between space-y-8 rounded-[26px] border p-9 backdrop-blur-md lg:flex ${
+            isAdmin
+              ? "border-studio-frame-border bg-studio-frame-elevated/80 shadow-2xl"
+              : "border-brand-surface-border bg-brand-surface-elevated/75"
+          }`}
+        >
           <div className="space-y-6">
             <Link
               href="/"
               className="inline-flex rounded-xl outline-hidden transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface"
             >
-              <BrandWordmark variant="on-dark" size={38} subtitle={storeConfig.domain} />
+              <BrandWordmark
+                variant="on-dark"
+                size={38}
+                subtitle={isAdmin ? "Consola operativa" : storeConfig.domain}
+              />
               <span className="sr-only">, inicio</span>
             </Link>
 
             <div className="space-y-3">
-              <p className="inline-flex items-center gap-2 rounded-full border border-brand-surface-border bg-brand-cyan-muted px-3 py-1 text-xs font-semibold tracking-wider text-brand-cyan uppercase">
+              <p className="inline-flex items-center gap-2 rounded-full border border-brand-cyan/30 bg-brand-cyan-muted px-3 py-1 text-xs font-semibold tracking-wider text-brand-cyan uppercase">
                 <span className="size-1.5 rounded-full bg-brand-cyan" aria-hidden="true" />
-                Acceso seguro {storeConfig.name}
+                {isAdmin
+                  ? "Consola Obsidian · Acceso restringido"
+                  : `Acceso seguro ${storeConfig.name}`}
               </p>
               <p className="text-3xl leading-tight font-bold tracking-tight text-brand-surface-foreground">
-                Identidad protegida para cada compra y operación.
+                {isAdmin
+                  ? "Estudio operativo blindado para comercio retail y B2B."
+                  : "Identidad protegida para cada compra y operación."}
               </p>
               <p className="text-sm leading-6 text-brand-surface-muted">
-                Gestiona tus pedidos, garantías, direcciones y consola operativa con controles
-                criptográficos en tiempo real.
+                {isAdmin
+                  ? "Controla catálogo, pedidos, conciliación Wompi, vigilancia 3.500 UVT y logística con protección criptográfica en tiempo real."
+                  : "Gestiona tus pedidos, garantías, direcciones y consola operativa con controles criptográficos en tiempo real."}
               </p>
             </div>
           </div>
 
-          <ul className="space-y-4 border-t border-brand-surface-border pt-6">
-            {authHighlights.map((item) => {
+          <ul className="space-y-4 border-t border-studio-frame-border/80 pt-6">
+            {highlights.map((item) => {
               const Icon = item.icon;
               return (
                 <li key={item.title} className="flex items-start gap-3.5">
-                  <span className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-brand-surface-border bg-brand-surface text-brand-cyan">
+                  <span className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-studio-frame-border bg-studio-frame text-brand-cyan">
                     <Icon className="size-4" strokeWidth={1.9} aria-hidden="true" />
                   </span>
                   <div className="min-w-0">
@@ -107,19 +149,27 @@ export function AuthShell({
         </aside>
 
         {/* Auth Card Column */}
-        <div className="mx-auto w-full max-w-md lg:max-w-none">
+        <div className="mnt-fade-up mx-auto w-full max-w-md lg:max-w-none">
           <header className="mb-7 flex justify-center lg:hidden">
             <Link
               href="/"
               className="rounded-xl outline-hidden focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface"
             >
-              <BrandWordmark variant="on-dark" size={34} subtitle={storeConfig.domain} />
+              <BrandWordmark
+                variant="on-dark"
+                size={34}
+                subtitle={isAdmin ? "Consola operativa" : storeConfig.domain}
+              />
               <span className="sr-only">, inicio</span>
             </Link>
           </header>
 
           <main id="auth-content" tabIndex={-1} className="outline-hidden">
-            <section className="relative overflow-hidden rounded-3xl border border-brand-surface-border bg-card text-card-foreground shadow-2xl">
+            <section
+              className={`relative overflow-hidden rounded-[26px] border bg-card text-card-foreground shadow-2xl ${
+                isAdmin ? "border-brand-surface-foreground/15" : "border-brand-surface-border"
+              }`}
+            >
               <div
                 aria-hidden="true"
                 className="h-1 w-full bg-gradient-to-r from-primary via-brand-cyan to-success"

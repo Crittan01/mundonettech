@@ -19,6 +19,7 @@ import { z } from "zod";
 import { AreaTrendChart } from "@/components/admin/charts/area-trend-chart";
 import { ConversionFunnelChart } from "@/components/admin/charts/conversion-funnel-chart";
 import { Sparkline } from "@/components/admin/charts/sparkline";
+import { UvtThresholdMeter } from "@/components/admin/charts/uvt-threshold-meter";
 import {
   AdminCard,
   AdminDataTable,
@@ -54,8 +55,8 @@ const bogotaIsoDateFormatter = new Intl.DateTimeFormat("en-CA", {
 const periods = [7, 30, 90] as const;
 
 const fiscalStatusLabels: Record<string, string> = {
-  WITHIN_LIMIT: "Dentro del umbral",
-  APPROACHING_LIMIT: "Próximo al umbral",
+  WITHIN_LIMIT: "Zona segura",
+  APPROACHING_LIMIT: "Próximo al tope",
   THRESHOLD_REACHED: "Umbral alcanzado",
 };
 
@@ -120,16 +121,27 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
     canReadFinance,
   });
 
+  const labels = funnel.days.map((day) =>
+    dateFormatter.format(new Date(`${day.metricDate}T12:00:00-05:00`)),
+  );
+  const pageViewsSeries = funnel.days.map((day) => Number(day.pageViews));
+  const productViewsSeries = funnel.days.map((day) => Number(day.productViews));
+  const cartSeries = funnel.days.map((day) => Number(day.cartAdditions));
+  const checkoutSeries = funnel.days.map((day) => Number(day.checkoutStarts));
+  const ordersSeries = funnel.days.map((day) => Number(day.ordersConfirmed));
+  const paidSeries = funnel.days.map((day) => Number(day.ordersPaid));
+
   const executiveKpis: Array<{
     readonly label: string;
     readonly value: string;
     readonly hint?: string;
     readonly tone: AdminStatusTone;
     readonly icon: typeof Wallet;
+    readonly heroFooterRight?: string;
   }> = [];
 
   if (financeData) {
-    const { summary, fiscalWatch } = financeData;
+    const { summary } = financeData;
     executiveKpis.push(
       {
         label: `Ingresos netos (${days} d)`,
@@ -137,6 +149,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
         hint: `${numberFormatter.format(summary.orderCount)} ${
           summary.orderCount === 1 ? "pedido cobrado" : "pedidos cobrados"
         }`,
+        heroFooterRight: `Margen ${percentage(summary.marginBps)}`,
         tone: BigInt(summary.netRevenueCents) > 0n ? "success" : "neutral",
         icon: Wallet,
       },
@@ -153,24 +166,6 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
         icon: TrendingUp,
       },
     );
-    if (fiscalWatch) {
-      const thresholdCents = BigInt(fiscalWatch.thresholdCents);
-      const grossCents = BigInt(fiscalWatch.grossCapturedCents);
-      const usagePercent =
-        thresholdCents > 0n ? Number((grossCents * 10_000n) / thresholdCents) / 100 : 0;
-      executiveKpis.push({
-        label: `Vigilancia ${numberFormatter.format(fiscalWatch.thresholdUvt)} UVT`,
-        value: `${numberFormatter.format(usagePercent)} %`,
-        hint: fiscalStatusLabels[fiscalWatch.status] ?? fiscalWatch.status,
-        tone:
-          fiscalWatch.status === "THRESHOLD_REACHED"
-            ? "destructive"
-            : fiscalWatch.status === "APPROACHING_LIMIT"
-              ? "warning"
-              : "info",
-        icon: Scale,
-      });
-    }
   }
 
   if (operations.permissions.orders) {
@@ -219,15 +214,22 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
     icon: Bell,
   });
 
-  const labels = funnel.days.map((day) =>
-    dateFormatter.format(new Date(`${day.metricDate}T12:00:00-05:00`)),
-  );
-  const pageViewsSeries = funnel.days.map((day) => Number(day.pageViews));
-  const productViewsSeries = funnel.days.map((day) => Number(day.productViews));
-  const cartSeries = funnel.days.map((day) => Number(day.cartAdditions));
-  const checkoutSeries = funnel.days.map((day) => Number(day.checkoutStarts));
-  const ordersSeries = funnel.days.map((day) => Number(day.ordersConfirmed));
-  const paidSeries = funnel.days.map((day) => Number(day.ordersPaid));
+  const fiscalWatch = financeData?.fiscalWatch ?? null;
+  const fiscalThresholdCents = fiscalWatch ? BigInt(fiscalWatch.thresholdCents) : 0n;
+  const fiscalGrossCents = fiscalWatch ? BigInt(fiscalWatch.grossCapturedCents) : 0n;
+  const fiscalUvtValueCents = fiscalWatch ? BigInt(fiscalWatch.uvtValueCents) : 0n;
+  const fiscalProgressBps =
+    fiscalWatch && fiscalThresholdCents > 0n
+      ? Number((fiscalGrossCents * 10_000n) / fiscalThresholdCents)
+      : 0;
+  const fiscalAccumulatedUvt =
+    fiscalWatch && fiscalUvtValueCents > 0n ? Number(fiscalGrossCents / fiscalUvtValueCents) : 0;
+
+  const heroKpi = executiveKpis[0];
+  const secondaryKpis = executiveKpis.slice(1, 8);
+  const heroSparklineValues = paidSeries.some((value) => value > 0)
+    ? paidSeries
+    : productViewsSeries;
 
   const funnelCards = [
     {
@@ -313,11 +315,11 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
   });
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
-        eyebrow="Panel principal"
+        eyebrow="Panel ejecutivo"
         title="Dashboard"
-        description="Indicadores del negocio, insights priorizados y desempeño comercial agregado en America/Bogota."
+        description="Rendimiento en tiempo real, vigilancia fiscal 3.500 UVT e insights priorizados en America/Bogota."
         actions={
           <AdminLinkTabs
             ariaLabel="Periodo del dashboard"
@@ -339,7 +341,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
       {operations.permissions.audit && operations.failedOutbox > 0 ? (
         <section
           role="alert"
-          className="flex items-start gap-3.5 rounded-2xl border border-destructive bg-card p-5 shadow-xs"
+          className="flex items-start gap-3.5 rounded-[22px] border border-destructive bg-card p-5 shadow-xs"
         >
           <span className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-destructive text-destructive-foreground">
             <AlertTriangle className="size-4" aria-hidden="true" />
@@ -363,12 +365,41 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
         </section>
       ) : null}
 
-      {/* Executive KPIs */}
+      {/* Asymmetric Bento KPI Strip (1 Obsidian Hero + Crisp Studio Cards) */}
       <section
         aria-label="Indicadores ejecutivos"
         className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
       >
-        {executiveKpis.slice(0, 8).map((kpi) => {
+        {heroKpi ? (
+          <AdminKpiCard
+            variant="hero"
+            label={heroKpi.label}
+            value={heroKpi.value}
+            tone={heroKpi.tone}
+            icon={<heroKpi.icon className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+            className="mnt-fade-up"
+            sparkline={
+              <Sparkline
+                values={heroSparklineValues}
+                tone="cyan"
+                size="lg"
+                onDark
+                label={`Tendencia de actividad en ${days} días`}
+              />
+            }
+            footer={
+              <>
+                <span>{heroKpi.hint ?? `Ventana de ${days} días`}</span>
+                {heroKpi.heroFooterRight ? (
+                  <span className="font-mono font-semibold text-brand-cyan tabular-nums">
+                    {heroKpi.heroFooterRight}
+                  </span>
+                ) : null}
+              </>
+            }
+          />
+        ) : null}
+        {secondaryKpis.map((kpi, idx) => {
           const Icon = kpi.icon;
           return (
             <AdminKpiCard
@@ -377,68 +408,144 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
               value={kpi.value}
               hint={kpi.hint}
               tone={kpi.tone}
+              className={`mnt-fade-up mnt-stagger-${Math.min(idx + 1, 6)}`}
               icon={<Icon className="size-4" strokeWidth={1.9} aria-hidden="true" />}
             />
           );
         })}
       </section>
 
-      {/* Normalized Insights */}
-      <AdminCard
-        headingId="dashboard-insights-title"
-        title="Insights del periodo"
-        description="Hallazgos priorizados a partir de tus datos reales de operación, finanzas y conversión."
-        actions={
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground">
-            <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
-            <span>Ventana de {days} días</span>
-          </span>
-        }
-      >
-        <div className="grid gap-4 md:grid-cols-2">
-          {insights.map((insight) => (
-            <article
-              key={insight.id}
-              data-testid={`dashboard-insight-${insight.id}`}
-              className="group flex flex-col justify-between gap-4 rounded-2xl border border-border/80 bg-secondary/45 p-5 transition-[border-color,background-color,box-shadow,translate] duration-200 hover:border-primary/40 hover:bg-card hover:shadow-md motion-safe:hover:-translate-y-0.5"
-            >
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <AdminStatusBadge tone={insight.tone} label={insight.category} dot />
-                  <span className="rounded-full border border-border/80 bg-card px-2.5 py-0.5 font-mono text-xs font-bold text-foreground tabular-nums">
-                    {insight.metric}
-                  </span>
-                </div>
-                <h3 className="text-sm font-bold tracking-tight text-foreground">
-                  {insight.title}
-                </h3>
-                <p className="text-xs leading-5 text-muted-foreground">{insight.summary}</p>
-              </div>
-              <div>
-                <Link
-                  href={insight.href}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-semibold text-primary shadow-2xs outline-hidden transition-all duration-150 group-hover:border-primary group-hover:bg-primary group-hover:text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <span>{insight.actionLabel}</span>
-                  <ArrowRight
-                    className="size-3.5 transition-[transform,translate] duration-150 motion-safe:group-hover:translate-x-0.5"
-                    aria-hidden="true"
-                  />
-                </Link>
-              </div>
-            </article>
-          ))}
+      {/* Bento 8 / 4 Analytics + Semicircular UVT + Actionable Insights */}
+      <section aria-label="Analítica e insights" className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <div className="min-w-0 xl:col-span-8">
+          <AreaTrendChart
+            title={`Evolución comercial (${days} días)`}
+            subtitle="Pasa el cursor o usa las flechas del teclado para inspeccionar el detalle exacto por fecha."
+            labels={labels}
+            className="h-full"
+            series={[
+              {
+                key: "productViews",
+                label: "Vistas de producto",
+                tone: "primary",
+                values: productViewsSeries,
+                formattedValues: productViewsSeries.map((val) => numberFormatter.format(val)),
+              },
+              {
+                key: "cartAdditions",
+                label: "Adiciones al carrito",
+                tone: "cyan",
+                values: cartSeries,
+                formattedValues: cartSeries.map((val) => numberFormatter.format(val)),
+              },
+              {
+                key: "ordersPaid",
+                label: "Pedidos pagados",
+                tone: "success",
+                values: paidSeries,
+                formattedValues: paidSeries.map((val) => numberFormatter.format(val)),
+              },
+            ]}
+            emptyLabel="Todavía no hay actividad diaria para graficar en este periodo."
+          />
         </div>
-      </AdminCard>
+
+        <div className="flex min-w-0 flex-col gap-5 xl:col-span-4">
+          {fiscalWatch ? (
+            <AdminCard
+              headingId="dashboard-uvt-title"
+              title={`Tope Fiscal ${numberFormatter.format(fiscalWatch.thresholdUvt)} UVT`}
+              description={`Año gravable ${fiscalWatch.fiscalYear} · Régimen no responsable IVA`}
+              badge={
+                <AdminStatusBadge
+                  status={fiscalWatch.status}
+                  label={fiscalStatusLabels[fiscalWatch.status] ?? fiscalWatch.status}
+                  dot
+                />
+              }
+              actions={
+                <Link
+                  href="/admin/finanzas#fiscal-watch"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-full border border-border bg-secondary/75 px-3 text-xs font-semibold text-primary outline-hidden transition-colors hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Scale className="size-3.5" aria-hidden="true" />
+                  <span>Detalle</span>
+                </Link>
+              }
+              padding="compact"
+            >
+              <UvtThresholdMeter
+                progressBps={fiscalProgressBps}
+                status={fiscalWatch.status}
+                thresholdUvt={fiscalWatch.thresholdUvt}
+                accumulatedUvt={fiscalAccumulatedUvt}
+                remainingFormatted={formatCopCents(fiscalWatch.remainingCents)}
+                compact
+              />
+            </AdminCard>
+          ) : null}
+
+          <AdminCard
+            headingId="dashboard-insights-title"
+            title="Insights del periodo"
+            description="Hallazgos priorizados sobre tus datos reales."
+            padding="compact"
+            actions={
+              <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-secondary/75 px-2.5 py-1 text-[11px] font-semibold text-muted-foreground">
+                <Sparkles className="size-3 text-primary" aria-hidden="true" />
+                <span>{days} d</span>
+              </span>
+            }
+          >
+            <div className="space-y-2.5">
+              {insights.map((insight) => (
+                <article
+                  key={insight.id}
+                  data-testid={`dashboard-insight-${insight.id}`}
+                  className="group flex flex-col justify-between gap-2.5 rounded-2xl border border-border/75 bg-secondary/45 p-3.5 transition-[border-color,background-color,box-shadow] duration-150 hover:border-primary/45 hover:bg-card hover:shadow-xs"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <AdminStatusBadge tone={insight.tone} label={insight.category} dot />
+                      <span className="rounded-full border border-border/80 bg-card px-2 py-0.5 font-mono text-[11px] font-bold text-foreground tabular-nums">
+                        {insight.metric}
+                      </span>
+                    </div>
+                    <h3 className="text-xs font-bold tracking-tight text-foreground sm:text-sm">
+                      {insight.title}
+                    </h3>
+                    <p className="text-xs leading-5 text-muted-foreground">{insight.summary}</p>
+                  </div>
+                  <div>
+                    <Link
+                      href={insight.href}
+                      className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold text-primary shadow-2xs outline-hidden transition-colors duration-150 group-hover:border-primary group-hover:bg-primary group-hover:text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span>{insight.actionLabel}</span>
+                      <ArrowRight
+                        className="size-3.5 transition-transform duration-150 motion-safe:group-hover:translate-x-0.5"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </AdminCard>
+        </div>
+      </section>
 
       {/* Activity & Conversion Bento */}
       <section aria-labelledby="commercial-activity-title" className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
-            <h2 id="commercial-activity-title" className="text-xl font-semibold tracking-tight">
+            <h2
+              id="commercial-activity-title"
+              className="text-lg font-bold tracking-tight text-foreground"
+            >
               Actividad comercial ({days} días)
             </h2>
-            <p className="text-sm text-muted-foreground">
+            <p className="text-xs text-muted-foreground sm:text-sm">
               Contadores diarios agregados en America/Bogota, sin cookies ni telemetría individual.
             </p>
           </div>
@@ -450,9 +557,14 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {funnelCards.map((card) => (
-            <AdminCard key={card.label} className="flex flex-col justify-between gap-4">
+            <AdminCard
+              key={card.label}
+              interactive
+              padding="compact"
+              className="flex flex-col justify-between gap-3.5"
+            >
               <div className="flex items-start justify-between gap-3">
-                <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                <h3 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                   {card.label}
                 </h3>
                 <Sparkline
@@ -461,43 +573,13 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
                   label={`Tendencia de ${card.label} en ${days} días`}
                 />
               </div>
-              <p className="font-mono text-3xl font-bold tracking-tight text-foreground tabular-nums">
+              <p className="font-mono text-2xl font-bold tracking-tight text-foreground tabular-nums sm:text-3xl">
                 {numberFormatter.format(BigInt(card.value))}
               </p>
             </AdminCard>
           ))}
         </div>
       </section>
-
-      <AreaTrendChart
-        title={`Evolución comercial (${days} días)`}
-        subtitle="Pasa el cursor sobre cualquier fecha para inspeccionar el detalle exacto por etapa."
-        labels={labels}
-        series={[
-          {
-            key: "productViews",
-            label: "Vistas de producto",
-            tone: "primary",
-            values: productViewsSeries,
-            formattedValues: productViewsSeries.map((val) => numberFormatter.format(val)),
-          },
-          {
-            key: "cartAdditions",
-            label: "Adiciones al carrito",
-            tone: "cyan",
-            values: cartSeries,
-            formattedValues: cartSeries.map((val) => numberFormatter.format(val)),
-          },
-          {
-            key: "ordersPaid",
-            label: "Pedidos pagados",
-            tone: "success",
-            values: paidSeries,
-            formattedValues: paidSeries.map((val) => numberFormatter.format(val)),
-          },
-        ]}
-        emptyLabel="Todavía no hay actividad diaria para graficar en este periodo."
-      />
 
       <AdminCard
         headingId="conversion-title"
@@ -523,7 +605,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
           ].map(([label, value]) => (
             <div
               key={label as string}
-              className="rounded-xl border border-border/80 bg-secondary/55 px-4 py-3.5"
+              className="rounded-2xl border border-border/75 bg-secondary/50 px-4 py-3.5"
             >
               <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
               <dd className="mt-1.5 font-mono text-2xl font-bold text-foreground tabular-nums">
@@ -533,7 +615,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
           ))}
         </dl>
 
-        <div className="mt-6 border-t border-border/80 pt-5">
+        <div className="mt-6 border-t border-border/70 pt-5">
           <ConversionFunnelChart
             steps={[
               { label: "Vistas de producto", count: Number(funnel.totals.productViews) },
@@ -561,8 +643,8 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
         </div>
       </AdminCard>
 
-      <section aria-labelledby="daily-title" className="space-y-4">
-        <h2 id="daily-title" className="text-xl font-semibold tracking-tight">
+      <section aria-labelledby="daily-title" className="space-y-3.5">
+        <h2 id="daily-title" className="text-lg font-bold tracking-tight text-foreground">
           Serie diaria
         </h2>
         <AdminDataTable
@@ -574,18 +656,18 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
         />
       </section>
 
-      <AdminCard title="Accesos rápidos" headingId="quick-links-title">
-        <nav aria-label="Accesos rápidos administrativos" className="flex flex-wrap gap-3">
+      <AdminCard title="Accesos rápidos" headingId="quick-links-title" padding="compact">
+        <nav aria-label="Accesos rápidos administrativos" className="flex flex-wrap gap-2.5">
           <Link
             href="/admin/hoy"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-4 py-2 text-sm font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-secondary/55 px-4 py-1.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span>Bandeja de hoy</span>
             <ArrowRight className="size-3.5" aria-hidden="true" />
           </Link>
           <Link
             href="/admin/notificaciones"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-4 py-2 text-sm font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-secondary/55 px-4 py-1.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span>Notificaciones</span>
             <ArrowRight className="size-3.5" aria-hidden="true" />
@@ -593,7 +675,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
           {canReadOrders ? (
             <Link
               href="/admin/pedidos"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-4 py-2 text-sm font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-secondary/55 px-4 py-1.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span>Pedidos</span>
               <ArrowRight className="size-3.5" aria-hidden="true" />
@@ -602,7 +684,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
           {canReadCatalog ? (
             <Link
               href="/admin/catalogo"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-4 py-2 text-sm font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-secondary/55 px-4 py-1.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span>Catálogo</span>
               <ArrowRight className="size-3.5" aria-hidden="true" />
@@ -611,7 +693,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
           {canReadFinance ? (
             <Link
               href="/admin/finanzas"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-4 py-2 text-sm font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-secondary/55 px-4 py-1.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span>Finanzas</span>
               <ArrowRight className="size-3.5" aria-hidden="true" />
@@ -619,7 +701,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
           ) : null}
           <Link
             href="/admin/seguridad"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-4 py-2 text-sm font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-secondary/55 px-4 py-1.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span>Seguridad y MFA</span>
             <ArrowRight className="size-3.5" aria-hidden="true" />

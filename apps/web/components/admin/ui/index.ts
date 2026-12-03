@@ -11,6 +11,7 @@ export { AdminFilterBar } from "./admin-filter-bar";
 export { AdminKpiCard } from "./admin-kpi-card";
 export { AdminMfaReauth } from "./admin-mfa-reauth";
 export { AdminPageHeader } from "./admin-page-header";
+export { AdminSlideOver } from "./admin-slide-over";
 export {
   AdminStatusBadge,
   resolveAdminStatusTone,

@@ -1,17 +1,9 @@
-import { formatCopCents } from "@mundonettech/core";
 import { AdminOrderService, bogotaDayStart, type AdminOrderPage } from "@mundonettech/db";
 import Link from "next/link";
 import { z } from "zod";
 
-import {
-  AdminDataTable,
-  AdminEmptyState,
-  AdminFilterBar,
-  AdminPageHeader,
-  AdminStatusBadge,
-  type AdminDataTableColumn,
-  type AdminDataTableRow,
-} from "@/components/admin/ui";
+import { OrdersInteractiveTable } from "@/components/admin/orders-interactive-view";
+import { AdminEmptyState, AdminFilterBar, AdminPageHeader } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,11 +19,6 @@ import { requireAdminPage } from "@/lib/security/admin-auth";
 
 export const metadata = { title: "Pedidos" };
 
-const dateFormatter = new Intl.DateTimeFormat("es-CO", {
-  timeZone: "America/Bogota",
-  dateStyle: "medium",
-  timeStyle: "short",
-});
 const numberFormatter = new Intl.NumberFormat("es-CO");
 
 const qSchema = z
@@ -67,20 +54,6 @@ function parseBogotaDateParam(value: string): Date | null {
     throw error;
   }
 }
-
-function labelFor<T extends string>(map: Record<T, string>, value: string): string {
-  return (map as Record<string, string | undefined>)[value] ?? value;
-}
-
-const orderColumns: readonly AdminDataTableColumn[] = [
-  { key: "orderNumber", header: "Pedido", sortable: true },
-  { key: "customer", header: "Cliente", sortable: true, hideOnMobile: true },
-  { key: "createdAt", header: "Creado", sortable: true },
-  { key: "orderStatus", header: "Comercial", sortable: true },
-  { key: "paymentStatus", header: "Pago", sortable: true },
-  { key: "fulfillmentStatus", header: "Logística", sortable: true },
-  { key: "total", header: "Total", align: "right", sortable: true, mono: true },
-];
 
 export default async function OrdersPage({ searchParams }: PageProps<"/admin/pedidos">) {
   const session = await requireAdminPage("orders:read");
@@ -243,73 +216,12 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
     rawTo ?? "",
   ].join("|");
 
-  const orderRows: AdminDataTableRow[] = page.items.map((order) => {
-    const orderStatusLabel = labelFor(orderStatusLabels, order.orderStatus);
-    const paymentStatusLabel = labelFor(paymentStatusLabels, order.paymentStatus);
-    const fulfillmentStatusLabel = labelFor(fulfillmentStatusLabels, order.fulfillmentStatus);
-    const createdTimestamp = new Date(order.createdAt).getTime();
-    const formattedCreatedAt = dateFormatter.format(new Date(order.createdAt));
-
-    return {
-      id: order.id,
-      cells: {
-        orderNumber: (
-          <div>
-            <Link
-              href={`/admin/pedidos/${order.id}`}
-              className="font-semibold text-primary underline-offset-4 hover:underline"
-            >
-              {order.orderNumber}
-            </Link>
-            <span className="block text-xs font-normal text-muted-foreground">
-              {numberFormatter.format(order.itemCount)} {order.itemCount === 1 ? "línea" : "líneas"}
-            </span>
-          </div>
-        ),
-        customer: (
-          <div>
-            <span>{order.recipientName}</span>
-            <span className="block text-xs text-muted-foreground">{order.email}</span>
-          </div>
-        ),
-        createdAt: formattedCreatedAt,
-        orderStatus: <AdminStatusBadge status={order.orderStatus} label={orderStatusLabel} dot />,
-        paymentStatus: (
-          <AdminStatusBadge status={order.paymentStatus} label={paymentStatusLabel} dot />
-        ),
-        fulfillmentStatus: (
-          <AdminStatusBadge status={order.fulfillmentStatus} label={fulfillmentStatusLabel} dot />
-        ),
-        total: <span className="font-semibold">{formatCopCents(order.totalCents)}</span>,
-      },
-      sortValues: {
-        orderNumber: order.orderNumber,
-        customer: order.recipientName,
-        createdAt: createdTimestamp,
-        orderStatus: orderStatusLabel,
-        paymentStatus: paymentStatusLabel,
-        fulfillmentStatus: fulfillmentStatusLabel,
-        total: BigInt(order.totalCents),
-      },
-      mobileTitle: (
-        <Link
-          href={`/admin/pedidos/${order.id}`}
-          className="text-primary underline-offset-4 hover:underline"
-        >
-          {order.orderNumber}
-        </Link>
-      ),
-      mobileSubtitle: `${order.recipientName} · ${order.email} · ${numberFormatter.format(order.itemCount)} ${order.itemCount === 1 ? "línea" : "líneas"}`,
-      mobileBadge: <AdminStatusBadge status={order.orderStatus} label={orderStatusLabel} dot />,
-    };
-  });
-
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Operación comercial"
         title="Pedidos"
-        description="Consulta operativa y financiera con PII enmascarada en el servidor, paginación por cursor y acceso a la vista 360° de cada orden."
+        description="Consulta operativa con PII enmascarada en servidor, vista rápida en panel lateral y acceso a la vista 360° de cada orden."
       />
 
       <AdminFilterBar
@@ -319,7 +231,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
         clearLabel="Limpiar"
         summary={
           page.items.length > 0
-            ? `Mostrando ${numberFormatter.format(page.items.length)} ${page.items.length === 1 ? "pedido" : "pedidos"} en esta página.`
+            ? `Mostrando ${numberFormatter.format(page.items.length)} ${page.items.length === 1 ? "pedido" : "pedidos"} en esta página. Usa Vista rápida para inspeccionar sin perder tu posición.`
             : undefined
         }
       >
@@ -428,13 +340,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
           }
         />
       ) : (
-        <AdminDataTable
-          ariaLabel="Tabla de pedidos encontrados"
-          caption="Pedidos encontrados, ordenados del más reciente al más antiguo"
-          columns={orderColumns}
-          rows={orderRows}
-          minWidthClass="min-w-[900px]"
-        />
+        <OrdersInteractiveTable orders={page.items} />
       )}
 
       {activeCursor || page.nextCursor ? (

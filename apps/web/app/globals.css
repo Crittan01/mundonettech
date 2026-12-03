@@ -40,6 +40,11 @@
   --color-brand-cyan: var(--brand-cyan);
   --color-brand-cyan-foreground: var(--brand-cyan-foreground);
   --color-brand-cyan-muted: var(--brand-cyan-muted);
+  --color-studio-canvas: var(--studio-canvas);
+  --color-studio-frame: var(--studio-frame);
+  --color-studio-frame-elevated: var(--studio-frame-elevated);
+  --color-studio-frame-border: var(--studio-frame-border);
+  --color-studio-hero-accent: var(--studio-hero-accent);
   --font-sans:
     var(--font-sans-local, ui-sans-serif), ui-sans-serif, system-ui, -apple-system,
     BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -359,11 +364,6 @@
   );
 }
 
-.mnt-glass-bar {
-  background: color-mix(in oklch, var(--brand-surface-elevated) 78%, transparent);
-  backdrop-filter: blur(14px);
-}
-
 .mnt-spotlight::before {
   content: "";
   position: absolute;
@@ -483,37 +483,276 @@
 
   .mnt-marquee-track,
   .mnt-auth-orb-a,
-  .mnt-auth-orb-b {
-    animation: none;
+  .mnt-auth-orb-b,
+  .mnt-fade-up,
+  .mnt-stroke-draw,
+  .mnt-gauge-draw,
+  .mnt-bar-grow,
+  .mnt-slide-in-right,
+  .mnt-backdrop-in,
+  .mnt-palette-in,
+  .mnt-shimmer::after {
+    animation: none !important;
+    display: none !important;
   }
 
-  .mnt-admin-surface:hover {
+  .mnt-admin-surface:hover,
+  .mnt-obsidian-hero-card:hover {
     transform: none;
     translate: none;
     scale: none;
   }
 }
 
-/* Flagship Admin Backoffice Studio Surfaces — 100% Semantic Tokens */
-.mnt-admin-canvas {
-  background-color: color-mix(in oklch, var(--secondary) 78%, var(--background));
+/* ==========================================================================
+   Obsidian Floating Studio — Semantic Surfaces & 60fps Motion Choreography
+   (100% Semantic CSS Tokens · Zero raw color literals · Reused in Phase 2)
+   ========================================================================== */
+
+@keyframes mnt-fade-up {
+  from {
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mnt-shimmer {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes mnt-stroke-draw {
+  from {
+    stroke-dashoffset: var(--mnt-stroke-len, 320);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes mnt-gauge-draw {
+  from {
+    stroke-dashoffset: var(--mnt-gauge-len, 277);
+  }
+  to {
+    stroke-dashoffset: var(--mnt-gauge-offset, 0);
+  }
+}
+
+@keyframes mnt-bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes mnt-slide-in-right {
+  from {
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mnt-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mnt-palette-in {
+  from {
+    transform: translate3d(0, -10px, 0) scale(0.985);
+  }
+  to {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.mnt-fade-up {
+  animation: mnt-fade-up 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mnt-stagger-1 {
+  animation-delay: 40ms;
+}
+
+.mnt-stagger-2 {
+  animation-delay: 80ms;
+}
+
+.mnt-stagger-3 {
+  animation-delay: 120ms;
+}
+
+.mnt-stagger-4 {
+  animation-delay: 160ms;
+}
+
+.mnt-stagger-5 {
+  animation-delay: 200ms;
+}
+
+.mnt-stagger-6 {
+  animation-delay: 240ms;
+}
+
+.mnt-stroke-draw {
+  stroke-dasharray: var(--mnt-stroke-len, 320);
+  stroke-dashoffset: 0;
+  animation: mnt-stroke-draw 780ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mnt-gauge-draw {
+  stroke-dasharray: var(--mnt-gauge-len, 277);
+  stroke-dashoffset: var(--mnt-gauge-offset, 0);
+  animation: mnt-gauge-draw 880ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mnt-bar-grow {
+  transform-origin: left center;
+  animation: mnt-bar-grow 580ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mnt-slide-in-right {
+  animation: mnt-slide-in-right 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+
+.mnt-backdrop-in {
+  animation: mnt-backdrop-in 200ms ease-out both;
+}
+
+.mnt-palette-in {
+  animation: mnt-palette-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mnt-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.mnt-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in oklch, var(--card) 58%, transparent) 50%,
+    transparent 100%
+  );
+  animation: mnt-shimmer 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+}
+
+.mnt-shimmer-dark::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in oklch, var(--brand-cyan) 16%, transparent) 50%,
+    transparent 100%
+  );
+}
+
+.mnt-accordion-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+
+.mnt-accordion-grid[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.mnt-obsidian-frame {
+  background-color: var(--studio-frame);
+  background-image: radial-gradient(
+    42% 30% at 0% 0%,
+    color-mix(in oklch, var(--brand-cyan) 14%, transparent) 0%,
+    transparent 70%
+  );
+}
+
+.mnt-obsidian-canvas {
+  background-color: var(--studio-canvas);
+  background-image: radial-gradient(
+    54% 34% at 86% 0%,
+    color-mix(in oklch, var(--brand-cyan) 7%, transparent) 0%,
+    transparent 64%
+  );
+}
+
+.mnt-obsidian-topbar {
+  background-color: color-mix(in oklch, var(--card) 84%, transparent);
+  backdrop-filter: blur(14px);
+}
+
+.mnt-obsidian-hero-card {
+  background-color: var(--studio-frame);
   background-image:
     radial-gradient(
-      62% 38% at 18% 0%,
-      color-mix(in oklch, var(--brand-cyan) 7%, transparent) 0%,
-      transparent 70%
+      68% 90% at 96% 6%,
+      color-mix(in oklch, var(--brand-cyan) 22%, transparent) 0%,
+      transparent 62%
     ),
-    radial-gradient(
-      48% 34% at 88% 4%,
-      color-mix(in oklch, var(--primary) 6%, transparent) 0%,
-      transparent 72%
+    linear-gradient(
+      140deg,
+      var(--studio-frame) 0%,
+      var(--studio-frame-elevated) 58%,
+      var(--studio-hero-accent) 100%
     );
+  border-color: color-mix(in oklch, var(--brand-cyan) 28%, var(--studio-frame-border));
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in oklch, var(--brand-surface-foreground) 8%, transparent),
+    0 18px 38px -18px color-mix(in oklch, var(--primary) 42%, transparent);
+  transition:
+    border-color 200ms ease,
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    translate 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mnt-obsidian-hero-card:hover {
+  border-color: color-mix(in oklch, var(--brand-cyan) 44%, var(--studio-frame-border));
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in oklch, var(--brand-surface-foreground) 12%, transparent),
+    0 22px 42px -18px color-mix(in oklch, var(--primary) 54%, transparent);
+}
+
+.mnt-obsidian-nav-active {
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in oklch, var(--brand-cyan) 24%, transparent) 0%,
+    color-mix(in oklch, var(--brand-cyan) 5%, transparent) 100%
+  );
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--brand-cyan) 28%, transparent);
+}
+
+.mnt-obsidian-nav-bar {
+  box-shadow: 0 0 10px color-mix(in oklch, var(--brand-cyan) 85%, transparent);
 }
 
 .mnt-admin-surface {
   box-shadow:
-    0 1px 2px 0 color-mix(in oklch, var(--brand-surface) 4%, transparent),
-    0 10px 28px -18px color-mix(in oklch, var(--brand-surface) 14%, transparent);
+    0 1px 2px 0 color-mix(in oklch, var(--studio-frame) 4%, transparent),
+    0 8px 24px -14px color-mix(in oklch, var(--studio-frame) 11%, transparent);
   transition:
     border-color 180ms ease,
     box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -524,45 +763,24 @@
 
 .mnt-admin-surface:hover {
   box-shadow:
-    0 2px 4px 0 color-mix(in oklch, var(--brand-surface) 5%, transparent),
-    0 16px 34px -18px color-mix(in oklch, var(--brand-surface) 19%, transparent);
-}
-
-.mnt-admin-hero {
-  background-color: var(--card);
-  background-image: radial-gradient(
-    46% 110% at 96% 0%,
-    color-mix(in oklch, var(--brand-cyan) 11%, transparent) 0%,
-    color-mix(in oklch, var(--primary) 4%, transparent) 44%,
-    transparent 76%
-  );
-  box-shadow:
-    0 1px 2px 0 color-mix(in oklch, var(--brand-surface) 4%, transparent),
-    0 14px 34px -22px color-mix(in oklch, var(--brand-surface) 18%, transparent);
-}
-
-.mnt-admin-sidebar-glow {
-  background-image: radial-gradient(
-    90% 34% at 0% 0%,
-    color-mix(in oklch, var(--brand-cyan) 16%, transparent) 0%,
-    transparent 72%
-  );
+    0 2px 4px 0 color-mix(in oklch, var(--studio-frame) 5%, transparent),
+    0 14px 30px -14px color-mix(in oklch, var(--studio-frame) 16%, transparent);
 }
 
 .mnt-btn-primary {
   box-shadow:
-    inset 0 1px 0 0 color-mix(in oklch, var(--primary-foreground) 20%, transparent),
+    inset 0 1px 0 0 color-mix(in oklch, var(--primary-foreground) 22%, transparent),
     0 8px 18px -10px color-mix(in oklch, var(--primary) 68%, transparent);
 }
 
 .mnt-btn-primary:hover {
   box-shadow:
-    inset 0 1px 0 0 color-mix(in oklch, var(--primary-foreground) 24%, transparent),
+    inset 0 1px 0 0 color-mix(in oklch, var(--primary-foreground) 26%, transparent),
     0 12px 22px -10px color-mix(in oklch, var(--primary) 78%, transparent);
 }
 
 .mnt-btn-destructive {
   box-shadow:
-    inset 0 1px 0 0 color-mix(in oklch, var(--destructive-foreground) 18%, transparent),
+    inset 0 1px 0 0 color-mix(in oklch, var(--destructive-foreground) 20%, transparent),
     0 8px 18px -10px color-mix(in oklch, var(--destructive) 62%, transparent);
 }

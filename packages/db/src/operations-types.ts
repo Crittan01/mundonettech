@@ -153,17 +153,32 @@ export interface OperationsSnapshot {
   };
 }
 
+export interface AdminOrderPreviewItem {
+  readonly id: string;
+  readonly title: string;
+  readonly sku: string;
+  readonly quantity: number;
+  readonly lineTotalCents: string;
+}
+
 export interface AdminOrderListItem {
   readonly id: string;
   readonly orderNumber: string;
   readonly createdAt: string;
   readonly totalCents: string;
+  readonly subtotalCents?: string;
+  readonly discountCents?: string;
+  readonly taxCents?: string;
+  readonly shippingCents?: string;
   readonly orderStatus: string;
   readonly paymentStatus: string;
   readonly fulfillmentStatus: string;
+  readonly fulfillmentMethod?: string | null;
+  readonly municipalityName?: string | null;
   readonly recipientName: string;
   readonly email: string;
   readonly itemCount: number;
+  readonly previewItems?: readonly AdminOrderPreviewItem[];
 }
 
 export interface AdminOrderPage {

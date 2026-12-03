@@ -14,7 +14,7 @@ export function ConversionFunnelChart({
   const max = Math.max(1, ...steps.map((step) => step.count));
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-3">
       {steps.map((step, index) => {
         const widthPct = Math.max(step.count > 0 ? 4 : 0, Math.round((step.count / max) * 100));
         const sharePct = max > 0 ? ((step.count / max) * 100).toFixed(1) : "0.0";
@@ -23,7 +23,7 @@ export function ConversionFunnelChart({
         return (
           <div
             key={step.label}
-            className="space-y-2 rounded-2xl border border-border/75 bg-secondary/35 p-3.5 transition-colors hover:border-primary/30 hover:bg-secondary/50"
+            className="space-y-2 rounded-2xl border border-border/75 bg-secondary/35 p-3.5 transition-colors duration-150 hover:border-primary/35 hover:bg-secondary/55"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
@@ -46,10 +46,13 @@ export function ConversionFunnelChart({
             </div>
             <div className="h-2.5 w-full overflow-hidden rounded-full bg-card ring-1 ring-border/70">
               <div
-                className={`h-full rounded-full transition-all duration-300 ${
+                className={`mnt-bar-grow h-full rounded-full ${
                   isLast ? "bg-success" : "bg-brand-cyan"
                 }`}
-                style={{ width: `${widthPct}%` }}
+                style={{
+                  width: `${widthPct}%`,
+                  animationDelay: `${index * 65}ms`,
+                }}
               />
             </div>
           </div>

@@ -37,11 +37,24 @@ function listItem(order: {
   orderNumber: string;
   createdAt: Date;
   totalCents: bigint;
+  subtotalCents: bigint;
+  discountCents: bigint;
+  taxCents: bigint;
+  shippingCents: bigint;
   orderStatus: string;
   paymentStatus: string;
   fulfillmentStatus: string;
+  fulfillmentMethod: string | null;
+  municipalityNameSnapshot: string | null;
   recipientNameSnapshot: string | null;
   emailSnapshot: string | null;
+  items: {
+    id: string;
+    titleSnapshot: string;
+    skuSnapshot: string;
+    quantity: number;
+    lineTotalCents: bigint;
+  }[];
   _count: { items: number };
 }): AdminOrderListItem {
   return {
@@ -49,12 +62,25 @@ function listItem(order: {
     orderNumber: order.orderNumber,
     createdAt: order.createdAt.toISOString(),
     totalCents: order.totalCents.toString(),
+    subtotalCents: order.subtotalCents.toString(),
+    discountCents: order.discountCents.toString(),
+    taxCents: order.taxCents.toString(),
+    shippingCents: order.shippingCents.toString(),
     orderStatus: order.orderStatus,
     paymentStatus: order.paymentStatus,
     fulfillmentStatus: order.fulfillmentStatus,
+    fulfillmentMethod: order.fulfillmentMethod,
+    municipalityName: order.municipalityNameSnapshot,
     recipientName: maskName(order.recipientNameSnapshot),
     email: maskEmail(order.emailSnapshot),
     itemCount: order._count.items,
+    previewItems: order.items.map((item) => ({
+      id: item.id,
+      title: item.titleSnapshot,
+      sku: item.skuSnapshot,
+      quantity: item.quantity,
+      lineTotalCents: item.lineTotalCents.toString(),
+    })),
   };
 }
 
@@ -138,11 +164,28 @@ export class AdminOrderService {
           orderNumber: true,
           createdAt: true,
           totalCents: true,
+          subtotalCents: true,
+          discountCents: true,
+          taxCents: true,
+          shippingCents: true,
           orderStatus: true,
           paymentStatus: true,
           fulfillmentStatus: true,
+          fulfillmentMethod: true,
+          municipalityNameSnapshot: true,
           recipientNameSnapshot: true,
           emailSnapshot: true,
+          items: {
+            take: 6,
+            orderBy: { id: "asc" },
+            select: {
+              id: true,
+              titleSnapshot: true,
+              skuSnapshot: true,
+              quantity: true,
+              lineTotalCents: true,
+            },
+          },
           _count: { select: { items: true } },
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
