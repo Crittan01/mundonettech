@@ -15,7 +15,7 @@ import {
   ShippingProviderError,
   ShippingValidationError,
 } from "@mundonettech/integrations";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { z } from "zod";
 
 import {
@@ -478,6 +478,7 @@ export async function saveDeliveryZoneAction(
       audit,
     );
     revalidatePath("/admin/logistica");
+    updateTag("storefront:shipping");
     return actionSuccess(
       id
         ? "Zona de entrega propia actualizada con control optimista."
@@ -501,6 +502,7 @@ export async function archiveDeliveryZoneAction(
       audit,
     );
     revalidatePath("/admin/logistica");
+    updateTag("storefront:shipping");
     return actionSuccess("Zona archivada sin alterar envíos históricos.");
   } catch (error) {
     return failure(error, values);

@@ -178,6 +178,7 @@ export type {
   CatalogProductCreateInput,
   CatalogProductDetail,
   CatalogProductSummary,
+  CatalogRelatedProducts,
   CatalogSearchFilters,
   CatalogSearchResult,
   CatalogSeoEntries,
@@ -187,6 +188,7 @@ export type {
   CatalogVariantOptionItem,
   CatalogVariantStockAdjustmentInput,
   CatalogVariantStockAdjustmentResult,
+  CatalogWholesaleTier,
 } from "./catalog-types.js";
 export {
   CartNotFoundError,

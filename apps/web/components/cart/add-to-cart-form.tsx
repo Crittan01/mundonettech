@@ -38,15 +38,20 @@ export function AddToCartForm({
   variantId,
   available,
   showTopBorder = true,
+  defaultQuantity = 1,
+  quantityResetKey = 0,
 }: {
   variantId: string;
   available: number;
   showTopBorder?: boolean;
+  defaultQuantity?: number;
+  quantityResetKey?: number;
 }) {
   const [state, action, pending] = useActionState(addCartVariantAction, initialActionState);
   const hydrated = useHydrated();
   useCartMetric(state);
   const maxQuantity = Math.max(1, Math.min(available, 1_000_000));
+  const clampedDefaultQuantity = Math.max(1, Math.min(defaultQuantity, maxQuantity));
   return (
     <form
       action={action}
@@ -61,20 +66,26 @@ export function AddToCartForm({
       className={showTopBorder ? "space-y-3 border-t border-border pt-4" : "space-y-3"}
     >
       <input type="hidden" name="variantId" value={variantId} />
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="w-32 min-w-0">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <div className="w-full sm:w-32 sm:shrink-0">
           <StrictIntegerInput
+            key={`${variantId}-${quantityResetKey}`}
             id={`quantity-${variantId}`}
             name="quantity"
             label="Cantidad"
-            defaultValue="1"
+            defaultValue={String(clampedDefaultQuantity)}
             min={1}
             max={maxQuantity}
             required
             disabled={available < 1 || pending}
           />
         </div>
-        <Button type="submit" size="lg" disabled={!hydrated || pending || available < 1}>
+        <Button
+          type="submit"
+          size="lg"
+          disabled={!hydrated || pending || available < 1}
+          className="min-h-12 w-full sm:flex-1"
+        >
           {pending ? "Añadiendo…" : "Añadir al carrito"}
         </Button>
       </div>

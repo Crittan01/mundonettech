@@ -23,6 +23,34 @@ import { getDatabase } from "@/lib/db";
 
 const storefrontLife = { stale: 30, revalidate: 60, expire: 3600 } as const;
 
+export interface PublicLocalDeliveryZoneSummary {
+  readonly code: string;
+  readonly name: string;
+  readonly municipalityCodes: readonly string[];
+  readonly baseFeeCents: string;
+  readonly freeShippingThresholdCents: string | null;
+  readonly cutoffMinutes: number;
+  readonly deliveryPromiseMinutes: number;
+}
+
+export interface PublicDaneMunicipalityOption {
+  readonly code: string;
+  readonly name: string;
+  readonly departmentCode: string;
+  readonly departmentName: string;
+}
+
+export interface PublicShippingEstimateConfig {
+  readonly standardShippingCents: string;
+  readonly deliveryPromiseDays: number;
+  readonly deliveryPromiseText: string;
+  readonly daneCoverageText: string;
+  readonly localDeliveryEnabled: boolean;
+  readonly clickAndCollectEnabled: boolean;
+  readonly localZones: readonly PublicLocalDeliveryZoneSummary[];
+  readonly municipalities: readonly PublicDaneMunicipalityOption[];
+}
+
 export interface StorefrontPublicSettings {
   readonly taxRegime: "NO_RESPONSABLE_IVA" | "RESPONSABLE_IVA";
   readonly privacyPolicyVersion: string;
@@ -134,6 +162,101 @@ export async function getStorefrontPublicSettings(): Promise<StorefrontPublicSet
     promoBanner: resolved.promoBanner,
     policies: resolved.policies,
     legalIdentity: resolved.legalIdentity,
+  };
+}
+
+async function getCachedDaneMunicipalityOptions(): Promise<
+  readonly PublicDaneMunicipalityOption[]
+> {
+  "use cache";
+  cacheLife("max");
+  cacheTag("storefront:settings");
+
+  const departments = await getDatabase().daneDepartment.findMany({
+    select: {
+      code: true,
+      name: true,
+      municipalities: {
+        select: { code: true, name: true },
+        orderBy: { name: "asc" },
+      },
+    },
+    orderBy: { name: "asc" },
+  });
+
+  return departments.flatMap((department) =>
+    department.municipalities.map((municipality) => ({
+      code: municipality.code,
+      name: municipality.name,
+      departmentCode: department.code,
+      departmentName: department.name,
+    })),
+  );
+}
+
+export async function getPublicShippingEstimateConfig(): Promise<PublicShippingEstimateConfig> {
+  "use cache";
+  cacheLife(storefrontLife);
+  cacheTag("storefront:settings", "storefront:shipping");
+
+  const db = getDatabase();
+  const [settings, stored, zones, municipalities] = await Promise.all([
+    getStorefrontPublicSettings(),
+    db.storeSettings.findUnique({
+      where: { key: "default" },
+      select: {
+        standardShippingCents: true,
+        localDeliveryEnabled: true,
+        clickAndCollectEnabled: true,
+        deliveryPromiseDays: true,
+      },
+    }),
+    db.localDeliveryZone.findMany({
+      where: { active: true, deletedAt: null },
+      select: {
+        code: true,
+        name: true,
+        municipalityCodes: true,
+        baseFeeCents: true,
+        freeShippingThresholdCents: true,
+        cutoffMinutes: true,
+        deliveryPromiseMinutes: true,
+      },
+      orderBy: [{ baseFeeCents: "asc" }, { code: "asc" }],
+      take: 100,
+    }),
+    getCachedDaneMunicipalityOptions(),
+  ]);
+
+  const localZones: PublicLocalDeliveryZoneSummary[] = zones
+    .map((zone) => {
+      const codes = Array.isArray(zone.municipalityCodes)
+        ? zone.municipalityCodes.filter(
+            (entry): entry is string => typeof entry === "string" && /^[0-9]{5}$/.test(entry),
+          )
+        : [];
+      return {
+        code: zone.code,
+        name: zone.name,
+        municipalityCodes: codes,
+        baseFeeCents: zone.baseFeeCents.toString(),
+        freeShippingThresholdCents: zone.freeShippingThresholdCents?.toString() ?? null,
+        cutoffMinutes: zone.cutoffMinutes,
+        deliveryPromiseMinutes: zone.deliveryPromiseMinutes,
+      };
+    })
+    .filter((zone) => zone.municipalityCodes.length > 0);
+
+  return {
+    standardShippingCents:
+      stored?.standardShippingCents.toString() ?? storeConfig.checkout.standardShippingCents,
+    deliveryPromiseDays: stored?.deliveryPromiseDays ?? settings.deliveryPromiseDays,
+    deliveryPromiseText: settings.policies.deliveryPromiseText,
+    daneCoverageText: settings.footer.daneCoverageText,
+    localDeliveryEnabled: stored?.localDeliveryEnabled ?? false,
+    clickAndCollectEnabled: stored?.clickAndCollectEnabled ?? false,
+    localZones,
+    municipalities,
   };
 }
 
