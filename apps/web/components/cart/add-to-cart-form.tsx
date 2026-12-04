@@ -61,7 +61,7 @@ export function AddToCartForm({
       className={showTopBorder ? "space-y-3 border-t border-border pt-4" : "space-y-3"}
     >
       <input type="hidden" name="variantId" value={variantId} />
-      <div className="flex flex-wrap items-start gap-3">
+      <div className="flex flex-wrap items-end gap-3">
         <div className="w-32 min-w-0">
           <StrictIntegerInput
             id={`quantity-${variantId}`}
@@ -74,12 +74,7 @@ export function AddToCartForm({
             disabled={available < 1 || pending}
           />
         </div>
-        <Button
-          type="submit"
-          size="lg"
-          disabled={!hydrated || pending || available < 1}
-          className="sm:mt-6"
-        >
+        <Button type="submit" size="lg" disabled={!hydrated || pending || available < 1}>
           {pending ? "Añadiendo…" : "Añadir al carrito"}
         </Button>
       </div>

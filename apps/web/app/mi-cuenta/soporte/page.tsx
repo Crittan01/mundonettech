@@ -65,7 +65,7 @@ export default async function SupportPage({ searchParams }: PageProps<"/mi-cuent
 
   return (
     <div className="space-y-8">
-      <header className="flex flex-wrap items-start justify-between gap-4">
+      <header className="mnt-store-surface flex flex-wrap items-start justify-between gap-4 rounded-[24px] border border-border/80 p-6">
         <div className="space-y-2">
           <h1 className="text-3xl font-bold tracking-tight">Peticiones, quejas y reclamos</h1>
           <p className="max-w-3xl text-muted-foreground">
@@ -81,7 +81,7 @@ export default async function SupportPage({ searchParams }: PageProps<"/mi-cuent
           </p>
         </div>
         {result.total > 0 ? (
-          <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-semibold text-foreground tabular-nums shadow-xs">
+          <span className="inline-flex items-center gap-2 rounded-full border border-border bg-studio-canvas px-3.5 py-1.5 text-xs font-semibold text-foreground tabular-nums">
             <LifeBuoy className="size-3.5 text-primary" aria-hidden="true" />
             <span>
               {numberFormatter.format(result.total)}{" "}
@@ -104,7 +104,7 @@ export default async function SupportPage({ searchParams }: PageProps<"/mi-cuent
           Historial y respuestas
         </h2>
         {result.total === 0 ? (
-          <p className="rounded-2xl border border-border bg-card p-5 text-muted-foreground shadow-xs">
+          <p className="mnt-store-surface rounded-[22px] border border-border/80 p-5 text-muted-foreground">
             No has radicado PQR desde esta cuenta.
           </p>
         ) : (
@@ -112,7 +112,7 @@ export default async function SupportPage({ searchParams }: PageProps<"/mi-cuent
             {result.items.map((ticket) => (
               <article
                 key={ticket.id}
-                className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xs"
+                className="mnt-store-surface space-y-4 rounded-[22px] border border-border/80 p-5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0 space-y-1">
@@ -164,7 +164,7 @@ export default async function SupportPage({ searchParams }: PageProps<"/mi-cuent
                 {result.page > 1 ? (
                   <Link
                     href={supportHref(result.page - 1)}
-                    className="inline-flex min-h-11 items-center rounded-md border border-input px-3 py-1.5 font-medium hover:bg-accent hover:text-accent-foreground"
+                    className="inline-flex min-h-11 items-center rounded-full border border-border bg-card px-4 py-1.5 font-medium transition-colors hover:border-primary/60 hover:bg-studio-canvas hover:text-primary"
                   >
                     Página anterior
                   </Link>
@@ -172,7 +172,7 @@ export default async function SupportPage({ searchParams }: PageProps<"/mi-cuent
                 {result.page < result.totalPages ? (
                   <Link
                     href={supportHref(result.page + 1)}
-                    className="inline-flex min-h-11 items-center rounded-md border border-input px-3 py-1.5 font-medium hover:bg-accent hover:text-accent-foreground"
+                    className="inline-flex min-h-11 items-center rounded-full border border-border bg-card px-4 py-1.5 font-medium transition-colors hover:border-primary/60 hover:bg-studio-canvas hover:text-primary"
                   >
                     Siguiente página
                   </Link>

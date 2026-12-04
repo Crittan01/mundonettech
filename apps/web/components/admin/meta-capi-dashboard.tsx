@@ -115,7 +115,7 @@ function ReconcileForm({ event }: { readonly event: MetaCapiEventView }) {
       aria-busy={pending}
     >
       <input type="hidden" name="metaEventId" value={event.id} />
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] sm:items-end">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] sm:items-start">
         <div className="space-y-2">
           <Label htmlFor={`resolution-${event.id}`}>Resolución</Label>
           <Select
@@ -165,7 +165,7 @@ function ReconcileForm({ event }: { readonly event: MetaCapiEventView }) {
             </p>
           ) : null}
         </div>
-        <Button type="submit" variant="outline" disabled={pending}>
+        <Button type="submit" variant="outline" disabled={pending} className="sm:mt-7">
           {pending ? "Conciliando…" : "Conciliar con MFA"}
         </Button>
       </div>

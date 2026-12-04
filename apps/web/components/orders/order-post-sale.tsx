@@ -234,7 +234,7 @@ export function OrderPostSaleView({
   });
   return (
     <div className="space-y-10">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="mnt-store-surface flex flex-wrap items-start justify-between gap-4 rounded-[24px] border border-border/80 p-6">
         <div className="min-w-0">
           {channel.channel === "account" ? (
             <Link
@@ -267,9 +267,14 @@ export function OrderPostSaleView({
           ["Entrega", fulfillmentStatusLabels[order.fulfillmentStatus]],
           ["Total", formatCopCents(order.totalCents)],
         ].map(([name, value]) => (
-          <article key={name} className="rounded-2xl border border-border bg-card p-5 shadow-xs">
-            <h2 className="text-sm text-muted-foreground">{name}</h2>
-            <p className="mt-2 text-xl font-semibold tabular-nums">{value}</p>
+          <article
+            key={name}
+            className="mnt-store-surface rounded-[22px] border border-border/80 p-5"
+          >
+            <h2 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              {name}
+            </h2>
+            <p className="mt-2 text-xl font-bold tabular-nums">{value}</p>
           </article>
         ))}
       </section>
@@ -282,11 +287,11 @@ export function OrderPostSaleView({
           role="region"
           aria-label="Tabla de productos comprados y entregas"
           tabIndex={0}
-          className="overflow-x-auto rounded-xl border border-border outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          className="mnt-store-surface overflow-x-auto rounded-[22px] border border-border/80 outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
           <table className="w-full min-w-[700px] text-left text-sm">
             <caption className="sr-only">Productos comprados, cantidades y totales</caption>
-            <thead className="bg-secondary">
+            <thead className="bg-studio-canvas">
               <tr>
                 <th scope="col" className="p-4">
                   Producto
@@ -344,7 +349,10 @@ export function OrderPostSaleView({
         ) : (
           <ul className="space-y-3">
             {order.returnRequests.map((request) => (
-              <li key={request.id} className="rounded-xl border border-border bg-card p-5">
+              <li
+                key={request.id}
+                className="mnt-store-surface rounded-[22px] border border-border/80 p-5"
+              >
                 <p className="font-semibold">
                   {request.kind === "REFUND" ? "Retracto" : "Cambio"} ·{" "}
                   {returnStatusLabels[request.status]}
@@ -368,7 +376,7 @@ export function OrderPostSaleView({
             idempotencyKey={`${idempotencySeed}:return`}
           />
         ) : (
-          <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
+          <p className="mnt-store-surface rounded-[22px] border border-border/80 p-5 text-sm text-muted-foreground">
             No quedan unidades elegibles para devolución o cambio. El servidor vuelve a validar
             cantidades y plazos en cada intento.
           </p>
@@ -385,7 +393,10 @@ export function OrderPostSaleView({
                 (candidate) => candidate.id === claim.serializedUnitId,
               );
               return (
-                <li key={claim.id} className="rounded-xl border border-border bg-card p-5">
+                <li
+                  key={claim.id}
+                  className="mnt-store-surface rounded-[22px] border border-border/80 p-5"
+                >
                   <p className="font-semibold">
                     {warrantyStatusLabels[claim.status]} · {unit?.serial ?? "Serial consultado"}
                   </p>
@@ -414,7 +425,7 @@ export function OrderPostSaleView({
             idempotencyKey={`${idempotencySeed}:warranty`}
           />
         ) : (
-          <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
+          <p className="mnt-store-surface rounded-[22px] border border-border/80 p-5 text-sm text-muted-foreground">
             Este pedido no tiene seriales entregados elegibles para una nueva garantía.
           </p>
         )}
@@ -426,7 +437,7 @@ export function OrderPostSaleView({
         {!order.items.some((item) =>
           item.shipmentItems.some((entry) => entry.shipment.status === "DELIVERED"),
         ) ? (
-          <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
+          <p className="mnt-store-surface rounded-[22px] border border-border/80 p-5 text-sm text-muted-foreground">
             Podrás escribir reseñas verificadas cuando recibas los productos de este pedido.
           </p>
         ) : null}
@@ -439,7 +450,10 @@ export function OrderPostSaleView({
             <article key={item.id} className="space-y-3">
               <h3 className="font-medium">{item.titleSnapshot}</h3>
               {item.reviews.map((review) => (
-                <div key={review.id} className="rounded-xl border border-border bg-card p-5">
+                <div
+                  key={review.id}
+                  className="mnt-store-surface rounded-[22px] border border-border/80 p-5"
+                >
                   <p className="font-semibold">
                     {review.title} · {review.rating}/5 · {reviewStatusLabels[review.status]}
                   </p>
@@ -472,7 +486,7 @@ export function OrderPostSaleView({
         {order.supportTickets.map((ticket) => (
           <article
             key={ticket.id}
-            className="space-y-4 rounded-xl border border-border bg-card p-5"
+            className="mnt-store-surface space-y-4 rounded-[22px] border border-border/80 p-5"
           >
             <div>
               <h3 className="font-semibold">

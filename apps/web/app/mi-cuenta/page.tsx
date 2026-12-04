@@ -178,7 +178,7 @@ export default async function AccountPage() {
         </div>
 
         {ordersPage.items.length === 0 ? (
-          <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground shadow-xs">
+          <div className="mnt-store-surface rounded-[22px] border border-border/80 p-6 text-sm text-muted-foreground">
             <p>
               Aún no tienes pedidos registrados en tu cuenta.{" "}
               <Link href="/productos" className="font-semibold text-primary underline">
@@ -195,7 +195,7 @@ export default async function AccountPage() {
                 <li key={order.id} className="min-w-0">
                   <Link
                     href={`/mi-cuenta/pedidos/${order.id}`}
-                    className="flex h-full flex-col justify-between gap-3 rounded-2xl border border-border bg-card p-5 shadow-xs outline-hidden transition-colors hover:border-primary focus-visible:ring-2 focus-visible:ring-ring"
+                    className="mnt-store-surface flex h-full flex-col justify-between gap-3 rounded-[22px] border border-border/80 p-5 outline-hidden hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">

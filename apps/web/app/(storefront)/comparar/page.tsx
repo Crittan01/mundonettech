@@ -108,7 +108,15 @@ async function CompareResults({
       {comparison.products.length ? (
         <section
           aria-label="Productos seleccionados"
-          className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4"
+          className={
+            comparison.products.length === 1
+              ? "grid max-w-sm gap-6"
+              : comparison.products.length === 2
+                ? "grid max-w-3xl gap-6 sm:grid-cols-2"
+                : comparison.products.length === 3
+                  ? "grid gap-6 sm:grid-cols-2 lg:grid-cols-3"
+                  : "grid gap-6 sm:grid-cols-2 lg:grid-cols-4"
+          }
         >
           {comparison.products.map((product) => (
             <ProductCard

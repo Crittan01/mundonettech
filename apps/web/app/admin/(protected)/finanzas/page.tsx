@@ -321,7 +321,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
               <span>Descargar CSV seguro</span>
             </a>
           ) : (
-            <p className="rounded-xl border border-border bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
+            <p className="max-w-sm rounded-xl border border-border bg-card px-4 py-2.5 text-xs leading-5 text-muted-foreground shadow-xs">
               Confirma tu autenticador abajo (
               <a href="#admin-step-up-prompt" className="font-medium text-primary underline">
                 verificación reciente de dos pasos

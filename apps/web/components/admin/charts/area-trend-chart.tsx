@@ -75,7 +75,7 @@ export function AreaTrendChart({
   const hasPoints = labels.length > 0 && series.some((item) => item.values.some((v) => v !== 0));
   const width = 760;
   const height = 252;
-  const padLeft = 58;
+  const padLeft = currencyCop ? 74 : 58;
   const padRight = 18;
   const padTop = 18;
   const padBottom = 30;
@@ -136,7 +136,7 @@ export function AreaTrendChart({
   return (
     <section
       aria-label={title}
-      className={`mnt-admin-surface flex min-w-0 flex-col justify-between rounded-[22px] border border-border/75 bg-card p-5 sm:p-6 ${className}`.trim()}
+      className={`mnt-admin-surface flex min-w-0 flex-col rounded-[22px] border border-border/75 bg-card p-5 sm:p-6 ${className}`.trim()}
     >
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border/60 pb-4">
         <div>
@@ -212,7 +212,7 @@ export function AreaTrendChart({
               viewBox={`0 0 ${width} ${height}`}
               role="img"
               aria-label={`${title}. ${subtitle}`}
-              className="h-60 w-full min-w-[540px] select-none"
+              className="h-60 w-full min-w-[540px] overflow-visible select-none"
               onMouseLeave={() => setHoverIndex(null)}
             >
               <defs>

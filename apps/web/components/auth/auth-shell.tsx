@@ -190,17 +190,17 @@ export function AuthShell({
               ) : null}
             </section>
           </main>
-
-          <footer className="mt-6 text-center text-sm">
-            <Link
-              href="/"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full px-3 text-brand-surface-muted underline-offset-4 outline-hidden transition-colors hover:text-brand-cyan hover:underline focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface"
-            >
-              <ArrowLeft className="size-4" aria-hidden="true" />
-              <span>Volver a la tienda</span>
-            </Link>
-          </footer>
         </div>
+
+        <footer className="text-center text-sm lg:col-span-2">
+          <Link
+            href="/"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-full px-3 text-brand-surface-muted underline-offset-4 outline-hidden transition-colors hover:text-brand-cyan hover:underline focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            <span>Volver a la tienda</span>
+          </Link>
+        </footer>
       </div>
     </div>
   );

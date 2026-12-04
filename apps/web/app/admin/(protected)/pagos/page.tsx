@@ -397,7 +397,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
 
       <section
         aria-label="Resumen de colas de pago"
-        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5"
+        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
       >
         <AdminKpiCard
           label="Transferencias"
@@ -423,6 +423,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
           label="Bloqueos COD"
           value={numberFormatter.format(blockedPage.total)}
           tone={blockedPage.total > 0 ? "destructive" : "neutral"}
+          className="sm:col-span-2 lg:col-span-1"
         />
       </section>
 

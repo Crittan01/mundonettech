@@ -329,7 +329,7 @@ export function JourneyEditorForm({
                   }
                   impact="Fecha de cada mensaje e idempotencia del despacho."
                 />
-                <div className="flex items-end lg:justify-end">
+                <div className="flex items-start lg:justify-end lg:pt-7">
                   {steps.length > 1 ? (
                     <Button
                       type="button"

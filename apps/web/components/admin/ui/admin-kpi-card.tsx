@@ -103,30 +103,32 @@ export function AdminKpiCard({
         aria-hidden="true"
         className={`absolute inset-x-0 top-0 h-[3px] transition-opacity duration-200 ${barToneClasses[tone]}`}
       />
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-          {label}
+      <div className="space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+            {label}
+          </p>
+          {delta ? (
+            <div className="shrink-0">{delta}</div>
+          ) : icon ? (
+            <span
+              className={`inline-flex size-9 shrink-0 items-center justify-center rounded-2xl border shadow-2xs transition-[transform,scale] duration-200 motion-safe:group-hover:scale-105 ${iconBadgeToneClasses[tone]}`}
+            >
+              {icon}
+            </span>
+          ) : (
+            <span
+              aria-hidden="true"
+              className={`mt-1 inline-block size-2.5 shrink-0 rounded-full ring-4 ${dotRingToneClasses[tone]}`}
+            />
+          )}
+        </div>
+        <p
+          className={`font-mono text-2xl leading-none font-bold tracking-tight tabular-nums sm:text-[1.75rem] ${valueToneClasses[tone]}`}
+        >
+          {value}
         </p>
-        {delta ? (
-          <div className="shrink-0">{delta}</div>
-        ) : icon ? (
-          <span
-            className={`inline-flex size-9 shrink-0 items-center justify-center rounded-2xl border shadow-2xs transition-[transform,scale] duration-200 motion-safe:group-hover:scale-105 ${iconBadgeToneClasses[tone]}`}
-          >
-            {icon}
-          </span>
-        ) : (
-          <span
-            aria-hidden="true"
-            className={`mt-1 inline-block size-2.5 shrink-0 rounded-full ring-4 ${dotRingToneClasses[tone]}`}
-          />
-        )}
       </div>
-      <p
-        className={`mt-3 font-mono text-2xl leading-none font-bold tracking-tight tabular-nums sm:text-[1.75rem] ${valueToneClasses[tone]}`}
-      >
-        {value}
-      </p>
       {sparkline ? <div className="mt-3.5">{sparkline}</div> : null}
       {footer ? (
         <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-xs text-muted-foreground">

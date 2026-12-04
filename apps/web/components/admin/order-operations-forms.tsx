@@ -495,7 +495,7 @@ export function OrderCompensationForm({ transactionId }: { readonly transactionI
         startTransition(() => action(formData));
       }}
       aria-busy={pending}
-      className="mt-3 flex flex-wrap items-end gap-3"
+      className="mt-3 flex flex-wrap items-start gap-3"
     >
       <input type="hidden" name="transactionId" value={transactionId} />
       <div className="min-w-0 flex-1 space-y-2 sm:min-w-56">
@@ -527,6 +527,7 @@ export function OrderCompensationForm({ transactionId }: { readonly transactionI
         type="submit"
         variant="outline"
         disabled={!hydrated || pending || Boolean(localError)}
+        className="sm:mt-7"
       >
         {pending ? "Conciliando…" : "Conciliar"}
       </Button>

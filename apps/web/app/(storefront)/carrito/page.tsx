@@ -330,10 +330,12 @@ export default async function CartPage({ searchParams }: PageProps<"/carrito">) 
                         </div>
                       </div>
 
-                      <div className="flex flex-col gap-3 sm:items-end sm:text-right">
-                        <p className="text-lg font-bold tabular-nums">{linePrice(line)}</p>
+                      <div className="flex flex-col gap-3 sm:items-end">
+                        <p className="text-lg font-bold tabular-nums sm:text-right">
+                          {linePrice(line)}
+                        </p>
                         {!line.bundle ? (
-                          <div className="space-y-2 sm:justify-items-end">
+                          <div className="space-y-2 text-left sm:flex sm:flex-col sm:items-end">
                             <CartQuantityForm
                               itemId={line.id}
                               quantity={line.quantity}

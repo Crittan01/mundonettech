@@ -223,11 +223,11 @@ export default async function HelpArticlePage({ params }: PageProps<"/ayuda/[slu
       {related.length > 0 ? (
         <nav aria-label="Guías relacionadas" className="space-y-4">
           <h2 className="text-xl font-semibold">Guías relacionadas</h2>
-          <ul className="grid gap-4 sm:grid-cols-2">
+          <ul className={related.length === 1 ? "grid gap-4" : "grid gap-4 sm:grid-cols-2"}>
             {related.map((candidate) => (
               <li
                 key={candidate.slug}
-                className="mnt-card-hover rounded-2xl border border-border bg-card p-5"
+                className="mnt-store-surface rounded-[22px] border border-border/80 p-5"
               >
                 <Link
                   href={`/ayuda/${candidate.slug}`}

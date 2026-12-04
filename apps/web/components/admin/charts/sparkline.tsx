@@ -35,10 +35,10 @@ export function Sparkline({
   onDark?: boolean;
 }>) {
   const gradientId = useId();
-  const width = size === "lg" ? 220 : 96;
+  const width = size === "lg" ? 320 : 96;
   const height = size === "lg" ? 48 : 30;
   const padY = size === "lg" ? 6 : 4;
-  const padX = size === "lg" ? 3 : 2;
+  const padX = size === "lg" ? 4 : 2;
 
   const series = values.length > 1 ? values : [0, values[0] ?? 0];
   const min = Math.min(...series);
@@ -74,7 +74,6 @@ export function Sparkline({
       width={size === "lg" ? undefined : width}
       height={size === "lg" ? undefined : height}
       viewBox={`0 0 ${width} ${height}`}
-      preserveAspectRatio={size === "lg" ? "none" : undefined}
       role="img"
       aria-label={label}
       className={size === "lg" ? "h-12 w-full overflow-visible" : "shrink-0 overflow-visible"}

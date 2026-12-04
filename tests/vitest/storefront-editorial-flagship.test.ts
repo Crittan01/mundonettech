@@ -115,5 +115,16 @@ describe("Storefront Editorial Flagship (KVIST + SOLUM · ADR-073)", () => {
     expect(navLink).not.toContain("transition-colors");
     expect(accountNav).not.toContain("transition-all");
     expect(accountNav).not.toContain("transition-colors");
+
+    // Layout alignment & balance regression guards (B2B card, header search, promo non-collision, marquee loop)
+    expect(home).not.toContain("lg:items-end lg:text-right");
+    expect(home).not.toContain("mnt-marquee-track items-center gap-3");
+    expect(header).toContain("mr-auto");
+    expect(readWorkspaceFile("apps/web/components/layout/home-promo-banner-card.tsx")).toContain(
+      "sm:left-6",
+    );
+    expect(readWorkspaceFile("apps/web/components/account/account-page-loading.tsx")).not.toContain(
+      "max-w-3xl",
+    );
   });
 });

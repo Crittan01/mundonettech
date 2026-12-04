@@ -121,7 +121,7 @@ export function InviteAdministratorForm({
           description="Anillo 1: gobierno · Anillo 2: gestión · Anillo 3: operación. Solo aparecen los roles que tu anillo puede asignar; el servidor vuelve a validar esta autorización antes de crear la invitación."
         />
       </div>
-      <div className="flex items-end">
+      <div className="flex items-start sm:pt-7">
         <Button type="submit" disabled={pending || roles.length === 0}>
           {pending ? "Invitando…" : "Enviar invitación"}
         </Button>
