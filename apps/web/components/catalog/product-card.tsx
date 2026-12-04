@@ -4,7 +4,10 @@ import { ArrowUpRight, Cpu, GitCompareArrows, Star } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 
-import { resolvePrimaryCatalogImage } from "@/components/catalog/media-url";
+import {
+  resolveCatalogCardImages,
+  resolveResponsiveImageSources,
+} from "@/components/catalog/media-url";
 import { WishlistButton } from "@/components/catalog/wishlist-button";
 import { computeCatalogSavings } from "@/lib/catalog-ui-helpers";
 
@@ -26,6 +29,8 @@ function buildCompareHref(
   return parts.length > 0 ? `/comparar?${parts.join("&")}` : "/comparar";
 }
 
+const cardImageSizes = "(min-width: 1024px) 25vw, (min-width: 640px) 45vw, 100vw";
+
 export function ProductCard({
   product,
   mediaOrigin,
@@ -39,7 +44,17 @@ export function ProductCard({
   compareExtraParams?: Readonly<Record<string, string>>;
   headingLevel?: 2 | 3 | 4;
 }) {
-  const image = resolvePrimaryCatalogImage(product.media, product.name, mediaOrigin);
+  const { primary: image, secondary: secondaryImage } = resolveCatalogCardImages(
+    product.media,
+    product.name,
+    mediaOrigin,
+  );
+  const primaryPicture = image
+    ? resolveResponsiveImageSources(image.media, mediaOrigin, cardImageSizes)
+    : null;
+  const secondaryPicture = secondaryImage
+    ? resolveResponsiveImageSources(secondaryImage.media, mediaOrigin, cardImageSizes)
+    : null;
   const Heading = headingLevel === 4 ? "h4" : headingLevel === 3 ? "h3" : "h2";
   const compared = compareSlugs.includes(product.slug);
   const nextSlugs = compared
@@ -61,14 +76,82 @@ export function ProductCard({
           aria-label={`${image ? "" : "Imagen no disponible. "}Ver ${product.name}`}
         >
           {image ? (
-            <Image
-              src={image.src}
-              alt={image.alt}
-              fill
-              sizes="(min-width: 1024px) 25vw, (min-width: 640px) 45vw, 100vw"
-              className={`object-contain p-5 transition-transform duration-300 group-hover:scale-[1.04] ${inStock ? "" : "opacity-65 grayscale"}`}
-              unoptimized
-            />
+            <>
+              {primaryPicture ? (
+                <picture
+                  className={`absolute inset-0 block transition-opacity duration-300 motion-reduce:transition-none ${
+                    secondaryImage ? "sm:group-focus-within:opacity-0 sm:group-hover:opacity-0" : ""
+                  }`}
+                >
+                  {primaryPicture.sources.map((source) => (
+                    <source
+                      key={source.type}
+                      type={source.type}
+                      srcSet={source.srcSet}
+                      {...(source.sizes ? { sizes: source.sizes } : {})}
+                    />
+                  ))}
+                  <Image
+                    src={image.src}
+                    alt={image.alt}
+                    fill
+                    sizes={cardImageSizes}
+                    className={`object-contain p-5 transition-transform duration-300 group-hover:scale-[1.04] motion-reduce:transition-none ${inStock ? "" : "opacity-65 grayscale"}`}
+                    unoptimized
+                  />
+                </picture>
+              ) : (
+                <Image
+                  src={image.src}
+                  alt={image.alt}
+                  fill
+                  sizes={cardImageSizes}
+                  className={`object-contain p-5 transition-all duration-300 group-hover:scale-[1.04] motion-reduce:transition-none ${
+                    secondaryImage ? "sm:group-focus-within:opacity-0 sm:group-hover:opacity-0" : ""
+                  } ${inStock ? "" : "opacity-65 grayscale"}`}
+                  unoptimized
+                />
+              )}
+              {secondaryImage ? (
+                <span
+                  aria-hidden="true"
+                  data-testid="product-card-secondary-image"
+                  className="pointer-events-none absolute inset-0 hidden opacity-0 transition-opacity duration-300 group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none sm:block"
+                >
+                  {secondaryPicture ? (
+                    <picture className="block h-full w-full">
+                      {secondaryPicture.sources.map((source) => (
+                        <source
+                          key={source.type}
+                          type={source.type}
+                          srcSet={source.srcSet}
+                          {...(source.sizes ? { sizes: source.sizes } : {})}
+                        />
+                      ))}
+                      <Image
+                        src={secondaryImage.src}
+                        alt=""
+                        fill
+                        sizes={cardImageSizes}
+                        loading="lazy"
+                        className={`object-contain p-5 transition-transform duration-300 group-hover:scale-[1.04] motion-reduce:transition-none ${inStock ? "" : "opacity-65 grayscale"}`}
+                        unoptimized
+                      />
+                    </picture>
+                  ) : (
+                    <Image
+                      src={secondaryImage.src}
+                      alt=""
+                      fill
+                      sizes={cardImageSizes}
+                      loading="lazy"
+                      className={`object-contain p-5 transition-transform duration-300 group-hover:scale-[1.04] motion-reduce:transition-none ${inStock ? "" : "opacity-65 grayscale"}`}
+                      unoptimized
+                    />
+                  )}
+                </span>
+              ) : null}
+            </>
           ) : (
             <span
               aria-hidden="true"

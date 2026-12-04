@@ -1,18 +1,13 @@
 "use client";
 
 import type { CatalogMedia } from "@mundonettech/db";
-import {
-  buildPictureSources,
-  buildSpinFrames,
-  type ResponsiveDerivativeDescriptor,
-  type SpinFrame,
-} from "@mundonettech/media/viewers";
+import { buildSpinFrames, type SpinFrame } from "@mundonettech/media/viewers";
 import { Box, ChevronLeft, ChevronRight, Maximize2, Rotate3d, ZoomIn, ZoomOut } from "lucide-react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import { useState } from "react";
 
-import { resolveCatalogMediaUrl } from "./media-url";
+import { resolveCatalogMediaUrl, resolveResponsiveImageSources } from "./media-url";
 
 const ProductLightbox = dynamic(
   () => import("@/components/catalog/product-lightbox").then(({ default: Lightbox }) => Lightbox),
@@ -51,32 +46,7 @@ function resolveSpin360Frames(
     .filter((frame): frame is SpinFrame => frame !== null);
 }
 
-const responsiveImageWidths = [480, 768, 1280, 1920] as const;
 const galleryImageSizes = "(min-width: 1024px) 45vw, 100vw";
-
-function resolveImageSources(media: CatalogMedia, origin: string) {
-  if (media.width === null || media.height === null) return null;
-  const match = /^(.+\/[0-9a-f]{64}\/)([1-9][0-9]*)\.webp$/.exec(media.storageKey);
-  const prefix = match?.[1];
-  if (!prefix || Number(match[2]) !== media.width) return null;
-  const primaryWidth = media.width;
-  const primaryHeight = media.height;
-  const widths = [...responsiveImageWidths.filter((width) => width < primaryWidth), primaryWidth];
-  const derivatives: ResponsiveDerivativeDescriptor[] = widths.flatMap((width) => {
-    const height = Math.max(1, Math.round((width * primaryHeight) / primaryWidth));
-    return (["avif", "webp"] as const).map((format) => ({
-      format,
-      width,
-      height,
-      key: `${prefix}${width}.${format}`,
-    }));
-  });
-  try {
-    return buildPictureSources(derivatives, { baseUrl: origin, sizes: galleryImageSizes });
-  } catch {
-    return null;
-  }
-}
 
 function MediaItem({
   media,
@@ -109,19 +79,50 @@ function MediaItem({
   const width = media.width ?? 960;
   const height = media.height ?? 720;
   if (media.mediaType === "IMAGE") {
-    const picture = resolveImageSources(media, origin);
-    const pictureClass =
-      inLightbox && zoomed
+    const picture = resolveResponsiveImageSources(media, origin, galleryImageSizes);
+    if (inLightbox) {
+      const pictureClass = zoomed
         ? "block w-[150%] max-w-none rounded-xl"
         : "block overflow-hidden rounded-xl";
-    const imageClass =
-      inLightbox && zoomed
+      const imageClass = zoomed
         ? "h-auto w-full rounded-xl object-contain cursor-zoom-out"
         : `h-auto w-full rounded-xl object-contain transition-transform duration-200 ${
-            zoomed ? "scale-150 cursor-zoom-out" : onToggleZoom ? "cursor-zoom-in" : ""
+            onToggleZoom ? "cursor-zoom-in" : ""
           }`;
+      return (
+        <picture className={pictureClass} onClick={onToggleZoom}>
+          {picture?.sources.map((source) => (
+            <source
+              key={source.type}
+              type={source.type}
+              srcSet={source.srcSet}
+              {...(source.sizes ? { sizes: source.sizes } : {})}
+            />
+          ))}
+          <Image
+            src={src}
+            alt={media.altText}
+            width={width}
+            height={height}
+            sizes={galleryImageSizes}
+            loading="eager"
+            fetchPriority="high"
+            className={imageClass}
+            unoptimized
+          />
+        </picture>
+      );
+    }
+
+    const stageImageClass = `h-full w-full rounded-xl object-contain transition-transform duration-200 motion-reduce:transition-none ${
+      zoomed ? "scale-150 cursor-zoom-out" : onToggleZoom ? "cursor-zoom-in" : ""
+    }`;
+
     return (
-      <picture className={pictureClass} onClick={onToggleZoom}>
+      <picture
+        className="relative block aspect-[4/3] w-full overflow-hidden rounded-xl"
+        onClick={onToggleZoom}
+      >
         {picture?.sources.map((source) => (
           <source
             key={source.type}
@@ -133,13 +134,13 @@ function MediaItem({
         <Image
           src={src}
           alt={media.altText}
-          width={width}
-          height={height}
+          fill
           sizes={galleryImageSizes}
+          preload={priority && !picture}
           loading={priority ? "eager" : "lazy"}
           fetchPriority={priority ? "high" : "auto"}
-          style={!inLightbox && zoomed ? { transformOrigin: zoomOrigin } : undefined}
-          className={imageClass}
+          style={zoomed ? { transformOrigin: zoomOrigin } : undefined}
+          className={stageImageClass}
           unoptimized
         />
       </picture>
@@ -343,6 +344,7 @@ export function ProductMediaGallery({
                 <div className="flex flex-wrap items-center gap-2.5">
                   {imageItems.map((item, index) => {
                     const thumbSrc = resolveCatalogMediaUrl(item.storageKey, origin);
+                    const thumbPicture = resolveResponsiveImageSources(item, origin, "64px");
                     const isSelected = index === safeImageIndex;
                     return (
                       <button
@@ -361,14 +363,24 @@ export function ProductMediaGallery({
                         }`}
                       >
                         {thumbSrc ? (
-                          <Image
-                            src={thumbSrc}
-                            alt=""
-                            fill
-                            sizes="64px"
-                            className="object-contain p-1"
-                            unoptimized
-                          />
+                          <picture className="relative block h-full w-full">
+                            {thumbPicture?.sources.map((source) => (
+                              <source
+                                key={source.type}
+                                type={source.type}
+                                srcSet={source.srcSet}
+                                {...(source.sizes ? { sizes: source.sizes } : {})}
+                              />
+                            ))}
+                            <Image
+                              src={thumbSrc}
+                              alt=""
+                              fill
+                              sizes="64px"
+                              className="object-contain p-1"
+                              unoptimized
+                            />
+                          </picture>
                         ) : (
                           <span className="text-xs text-muted-foreground">{index + 1}</span>
                         )}

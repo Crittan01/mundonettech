@@ -8,6 +8,8 @@ import {
   normalizeAttributeValue,
   normalizeSku,
   sanitizeAuditValue,
+  selectWholesaleTier,
+  type PricingTier,
 } from "@mundonettech/core";
 
 import type {
@@ -53,6 +55,7 @@ import type {
   CatalogProductCreateInput,
   CatalogProductDetail,
   CatalogProductSummary,
+  CatalogRelatedProducts,
   CatalogSearchFilters,
   CatalogSearchResult,
   CatalogSeoEntries,
@@ -61,6 +64,7 @@ import type {
   CatalogVariantInput,
   CatalogVariantStockAdjustmentInput,
   CatalogVariantStockAdjustmentResult,
+  CatalogWholesaleTier,
 } from "./catalog-types.js";
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -1470,35 +1474,140 @@ export class CatalogService {
     const availabilityVariantIds = [
       ...new Set([...product.variants.map((variant) => variant.id), ...bundleVariantIds]),
     ];
-    const [availability, categoryBreadcrumbs, reviews] = await Promise.all([
+    const categoryAncestorIds = product.category.materializedPath
+      .split("/")
+      .filter((segment) => uuidPattern.test(segment) && segment !== product.categoryId)
+      .reverse();
+    const categoryChainIds = [product.categoryId, ...categoryAncestorIds];
+    const [availability, categoryBreadcrumbs, reviews, rawWholesaleTiers] = await Promise.all([
       this.availability(availabilityVariantIds),
       this.breadcrumbsForPath(product.category.materializedPath),
       this.reviewSummaries([product.id]),
+      this.db.wholesaleTier.findMany({
+        where: {
+          active: true,
+          deletedAt: null,
+          OR: [
+            { scope: "GLOBAL" },
+            { scope: "VARIANT", variantId: { in: product.variants.map((variant) => variant.id) } },
+            { scope: "PRODUCT", productId: product.id },
+            { scope: "CATEGORY", categoryId: { in: categoryChainIds } },
+          ],
+        },
+        orderBy: [{ minimumQuantity: "asc" }, { unitPriceCents: "asc" }, { id: "asc" }],
+      }),
     ]);
-    const summary = this.summary(product, availability, reviews);
-    const variants: CatalogVariant[] = product.variants.map((variant) => ({
-      id: variant.id,
-      sku: variant.sku,
-      priceCents: variant.priceCents.toString(),
-      compareAtPriceCents: variant.compareAtPriceCents?.toString() ?? null,
-      gtin: variant.gtin,
-      ean: variant.ean,
-      mpn: variant.mpn,
-      weightGrams: variant.weightGrams,
-      lengthMillimeters: variant.lengthMillimeters,
-      widthMillimeters: variant.widthMillimeters,
-      heightMillimeters: variant.heightMillimeters,
-      isDefault: variant.isDefault,
-      available: availability.get(variant.id) ?? 0,
-      options: variant.optionLinks.map((link) => ({
-        key: link.optionDefinition.key,
-        name: link.optionDefinition.name,
-        displayType: link.optionDefinition.displayType,
-        label: link.optionValue.label,
-        value: link.optionValue.value,
-        hexColor: link.optionValue.hexColor,
-      })),
+    const pricingTiers: PricingTier[] = rawWholesaleTiers.map((tier) => ({
+      id: tier.id,
+      scope: tier.scope,
+      variantId: tier.variantId,
+      productId: tier.productId,
+      categoryId: tier.categoryId,
+      minimumQuantity: tier.minimumQuantity,
+      unitPriceCents: tier.unitPriceCents,
     }));
+    const summary = this.summary(product, availability, reviews);
+    const variants: CatalogVariant[] = product.variants.map((variant) => {
+      const candidateQuantities = [
+        ...new Set(
+          pricingTiers
+            .filter(
+              (tier) =>
+                tier.minimumQuantity >= 2 &&
+                (tier.scope !== "VARIANT" || tier.variantId === variant.id),
+            )
+            .map((tier) => tier.minimumQuantity),
+        ),
+      ].sort((left, right) => left - right);
+
+      const resolvedWholesaleTiers: CatalogWholesaleTier[] = [];
+      const seenTierIds = new Set<string>();
+      const baseMatched = selectWholesaleTier(
+        {
+          id: variant.id,
+          variantId: variant.id,
+          productId: product.id,
+          categoryId: product.categoryId,
+          categoryAncestorIds,
+          quantity: 1,
+          unitPriceCents: variant.priceCents,
+          bundleId: null,
+          bundleQuantity: null,
+        },
+        1,
+        pricingTiers,
+      );
+      let bestPriceSoFar =
+        baseMatched && baseMatched.unitPriceCents < variant.priceCents
+          ? baseMatched.unitPriceCents
+          : variant.priceCents;
+      for (const quantity of candidateQuantities) {
+        const matched = selectWholesaleTier(
+          {
+            id: variant.id,
+            variantId: variant.id,
+            productId: product.id,
+            categoryId: product.categoryId,
+            categoryAncestorIds,
+            quantity,
+            unitPriceCents: variant.priceCents,
+            bundleId: null,
+            bundleQuantity: null,
+          },
+          quantity,
+          pricingTiers,
+        );
+        if (
+          !matched ||
+          matched.minimumQuantity < 2 ||
+          matched.minimumQuantity !== quantity ||
+          seenTierIds.has(matched.id) ||
+          matched.unitPriceCents >= bestPriceSoFar
+        ) {
+          continue;
+        }
+        if (variant.priceCents <= 0n) continue;
+        const savings = variant.priceCents - matched.unitPriceCents;
+        const savingsPercent = Number(
+          (savings * 100n + variant.priceCents / 2n) / variant.priceCents,
+        );
+        if (!Number.isSafeInteger(savingsPercent) || savingsPercent < 1 || savingsPercent > 99) {
+          continue;
+        }
+        seenTierIds.add(matched.id);
+        bestPriceSoFar = matched.unitPriceCents;
+        resolvedWholesaleTiers.push({
+          minimumQuantity: matched.minimumQuantity,
+          unitPriceCents: matched.unitPriceCents.toString(),
+          savingsPercent,
+        });
+      }
+
+      return {
+        id: variant.id,
+        sku: variant.sku,
+        priceCents: variant.priceCents.toString(),
+        compareAtPriceCents: variant.compareAtPriceCents?.toString() ?? null,
+        gtin: variant.gtin,
+        ean: variant.ean,
+        mpn: variant.mpn,
+        weightGrams: variant.weightGrams,
+        lengthMillimeters: variant.lengthMillimeters,
+        widthMillimeters: variant.widthMillimeters,
+        heightMillimeters: variant.heightMillimeters,
+        isDefault: variant.isDefault,
+        available: availability.get(variant.id) ?? 0,
+        options: variant.optionLinks.map((link) => ({
+          key: link.optionDefinition.key,
+          name: link.optionDefinition.name,
+          displayType: link.optionDefinition.displayType,
+          label: link.optionValue.label,
+          value: link.optionValue.value,
+          hexColor: link.optionValue.hexColor,
+        })),
+        wholesaleTiers: resolvedWholesaleTiers,
+      };
+    });
     const maxSignedBigInt = 9_223_372_036_854_775_807n;
     const bundleMap = new Map<string, CatalogProductDetail["bundles"][number]>();
     for (const variant of product.variants) {
@@ -1593,6 +1702,104 @@ export class CatalogService {
         notes: entry.notes,
       })),
       bundles: orderedBundles,
+    };
+  }
+
+  async getComplementaryProducts(options: {
+    readonly productId: string;
+    readonly categorySlug: string;
+    readonly limit?: number;
+  }): Promise<CatalogRelatedProducts> {
+    const productId = inputUuid(options.productId, "productId");
+    const limit = Math.max(1, Math.min(options.limit ?? 3, 12));
+    const categorySlug = parseLookupSlug(options.categorySlug);
+
+    const compatDevices = await this.db.productCompatibility.findMany({
+      where: {
+        productId,
+        fit: { in: ["EXACT", "ADAPTER"] },
+        device: { deletedAt: null, brand: { deletedAt: null } },
+      },
+      select: { deviceId: true },
+      take: 24,
+    });
+    const deviceIds = compatDevices.map((entry) => entry.deviceId);
+
+    const complementaryItems: CatalogProductSummary[] = [];
+    if (deviceIds.length > 0) {
+      const complementaryRecords = await this.db.product.findMany({
+        where: {
+          id: { not: productId },
+          status: "ACTIVE",
+          deletedAt: null,
+          brand: { deletedAt: null },
+          category: {
+            deletedAt: null,
+            ...(categorySlug ? { slug: { not: categorySlug } } : {}),
+          },
+          variants: { some: { status: "ACTIVE", deletedAt: null } },
+          compatibility: {
+            some: {
+              deviceId: { in: deviceIds },
+              fit: { in: ["EXACT", "ADAPTER"] },
+            },
+          },
+        },
+        include: summaryInclude,
+        orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+        take: limit,
+      });
+
+      if (complementaryRecords.length > 0) {
+        const variantIds = complementaryRecords.flatMap((record) =>
+          record.variants.map((variant) => variant.id),
+        );
+        const [availability, reviews] = await Promise.all([
+          this.availability(variantIds),
+          this.reviewSummaries(complementaryRecords.map((record) => record.id)),
+        ]);
+        const summaries = complementaryRecords
+          .map((record) => this.summary(record, availability, reviews))
+          .sort((left, right) => Number(right.available > 0) - Number(left.available > 0));
+        complementaryItems.push(...summaries);
+      }
+    }
+
+    if (complementaryItems.length >= limit) {
+      return {
+        mode: "complementary",
+        items: complementaryItems.slice(0, limit),
+      };
+    }
+
+    const seenIds = new Set([productId, ...complementaryItems.map((item) => item.id)]);
+    const fallbackResult = categorySlug
+      ? await this.search({
+          categorySlug,
+          excludeProductId: productId,
+          pageSize: limit + complementaryItems.length,
+          sort: "newest",
+        })
+      : { items: [] };
+    const fallbackItems = fallbackResult.items
+      .filter((item) => !seenIds.has(item.id))
+      .slice(0, limit - complementaryItems.length);
+
+    if (complementaryItems.length > 0 && fallbackItems.length > 0) {
+      return {
+        mode: "mixed",
+        items: [...complementaryItems, ...fallbackItems],
+      };
+    }
+    if (complementaryItems.length > 0) {
+      return {
+        mode: "complementary",
+        items: complementaryItems,
+      };
+    }
+    return {
+      mode: "category",
+      items: fallbackItems,
     };
   }
 

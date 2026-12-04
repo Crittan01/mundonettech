@@ -19,11 +19,11 @@ export default function WhatsAppFloatingWidget({
   const [ready, setReady] = useState(false);
   const [bottomOffsetPx, setBottomOffsetPx] = useState(20);
   const [cookieModalOpen, setCookieModalOpen] = useState(false);
-  const [cookieBannerOpen, setCookieBannerOpen] = useState(false);
+  const [repositioned, setRepositioned] = useState(false);
   const [productName, setProductName] = useState<string | null>(null);
 
   useEffect(() => {
-    let observedBanner: HTMLElement | null = null;
+    let observedTarget: HTMLElement | null = null;
     let resizeObserver: ResizeObserver | null = null;
     let rafId = 0;
 
@@ -32,31 +32,38 @@ export default function WhatsAppFloatingWidget({
       const root = document.documentElement;
       const modalOpen = root.dataset.cookieModalOpen === "1";
       const bannerOpen = root.dataset.cookieBannerOpen === "1";
+      const stickyBarOpen = root.dataset.pdpStickyBarOpen === "1";
       setCookieModalOpen(modalOpen);
-      setCookieBannerOpen(bannerOpen);
 
-      if (bannerOpen) {
-        const bannerEl = document.querySelector<HTMLElement>(
-          '[data-testid="cookie-consent-banner"]',
-        );
-        if (bannerEl) {
-          const rect = bannerEl.getBoundingClientRect();
+      const overlaySelector = bannerOpen
+        ? '[data-testid="cookie-consent-banner"]'
+        : stickyBarOpen
+          ? '[data-testid="pdp-sticky-cta-bar"]'
+          : null;
+
+      if (overlaySelector) {
+        setRepositioned(true);
+        const overlayEl = document.querySelector<HTMLElement>(overlaySelector);
+        if (overlayEl) {
+          const rect = overlayEl.getBoundingClientRect();
           const distanceFromBottom = Math.ceil(window.innerHeight - rect.top);
-          setBottomOffsetPx(distanceFromBottom > 0 ? distanceFromBottom + 16 : 220);
-          if (typeof ResizeObserver !== "undefined" && observedBanner !== bannerEl) {
+          const fallbackOffset = bannerOpen ? 220 : 96;
+          setBottomOffsetPx(distanceFromBottom > 0 ? distanceFromBottom + 16 : fallbackOffset);
+          if (typeof ResizeObserver !== "undefined" && observedTarget !== overlayEl) {
             resizeObserver?.disconnect();
-            observedBanner = bannerEl;
+            observedTarget = overlayEl;
             resizeObserver = new ResizeObserver(scheduleSync);
-            resizeObserver.observe(bannerEl);
+            resizeObserver.observe(overlayEl);
           }
         } else {
-          setBottomOffsetPx(220);
+          setBottomOffsetPx(bannerOpen ? 220 : 96);
           rafId = window.requestAnimationFrame(measureAndSync);
         }
       } else {
+        setRepositioned(false);
         resizeObserver?.disconnect();
         resizeObserver = null;
-        observedBanner = null;
+        observedTarget = null;
         setBottomOffsetPx(20);
       }
 
@@ -80,7 +87,11 @@ export default function WhatsAppFloatingWidget({
     const observer = new MutationObserver(scheduleSync);
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["data-cookie-banner-open", "data-cookie-modal-open"],
+      attributeFilter: [
+        "data-cookie-banner-open",
+        "data-cookie-modal-open",
+        "data-pdp-sticky-bar-open",
+      ],
     });
 
     let mainObserver: MutationObserver | null = null;
@@ -122,7 +133,7 @@ export default function WhatsAppFloatingWidget({
       target="_blank"
       rel="noopener noreferrer"
       data-testid="whatsapp-floating-button"
-      data-repositioned={cookieBannerOpen ? "1" : "0"}
+      data-repositioned={repositioned ? "1" : "0"}
       style={{ bottom: `${bottomOffsetPx}px` }}
       aria-label="Escribir por WhatsApp a un asesor (se abre en una nueva pestaña)"
       className="fixed right-4 z-30 inline-flex min-h-12 items-center gap-2 rounded-full border border-brand-cyan/40 bg-brand-surface px-4 text-sm font-semibold text-brand-surface-foreground shadow-lg outline-hidden transition-[bottom,transform,border-color] duration-200 hover:-translate-y-0.5 hover:border-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:hover:translate-y-0 sm:right-6 print:hidden"

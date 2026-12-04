@@ -6,6 +6,7 @@ import {
   type CatalogBrand,
   type CatalogCategory,
   type CatalogProductDetail,
+  type CatalogRelatedProducts,
   type CatalogSearchFilters,
   type CatalogSearchResult,
 } from "@mundonettech/db";
@@ -61,6 +62,24 @@ export async function getCatalogProduct(slug: string): Promise<CatalogProductDet
   const normalized = normalizeCacheSlug(slug);
   if (!normalized) return null;
   return readCachedProduct(normalized);
+}
+
+export async function getComplementaryCatalogProducts(
+  productId: string,
+  categorySlug: string,
+  limit = 3,
+): Promise<CatalogRelatedProducts> {
+  "use cache";
+  cacheLife(catalogLife);
+  cacheTag(
+    "catalog",
+    "storefront:catalog",
+    "catalog:search",
+    "catalog:inventory",
+    "reviews",
+    "storefront:reviews",
+  );
+  return catalogService().getComplementaryProducts({ productId, categorySlug, limit });
 }
 
 async function readCachedCategory(slug: string): Promise<CatalogCategory | null> {

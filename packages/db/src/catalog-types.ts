@@ -70,6 +70,12 @@ export interface CatalogVariantOptionItem {
   readonly hexColor: string | null;
 }
 
+export interface CatalogWholesaleTier {
+  readonly minimumQuantity: number;
+  readonly unitPriceCents: string;
+  readonly savingsPercent: number;
+}
+
 export interface CatalogVariant {
   readonly id: string;
   readonly sku: string;
@@ -85,6 +91,12 @@ export interface CatalogVariant {
   readonly isDefault: boolean;
   readonly available: number;
   readonly options: CatalogVariantOptionItem[];
+  readonly wholesaleTiers?: readonly CatalogWholesaleTier[];
+}
+
+export interface CatalogRelatedProducts {
+  readonly mode: "complementary" | "mixed" | "category";
+  readonly items: CatalogProductSummary[];
 }
 
 export interface CatalogAttributeValue {
