@@ -107,5 +107,13 @@ describe("Storefront Editorial Flagship (KVIST + SOLUM · ADR-073)", () => {
     expect(home).toContain("mnt-store-hero");
     expect(home).toContain("lg:grid-cols-12");
     expect(home).toContain("Tecnología que conecta tu mundo.");
+
+    // Prevent mid-transition gray contrast dip when StoreNavActiveSync / AccountNav flips aria-current="page" to dark Obsidian pill
+    const navLink = readWorkspaceFile("apps/web/components/layout/store-nav-link.tsx");
+    const accountNav = readWorkspaceFile("apps/web/components/account/account-nav.tsx");
+    expect(navLink).not.toContain("transition-all");
+    expect(navLink).not.toContain("transition-colors");
+    expect(accountNav).not.toContain("transition-all");
+    expect(accountNav).not.toContain("transition-colors");
   });
 });
