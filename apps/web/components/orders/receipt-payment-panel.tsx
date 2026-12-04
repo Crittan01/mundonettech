@@ -115,7 +115,7 @@ export function ReceiptPaymentPanel({
   return (
     <section
       aria-labelledby="payment-panel"
-      className="min-w-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-6 print:hidden"
+      className="mnt-store-surface min-w-0 space-y-5 rounded-[24px] border border-border/80 p-5 sm:p-6 print:hidden"
     >
       <div>
         <h2 id="payment-panel" className="text-xl font-semibold">
@@ -191,7 +191,7 @@ export function ReceiptPaymentPanel({
                 : `Inicia un intento de pago (${formatCopCents(uncommittedCents)})`}
             </legend>
             {wompiAccounts.length ? (
-              <label className="flex min-h-11 items-center gap-3 text-sm">
+              <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl border border-border bg-studio-canvas px-4 py-3 text-sm font-medium transition-colors has-[:checked]:border-primary has-[:checked]:bg-accent/45 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-65">
                 <input
                   type="radio"
                   name="paymentMethod"
@@ -205,7 +205,7 @@ export function ReceiptPaymentPanel({
               </label>
             ) : null}
             {codEnabled ? (
-              <label className="flex min-h-11 items-center gap-3 text-sm">
+              <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl border border-border bg-studio-canvas px-4 py-3 text-sm font-medium transition-colors has-[:checked]:border-primary has-[:checked]:bg-accent/45 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-65">
                 <input
                   type="radio"
                   name="paymentMethod"
@@ -228,7 +228,7 @@ export function ReceiptPaymentPanel({
               </p>
             ) : null}
             {bankTransferInstructions ? (
-              <label className="flex min-h-11 items-center gap-3 text-sm">
+              <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl border border-border bg-studio-canvas px-4 py-3 text-sm font-medium transition-colors has-[:checked]:border-primary has-[:checked]:bg-accent/45 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-65">
                 <input
                   type="radio"
                   name="paymentMethod"
@@ -242,7 +242,7 @@ export function ReceiptPaymentPanel({
               </label>
             ) : null}
             {storeCreditAvailableCents ? (
-              <label className="flex min-h-11 items-center gap-3 text-sm">
+              <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl border border-border bg-studio-canvas px-4 py-3 text-sm font-medium transition-colors has-[:checked]:border-primary has-[:checked]:bg-accent/45 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-65">
                 <input
                   type="radio"
                   name="paymentMethod"

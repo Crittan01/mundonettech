@@ -86,10 +86,9 @@ export default async function LegalIndexPage() {
     <div className="mx-auto w-full max-w-4xl space-y-10">
       <JsonLd data={breadcrumbs} />
 
-      <header className="relative overflow-hidden rounded-3xl border border-brand-surface-border bg-brand-surface p-7 text-brand-surface-foreground shadow-lg sm:p-10">
-        <div aria-hidden="true" className="mnt-hero-glow pointer-events-none absolute inset-0" />
+      <header className="mnt-store-hero relative overflow-hidden rounded-[26px] border border-studio-frame-border p-7 text-brand-surface-foreground sm:p-10">
         <div className="relative max-w-3xl space-y-4">
-          <p className="inline-flex items-center gap-2 rounded-full border border-brand-surface-border bg-brand-cyan-muted px-3 py-1 text-xs font-semibold tracking-wider text-brand-cyan uppercase">
+          <p className="inline-flex items-center gap-2 rounded-full border border-studio-frame-border bg-studio-frame-elevated px-3.5 py-1 text-xs font-semibold tracking-widest text-brand-cyan uppercase">
             <Scale className="size-3.5" aria-hidden="true" />
             <span>Cumplimiento colombiano</span>
           </p>
@@ -118,7 +117,7 @@ export default async function LegalIndexPage() {
             return (
               <article
                 key={document.slug}
-                className="mnt-card-hover flex flex-col justify-between rounded-2xl border border-border bg-card p-6"
+                className="mnt-store-surface flex flex-col justify-between rounded-[22px] border border-border/80 p-6 hover:-translate-y-0.5"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">

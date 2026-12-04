@@ -215,21 +215,23 @@ export default async function HomePage() {
         ];
 
   return (
-    <div className="space-y-16">
-      {/* Flagship Titanium & Electric Sky Hero + Overlapping Bento Showcase */}
-      <section aria-labelledby="hero-heading" className="relative">
-        <div className="relative overflow-hidden rounded-3xl border border-brand-surface-border bg-brand-surface px-6 pt-10 pb-20 text-brand-surface-foreground shadow-xl sm:px-10 sm:pt-14 sm:pb-24 lg:px-12">
-          <div aria-hidden="true" className="mnt-hero-glow pointer-events-none absolute inset-0" />
+    <div className="space-y-20">
+      {/* Flagship Solum Obsidian Hero */}
+      <section aria-labelledby="hero-heading" className="space-y-8">
+        <div className="mnt-store-hero relative overflow-hidden rounded-[28px] border border-studio-frame-border px-6 py-10 text-brand-surface-foreground sm:px-10 sm:py-14 lg:px-14 lg:py-16">
           <div className="relative grid items-center gap-10 lg:grid-cols-[1.08fr_0.92fr]">
             <div className="space-y-6">
-              <p className="inline-flex items-center gap-2 rounded-full border border-brand-surface-border bg-brand-cyan-muted px-3.5 py-1.5 text-xs font-semibold tracking-wider text-brand-cyan uppercase">
-                <span className="size-1.5 rounded-full bg-brand-cyan" aria-hidden="true" />
-                Eleva tu día · Tecnología en Colombia
+              <p className="inline-flex items-center gap-2 rounded-full border border-studio-frame-border bg-studio-frame-elevated/90 px-3.5 py-1.5 text-xs font-semibold tracking-wider text-brand-cyan uppercase">
+                <span
+                  className="size-1.5 rounded-full bg-brand-cyan shadow-[0_0_8px_var(--brand-cyan)]"
+                  aria-hidden="true"
+                />
+                Estudio tecnológico · Colombia
               </p>
 
               <h1
                 id="hero-heading"
-                className="max-w-xl text-4xl font-bold tracking-tight text-balance text-brand-surface-foreground sm:text-5xl lg:text-[3.5rem] lg:leading-[1.05]"
+                className="max-w-xl text-4xl font-bold tracking-tight text-balance text-brand-surface-foreground sm:text-5xl lg:text-[3.75rem] lg:leading-[1.03]"
               >
                 Tecnología que conecta tu mundo.
               </h1>
@@ -245,36 +247,39 @@ export default async function HomePage() {
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Link
                   href="/productos"
-                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-brand-cyan px-7 text-sm font-semibold text-brand-cyan-foreground shadow-md outline-hidden transition-all hover:bg-brand-cyan/90 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface"
+                  className="group inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-brand-cyan px-7 text-sm font-semibold text-brand-cyan-foreground shadow-md outline-hidden transition-all duration-150 hover:-translate-y-0.5 hover:bg-brand-cyan/95 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface active:translate-y-0"
                 >
                   <span>Explorar tienda</span>
-                  <ArrowRight className="size-4" aria-hidden="true" />
+                  <ArrowRight
+                    className="size-4 transition-transform duration-150 group-hover:translate-x-0.5"
+                    aria-hidden="true"
+                  />
                 </Link>
                 <Link
                   href="/comparar"
                   prefetch={false}
-                  className="inline-flex min-h-12 items-center justify-center rounded-full border border-brand-surface-input bg-brand-surface-elevated px-6 text-sm font-semibold text-brand-surface-foreground outline-hidden transition-colors hover:border-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface"
+                  className="inline-flex min-h-12 items-center justify-center rounded-full border border-studio-frame-border bg-studio-frame-elevated/85 px-6 text-sm font-semibold text-brand-surface-foreground outline-hidden transition-all duration-150 hover:-translate-y-0.5 hover:border-brand-cyan/70 hover:bg-studio-frame-elevated focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface active:translate-y-0"
                 >
                   Comparar productos
                 </Link>
               </div>
 
-              <dl className="flex flex-wrap gap-x-8 gap-y-3 border-t border-brand-surface-border/80 pt-5 text-xs">
+              <dl className="flex max-w-lg flex-wrap gap-x-8 gap-y-4 border-t border-studio-frame-border/90 pt-6 text-xs">
                 <div>
                   <dt className="text-brand-surface-muted">Catálogo activo</dt>
-                  <dd className="mt-0.5 font-mono text-sm font-semibold text-brand-surface-foreground tabular-nums">
+                  <dd className="mt-1 font-mono text-sm font-semibold text-brand-surface-foreground tabular-nums">
                     {latest.total} {latest.total === 1 ? "referencia" : "referencias"}
                   </dd>
                 </div>
                 <div>
                   <dt className="text-brand-surface-muted">Moneda local</dt>
-                  <dd className="mt-0.5 font-mono text-sm font-semibold text-brand-cyan tabular-nums">
+                  <dd className="mt-1 font-mono text-sm font-semibold text-brand-cyan tabular-nums">
                     {storeConfig.currency} · es-CO
                   </dd>
                 </div>
                 <div>
                   <dt className="text-brand-surface-muted">Despacho nacional</dt>
-                  <dd className="mt-0.5 font-mono text-sm font-semibold text-brand-surface-foreground">
+                  <dd className="mt-1 font-mono text-sm font-semibold text-brand-surface-foreground">
                     Cobertura DANE
                   </dd>
                 </div>
@@ -282,7 +287,7 @@ export default async function HomePage() {
             </div>
 
             <div className="relative mx-auto hidden w-full max-w-xl sm:block">
-              <div className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-brand-surface-border/80 bg-brand-surface-elevated shadow-2xl">
+              <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[22px] border border-studio-frame-border bg-studio-frame-elevated shadow-2xl">
                 <Image
                   src="/brand/hero-hardware.webp"
                   alt="Selección de tecnología MundoNetTech: audífonos inalámbricos ANC, cargador GaN de alta potencia y reloj inteligente de titanio"
@@ -294,140 +299,259 @@ export default async function HomePage() {
                   className="h-full w-full object-cover"
                 />
               </div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] font-medium text-brand-surface-muted">
+                <span>Hardware seleccionado · Garantía verificada por serial</span>
+                <span className="font-mono text-brand-cyan">Stock sincronizado</span>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Overlapping White Studio Showcase Card with Titanium Category Bento + Brand Marquee */}
-        <div className="relative z-10 mx-auto -mt-12 max-w-[96%] rounded-3xl border border-border bg-card p-5 shadow-lg sm:p-7">
-          <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+        {/* Asymmetric KVIST Editorial Category Bento + Minimal Brand Strip */}
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold tracking-wider text-primary uppercase">
-                Explora por especialidad
+              <p className="text-xs font-semibold tracking-widest text-primary uppercase">
+                Curaduría por especialidad
               </p>
-              <h2 id="home-discovery" className="mt-1 text-xl font-bold sm:text-2xl">
+              <h2
+                id="home-discovery"
+                className="mt-1.5 text-2xl font-bold tracking-tight sm:text-3xl"
+              >
                 Categorías y marcas destacadas
               </h2>
             </div>
             <Link
               href="/productos"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-primary outline-hidden transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="group inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-card px-4 text-sm font-semibold text-foreground outline-hidden transition-all duration-150 hover:border-primary/50 hover:bg-studio-canvas hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span>Ver todo el catálogo</span>
-              <ArrowRight className="size-4" aria-hidden="true" />
+              <ArrowRight
+                className="size-4 transition-transform duration-150 group-hover:translate-x-0.5"
+                aria-hidden="true"
+              />
             </Link>
           </div>
 
-          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {resolvedVisualCategories.map((category) => (
-              <li key={category.id}>
-                <Link
-                  href={category.href}
-                  className="mnt-card-hover group flex h-full flex-col justify-between overflow-hidden rounded-2xl border border-border bg-secondary p-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-base font-bold tracking-tight text-foreground">
-                        {category.title}
-                      </p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">{category.subtitle}</p>
-                    </div>
-                    {category.count !== null ? (
-                      <span className="shrink-0 rounded-full border border-border bg-card px-2 py-0.5 font-mono text-[11px] font-semibold text-foreground tabular-nums">
-                        {category.count}
+          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12">
+            {resolvedVisualCategories.map((category, index) => {
+              const isLead = index === 0;
+              const isWide = index === 1;
+              const spanClass = isLead
+                ? "sm:col-span-2 lg:col-span-5 lg:row-span-2"
+                : isWide
+                  ? "sm:col-span-2 lg:col-span-7"
+                  : index === 2
+                    ? "lg:col-span-3"
+                    : "lg:col-span-4";
+
+              if (isLead) {
+                return (
+                  <li key={category.id} className={spanClass}>
+                    <Link
+                      href={category.href}
+                      className="mnt-obsidian-hero-card group flex h-full flex-col justify-between overflow-hidden rounded-[26px] border p-6 text-brand-surface-foreground outline-hidden hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-inset"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <span className="text-[11px] font-semibold tracking-widest text-brand-cyan uppercase">
+                            Destacado
+                          </span>
+                          <p className="mt-1 text-2xl font-bold tracking-tight text-brand-surface-foreground">
+                            {category.title}
+                          </p>
+                          <p className="mt-1 text-sm text-brand-surface-muted">
+                            {category.subtitle}
+                          </p>
+                        </div>
+                        {category.count !== null ? (
+                          <span className="shrink-0 rounded-full border border-studio-frame-border bg-studio-frame-elevated px-2.5 py-0.5 font-mono text-xs font-semibold text-brand-cyan tabular-nums">
+                            {category.count}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="relative mt-5 aspect-[16/11] w-full overflow-hidden rounded-[20px] border border-studio-frame-border bg-studio-frame-elevated">
+                        <Image
+                          src={category.image}
+                          alt={category.alt}
+                          width={560}
+                          height={385}
+                          unoptimized
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                      </div>
+                      <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-cyan">
+                        <span>Explorar línea</span>
+                        <ArrowRight
+                          className="size-4 transition-transform duration-200 group-hover:translate-x-0.5"
+                          aria-hidden="true"
+                        />
                       </span>
-                    ) : null}
-                  </div>
-                  <div className="relative mt-3 aspect-[4/3] w-full overflow-hidden rounded-xl bg-secondary">
-                    <Image
-                      src={category.image}
-                      alt={category.alt}
-                      width={480}
-                      height={360}
-                      unoptimized
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
-                  </div>
-                  <span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-primary">
-                    <span>Explorar</span>
-                    <ArrowRight
-                      className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5"
-                      aria-hidden="true"
-                    />
-                  </span>
-                </Link>
-              </li>
-            ))}
+                    </Link>
+                  </li>
+                );
+              }
+
+              if (isWide) {
+                return (
+                  <li key={category.id} className={spanClass}>
+                    <Link
+                      href={category.href}
+                      className="mnt-store-surface group grid h-full items-center gap-5 overflow-hidden rounded-[26px] border border-border/80 p-5 outline-hidden hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:grid-cols-[1fr_1.1fr] sm:p-6"
+                    >
+                      <div className="flex h-full flex-col justify-between gap-4">
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold tracking-widest text-primary uppercase">
+                              Potencia inteligente
+                            </span>
+                            {category.count !== null ? (
+                              <span className="rounded-full bg-studio-canvas px-2.5 py-0.5 font-mono text-xs font-semibold text-foreground tabular-nums">
+                                {category.count}
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="mt-2 text-xl font-bold tracking-tight text-foreground">
+                            {category.title}
+                          </p>
+                          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                            {category.subtitle}
+                          </p>
+                        </div>
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
+                          <span>Explorar</span>
+                          <ArrowRight
+                            className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5"
+                            aria-hidden="true"
+                          />
+                        </span>
+                      </div>
+                      <div className="mnt-store-stage relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-border/60">
+                        <Image
+                          src={category.image}
+                          alt={category.alt}
+                          width={480}
+                          height={300}
+                          unoptimized
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                      </div>
+                    </Link>
+                  </li>
+                );
+              }
+
+              return (
+                <li key={category.id} className={spanClass}>
+                  <Link
+                    href={category.href}
+                    className="mnt-store-surface group flex h-full flex-col justify-between overflow-hidden rounded-[26px] border border-border/80 p-5 outline-hidden hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-base font-bold tracking-tight text-foreground">
+                          {category.title}
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">{category.subtitle}</p>
+                      </div>
+                      {category.count !== null ? (
+                        <span className="shrink-0 rounded-full bg-studio-canvas px-2 py-0.5 font-mono text-[11px] font-semibold text-foreground tabular-nums">
+                          {category.count}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="mnt-store-stage relative mt-3.5 aspect-[16/10] w-full overflow-hidden rounded-2xl border border-border/60">
+                      <Image
+                        src={category.image}
+                        alt={category.alt}
+                        width={420}
+                        height={262}
+                        unoptimized
+                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                    </div>
+                    <span className="mt-3.5 inline-flex items-center gap-1 text-xs font-semibold text-primary">
+                      <span>Explorar</span>
+                      <ArrowRight
+                        className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5"
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
 
-          {/* Live Category Quick Pills */}
-          {latest.facets.categories.length > 0 ? (
-            <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border/80 pt-4">
-              <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                Todas las categorías:
-              </span>
-              {latest.facets.categories.map((category) => (
-                <Link
-                  key={category.slug}
-                  href={`/categoria/${category.slug}`}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-input bg-background px-3.5 py-1 text-xs font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <span>{category.name}</span>
-                  <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                    {category.count}
-                  </span>
-                </Link>
-              ))}
-            </div>
-          ) : null}
+          {/* Live Category Quick Pills + Minimal Brand Marquee */}
+          <div className="space-y-4 rounded-[24px] border border-border/80 bg-studio-canvas p-5">
+            {latest.facets.categories.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                  Todas las categorías:
+                </span>
+                {latest.facets.categories.map((category) => (
+                  <Link
+                    key={category.slug}
+                    href={`/categoria/${category.slug}`}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1 text-xs font-medium text-foreground outline-hidden transition-all duration-150 hover:-translate-y-px hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span>{category.name}</span>
+                    <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                      {category.count}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            ) : null}
 
-          {/* Monochrome Infinite Brand Marquee */}
-          <div className="mt-5 border-t border-border/80 pt-5">
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                Marcas destacadas en catálogo
-              </h3>
-              <span className="text-xs text-muted-foreground">Garantía y respaldo oficial</span>
-            </div>
-            <div className="mnt-marquee relative overflow-hidden rounded-2xl bg-secondary/70 py-3.5">
-              <div className="mnt-marquee-track items-center gap-4">
-                <ul className="flex shrink-0 items-center gap-4 px-2">
-                  {marqueeEntries.map((brand) => (
-                    <li key={brand.key} className="shrink-0">
-                      {brand.href ? (
-                        <Link
-                          href={brand.href}
-                          className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border/80 bg-card px-5 py-1.5 text-sm font-bold tracking-widest text-foreground uppercase outline-hidden transition-colors hover:border-primary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
-                        >
+            <div className="border-t border-border/70 pt-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                  Marcas destacadas en catálogo
+                </h3>
+                <span className="text-xs text-muted-foreground">Garantía y respaldo oficial</span>
+              </div>
+              <div className="mnt-marquee relative overflow-hidden py-1">
+                <div className="mnt-marquee-track items-center gap-3">
+                  <ul className="flex shrink-0 items-center gap-3 px-1">
+                    {marqueeEntries.map((brand) => (
+                      <li key={brand.key} className="shrink-0">
+                        {brand.href ? (
+                          <Link
+                            href={brand.href}
+                            className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border/90 bg-card px-5 py-1.5 text-xs font-bold tracking-widest text-foreground uppercase outline-hidden transition-colors hover:border-primary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <span>{brand.label}</span>
+                            {brand.count !== null ? (
+                              <span className="font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
+                                ({brand.count})
+                              </span>
+                            ) : null}
+                          </Link>
+                        ) : (
+                          <span className="inline-flex min-h-10 items-center rounded-full border border-transparent px-4 py-1.5 text-xs font-bold tracking-widest text-muted-foreground uppercase">
+                            {brand.label}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  <ul aria-hidden="true" className="flex shrink-0 items-center gap-3 px-1">
+                    {marqueeEntries.map((brand) => (
+                      <li key={`dup-${brand.key}`} className="shrink-0">
+                        <span className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border/90 bg-card px-5 py-1.5 text-xs font-bold tracking-widest text-foreground/85 uppercase">
                           <span>{brand.label}</span>
                           {brand.count !== null ? (
                             <span className="font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
                               ({brand.count})
                             </span>
                           ) : null}
-                        </Link>
-                      ) : (
-                        <span className="inline-flex min-h-10 items-center rounded-full border border-transparent px-5 py-1.5 text-sm font-bold tracking-widest text-muted-foreground uppercase">
-                          {brand.label}
                         </span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-                <ul aria-hidden="true" className="flex shrink-0 items-center gap-4 px-2">
-                  {marqueeEntries.map((brand) => (
-                    <li key={`dup-${brand.key}`} className="shrink-0">
-                      <span className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border/80 bg-card px-5 py-1.5 text-sm font-bold tracking-widest text-foreground/85 uppercase">
-                        <span>{brand.label}</span>
-                        {brand.count !== null ? (
-                          <span className="font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
-                            ({brand.count})
-                          </span>
-                        ) : null}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
             </div>
           </div>
@@ -437,12 +561,15 @@ export default async function HomePage() {
       {/* New Arrivals */}
       <FadeIn>
         <section aria-labelledby="latest-products" className="space-y-6">
-          <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border/80 pb-5">
             <div>
-              <p className="text-xs font-semibold tracking-wider text-primary uppercase">
+              <p className="text-xs font-semibold tracking-widest text-primary uppercase">
                 Catálogo actualizado
               </p>
-              <h2 id="latest-products" className="mt-1 text-2xl font-bold sm:text-3xl">
+              <h2
+                id="latest-products"
+                className="mt-1.5 text-2xl font-bold tracking-tight sm:text-3xl"
+              >
                 Novedades del catálogo
               </h2>
               <p className="mt-1.5 text-sm text-muted-foreground">
@@ -451,10 +578,13 @@ export default async function HomePage() {
             </div>
             <Link
               href="/productos"
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-input bg-card px-4 text-sm font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="group inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card px-5 text-sm font-semibold text-foreground outline-hidden transition-all duration-150 hover:border-primary/50 hover:bg-studio-canvas hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <span>Ver todo el catálogo</span>
-              <ArrowRight className="size-4" aria-hidden="true" />
+              <ArrowRight
+                className="size-4 transition-transform duration-150 group-hover:translate-x-0.5"
+                aria-hidden="true"
+              />
             </Link>
           </div>
           {latest.items.length ? (
@@ -469,21 +599,27 @@ export default async function HomePage() {
               ))}
             </div>
           ) : (
-            <p className="rounded-2xl border border-border bg-card p-6 text-muted-foreground">
+            <p className="rounded-[22px] border border-border bg-card p-6 text-muted-foreground">
               El catálogo está disponible, pero aún no tiene productos activos.
             </p>
           )}
         </section>
       </FadeIn>
 
-      {/* Colombia Trust Bento */}
+      {/* Colombia Trust Studio Band */}
       <FadeIn delay={0.04}>
-        <section aria-labelledby="trust-strip-heading" className="space-y-6">
+        <section
+          aria-labelledby="trust-strip-heading"
+          className="space-y-6 rounded-[28px] border border-border/80 bg-studio-canvas p-6 sm:p-8 lg:p-10"
+        >
           <div>
-            <p className="text-xs font-semibold tracking-wider text-primary uppercase">
+            <p className="text-xs font-semibold tracking-widest text-primary uppercase">
               Respaldo verificable
             </p>
-            <h2 id="trust-strip-heading" className="mt-1 text-2xl font-bold sm:text-3xl">
+            <h2
+              id="trust-strip-heading"
+              className="mt-1.5 text-2xl font-bold tracking-tight sm:text-3xl"
+            >
               Compromisos de compra en Colombia
             </h2>
           </div>
@@ -493,9 +629,9 @@ export default async function HomePage() {
               return (
                 <article
                   key={item.title}
-                  className="mnt-card-hover h-full rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-xs"
+                  className="mnt-store-surface h-full rounded-[22px] border border-border/80 p-5 text-card-foreground hover:-translate-y-0.5"
                 >
-                  <span className="inline-flex size-10 items-center justify-center rounded-xl bg-accent text-accent-foreground">
+                  <span className="inline-flex size-10 items-center justify-center rounded-2xl bg-studio-frame text-brand-cyan">
                     <Icon className="size-5" strokeWidth={1.8} aria-hidden="true" />
                   </span>
                   <h3 className="mt-4 text-base font-semibold text-foreground">{item.title}</h3>
@@ -509,7 +645,7 @@ export default async function HomePage() {
         </section>
       </FadeIn>
 
-      {/* Verified Customer Reviews (featured with top-rated automatic fallback) */}
+      {/* Verified Customer Reviews */}
       <FadeIn delay={0.05}>
         <VerifiedReviewsSection data={verifiedReviews} />
       </FadeIn>
@@ -517,12 +653,12 @@ export default async function HomePage() {
       {/* Guides & Editorial Discovery */}
       <FadeIn delay={0.06}>
         <section aria-labelledby="home-guides" className="space-y-6">
-          <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border/80 pb-5">
             <div>
-              <p className="text-xs font-semibold tracking-wider text-primary uppercase">
+              <p className="text-xs font-semibold tracking-widest text-primary uppercase">
                 Acompañamiento claro
               </p>
-              <h2 id="home-guides" className="mt-1 text-2xl font-bold sm:text-3xl">
+              <h2 id="home-guides" className="mt-1.5 text-2xl font-bold tracking-tight sm:text-3xl">
                 Guías rápidas de compra y posventa
               </h2>
               <p className="mt-1.5 text-sm text-muted-foreground">
@@ -533,10 +669,13 @@ export default async function HomePage() {
             <Link
               href="/ayuda"
               prefetch={false}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-input bg-card px-4 text-sm font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="group inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card px-5 text-sm font-semibold text-foreground outline-hidden transition-all duration-150 hover:border-primary/50 hover:bg-studio-canvas hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <span>Ir al centro de ayuda</span>
-              <ArrowRight className="size-4" aria-hidden="true" />
+              <ArrowRight
+                className="size-4 transition-transform duration-150 group-hover:translate-x-0.5"
+                aria-hidden="true"
+              />
             </Link>
           </div>
           <ul className="grid gap-4 sm:grid-cols-3">
@@ -545,16 +684,14 @@ export default async function HomePage() {
                 <Link
                   href={`/ayuda/${guide.slug}`}
                   prefetch={false}
-                  className="mnt-card-hover group flex h-full flex-col justify-between rounded-2xl border border-border bg-card p-6 text-card-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                  className="mnt-store-surface group flex h-full flex-col justify-between rounded-[24px] border border-border/80 p-6 text-card-foreground outline-hidden hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                 >
                   <div>
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1 font-mono text-xs font-semibold text-secondary-foreground tabular-nums">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-studio-canvas px-3 py-1 font-mono text-xs font-semibold text-foreground tabular-nums">
                       <BookOpen className="size-3.5 text-primary" aria-hidden="true" />
                       Guía 0{index + 1}
                     </span>
-                    <h3 className="mt-3.5 text-base font-semibold text-foreground">
-                      {guide.title}
-                    </h3>
+                    <h3 className="mt-4 text-base font-semibold text-foreground">{guide.title}</h3>
                     <p className="mt-2 text-sm leading-6 text-muted-foreground">{guide.summary}</p>
                   </div>
                   <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-primary">
@@ -573,8 +710,8 @@ export default async function HomePage() {
 
       {cmsPages.length > 0 ? (
         <section aria-labelledby="editorial-pages" className="space-y-5">
-          <div>
-            <h2 id="editorial-pages" className="text-2xl font-bold">
+          <div className="border-b border-border/80 pb-4">
+            <h2 id="editorial-pages" className="text-2xl font-bold tracking-tight">
               Guías y contenido editorial
             </h2>
             <p className="mt-1.5 text-sm text-muted-foreground">
@@ -586,7 +723,7 @@ export default async function HomePage() {
               <li key={page.slug}>
                 <Link
                   href={`/pagina/${page.slug}`}
-                  className="mnt-card-hover group flex h-full min-h-11 flex-col justify-between rounded-2xl border border-border bg-card p-5 text-card-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                  className="mnt-store-surface group flex h-full min-h-11 flex-col justify-between rounded-[22px] border border-border/80 p-5 text-card-foreground outline-hidden hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                 >
                   <span className="font-semibold text-foreground">{page.title}</span>
                   <span className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-primary">
@@ -603,40 +740,44 @@ export default async function HomePage() {
         </section>
       ) : null}
 
-      {/* Cinematic Obsidian B2B Banner */}
+      {/* Editorial Obsidian B2B Split Showcase */}
       {storeConfig.modules.wholesale ? (
         <SpotlightCard
           dark
-          className="rounded-3xl border border-brand-surface-border bg-brand-surface text-brand-surface-foreground shadow-xl"
+          className="mnt-store-hero rounded-[28px] border border-studio-frame-border text-brand-surface-foreground"
         >
           <section
             aria-labelledby="b2b-callout"
-            className="relative flex flex-col justify-between gap-6 p-7 sm:flex-row sm:items-center sm:p-10"
+            className="relative grid items-center gap-8 p-7 sm:p-10 lg:grid-cols-[1.3fr_0.7fr] lg:p-12"
           >
-            <div
-              aria-hidden="true"
-              className="mnt-hero-glow pointer-events-none absolute inset-0"
-            />
-            <div className="relative max-w-2xl space-y-3">
-              <p className="inline-flex items-center gap-2 rounded-full border border-brand-surface-border bg-brand-cyan-muted px-3 py-1 text-xs font-semibold tracking-wider text-brand-cyan uppercase">
+            <div className="space-y-3.5">
+              <p className="inline-flex items-center gap-2 rounded-full border border-studio-frame-border bg-studio-frame-elevated px-3.5 py-1 text-xs font-semibold tracking-wider text-brand-cyan uppercase">
                 <Building2 className="size-3.5" aria-hidden="true" />
                 Canal corporativo y mayorista
               </p>
-              <h2 id="b2b-callout" className="text-2xl font-bold sm:text-3xl">
+              <h2 id="b2b-callout" className="text-2xl font-bold tracking-tight sm:text-3xl">
                 ¿Compras tecnología para tu empresa?
               </h2>
-              <p className="text-sm leading-7 text-brand-surface-muted sm:text-base">
+              <p className="max-w-2xl text-sm leading-7 text-brand-surface-muted sm:text-base">
                 Solicita atención comercial, listas de precios por volumen, propuestas formales y
                 trazabilidad completa para tu organización.
               </p>
             </div>
-            <div className="relative flex shrink-0 flex-wrap gap-3">
+            <div className="flex flex-col items-start gap-4 rounded-[22px] border border-studio-frame-border bg-studio-frame-elevated/85 p-5 lg:items-end lg:text-right">
+              <ul className="space-y-1.5 text-xs text-brand-surface-muted">
+                <li>Precios congelados por propuesta formal</li>
+                <li>Cobertura DANE y despacho corporativo</li>
+                <li>Trazabilidad documental y por serial</li>
+              </ul>
               <Link
                 href="/empresas"
-                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-brand-cyan px-7 text-sm font-semibold text-brand-cyan-foreground shadow-md outline-hidden transition-all hover:bg-brand-cyan/90 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface"
+                className="group inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-brand-cyan px-7 text-sm font-semibold text-brand-cyan-foreground shadow-md outline-hidden transition-all duration-150 hover:-translate-y-0.5 hover:bg-brand-cyan/95 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-studio-frame active:translate-y-0"
               >
                 <span>Conocer canal empresarial</span>
-                <ArrowRight className="size-4" aria-hidden="true" />
+                <ArrowRight
+                  className="size-4 transition-transform duration-150 group-hover:translate-x-0.5"
+                  aria-hidden="true"
+                />
               </Link>
             </div>
           </section>

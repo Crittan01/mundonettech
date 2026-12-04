@@ -156,22 +156,22 @@ export default function StoreQuickSearchDialog({
   }
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-brand-surface/75 px-4 pt-12 backdrop-blur-xs sm:pt-20"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
+    <div className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-12 sm:pt-20">
+      <div
+        aria-hidden="true"
+        onMouseDown={onClose}
+        className="mnt-backdrop-in fixed inset-0 bg-studio-frame/75 backdrop-blur-sm"
+      />
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         onKeyDown={handleDialogKeyDown}
-        className="w-full max-w-2xl overflow-hidden rounded-3xl border border-border bg-popover text-popover-foreground shadow-2xl"
+        className="mnt-palette-in relative z-10 w-full max-w-2xl overflow-hidden rounded-[26px] border border-border/90 bg-popover text-popover-foreground shadow-2xl"
       >
-        <div className="flex items-center gap-3 border-b border-border px-4 py-3.5">
-          <Search className="size-4 shrink-0 text-primary" strokeWidth={2} aria-hidden="true" />
+        <div className="flex items-center gap-3 border-b border-studio-frame-border bg-studio-frame px-5 py-4 text-brand-surface-foreground">
+          <Search className="size-4 shrink-0 text-brand-cyan" strokeWidth={2} aria-hidden="true" />
           <h2 id={titleId} className="sr-only">
             Búsqueda rápida de productos
           </h2>
@@ -205,22 +205,22 @@ export default function StoreQuickSearchDialog({
               }
             }}
             placeholder="Busca audífonos, cargadores GaN, marca o SKU…"
-            className="w-full bg-transparent text-base text-foreground outline-hidden placeholder:text-muted-foreground sm:text-sm"
+            className="w-full bg-transparent text-base text-brand-surface-foreground outline-hidden placeholder:text-brand-surface-muted sm:text-sm"
           />
           {loading ? (
-            <Loader2 className="size-4 shrink-0 animate-spin text-primary" aria-hidden="true" />
+            <Loader2 className="size-4 shrink-0 animate-spin text-brand-cyan" aria-hidden="true" />
           ) : null}
           <button
             type="button"
             onClick={onClose}
             aria-label="Cerrar búsqueda rápida"
-            className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-full border border-input bg-background text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-full border border-studio-frame-border bg-studio-frame-elevated text-brand-surface-muted outline-hidden transition-colors hover:border-brand-cyan/60 hover:text-brand-surface-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="max-h-[65vh] overflow-y-auto p-3">
+        <div className="max-h-[65vh] overflow-y-auto p-3.5">
           {fetchError ? (
             <div role="alert" className="space-y-3 px-3 py-6 text-center">
               <p className="text-sm text-destructive">{fetchError}</p>
@@ -244,7 +244,7 @@ export default function StoreQuickSearchDialog({
                     href={`/categoria/${category.slug}`}
                     prefetch={false}
                     onClick={onClose}
-                    className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-input bg-card px-3.5 py-1.5 text-xs font-medium text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-studio-canvas px-3.5 py-1.5 text-xs font-semibold text-foreground outline-hidden transition-all duration-150 hover:-translate-y-px hover:border-primary/50 hover:bg-card hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span>{category.name}</span>
                     <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
@@ -303,10 +303,10 @@ export default function StoreQuickSearchDialog({
                       className={`flex w-full items-center gap-3.5 rounded-2xl p-2.5 text-left outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
                         selected
                           ? "bg-accent text-accent-foreground"
-                          : "text-foreground hover:bg-secondary/70"
+                          : "text-foreground hover:bg-studio-canvas"
                       }`}
                     >
-                      <div className="relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-secondary">
+                      <div className="mnt-store-stage relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/80">
                         {item.thumbnailUrl ? (
                           <Image
                             src={item.thumbnailUrl}
@@ -314,7 +314,7 @@ export default function StoreQuickSearchDialog({
                             width={56}
                             height={56}
                             unoptimized
-                            className="h-full w-full object-cover"
+                            className="h-full w-full object-contain p-1"
                           />
                         ) : (
                           <Package className="size-5 text-muted-foreground" aria-hidden="true" />
@@ -331,7 +331,7 @@ export default function StoreQuickSearchDialog({
                           {formatCopCents(item.minPriceCents)}
                         </p>
                         <p
-                          className={`mt-0.5 text-[11px] font-medium ${
+                          className={`mt-0.5 text-[11px] font-semibold ${
                             item.inStock ? "text-success" : "text-muted-foreground"
                           }`}
                         >
@@ -348,7 +348,7 @@ export default function StoreQuickSearchDialog({
                     href={`/productos?q=${encodeURIComponent(query.trim())}`}
                     prefetch={false}
                     onClick={onClose}
-                    className="flex min-h-10 items-center justify-between rounded-xl px-3 text-xs font-semibold text-primary outline-hidden hover:bg-secondary/70 focus-visible:ring-2 focus-visible:ring-ring"
+                    className="flex min-h-10 items-center justify-between rounded-xl px-3 text-xs font-semibold text-primary outline-hidden hover:bg-studio-canvas focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span>
                       Ver los {total} resultados para «{query.trim()}»
@@ -361,7 +361,7 @@ export default function StoreQuickSearchDialog({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-secondary/50 px-4 py-2.5 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 bg-studio-canvas px-5 py-2.5 text-xs text-muted-foreground">
           <span>Precios vigentes en COP desde catálogo en vivo</span>
           <span className="font-mono">↑↓ · Enter · Esc</span>
         </div>

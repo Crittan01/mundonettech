@@ -121,7 +121,7 @@ async function CompareResults({
           ))}
         </section>
       ) : !error ? (
-        <section className="rounded-2xl border border-border bg-card p-8 text-center">
+        <section className="mnt-store-surface rounded-[24px] border border-border/80 p-10 text-center">
           <h2 className="text-xl font-semibold">Tu comparación está vacía</h2>
           <p className="mt-2 text-muted-foreground">
             Usa «Añadir al comparador» en una tarjeta para comenzar.
@@ -131,7 +131,7 @@ async function CompareResults({
       {comparison.products.length === 1 ? (
         <p
           role="status"
-          className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground"
+          className="rounded-2xl border border-primary/30 bg-accent/45 p-4 text-sm font-medium text-foreground"
         >
           Añade al menos otro producto abajo para ver la tabla comparativa lado a lado.
         </p>
@@ -146,15 +146,15 @@ async function CompareResults({
       ) : null}
       {activeSlugs.length < 4 ? (
         <section aria-labelledby="candidate-title" className="space-y-5">
-          <div>
-            <h2 id="candidate-title" className="text-2xl font-bold">
+          <div className="border-b border-border/80 pb-4">
+            <h2 id="candidate-title" className="text-2xl font-bold tracking-tight">
               Añadir productos
             </h2>
-            <p className="mt-2 text-muted-foreground">
+            <p className="mt-1.5 text-sm text-muted-foreground">
               Busca aquí o{" "}
               <Link
                 href={catalogExploreHref}
-                className="rounded-sm text-primary underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded-sm font-semibold text-primary underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
                 explora todo el catálogo
               </Link>
@@ -164,7 +164,7 @@ async function CompareResults({
           <form
             key={`${candidateQuery}|${activeSlugs.join(",")}`}
             action="/comparar"
-            className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4"
+            className="mnt-store-surface flex flex-wrap items-end gap-3 rounded-[22px] border border-border/80 p-5"
           >
             {activeSlugs.length > 0 ? (
               <input type="hidden" name="productos" value={activeSlugs.join(",")} />
@@ -215,18 +215,27 @@ async function CompareResults({
 export default function ComparePage({ searchParams }: PageProps<"/comparar">) {
   return (
     <div className="space-y-8">
-      <header>
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Comparador de productos</h1>
-        <p className="mt-3 max-w-3xl leading-7 text-muted-foreground">
+      <header className="mnt-store-hero rounded-[26px] border border-studio-frame-border p-6 text-brand-surface-foreground sm:p-8 lg:p-10">
+        <p className="text-xs font-semibold tracking-widest text-brand-cyan uppercase">
+          Decisión guiada · Especificaciones en vivo
+        </p>
+        <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
+          Comparador de productos
+        </h1>
+        <p className="mt-3 max-w-3xl leading-7 text-brand-surface-muted">
           Selecciona hasta cuatro productos para contrastar sus especificaciones y disponibilidad
           actual.
         </p>
       </header>
       <Suspense
         fallback={
-          <p role="status" className="min-h-[50vh] rounded-2xl border border-border bg-card p-6">
+          <div
+            role="status"
+            aria-live="polite"
+            className="mnt-shimmer min-h-[50vh] rounded-[24px] border border-border/80 bg-card p-6 text-sm text-muted-foreground"
+          >
             Cargando comparación y disponibilidad…
-          </p>
+          </div>
         }
       >
         <CompareResults searchParams={searchParams} />

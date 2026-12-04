@@ -63,24 +63,27 @@ export default async function AccountPage() {
 
   return (
     <div className="space-y-10">
-      <header className="flex flex-wrap items-start justify-between gap-4">
+      <header className="mnt-store-hero flex flex-wrap items-start justify-between gap-4 rounded-[26px] border border-studio-frame-border p-6 text-brand-surface-foreground sm:p-8">
         <div className="min-w-0 space-y-2">
-          <h1 className="text-3xl font-bold tracking-tight">Mi cuenta</h1>
-          <p className="text-muted-foreground">
+          <p className="text-xs font-semibold tracking-widest text-brand-cyan uppercase">
+            Espacio personal
+          </p>
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Mi cuenta</h1>
+          <p className="text-brand-surface-muted">
             {displayName
               ? `Hola, ${displayName}. Administra tus pedidos, favoritos, direcciones y preferencias.`
               : "Administra tus datos personales y tus autorizaciones comerciales y publicitarias."}
           </p>
         </div>
-        <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-xs">
-          <MailCheck className="size-3.5 shrink-0 text-success" aria-hidden="true" />
+        <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-studio-frame-border bg-studio-frame-elevated px-3.5 py-1.5 text-xs font-medium text-brand-surface-foreground">
+          <MailCheck className="size-3.5 shrink-0 text-brand-cyan" aria-hidden="true" />
           <span className="break-all">{account.email}</span>
         </div>
       </header>
 
       <section aria-label="Resumen de tu cuenta">
         <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">
+          <div className="mnt-store-surface rounded-[22px] border border-border/80 p-5 hover:-translate-y-0.5">
             <dt className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
               <span>Pedidos</span>
               <Package className="size-4 text-primary" aria-hidden="true" />
@@ -99,7 +102,7 @@ export default async function AccountPage() {
             </dd>
           </div>
 
-          <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">
+          <div className="mnt-store-surface rounded-[22px] border border-border/80 p-5 hover:-translate-y-0.5">
             <dt className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
               <span>Favoritos</span>
               <Heart className="size-4 text-primary" aria-hidden="true" />
@@ -118,7 +121,7 @@ export default async function AccountPage() {
             </dd>
           </div>
 
-          <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">
+          <div className="mnt-store-surface rounded-[22px] border border-border/80 p-5 hover:-translate-y-0.5">
             <dt className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
               <span>Direcciones</span>
               <MapPin className="size-4 text-primary" aria-hidden="true" />
@@ -137,18 +140,18 @@ export default async function AccountPage() {
             </dd>
           </div>
 
-          <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">
-            <dt className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+          <div className="mnt-obsidian-hero-card rounded-[22px] border p-5 text-brand-surface-foreground hover:-translate-y-0.5">
+            <dt className="flex items-center justify-between gap-2 text-sm text-brand-surface-muted">
               <span>Puntos disponibles</span>
-              <Gift className="size-4 text-primary" aria-hidden="true" />
+              <Gift className="size-4 text-brand-cyan" aria-hidden="true" />
             </dt>
-            <dd className="mt-2 text-3xl font-bold tracking-tight tabular-nums">
+            <dd className="mt-2 text-3xl font-bold tracking-tight text-brand-surface-foreground tabular-nums">
               {numberFormatter.format(account.loyaltyPoints)}
             </dd>
             <dd className="mt-3">
               <Link
                 href="/mi-cuenta/beneficios"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-primary underline-offset-4 hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-cyan underline-offset-4 hover:underline"
               >
                 <span>Ver beneficios y referidos</span>
                 <ArrowRight className="size-3.5" aria-hidden="true" />

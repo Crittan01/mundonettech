@@ -385,7 +385,7 @@ export function OrderTimeline({
       <div
         data-testid="order-timeline-compact"
         className={cn(
-          "space-y-3 rounded-xl border border-border/80 bg-secondary/40 p-3.5",
+          "space-y-3 rounded-2xl border border-border/80 bg-studio-canvas p-4",
           className,
         )}
       >
@@ -496,7 +496,7 @@ export function OrderTimeline({
       data-testid="order-timeline"
       aria-labelledby={headingId}
       className={cn(
-        "space-y-6 rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-6",
+        "mnt-store-surface space-y-6 rounded-[24px] border border-border/80 p-5 sm:p-6",
         className,
       )}
     >

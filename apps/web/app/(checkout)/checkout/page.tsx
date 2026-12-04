@@ -16,31 +16,34 @@ export default async function CheckoutPage() {
   const preview = await readCheckoutPreview();
   return (
     <div className="space-y-8">
-      <div className="space-y-2 border-b border-border pb-5">
-        <p className="text-xs font-semibold tracking-wider text-primary uppercase">
+      <div className="mnt-store-hero space-y-2 rounded-[26px] border border-studio-frame-border p-6 text-brand-surface-foreground sm:p-8">
+        <p className="text-xs font-semibold tracking-widest text-brand-cyan uppercase">
           Proceso protegido · Inventario reservado al confirmar
         </p>
-        <h1 className="text-3xl font-bold tracking-tight">Finalizar compra</h1>
-        <p className="text-sm text-muted-foreground sm:text-base">
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Finalizar compra</h1>
+        <p className="max-w-2xl text-sm text-brand-surface-muted sm:text-base">
           Tres pasos para confirmar tu pedido con datos DANE, impuestos sellados y stock reservado
           de forma atómica.
         </p>
       </div>
       {!preview || preview.cart.items.length === 0 ? (
-        <section className="rounded-3xl border border-border bg-secondary/70 p-10 text-center">
+        <section className="mnt-store-surface rounded-[26px] border border-border/80 bg-studio-canvas p-10 text-center">
           <h2 className="text-xl font-bold tracking-tight">Tu carrito está vacío</h2>
           <p className="mx-auto mt-3 max-w-md text-sm text-muted-foreground">
             Añade productos antes de ingresar los datos de entrega y confirmar un pedido.
           </p>
           <Link
             href="/productos"
-            className="mt-6 inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-xs outline-hidden transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            className="mnt-btn-primary mt-6 inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground outline-hidden transition-all duration-150 hover:-translate-y-0.5 hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:translate-y-0"
           >
             Explorar productos
           </Link>
         </section>
       ) : !preview.cart.canContinue ? (
-        <section role="alert" className="rounded-2xl border border-warning bg-card p-8 shadow-xs">
+        <section
+          role="alert"
+          className="mnt-store-surface rounded-[24px] border border-warning bg-card p-8"
+        >
           <h2 className="text-xl font-semibold">Tu carrito necesita revisión</h2>
           <p className="mt-3 text-sm text-muted-foreground">
             Hay cambios de disponibilidad, productos o paquetes que impiden confirmar. No se ha

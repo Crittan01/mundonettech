@@ -57,40 +57,56 @@ export function ProductReviews({
       {reviews.count > 0 && reviews.averageRating !== null ? (
         <div
           data-testid="pdp-reviews-histogram"
-          className="grid gap-6 rounded-2xl border border-border bg-card p-6 shadow-xs lg:grid-cols-[240px_minmax(0,1fr)]"
+          className="mnt-store-surface grid gap-6 rounded-[24px] border border-border/80 p-6 lg:grid-cols-[260px_minmax(0,1fr)]"
         >
-          <div className="flex flex-col justify-center border-b border-border pb-5 lg:border-r lg:border-b-0 lg:pr-6 lg:pb-0">
-            <p className="text-4xl font-bold tracking-tight tabular-nums">
-              {reviews.averageRating.toFixed(1)}
-              <span className="text-lg font-medium text-muted-foreground"> / 5</span>
+          <div className="mnt-obsidian-hero-card flex flex-col justify-center rounded-2xl border p-5 text-brand-surface-foreground">
+            <p className="text-xs font-semibold tracking-widest text-brand-cyan uppercase">
+              Calificación promedio
             </p>
-            <div className="mt-2 inline-flex items-center gap-1 text-warning" aria-hidden="true">
+            <p className="mt-2 text-4xl font-bold tracking-tight tabular-nums">
+              {reviews.averageRating.toFixed(1)}
+              <span className="text-lg font-medium text-brand-surface-muted"> / 5</span>
+            </p>
+            <div className="mt-2 inline-flex items-center gap-1 text-brand-cyan" aria-hidden="true">
               {[1, 2, 3, 4, 5].map((index) => (
                 <Star
                   key={index}
-                  className={`size-4 ${index <= Math.round(reviews.averageRating ?? 0) ? "fill-current" : "text-border"}`}
+                  className={`size-4 ${index <= Math.round(reviews.averageRating ?? 0) ? "fill-current" : "text-studio-frame-border"}`}
                   strokeWidth={1.8}
                 />
               ))}
             </div>
-            <p className="mt-2 text-xs text-muted-foreground tabular-nums">
+            <p className="mt-2.5 text-xs text-brand-surface-muted tabular-nums">
               Basado en {reviews.count}{" "}
               {reviews.count === 1 ? "compra entregada" : "compras entregadas"}
             </p>
           </div>
 
-          <ul aria-label="Distribución de calificaciones" className="space-y-2.5">
-            {reviews.distribution.map((row) => (
+          <ul
+            aria-label="Distribución de calificaciones"
+            className="flex flex-col justify-center space-y-2.5"
+          >
+            {reviews.distribution.map((row, index) => (
               <li key={row.rating} className="flex items-center gap-3 text-xs">
-                <span className="w-20 shrink-0 font-medium text-foreground tabular-nums">
+                <span className="w-20 shrink-0 font-semibold text-foreground tabular-nums">
                   {row.rating} {row.rating === 1 ? "estrella" : "estrellas"}
                 </span>
                 <div
                   aria-hidden="true"
-                  className="h-2.5 flex-1 overflow-hidden rounded-full bg-secondary"
+                  className="h-2.5 flex-1 overflow-hidden rounded-full bg-studio-canvas"
                 >
                   <div
-                    className="h-full rounded-full bg-warning"
+                    className={`mnt-bar-grow h-full rounded-full bg-primary ${
+                      index === 0
+                        ? "mnt-stagger-1"
+                        : index === 1
+                          ? "mnt-stagger-2"
+                          : index === 2
+                            ? "mnt-stagger-3"
+                            : index === 3
+                              ? "mnt-stagger-4"
+                              : "mnt-stagger-5"
+                    }`}
                     style={{ width: `${row.percentage}%` }}
                   />
                 </div>

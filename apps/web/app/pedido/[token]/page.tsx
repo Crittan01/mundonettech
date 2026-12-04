@@ -17,13 +17,18 @@ export const metadata = {
 function GuestOrderGate({ token }: { readonly token: string }) {
   return (
     <div className="py-2">
-      <div className="mx-auto mb-8 max-w-4xl">
-        <h1 className="text-3xl font-bold">Acceso seguro a tu pedido</h1>
-        <p className="mt-2 text-muted-foreground">
+      <header className="mnt-store-hero mx-auto mb-8 max-w-4xl rounded-[26px] border border-studio-frame-border p-6 text-brand-surface-foreground sm:p-8">
+        <p className="text-xs font-semibold tracking-widest text-brand-cyan uppercase">
+          Verificación de invitado
+        </p>
+        <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
+          Acceso seguro a tu pedido
+        </h1>
+        <p className="mt-2.5 text-brand-surface-muted">
           Verifica el enlace de compra y un código temporal para consultar entregas y realizar
           solicitudes de posventa.
         </p>
-      </div>
+      </header>
       <GuestOrderAccessForms token={token} idempotencyKey={randomUUID()} />
     </div>
   );

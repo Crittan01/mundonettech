@@ -38,14 +38,14 @@ export const metadata: Metadata = {
 
 function TrackOrderUnauthenticatedView({ idempotencyKey }: { readonly idempotencyKey: string }) {
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-10">
-      <header className="space-y-4">
-        <p className="inline-flex items-center gap-2 rounded-full border border-border bg-secondary px-3.5 py-1 text-xs font-semibold tracking-wider text-primary uppercase">
+    <div className="mx-auto w-full max-w-4xl space-y-8">
+      <header className="mnt-store-hero space-y-3 rounded-[26px] border border-studio-frame-border p-6 text-brand-surface-foreground sm:p-8 lg:p-10">
+        <p className="inline-flex items-center gap-2 rounded-full border border-studio-frame-border bg-studio-frame-elevated px-3.5 py-1 text-xs font-semibold tracking-widest text-brand-cyan uppercase">
           <PackageSearch className="size-3.5" aria-hidden="true" />
           <span>Seguimiento de compras · {storeConfig.orderNumber.pattern}</span>
         </p>
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Rastrea tu pedido</h1>
-        <p className="max-w-2xl text-base leading-7 text-muted-foreground">
+        <p className="max-w-2xl text-base leading-7 text-brand-surface-muted">
           Consulta en tiempo real el estado del pago, alistamiento, guía de transporte y posventa
           oficial de tu orden en {storeConfig.name}.
         </p>
@@ -59,10 +59,10 @@ function TrackOrderUnauthenticatedView({ idempotencyKey }: { readonly idempotenc
 
         <section
           aria-labelledby="track-account-heading"
-          className="flex flex-col justify-between rounded-2xl border border-border bg-card p-6 shadow-xs"
+          className="mnt-store-surface flex flex-col justify-between rounded-[24px] border border-border/80 p-6"
         >
           <div className="space-y-3">
-            <span className="inline-flex size-10 items-center justify-center rounded-xl bg-accent text-accent-foreground">
+            <span className="inline-flex size-10 items-center justify-center rounded-2xl bg-studio-frame text-brand-cyan">
               <UserCheck className="size-5" aria-hidden="true" />
             </span>
             <h2 id="track-account-heading" className="text-xl font-bold">

@@ -114,7 +114,7 @@ export default async function AccountOrdersPage({ searchParams }: PageProps<"/mi
               return (
                 <li
                   key={order.id}
-                  className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xs"
+                  className="mnt-store-surface space-y-4 rounded-[24px] border border-border/80 p-5 sm:p-6"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 space-y-1">
@@ -178,7 +178,7 @@ export default async function AccountOrdersPage({ searchParams }: PageProps<"/mi
               {result.page > 1 ? (
                 <Link
                   href={ordersHref(result.page - 1)}
-                  className="inline-flex min-h-11 items-center rounded-md border border-input px-4 py-2 font-medium hover:bg-accent hover:text-accent-foreground"
+                  className="inline-flex min-h-11 items-center rounded-full border border-border bg-card px-4 py-2 font-semibold transition-colors hover:border-primary/60 hover:bg-studio-canvas"
                 >
                   Página anterior
                 </Link>
@@ -186,7 +186,7 @@ export default async function AccountOrdersPage({ searchParams }: PageProps<"/mi
               {result.page < result.totalPages ? (
                 <Link
                   href={ordersHref(result.page + 1)}
-                  className="inline-flex min-h-11 items-center rounded-md border border-input px-4 py-2 font-medium hover:bg-accent hover:text-accent-foreground"
+                  className="inline-flex min-h-11 items-center rounded-full border border-border bg-card px-4 py-2 font-semibold transition-colors hover:border-primary/60 hover:bg-studio-canvas"
                 >
                   Siguiente página
                 </Link>

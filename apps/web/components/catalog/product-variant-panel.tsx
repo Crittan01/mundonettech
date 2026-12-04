@@ -130,7 +130,7 @@ function ProductVariantPanel({
   const savings = computeCatalogSavings(selected.priceCents, selected.compareAtPriceCents);
 
   return (
-    <div className="space-y-5 rounded-2xl border border-border bg-card p-6 shadow-xs">
+    <div className="mnt-store-surface space-y-5 rounded-[24px] border border-border/80 p-6">
       {!onSelectVariant ? (
         <Suspense fallback={null}>
           <VariantQueryInitializer variants={variants} onSelect={setSelectedId} />
@@ -160,10 +160,10 @@ function ProductVariantPanel({
                         type="button"
                         aria-pressed={isSelected}
                         onClick={() => selectOptionValue(axis.key, choice.value)}
-                        className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 py-1.5 text-sm font-medium outline-hidden transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+                        className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 py-1.5 text-sm font-medium outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
                           isSelected
-                            ? "border-primary bg-primary text-primary-foreground shadow-xs"
-                            : "border-input bg-secondary/60 text-foreground hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                            ? "border-studio-frame bg-studio-frame text-brand-surface-foreground shadow-xs"
+                            : "border-border bg-studio-canvas text-foreground hover:border-primary/60 hover:bg-card"
                         }`}
                       >
                         {axis.displayType === "SWATCH" &&
@@ -198,10 +198,10 @@ function ProductVariantPanel({
                   type="button"
                   aria-pressed={isSelected}
                   onClick={() => setSelectedId(variant.id)}
-                  className={`inline-flex min-h-11 items-center rounded-full border px-3.5 py-1.5 font-mono text-xs outline-hidden transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+                  className={`inline-flex min-h-11 items-center rounded-full border px-3.5 py-1.5 font-mono text-xs outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
                     isSelected
-                      ? "border-primary bg-primary text-primary-foreground shadow-xs"
-                      : "border-input bg-secondary/60 text-foreground hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                      ? "border-studio-frame bg-studio-frame text-brand-surface-foreground shadow-xs"
+                      : "border-border bg-studio-canvas text-foreground hover:border-primary/60 hover:bg-card"
                   }`}
                 >
                   {variant.sku}
@@ -212,15 +212,19 @@ function ProductVariantPanel({
         </div>
       ) : null}
 
-      <div aria-live="polite" aria-atomic="true" className="rounded-xl bg-secondary/75 p-4">
+      <div
+        aria-live="polite"
+        aria-atomic="true"
+        className="rounded-2xl border border-border/70 bg-studio-canvas p-5"
+      >
         <div className="flex flex-wrap items-baseline gap-3">
-          <p className="text-3xl font-bold tracking-tight tabular-nums">
+          <p className="text-3xl font-bold tracking-tight tabular-nums sm:text-4xl">
             {formatCopCents(selected.priceCents)}
           </p>
           {savings ? (
             <span
               data-testid="pdp-savings-badge"
-              className="rounded-full bg-brand-surface px-2.5 py-0.5 font-mono text-xs font-bold text-brand-cyan tabular-nums"
+              className="rounded-full bg-studio-frame px-3 py-1 font-mono text-xs font-bold text-brand-cyan tabular-nums"
             >
               Ahorras {formatCopCents(savings.savingsCents)} (-{savings.discountPercent}%)
             </span>
@@ -310,7 +314,7 @@ function ProductVariantPanel({
         <Link
           href={`/comparar?productos=${encodeURIComponent(productSlug)}`}
           prefetch={false}
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-input bg-secondary/70 px-4 py-2.5 text-sm font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-border bg-studio-canvas px-4 py-2.5 text-sm font-semibold text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:bg-card hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
         >
           <GitCompareArrows className="size-4 shrink-0 text-primary" aria-hidden="true" />
           <span>Comparar este producto</span>
@@ -346,11 +350,11 @@ export function ProductShowcase({
     setSelectedId(defaultVariantId);
   }
   return (
-    <div className="grid items-start gap-10 lg:grid-cols-2">
+    <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
       <Suspense fallback={null}>
         <VariantQueryInitializer variants={variants} onSelect={setSelectedId} />
       </Suspense>
-      <div className="lg:sticky lg:top-24">
+      <div className="lg:sticky lg:top-28">
         <ProductMediaGallery
           media={media}
           origin={mediaOrigin}

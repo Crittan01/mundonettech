@@ -101,8 +101,7 @@ export default async function ProposalPage({ params }: PageProps<"/propuesta/[to
 
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-8">
-      <header className="relative overflow-hidden rounded-3xl border border-brand-surface-border bg-brand-surface p-7 text-brand-surface-foreground shadow-lg sm:p-10">
-        <div aria-hidden="true" className="mnt-hero-glow pointer-events-none absolute inset-0" />
+      <header className="mnt-store-hero relative overflow-hidden rounded-[26px] border border-studio-frame-border p-7 text-brand-surface-foreground sm:p-10">
         <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2.5">

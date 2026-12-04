@@ -60,9 +60,9 @@ export function WishlistAccountList({
     return (
       <section
         data-testid="account-wishlist-empty"
-        className="rounded-2xl border border-border bg-card p-8 text-center shadow-xs"
+        className="mnt-store-surface rounded-[24px] border border-border/80 bg-studio-canvas p-10 text-center"
       >
-        <div className="mx-auto inline-flex size-12 items-center justify-center rounded-2xl border border-border bg-secondary text-muted-foreground">
+        <div className="mx-auto inline-flex size-14 items-center justify-center rounded-2xl bg-studio-frame text-brand-cyan">
           <HeartOff className="size-6" aria-hidden="true" />
         </div>
         <h2 className="mt-4 text-xl font-semibold">Todavía no has guardado favoritos</h2>
@@ -95,13 +95,13 @@ export function WishlistAccountList({
           <li
             key={item.id}
             data-testid={`wishlist-item-${item.variantId}`}
-            className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xs"
+            className="mnt-store-surface flex flex-col overflow-hidden rounded-[22px] border border-border/80"
           >
             <div className="grid gap-4 p-5 sm:grid-cols-[128px_minmax(0,1fr)]">
               <Link
                 href={productHref}
                 aria-label={`Ver ${item.product.name}`}
-                className="relative flex aspect-square items-center justify-center overflow-hidden rounded-xl border border-border bg-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                className="mnt-store-stage relative flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-border/70 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {image ? (
                   <Image

@@ -13,8 +13,8 @@ const storeAuthHighlights = [
   },
   {
     icon: ShieldCheck,
-    title: "Verificación de doble factor",
-    description: "Protección TOTP y sesiones firmadas para resguardar tu cuenta y operaciones.",
+    title: "Sesiones firmadas y trazables",
+    description: "Protección criptográfica para tus pedidos, direcciones, garantías y beneficios.",
   },
   {
     icon: Lock,
@@ -121,7 +121,7 @@ export function AuthShell({
               <p className="text-sm leading-6 text-brand-surface-muted">
                 {isAdmin
                   ? "Controla catálogo, pedidos, conciliación Wompi, vigilancia 3.500 UVT y logística con protección criptográfica en tiempo real."
-                  : "Gestiona tus pedidos, garantías, direcciones y consola operativa con controles criptográficos en tiempo real."}
+                  : "Gestiona tus pedidos, garantías, direcciones y beneficios con controles criptográficos en tiempo real."}
               </p>
             </div>
           </div>

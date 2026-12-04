@@ -49,8 +49,8 @@ function SignOutSubmitButton() {
 
 function AccountNavContent({ pathname }: { readonly pathname: string | null }) {
   return (
-    <div className="mb-8 flex flex-col gap-3 border-b border-border pb-4 text-sm lg:flex-row lg:items-center lg:justify-between">
-      <nav aria-label="Mi cuenta" className="flex min-w-0 flex-wrap items-center gap-1.5">
+    <div className="mnt-store-pill-bar mb-8 flex flex-col gap-3 rounded-[22px] border border-border/80 p-2.5 text-sm lg:flex-row lg:items-center lg:justify-between">
+      <nav aria-label="Mi cuenta" className="flex min-w-0 flex-wrap items-center gap-1">
         {links.map(({ href, label, icon: Icon }) => {
           const active = pathname
             ? href === "/mi-cuenta"
@@ -63,13 +63,16 @@ function AccountNavContent({ pathname }: { readonly pathname: string | null }) {
               href={href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "inline-flex min-h-10 items-center gap-2 rounded-full px-3.5 py-1.5 outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                "inline-flex min-h-10 items-center gap-2 rounded-full px-3.5 py-1.5 outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
                 active
-                  ? "bg-primary font-semibold text-primary-foreground shadow-xs"
-                  : "font-medium text-muted-foreground hover:bg-secondary hover:text-foreground",
+                  ? "bg-studio-frame font-semibold text-brand-surface-foreground shadow-xs"
+                  : "font-medium text-muted-foreground hover:bg-card hover:text-foreground",
               )}
             >
-              <Icon className="size-4 shrink-0" aria-hidden="true" />
+              <Icon
+                className={cn("size-4 shrink-0", active && "text-brand-cyan")}
+                aria-hidden="true"
+              />
               <span>{label}</span>
             </Link>
           );

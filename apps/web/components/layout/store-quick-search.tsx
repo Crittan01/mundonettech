@@ -64,11 +64,11 @@ export function StoreQuickSearch({ categories }: StoreQuickSearchProps) {
         onClick={openModal}
         aria-haspopup="dialog"
         aria-keyshortcuts="Control+K Meta+K"
-        className="hidden h-10 max-w-md flex-1 items-center justify-between gap-3 rounded-full border border-input bg-secondary/70 px-4 text-sm text-muted-foreground outline-hidden transition-colors hover:border-primary/60 hover:bg-secondary hover:text-foreground focus-visible:border-primary focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring lg:flex"
+        className="group hidden h-10 max-w-sm min-w-0 flex-1 items-center justify-between gap-3 rounded-full border border-border/90 bg-studio-canvas/90 px-4 text-sm text-muted-foreground outline-hidden transition-all duration-150 hover:border-primary/45 hover:bg-card hover:text-foreground focus-visible:border-primary focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring xl:flex xl:max-w-md"
       >
         <span className="flex min-w-0 items-center gap-2.5">
           <Search
-            className="size-4 shrink-0 text-muted-foreground"
+            className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-primary"
             strokeWidth={2}
             aria-hidden="true"
           />
@@ -76,7 +76,7 @@ export function StoreQuickSearch({ categories }: StoreQuickSearchProps) {
         </span>
         <kbd
           aria-hidden="true"
-          className="shrink-0 rounded-full border border-border bg-card px-2 py-0.5 font-mono text-[11px] font-medium text-secondary-foreground after:content-['⌘K']"
+          className="shrink-0 rounded-full border border-border bg-card px-2 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground shadow-2xs after:content-['⌘K']"
         />
       </button>
 
@@ -86,7 +86,7 @@ export function StoreQuickSearch({ categories }: StoreQuickSearchProps) {
         aria-haspopup="dialog"
         aria-keyshortcuts="Control+K Meta+K"
         aria-label="Buscar en el catálogo"
-        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-input bg-secondary/70 text-foreground outline-hidden transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
+        className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full border border-border bg-studio-canvas text-foreground outline-hidden transition-colors hover:border-primary/45 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring xl:hidden"
       >
         <Search className="size-4" strokeWidth={2} aria-hidden="true" />
       </button>

@@ -28,7 +28,7 @@ export default function FocusedCheckoutLayout({ children }: Readonly<{ children:
       >
         Saltar al contenido principal
       </a>
-      <header className="border-b border-border bg-card">
+      <header className="mnt-obsidian-topbar sticky top-0 z-40 border-b border-border/80">
         <div className="mx-auto flex min-h-16 w-full max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
           <Link
             href="/"
@@ -38,14 +38,14 @@ export default function FocusedCheckoutLayout({ children }: Readonly<{ children:
             <BrandWordmark variant="on-light" size={30} />
           </Link>
           <div className="flex items-center gap-3 text-xs sm:gap-4 sm:text-sm">
-            <span className="hidden items-center gap-1.5 rounded-full border border-border bg-secondary/70 px-3 py-1 font-medium text-secondary-foreground sm:inline-flex">
-              <Lock className="size-3.5 text-primary" aria-hidden="true" />
+            <span className="hidden items-center gap-1.5 rounded-full border border-studio-frame-border bg-studio-frame px-3.5 py-1.5 text-xs font-semibold text-brand-surface-foreground sm:inline-flex">
+              <Lock className="size-3.5 text-brand-cyan" aria-hidden="true" />
               <span>Compra protegida · {storeConfig.currency}</span>
             </span>
             <Link
               href="/carrito"
               prefetch={false}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-input bg-background px-3.5 font-medium text-foreground outline-hidden transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-card px-4 font-semibold text-foreground outline-hidden transition-colors hover:border-primary/50 hover:bg-studio-canvas focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ArrowLeft className="size-3.5" aria-hidden="true" />
               <span>Carrito</span>

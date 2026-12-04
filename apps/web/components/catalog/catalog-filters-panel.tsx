@@ -155,7 +155,7 @@ export function CatalogFiltersPanel({
         </div>
       </div>
 
-      <label className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border bg-secondary/50 px-3.5 py-2 text-sm font-medium text-foreground">
+      <label className="flex min-h-11 items-center justify-between gap-3 rounded-2xl border border-border/80 bg-studio-canvas px-4 py-2 text-sm font-medium text-foreground transition-colors hover:border-primary/45">
         <span>Solo disponibles</span>
         <input
           type="checkbox"

@@ -117,16 +117,16 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
         </p>
       ) : null}
       <section aria-label="Resumen de puntos y referidos" className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">
-          <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+        <div className="mnt-obsidian-hero-card rounded-[22px] border p-5 text-brand-surface-foreground">
+          <div className="flex items-center justify-between gap-2 text-sm text-brand-surface-muted">
             <h2>Puntos disponibles</h2>
-            <Coins className="size-4 text-primary" aria-hidden="true" />
+            <Coins className="size-4 text-brand-cyan" aria-hidden="true" />
           </div>
-          <p className="mt-2 text-3xl font-bold tracking-tight tabular-nums">
+          <p className="mt-2 text-3xl font-bold tracking-tight text-brand-surface-foreground tabular-nums">
             {numberFormatter.format(overview.loyaltyPoints)}
           </p>
         </div>
-        <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">
+        <div className="mnt-store-surface rounded-[22px] border border-border/80 p-5">
           <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
             <h2>Acumulación</h2>
             <Sparkles className="size-4 text-primary" aria-hidden="true" />
@@ -138,7 +138,7 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
             Neto de descuentos, sin IVA ni flete.
           </p>
         </div>
-        <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">
+        <div className="mnt-store-surface rounded-[22px] border border-border/80 p-5">
           <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
             <h2>Bono por referido</h2>
             <Gift className="size-4 text-primary" aria-hidden="true" />

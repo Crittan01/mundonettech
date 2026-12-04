@@ -129,18 +129,18 @@ export function OrderTrackingForms({
   return (
     <section
       aria-labelledby="track-guest-form-heading"
-      className="flex flex-col justify-between rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-6"
+      className="mnt-store-surface flex flex-col justify-between rounded-[24px] border border-border/80 p-6"
     >
       <div className="space-y-4">
         <div className="flex items-start justify-between gap-3">
-          <span className="inline-flex size-10 items-center justify-center rounded-xl bg-secondary text-primary">
+          <span className="inline-flex size-10 items-center justify-center rounded-2xl bg-studio-frame text-brand-cyan">
             {step === "request" ? (
               <PackageSearch className="size-5" aria-hidden="true" />
             ) : (
               <ShieldCheck className="size-5" aria-hidden="true" />
             )}
           </span>
-          <span className="rounded-full border border-border bg-secondary px-3 py-1 text-xs font-semibold text-secondary-foreground tabular-nums">
+          <span className="rounded-full border border-border bg-studio-canvas px-3 py-1 text-xs font-semibold text-foreground tabular-nums">
             Paso {step === "request" ? "1" : "2"} de 2
           </span>
         </div>

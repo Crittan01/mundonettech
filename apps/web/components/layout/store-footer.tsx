@@ -49,26 +49,29 @@ export async function StoreFooter() {
   const footerCategories = navigation.categories.slice(0, 6);
 
   return (
-    <footer className="relative overflow-hidden border-t border-brand-surface-border bg-brand-surface text-brand-surface-foreground print:hidden">
+    <footer
+      data-testid="store-footer"
+      className="relative overflow-hidden border-t border-studio-frame-border bg-brand-surface text-brand-surface-foreground print:hidden"
+    >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-cyan/60 to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-cyan/70 to-transparent"
       />
-      <div className="mx-auto w-full max-w-[1440px] space-y-12 px-4 pt-12 pb-24 text-sm sm:px-6 sm:pb-16 lg:px-8">
+      <div className="mx-auto w-full max-w-[1440px] space-y-14 px-4 pt-14 pb-24 text-sm sm:px-6 sm:pb-16 lg:px-8">
         <div
-          className="rounded-2xl border border-brand-surface-border bg-brand-surface-elevated p-5 sm:p-6"
+          className="mnt-obsidian-hero-card rounded-[26px] border p-6 sm:p-8"
           data-testid="footer-newsletter"
         >
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] lg:items-center">
-            <div className="space-y-2">
-              <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-wider text-brand-cyan uppercase">
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:items-center">
+            <div className="space-y-2.5">
+              <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-widest text-brand-cyan uppercase">
                 <Mail className="size-3.5" aria-hidden="true" />
                 <span>Club {storeConfig.name}</span>
               </p>
-              <h2 className="text-lg font-bold tracking-tight text-brand-surface-foreground sm:text-xl">
+              <h2 className="text-xl font-bold tracking-tight text-brand-surface-foreground sm:text-2xl">
                 Lanzamientos, ofertas verificadas y guías de compra
               </h2>
-              <p className="text-xs leading-5 text-brand-surface-muted sm:text-sm">
+              <p className="max-w-xl text-xs leading-5 text-brand-surface-muted sm:text-sm">
                 Recibe novedades reales de inventario y beneficios exclusivos. Cero spam y baja en
                 un clic bajo Ley 1581.
               </p>
@@ -77,7 +80,7 @@ export async function StoreFooter() {
           </div>
         </div>
 
-        <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.35fr_1fr_1fr_1fr]">
           {/* Columna 1: Marca, propuesta de valor, WhatsApp/horarios y redes */}
           <div className="space-y-4">
             <Link

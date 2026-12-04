@@ -38,25 +38,30 @@ export default async function AssistedPaymentPage({ params }: PageProps<"/pagar/
   if (requiresCustomerSignIn) {
     return (
       <div className="mx-auto max-w-4xl space-y-8">
-        <div>
-          <p className="text-sm font-medium text-primary">Venta preparada por tu asesor</p>
-          <h1 className="mt-2 text-3xl font-bold tracking-tight">
+        <header className="mnt-store-hero rounded-[26px] border border-studio-frame-border p-6 text-brand-surface-foreground sm:p-8">
+          <p className="text-xs font-semibold tracking-widest text-brand-cyan uppercase">
+            Venta preparada por tu asesor
+          </p>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
             Inicia sesión para revisar tu compra asistida
           </h1>
-          <p className="mt-3 text-muted-foreground">
+          <p className="mt-3 text-brand-surface-muted">
             Esta venta asistida está asociada a una cuenta registrada. Ingresa con tu correo para
             revisar los productos, descuentos y continuar al pago.
           </p>
-        </div>
-        <section role="alert" className="space-y-3 rounded-xl border border-border bg-card p-5">
-          <h2 className="font-semibold">Inicia sesión para aceptar esta venta</h2>
+        </header>
+        <section
+          role="alert"
+          className="mnt-store-surface space-y-4 rounded-[24px] border border-border/80 p-6"
+        >
+          <h2 className="text-lg font-semibold">Inicia sesión para aceptar esta venta</h2>
           <p className="text-sm text-muted-foreground">
             Esta venta asistida está asociada a una cuenta registrada. Ingresa con tu correo antes
             de llevarla a tu carrito.
           </p>
           <Link
             href={`/ingresar?next=${encodeURIComponent(`/pagar/${token}`)}`}
-            className="inline-flex font-medium text-primary hover:underline"
+            className="mnt-btn-primary inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground outline-hidden transition-all duration-150 hover:-translate-y-0.5 hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
             Iniciar sesión
           </Link>
@@ -66,23 +71,27 @@ export default async function AssistedPaymentPage({ params }: PageProps<"/pagar/
   }
   return (
     <div className="mx-auto max-w-4xl space-y-8">
-      <div>
-        <p className="text-sm font-medium text-primary">Venta preparada por tu asesor</p>
-        <h1 className="mt-2 text-3xl font-bold tracking-tight">Revisa tu compra asistida</h1>
-        <p className="mt-3 text-muted-foreground">
+      <header className="mnt-store-hero rounded-[26px] border border-studio-frame-border p-6 text-brand-surface-foreground sm:p-8">
+        <p className="text-xs font-semibold tracking-widest text-brand-cyan uppercase">
+          Venta preparada por tu asesor
+        </p>
+        <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
+          Revisa tu compra asistida
+        </h1>
+        <p className="mt-3 text-brand-surface-muted">
           Los productos, descuentos y existencias se acaban de validar. Al aceptar, este enlace se
           invalida y la compra pasa a tu carrito.
         </p>
         {cart.assistedExpiresAt ? (
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p className="mt-2 text-xs font-medium text-brand-cyan">
             Vigente hasta {dateFormatter.format(new Date(cart.assistedExpiresAt))} (hora de
             Colombia).
           </p>
         ) : null}
-      </div>
+      </header>
       <section
         aria-label="Detalle de la venta asistida"
-        className="overflow-hidden rounded-xl border border-border bg-card"
+        className="mnt-store-surface overflow-hidden rounded-[24px] border border-border/80"
       >
         <ul className="divide-y divide-border">
           {cart.items.map((line) => (

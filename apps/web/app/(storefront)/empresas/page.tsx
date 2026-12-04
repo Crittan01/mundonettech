@@ -50,10 +50,9 @@ export default async function BusinessPage() {
   );
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-8">
-      <header className="relative overflow-hidden rounded-3xl border border-brand-surface-border bg-brand-surface p-7 text-brand-surface-foreground shadow-lg sm:p-10">
-        <div aria-hidden="true" className="mnt-hero-glow pointer-events-none absolute inset-0" />
+      <header className="mnt-store-hero relative overflow-hidden rounded-[26px] border border-studio-frame-border p-7 text-brand-surface-foreground sm:p-10">
         <div className="relative max-w-3xl space-y-4">
-          <p className="inline-flex items-center gap-2 rounded-full border border-brand-surface-border bg-brand-cyan-muted px-3 py-1 text-xs font-semibold tracking-wider text-brand-cyan uppercase">
+          <p className="inline-flex items-center gap-2 rounded-full border border-studio-frame-border bg-studio-frame-elevated px-3.5 py-1 text-xs font-semibold tracking-widest text-brand-cyan uppercase">
             <Briefcase className="size-3.5" aria-hidden="true" />
             <span>Canal empresas</span>
           </p>
@@ -70,7 +69,7 @@ export default async function BusinessPage() {
       <div className="grid gap-8 lg:grid-cols-12 lg:items-start">
         <section
           aria-labelledby="b2b-form-title"
-          className="min-w-0 rounded-2xl border border-border bg-card p-6 shadow-xs sm:p-8 lg:col-span-7"
+          className="mnt-store-surface min-w-0 rounded-[24px] border border-border/80 p-6 sm:p-8 lg:col-span-7"
         >
           <div className="mb-6 border-b border-border pb-4">
             <h2 id="b2b-form-title" className="text-xl font-semibold">
@@ -90,7 +89,7 @@ export default async function BusinessPage() {
         >
           <section
             aria-labelledby="b2b-benefits"
-            className="rounded-2xl border border-border bg-card p-6 shadow-xs"
+            className="mnt-store-surface rounded-[24px] border border-border/80 p-6"
           >
             <h2 id="b2b-benefits" className="text-lg font-semibold">
               Beneficios para tu empresa

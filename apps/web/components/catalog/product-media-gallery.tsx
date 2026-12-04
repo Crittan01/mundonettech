@@ -255,9 +255,9 @@ export function ProductMediaGallery({
       ) : (
         <>
           {activeImage ? (
-            <div className="space-y-3">
+            <div className="space-y-3.5">
               <div
-                className="relative overflow-hidden rounded-2xl border border-border bg-card p-4 shadow-xs"
+                className="mnt-store-stage relative overflow-hidden rounded-[26px] border border-border/80 p-5 shadow-xs sm:p-6"
                 onMouseMove={(event) => {
                   if (!zoomed) return;
                   const rect = event.currentTarget.getBoundingClientRect();
@@ -273,14 +273,14 @@ export function ProductMediaGallery({
                   setZoomOrigin(`${x}% ${y}%`);
                 }}
               >
-                <div className="absolute top-3 right-3 z-10 flex items-center gap-2">
+                <div className="absolute top-3.5 right-3.5 z-10 flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setZoomed((prev) => !prev)}
                     aria-pressed={zoomed}
                     aria-label={zoomed ? "Desactivar zoom" : "Activar zoom en imagen"}
                     data-testid="pdp-zoom-toggle"
-                    className="inline-flex size-10 items-center justify-center rounded-xl border border-input bg-background/90 text-foreground shadow-xs outline-hidden backdrop-blur-xs hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                    className="mnt-store-glass-bar inline-flex size-10 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {zoomed ? (
                       <ZoomOut className="size-4" aria-hidden="true" />
@@ -293,7 +293,7 @@ export function ProductMediaGallery({
                     onClick={() => openLightboxForMediaId(activeImage.id)}
                     aria-label="Abrir galería en pantalla completa"
                     data-testid="pdp-open-lightbox"
-                    className="inline-flex size-10 items-center justify-center rounded-xl border border-input bg-background/90 text-foreground shadow-xs outline-hidden backdrop-blur-xs hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                    className="mnt-store-glass-bar inline-flex size-10 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <Maximize2 className="size-4" aria-hidden="true" />
                   </button>
@@ -310,7 +310,7 @@ export function ProductMediaGallery({
                         );
                       }}
                       aria-label="Imagen anterior"
-                      className="absolute top-1/2 left-3 z-10 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-input bg-background/90 text-foreground shadow-xs outline-hidden backdrop-blur-xs hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                      className="mnt-store-glass-bar absolute top-1/2 left-3.5 z-10 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <ChevronLeft className="size-4" aria-hidden="true" />
                     </button>
@@ -321,7 +321,7 @@ export function ProductMediaGallery({
                         setSelectedImageIndex((safeImageIndex + 1) % imageItems.length);
                       }}
                       aria-label="Siguiente imagen"
-                      className="absolute top-1/2 right-3 z-10 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-input bg-background/90 text-foreground shadow-xs outline-hidden backdrop-blur-xs hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                      className="mnt-store-glass-bar absolute top-1/2 right-3.5 z-10 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <ChevronRight className="size-4" aria-hidden="true" />
                     </button>
@@ -340,7 +340,7 @@ export function ProductMediaGallery({
               </div>
 
               {imageItems.length > 1 || interactiveItems.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2.5">
                   {imageItems.map((item, index) => {
                     const thumbSrc = resolveCatalogMediaUrl(item.storageKey, origin);
                     const isSelected = index === safeImageIndex;
@@ -354,10 +354,10 @@ export function ProductMediaGallery({
                         }}
                         aria-current={isSelected ? "true" : undefined}
                         aria-label={`Ver imagen ${index + 1} de ${imageItems.length}`}
-                        className={`relative size-16 overflow-hidden rounded-xl border bg-card p-1 outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                        className={`mnt-store-stage relative size-16 overflow-hidden rounded-2xl border p-1 outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring ${
                           isSelected
                             ? "border-primary ring-2 ring-primary/30"
-                            : "border-border hover:border-primary/60"
+                            : "border-border/80 hover:border-primary/60"
                         }`}
                       >
                         {thumbSrc ? (
@@ -381,7 +381,7 @@ export function ProductMediaGallery({
                       key={`jump-${item.id}`}
                       type="button"
                       onClick={() => openLightboxForMediaId(item.id)}
-                      className="inline-flex h-16 items-center gap-1.5 rounded-xl border border-input bg-secondary/70 px-3 text-xs font-semibold text-foreground outline-hidden hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                      className="inline-flex h-16 items-center gap-1.5 rounded-2xl border border-border bg-studio-canvas px-3.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary/60 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {item.mediaType === "SPIN_360" ? (
                         <Rotate3d className="size-4 text-primary" aria-hidden="true" />
@@ -407,7 +407,7 @@ export function ProductMediaGallery({
           {interactiveItems.map((item) => (
             <div
               key={`${selectedVariantId ?? "all"}-${item.id}`}
-              className="overflow-hidden rounded-2xl border border-border bg-card p-4 shadow-xs"
+              className="mnt-store-surface overflow-hidden rounded-[24px] border border-border/80 p-5"
             >
               <div className="mb-3 flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1 text-xs font-semibold text-foreground">
