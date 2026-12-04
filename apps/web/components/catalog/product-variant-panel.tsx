@@ -300,6 +300,7 @@ function ProductVariantPanel({
                   key={variant.id}
                   type="button"
                   aria-pressed={isSelected}
+                  aria-description={isAvailable ? undefined : "Agotada"}
                   data-available={isAvailable ? "1" : "0"}
                   onClick={() => handleSelectVariant(variant.id)}
                   className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 py-1.5 font-mono text-xs outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
@@ -312,7 +313,9 @@ function ProductVariantPanel({
                 >
                   <span className={isAvailable ? undefined : "line-through"}>{variant.sku}</span>
                   {!isAvailable ? (
-                    <span className="font-sans text-[11px] font-semibold">Agotada</span>
+                    <span aria-hidden="true" className="font-sans text-[11px] font-semibold">
+                      Agotada
+                    </span>
                   ) : null}
                 </button>
               );

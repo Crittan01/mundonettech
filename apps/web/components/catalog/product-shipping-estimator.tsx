@@ -2,21 +2,72 @@
 
 import { formatCopCents } from "@mundonettech/core";
 import { CheckCircle2, MapPin, Store, Truck } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 
-import { DaneCombobox } from "@/components/forms";
+import { DaneCombobox } from "@/components/forms/dane-combobox";
 import { estimateShippingForMunicipality, getGlobalFreeShippingHint } from "@/lib/pdp-cro-helpers";
-import type { PublicShippingEstimateConfig } from "@/lib/storefront";
+import type { PublicDaneMunicipalityOption, PublicShippingEstimateConfig } from "@/lib/storefront";
+
+let cachedMunicipalities: readonly PublicDaneMunicipalityOption[] | null = null;
+let inflightMunicipalities: Promise<readonly PublicDaneMunicipalityOption[]> | null = null;
+
+function loadDaneMunicipalities(): Promise<readonly PublicDaneMunicipalityOption[]> {
+  if (cachedMunicipalities) return Promise.resolve(cachedMunicipalities);
+  if (inflightMunicipalities) return inflightMunicipalities;
+  inflightMunicipalities = fetch("/api/catalog/dane-municipalities", {
+    method: "GET",
+    credentials: "same-origin",
+    headers: { Accept: "application/json" },
+  })
+    .then(async (response) => {
+      if (!response.ok) return [];
+      const payload = (await response.json().catch(() => null)) as {
+        municipalities?: unknown;
+      } | null;
+      if (!Array.isArray(payload?.municipalities)) return [];
+      const parsed = payload.municipalities.filter(
+        (entry): entry is PublicDaneMunicipalityOption =>
+          typeof entry === "object" &&
+          entry !== null &&
+          typeof (entry as Record<string, unknown>).code === "string" &&
+          typeof (entry as Record<string, unknown>).name === "string" &&
+          typeof (entry as Record<string, unknown>).departmentCode === "string" &&
+          typeof (entry as Record<string, unknown>).departmentName === "string",
+      );
+      if (parsed.length > 0) cachedMunicipalities = parsed;
+      return parsed;
+    })
+    .catch(() => [])
+    .finally(() => {
+      inflightMunicipalities = null;
+    });
+  return inflightMunicipalities;
+}
 
 export function ProductShippingEstimator({
   config,
   itemPriceCents,
+  initialMunicipalities,
 }: {
   readonly config: PublicShippingEstimateConfig;
   readonly itemPriceCents: string;
+  readonly initialMunicipalities?: readonly PublicDaneMunicipalityOption[];
 }) {
   const inputId = useId();
   const [municipalityCode, setMunicipalityCode] = useState("");
+  const [municipalities, setMunicipalities] = useState<readonly PublicDaneMunicipalityOption[]>(
+    () => initialMunicipalities ?? cachedMunicipalities ?? [],
+  );
+  const [loadingDirectory, setLoadingDirectory] = useState(false);
+
+  const ensureMunicipalitiesLoaded = useCallback(() => {
+    if (municipalities.length > 0 || loadingDirectory) return;
+    setLoadingDirectory(true);
+    void loadDaneMunicipalities().then((loaded) => {
+      if (loaded.length > 0) setMunicipalities(loaded);
+      setLoadingDirectory(false);
+    });
+  }, [loadingDirectory, municipalities.length]);
 
   const freeShippingHint = useMemo(
     () => getGlobalFreeShippingHint(config, itemPriceCents),
@@ -32,6 +83,8 @@ export function ProductShippingEstimator({
     <section
       data-testid="pdp-shipping-estimator"
       aria-labelledby={`${inputId}-heading`}
+      onFocusCapture={ensureMunicipalitiesLoaded}
+      onPointerEnter={ensureMunicipalitiesLoaded}
       className="mnt-store-surface space-y-3.5 rounded-[22px] border border-border/80 p-4 sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -65,12 +118,21 @@ export function ProductShippingEstimator({
         id={inputId}
         name="pdpEstimateMunicipality"
         label="Municipio de destino (DANE)"
-        options={config.municipalities}
+        options={municipalities}
         valueMode="code"
         optional
         defaultValue={municipalityCode}
         onValueChange={(next) => setMunicipalityCode(next)}
-        placeholder="Busca tu ciudad o municipio (ej. Bogotá, Medellín, Cali)…"
+        placeholder={
+          loadingDirectory
+            ? "Cargando municipios DANE…"
+            : "Busca tu ciudad o municipio (ej. Bogotá, Medellín, Cali)…"
+        }
+        emptyMessage={
+          loadingDirectory
+            ? "Cargando directorio oficial DANE…"
+            : "No encontramos municipios con esa búsqueda."
+        }
         description="Consulta el valor estimado y la promesa de entrega antes de ir al carrito."
       />
 

@@ -13,6 +13,10 @@ import type {
 } from "../../packages/db/dist/index.js";
 
 vi.mock("@/components/forms", async () => import("../../apps/web/components/forms/index"));
+vi.mock(
+  "@/components/forms/dane-combobox",
+  async () => import("../../apps/web/components/forms/dane-combobox"),
+);
 vi.mock("@/components/ui/button", async () => import("../../apps/web/components/ui/button"));
 vi.mock("@/components/ui/input", async () => import("../../apps/web/components/ui/input"));
 vi.mock("@/components/ui/label", async () => import("../../apps/web/components/ui/label"));
@@ -164,10 +168,6 @@ const shippingConfigWithFreeThreshold: PublicShippingEstimateConfig = {
       cutoffMinutes: 900,
       deliveryPromiseMinutes: 360,
     },
-  ],
-  municipalities: [
-    { code: "11001", name: "Bogotá, D.C.", departmentCode: "11", departmentName: "Bogotá, D.C." },
-    { code: "05001", name: "Medellín", departmentCode: "05", departmentName: "Antioquia" },
   ],
 };
 

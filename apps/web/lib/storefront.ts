@@ -48,7 +48,6 @@ export interface PublicShippingEstimateConfig {
   readonly localDeliveryEnabled: boolean;
   readonly clickAndCollectEnabled: boolean;
   readonly localZones: readonly PublicLocalDeliveryZoneSummary[];
-  readonly municipalities: readonly PublicDaneMunicipalityOption[];
 }
 
 export interface StorefrontPublicSettings {
@@ -165,7 +164,7 @@ export async function getStorefrontPublicSettings(): Promise<StorefrontPublicSet
   };
 }
 
-async function getCachedDaneMunicipalityOptions(): Promise<
+export async function getCachedDaneMunicipalityOptions(): Promise<
   readonly PublicDaneMunicipalityOption[]
 > {
   "use cache";
@@ -200,7 +199,7 @@ export async function getPublicShippingEstimateConfig(): Promise<PublicShippingE
   cacheTag("storefront:settings", "storefront:shipping");
 
   const db = getDatabase();
-  const [settings, stored, zones, municipalities] = await Promise.all([
+  const [settings, stored, zones] = await Promise.all([
     getStorefrontPublicSettings(),
     db.storeSettings.findUnique({
       where: { key: "default" },
@@ -225,7 +224,6 @@ export async function getPublicShippingEstimateConfig(): Promise<PublicShippingE
       orderBy: [{ baseFeeCents: "asc" }, { code: "asc" }],
       take: 100,
     }),
-    getCachedDaneMunicipalityOptions(),
   ]);
 
   const localZones: PublicLocalDeliveryZoneSummary[] = zones
@@ -256,7 +254,6 @@ export async function getPublicShippingEstimateConfig(): Promise<PublicShippingE
     localDeliveryEnabled: stored?.localDeliveryEnabled ?? false,
     clickAndCollectEnabled: stored?.clickAndCollectEnabled ?? false,
     localZones,
-    municipalities,
   };
 }
 

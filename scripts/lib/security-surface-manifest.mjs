@@ -80,6 +80,15 @@ export const securitySurfaceManifest = {
     DELETE: [],
     OPTIONS: [],
   },
+  "apps/web/app/api/catalog/dane-municipalities/route.ts": {
+    GET: [],
+    HEAD: [],
+    POST: [],
+    PUT: [],
+    PATCH: [],
+    DELETE: [],
+    OPTIONS: [],
+  },
   "apps/web/app/api/catalog/quick-search/route.ts": {
     GET: [],
     HEAD: [],

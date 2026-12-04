@@ -77,43 +77,68 @@ export function ProductCard({
         >
           {image ? (
             <>
-              <picture
-                className={`absolute inset-0 block transition-opacity duration-300 motion-reduce:transition-none ${
-                  secondaryImage ? "group-focus-within:opacity-0 group-hover:opacity-0" : ""
-                }`}
-              >
-                {primaryPicture?.sources.map((source) => (
-                  <source
-                    key={source.type}
-                    type={source.type}
-                    srcSet={source.srcSet}
-                    {...(source.sizes ? { sizes: source.sizes } : {})}
+              {primaryPicture ? (
+                <picture
+                  className={`absolute inset-0 block transition-opacity duration-300 motion-reduce:transition-none ${
+                    secondaryImage ? "sm:group-focus-within:opacity-0 sm:group-hover:opacity-0" : ""
+                  }`}
+                >
+                  {primaryPicture.sources.map((source) => (
+                    <source
+                      key={source.type}
+                      type={source.type}
+                      srcSet={source.srcSet}
+                      {...(source.sizes ? { sizes: source.sizes } : {})}
+                    />
+                  ))}
+                  <Image
+                    src={image.src}
+                    alt={image.alt}
+                    fill
+                    sizes={cardImageSizes}
+                    className={`object-contain p-5 transition-transform duration-300 group-hover:scale-[1.04] motion-reduce:transition-none ${inStock ? "" : "opacity-65 grayscale"}`}
+                    unoptimized
                   />
-                ))}
+                </picture>
+              ) : (
                 <Image
                   src={image.src}
                   alt={image.alt}
                   fill
                   sizes={cardImageSizes}
-                  className={`object-contain p-5 transition-transform duration-300 group-hover:scale-[1.04] motion-reduce:transition-none ${inStock ? "" : "opacity-65 grayscale"}`}
+                  className={`object-contain p-5 transition-all duration-300 group-hover:scale-[1.04] motion-reduce:transition-none ${
+                    secondaryImage ? "sm:group-focus-within:opacity-0 sm:group-hover:opacity-0" : ""
+                  } ${inStock ? "" : "opacity-65 grayscale"}`}
                   unoptimized
                 />
-              </picture>
+              )}
               {secondaryImage ? (
                 <span
                   aria-hidden="true"
                   data-testid="product-card-secondary-image"
-                  className="pointer-events-none absolute inset-0 block opacity-0 transition-opacity duration-300 group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none"
+                  className="pointer-events-none absolute inset-0 hidden opacity-0 transition-opacity duration-300 group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none sm:block"
                 >
-                  <picture className="block h-full w-full">
-                    {secondaryPicture?.sources.map((source) => (
-                      <source
-                        key={source.type}
-                        type={source.type}
-                        srcSet={source.srcSet}
-                        {...(source.sizes ? { sizes: source.sizes } : {})}
+                  {secondaryPicture ? (
+                    <picture className="block h-full w-full">
+                      {secondaryPicture.sources.map((source) => (
+                        <source
+                          key={source.type}
+                          type={source.type}
+                          srcSet={source.srcSet}
+                          {...(source.sizes ? { sizes: source.sizes } : {})}
+                        />
+                      ))}
+                      <Image
+                        src={secondaryImage.src}
+                        alt=""
+                        fill
+                        sizes={cardImageSizes}
+                        loading="lazy"
+                        className={`object-contain p-5 transition-transform duration-300 group-hover:scale-[1.04] motion-reduce:transition-none ${inStock ? "" : "opacity-65 grayscale"}`}
+                        unoptimized
                       />
-                    ))}
+                    </picture>
+                  ) : (
                     <Image
                       src={secondaryImage.src}
                       alt=""
@@ -123,7 +148,7 @@ export function ProductCard({
                       className={`object-contain p-5 transition-transform duration-300 group-hover:scale-[1.04] motion-reduce:transition-none ${inStock ? "" : "opacity-65 grayscale"}`}
                       unoptimized
                     />
-                  </picture>
+                  )}
                 </span>
               ) : null}
             </>
