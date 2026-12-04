@@ -351,29 +351,29 @@ export class AdminHelpService {
           ${guideId},
           ${version},
           ${boundedStep},
-          CASE WHEN ${input.intent} = 'complete' THEN clock_timestamp() ELSE NULL END,
-          CASE WHEN ${input.intent} = 'dismiss' THEN clock_timestamp() ELSE NULL END,
-          clock_timestamp(),
-          clock_timestamp()
+          CASE WHEN ${input.intent} = 'complete' THEN statement_timestamp() ELSE NULL END,
+          CASE WHEN ${input.intent} = 'dismiss' THEN statement_timestamp() ELSE NULL END,
+          statement_timestamp(),
+          statement_timestamp()
         )
         ON CONFLICT ("adminUserId", "guideId") DO UPDATE SET
           "version" = EXCLUDED."version",
           "currentStep" = EXCLUDED."currentStep",
           "completedAt" = CASE
             WHEN ${input.intent} = 'complete'
-              THEN GREATEST("AdminHelpProgress"."createdAt", clock_timestamp())
+              THEN GREATEST("AdminHelpProgress"."createdAt", statement_timestamp())
             WHEN ${input.intent} = 'reset'
               THEN NULL
             ELSE "AdminHelpProgress"."completedAt"
           END,
           "dismissedAt" = CASE
             WHEN ${input.intent} = 'dismiss'
-              THEN GREATEST("AdminHelpProgress"."createdAt", clock_timestamp())
+              THEN GREATEST("AdminHelpProgress"."createdAt", statement_timestamp())
             WHEN ${input.intent} = 'reset'
               THEN NULL
             ELSE "AdminHelpProgress"."dismissedAt"
           END,
-          "updatedAt" = GREATEST("AdminHelpProgress"."createdAt", clock_timestamp())
+          "updatedAt" = GREATEST("AdminHelpProgress"."createdAt", statement_timestamp())
         RETURNING "id", "guideId", "version", "currentStep", "completedAt", "dismissedAt", "updatedAt"
       `;
       const saved = rows[0]!;

@@ -370,14 +370,14 @@ export default async function HomePage() {
                           </span>
                         ) : null}
                       </div>
-                      <div className="relative mt-5 aspect-[16/11] w-full overflow-hidden rounded-[20px] border border-studio-frame-border bg-studio-frame-elevated">
+                      <div className="relative mt-5 aspect-[4/3] w-full overflow-hidden rounded-[20px] border border-studio-frame-border bg-studio-canvas p-2">
                         <Image
                           src={category.image}
                           alt={category.alt}
-                          width={560}
-                          height={385}
+                          width={480}
+                          height={360}
                           unoptimized
-                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          className="h-full w-full rounded-[14px] object-contain transition-transform duration-300 group-hover:scale-105"
                         />
                       </div>
                       <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-cyan">
@@ -426,14 +426,14 @@ export default async function HomePage() {
                           />
                         </span>
                       </div>
-                      <div className="mnt-store-stage relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-border/60">
+                      <div className="mnt-store-stage relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-border/60 p-1.5">
                         <Image
                           src={category.image}
                           alt={category.alt}
                           width={480}
-                          height={300}
+                          height={360}
                           unoptimized
-                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
                         />
                       </div>
                     </Link>
@@ -460,14 +460,14 @@ export default async function HomePage() {
                         </span>
                       ) : null}
                     </div>
-                    <div className="mnt-store-stage relative mt-3.5 aspect-[16/10] w-full overflow-hidden rounded-2xl border border-border/60">
+                    <div className="mnt-store-stage relative mt-3.5 aspect-[4/3] w-full overflow-hidden rounded-2xl border border-border/60 p-1.5">
                       <Image
                         src={category.image}
                         alt={category.alt}
-                        width={420}
-                        height={262}
+                        width={480}
+                        height={360}
                         unoptimized
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
                       />
                     </div>
                     <span className="mt-3.5 inline-flex items-center gap-1 text-xs font-semibold text-primary">
@@ -513,8 +513,8 @@ export default async function HomePage() {
                 <span className="text-xs text-muted-foreground">Garantía y respaldo oficial</span>
               </div>
               <div className="mnt-marquee relative overflow-hidden py-1">
-                <div className="mnt-marquee-track items-center gap-3">
-                  <ul className="flex shrink-0 items-center gap-3 px-1">
+                <div className="mnt-marquee-track items-center">
+                  <ul className="flex shrink-0 items-center gap-3 pr-3">
                     {marqueeEntries.map((brand) => (
                       <li key={brand.key} className="shrink-0">
                         {brand.href ? (
@@ -530,24 +530,30 @@ export default async function HomePage() {
                             ) : null}
                           </Link>
                         ) : (
-                          <span className="inline-flex min-h-10 items-center rounded-full border border-transparent px-4 py-1.5 text-xs font-bold tracking-widest text-muted-foreground uppercase">
+                          <span className="inline-flex min-h-10 items-center rounded-full border border-border/60 bg-card/65 px-5 py-1.5 text-xs font-bold tracking-widest text-muted-foreground uppercase">
                             {brand.label}
                           </span>
                         )}
                       </li>
                     ))}
                   </ul>
-                  <ul aria-hidden="true" className="flex shrink-0 items-center gap-3 px-1">
+                  <ul aria-hidden="true" className="flex shrink-0 items-center gap-3 pr-3">
                     {marqueeEntries.map((brand) => (
                       <li key={`dup-${brand.key}`} className="shrink-0">
-                        <span className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border/90 bg-card px-5 py-1.5 text-xs font-bold tracking-widest text-foreground/85 uppercase">
-                          <span>{brand.label}</span>
-                          {brand.count !== null ? (
-                            <span className="font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
-                              ({brand.count})
-                            </span>
-                          ) : null}
-                        </span>
+                        {brand.href ? (
+                          <span className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border/90 bg-card px-5 py-1.5 text-xs font-bold tracking-widest text-foreground/85 uppercase">
+                            <span>{brand.label}</span>
+                            {brand.count !== null ? (
+                              <span className="font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
+                                ({brand.count})
+                              </span>
+                            ) : null}
+                          </span>
+                        ) : (
+                          <span className="inline-flex min-h-10 items-center rounded-full border border-border/60 bg-card/65 px-5 py-1.5 text-xs font-bold tracking-widest text-muted-foreground uppercase">
+                            {brand.label}
+                          </span>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -748,7 +754,7 @@ export default async function HomePage() {
         >
           <section
             aria-labelledby="b2b-callout"
-            className="relative grid items-center gap-8 p-7 sm:p-10 lg:grid-cols-[1.3fr_0.7fr] lg:p-12"
+            className="relative grid items-center gap-8 p-7 sm:p-10 lg:grid-cols-[1.2fr_minmax(19rem,0.8fr)] lg:p-12"
           >
             <div className="space-y-3.5">
               <p className="inline-flex items-center gap-2 rounded-full border border-studio-frame-border bg-studio-frame-elevated px-3.5 py-1 text-xs font-semibold tracking-wider text-brand-cyan uppercase">
@@ -763,15 +769,33 @@ export default async function HomePage() {
                 trazabilidad completa para tu organización.
               </p>
             </div>
-            <div className="flex flex-col items-start gap-4 rounded-[22px] border border-studio-frame-border bg-studio-frame-elevated/85 p-5 lg:items-end lg:text-right">
-              <ul className="space-y-1.5 text-xs text-brand-surface-muted">
-                <li>Precios congelados por propuesta formal</li>
-                <li>Cobertura DANE y despacho corporativo</li>
-                <li>Trazabilidad documental y por serial</li>
+            <div className="flex flex-col items-start gap-5 rounded-[22px] border border-studio-frame-border bg-studio-frame-elevated/85 p-6 text-left">
+              <ul className="space-y-2 text-xs leading-5 text-brand-surface-muted">
+                <li className="flex items-center gap-2.5">
+                  <span
+                    className="size-1.5 shrink-0 rounded-full bg-brand-cyan"
+                    aria-hidden="true"
+                  />
+                  <span>Precios congelados por propuesta formal</span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <span
+                    className="size-1.5 shrink-0 rounded-full bg-brand-cyan"
+                    aria-hidden="true"
+                  />
+                  <span>Cobertura DANE y despacho corporativo</span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <span
+                    className="size-1.5 shrink-0 rounded-full bg-brand-cyan"
+                    aria-hidden="true"
+                  />
+                  <span>Trazabilidad documental y por serial</span>
+                </li>
               </ul>
               <Link
                 href="/empresas"
-                className="group inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-brand-cyan px-7 text-sm font-semibold text-brand-cyan-foreground shadow-md outline-hidden transition-all duration-150 hover:-translate-y-0.5 hover:bg-brand-cyan/95 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-studio-frame active:translate-y-0"
+                className="group inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-brand-cyan px-7 text-sm font-semibold text-brand-cyan-foreground shadow-md outline-hidden transition-all duration-150 hover:-translate-y-0.5 hover:bg-brand-cyan/95 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-studio-frame active:translate-y-0"
               >
                 <span>Conocer canal empresarial</span>
                 <ArrowRight

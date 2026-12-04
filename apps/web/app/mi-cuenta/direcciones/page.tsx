@@ -30,7 +30,7 @@ export default async function AddressesPage() {
   }));
   return (
     <div className="space-y-8">
-      <header className="flex flex-wrap items-start justify-between gap-4">
+      <header className="mnt-store-surface flex flex-wrap items-start justify-between gap-4 rounded-[24px] border border-border/80 p-6">
         <div className="space-y-2">
           <h1 className="text-3xl font-bold tracking-tight">Direcciones</h1>
           <p className="text-muted-foreground">
@@ -38,7 +38,7 @@ export default async function AddressesPage() {
             predeterminada.
           </p>
         </div>
-        <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-semibold text-foreground tabular-nums shadow-xs">
+        <span className="inline-flex items-center gap-2 rounded-full border border-border bg-studio-canvas px-3.5 py-1.5 text-xs font-semibold text-foreground tabular-nums">
           <MapPin className="size-3.5 text-primary" aria-hidden="true" />
           <span>{account.addresses.length} de 20 guardadas</span>
         </span>
@@ -48,7 +48,7 @@ export default async function AddressesPage() {
           Direcciones guardadas
         </h2>
         {account.addresses.length === 0 ? (
-          <p className="rounded-2xl border border-border bg-card p-5 text-muted-foreground shadow-xs">
+          <p className="mnt-store-surface rounded-[22px] border border-border/80 p-5 text-muted-foreground">
             Todavía no tienes direcciones guardadas.
           </p>
         ) : (
@@ -56,7 +56,7 @@ export default async function AddressesPage() {
             {account.addresses.map((address) => (
               <details
                 key={address.id}
-                className="group rounded-2xl border border-border bg-card p-5 shadow-xs"
+                className="mnt-store-surface group rounded-[22px] border border-border/80 p-5"
               >
                 <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 font-semibold outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
                   <span>{address.label}</span>
@@ -111,7 +111,7 @@ export default async function AddressesPage() {
         {account.addresses.length >= 20 ? (
           <p
             role="status"
-            className="rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground shadow-xs"
+            className="mnt-store-surface rounded-[22px] border border-border/80 p-5 text-sm text-muted-foreground"
           >
             Ya alcanzaste el máximo de veinte direcciones guardadas. Elimina o edita una dirección
             existente si necesitas registrar otra.

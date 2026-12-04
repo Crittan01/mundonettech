@@ -31,11 +31,11 @@ export async function StoreHeader() {
       <AnnouncementBar announcement={settings.announcementBar} />
       <div className="mx-auto w-full max-w-[1440px] px-0 sm:px-5 sm:pt-2.5 lg:px-6 xl:px-8">
         <header className="mnt-store-glass-bar border-b border-border/80 sm:rounded-full sm:border">
-          <div className="flex min-h-15 w-full items-center justify-between gap-1.5 px-3 py-2 sm:gap-3 sm:px-4 lg:px-5">
+          <div className="flex min-h-15 w-full items-center gap-1.5 px-3 py-2 sm:gap-3 sm:px-4 lg:px-5 xl:justify-between">
             <Link
               href="/"
               prefetch={false}
-              className="min-w-0 shrink rounded-full px-1 py-0.5 outline-hidden transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="mr-auto min-w-0 shrink rounded-full px-1 py-0.5 outline-hidden transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background xl:mr-0"
               aria-label={`${storeConfig.name}, inicio`}
             >
               <BrandWordmark variant="on-light" size={29} />

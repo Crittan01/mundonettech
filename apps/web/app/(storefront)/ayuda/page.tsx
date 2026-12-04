@@ -104,7 +104,7 @@ async function HelpExplorer({
           key={`${query}|${category ?? ""}`}
           method="get"
           role="search"
-          className="mt-5 grid gap-4 lg:grid-cols-[1fr_16rem_auto]"
+          className="mt-5 grid gap-4 lg:grid-cols-[1fr_16rem_auto] lg:items-end"
         >
           <div>
             <label htmlFor="help-query" className="text-sm font-medium">
@@ -120,9 +120,6 @@ async function HelpExplorer({
               placeholder="Ejemplo: devolución, serial o pago"
               className="mt-2 min-h-11 w-full rounded-xl border border-input bg-card px-3.5 py-2 outline-hidden transition-colors focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring"
             />
-            <p id="help-query-hint" className="mt-2 text-xs text-muted-foreground">
-              Puedes escribir con o sin tildes. Máximo 120 caracteres.
-            </p>
           </div>
           <div>
             <label htmlFor="help-category" className="text-sm font-medium">
@@ -142,7 +139,7 @@ async function HelpExplorer({
               ))}
             </select>
           </div>
-          <div className="flex items-end gap-3">
+          <div className="flex items-center gap-3">
             <button
               type="submit"
               className="mnt-btn-primary min-h-11 rounded-full bg-primary px-6 py-2 font-semibold text-primary-foreground outline-hidden transition-all duration-150 hover:-translate-y-0.5 hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:translate-y-0"
@@ -158,6 +155,9 @@ async function HelpExplorer({
               </Link>
             ) : null}
           </div>
+          <p id="help-query-hint" className="text-xs text-muted-foreground lg:col-span-3">
+            Puedes escribir con o sin tildes. Máximo 120 caracteres.
+          </p>
         </form>
         {invalidQuery ? (
           <p
@@ -178,16 +178,17 @@ async function HelpExplorer({
       </section>
 
       <nav aria-label="Temas de ayuda" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        {helpCategories.map((item) => {
+        {helpCategories.map((item, index) => {
           const Icon = categoryIcons[item.id];
           const count = articleCountsByCategory[item.id];
           const isCurrent = category === item.id;
+          const isLastOdd = helpCategories.length % 2 === 1 && index === helpCategories.length - 1;
           return (
             <Link
               key={item.id}
               href={`/ayuda?categoria=${item.id}#resultados`}
               aria-current={isCurrent ? "page" : undefined}
-              className="mnt-card-hover flex flex-col justify-between rounded-2xl border border-border bg-card p-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:border-primary aria-[current=page]:bg-secondary"
+              className={`mnt-store-surface flex flex-col justify-between rounded-[22px] border border-border/80 p-4 outline-hidden hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:border-primary aria-[current=page]:bg-secondary ${isLastOdd ? "sm:col-span-2 lg:col-span-1" : ""}`}
             >
               <div>
                 <div className="flex items-center justify-between gap-2">

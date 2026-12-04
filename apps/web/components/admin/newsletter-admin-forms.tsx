@@ -62,7 +62,7 @@ export function NewsletterSubscriberFilters({
         });
       }}
     >
-      <div className="flex min-w-0 flex-wrap items-end gap-4">
+      <div className="flex min-w-0 flex-wrap items-start gap-4">
         <div className="w-full min-w-0 flex-1 sm:min-w-64">
           <GrowthTextField
             id="newsletter-q"
@@ -95,7 +95,7 @@ export function NewsletterSubscriberFilters({
             <option value="UNSUBSCRIBED">Dados de baja</option>
           </Select>
         </div>
-        <div className="flex min-h-11 flex-wrap items-center gap-3">
+        <div className="flex min-h-11 flex-wrap items-center gap-3 sm:mt-7">
           <Button type="submit" variant="outline" disabled={pending}>
             {pending ? "Filtrando…" : "Filtrar"}
           </Button>

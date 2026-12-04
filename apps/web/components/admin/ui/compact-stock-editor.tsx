@@ -166,7 +166,7 @@ export function CompactStockEditor({
           dot
         />
       </div>
-      <div className="grid min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(150px,0.8fr)_minmax(170px,0.9fr)_minmax(220px,1.5fr)_auto] xl:items-end">
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(150px,0.8fr)_minmax(170px,0.9fr)_minmax(220px,1.5fr)_auto] xl:items-start">
         <StrictIntegerInput
           key={`on-hand-${syncedServer.onHand}-${syncedServer.safetyStock}`}
           id={onHandId}
@@ -211,7 +211,7 @@ export function CompactStockEditor({
           type="submit"
           size="sm"
           disabled={!hydrated || pending || !draft}
-          className="w-full sm:col-span-2 xl:col-span-1 xl:w-auto"
+          className="min-h-11 w-full sm:col-span-2 xl:col-span-1 xl:mt-7 xl:w-auto"
         >
           {pending ? "Guardando…" : "Guardar stock"}
         </Button>

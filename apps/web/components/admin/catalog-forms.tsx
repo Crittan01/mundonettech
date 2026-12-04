@@ -762,7 +762,7 @@ function ProductBaseFields({
         max={1200}
         suffix="meses"
       />
-      <div className="space-y-1 self-end">
+      <div className="space-y-1 sm:pt-7">
         {serialLocked ? (
           <input type="hidden" name="trackSerial" value={product?.trackSerial ? "true" : "false"} />
         ) : null}

@@ -227,5 +227,33 @@ describe("Obsidian Floating Studio — /admin UX/UI 10/10 contracts", () => {
     expect(catalogListHtml).toContain('data-testid="catalog-view-list"');
     expect(catalogListHtml).toContain('aria-pressed="true"');
     expect(catalogListHtml).toContain('role="progressbar"');
+
+    // Sparkline size="lg" must not distort circle endpoints with preserveAspectRatio="none"
+    const largeSpark = renderToStaticMarkup(
+      createElement(Sparkline, { values: [1, 4, 3, 9], size: "lg", label: "Tendencia grande" }),
+    );
+    expect(largeSpark).not.toContain('preserveAspectRatio="none"');
+
+    // AreaTrendChart must reserve adequate left padding for COP ticks and avoid justify-between dead void
+    const copTrend = renderToStaticMarkup(
+      createElement(AreaTrendChart, {
+        title: "Ingresos COP",
+        subtitle: "Serie COP",
+        labels: ["01 dic", "02 dic"],
+        currencyCop: true,
+        series: [
+          {
+            key: "rev",
+            label: "Ingresos",
+            tone: "primary",
+            values: [120_000_000, 183_300_000],
+            formattedValues: ["$ 120.000.000", "$ 183.300.000"],
+          },
+        ],
+      }),
+    );
+    expect(copTrend).toContain('x="64"');
+    expect(copTrend).toContain("overflow-visible");
+    expect(copTrend).not.toContain("flex-col justify-between");
   });
 });

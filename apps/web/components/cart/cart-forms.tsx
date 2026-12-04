@@ -142,11 +142,11 @@ export function CartQuantityForm({
             disabled={!canDecrement}
             aria-label={`Disminuir cantidad de ${itemName}`}
             onClick={() => submitSteppedQuantity(currentNumeric - 1)}
-            className="mt-7 size-9 shrink-0 px-0"
+            className="mt-7 size-11 shrink-0 px-0"
           >
             <Minus className="size-3.5" aria-hidden="true" />
           </Button>
-          <div className="min-w-36 flex-1">
+          <div className="min-w-36 flex-1 text-left">
             <StrictIntegerInput
               key={stepRevision}
               id={`quantity-${id}`}
@@ -168,7 +168,7 @@ export function CartQuantityForm({
             disabled={!canIncrement}
             aria-label={`Aumentar cantidad de ${itemName}`}
             onClick={() => submitSteppedQuantity(currentNumeric + 1)}
-            className="mt-7 size-9 shrink-0 px-0"
+            className="mt-7 size-11 shrink-0 px-0"
           >
             <Plus className="size-3.5" aria-hidden="true" />
           </Button>
@@ -179,7 +179,7 @@ export function CartQuantityForm({
             disabled={pending}
             aria-busy={pending}
             aria-describedby={contextId}
-            className="mt-7 shrink-0"
+            className="mt-7 min-h-11 shrink-0"
           >
             {pending ? "Actualizando…" : "Actualizar"}
           </Button>

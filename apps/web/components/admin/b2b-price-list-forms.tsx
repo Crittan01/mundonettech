@@ -351,7 +351,7 @@ export function B2bOrganizationAssignmentForm({
       <input type="hidden" name="organizationId" value={organization.id} />
       <input type="hidden" name="expectedOrganizationVersion" value={organization.version} />
       <input type="hidden" name="expectedPriceListVersion" value={selected?.version ?? 0} />
-      <p className="text-sm font-medium">{organization.legalName}</p>
+      <p className="flex items-center text-sm font-medium sm:min-h-11">{organization.legalName}</p>
       <div className="space-y-2">
         <Label htmlFor={`org-list-${organization.id}`}>Lista asignada</Label>
         <Select

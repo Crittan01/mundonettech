@@ -139,7 +139,7 @@ export function AuditFilterForm({
       onSubmit={(event) => validateSubmission(event, errors)}
       className="rounded-2xl border border-border bg-card p-4 shadow-xs sm:p-5"
     >
-      <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-6">
+      <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <FilterField id="audit-actor" label="Actor" error={errors.actor}>
           <Input
             id="audit-actor"
@@ -238,7 +238,7 @@ export function AuditFilterForm({
             <option value="false">No</option>
           </Select>
         </FilterField>
-        <div className="sm:col-span-2 lg:col-span-6">
+        <div className="sm:col-span-2 lg:col-span-3 xl:col-span-6">
           <FilterActions
             hasFilters={hasFilters}
             clearHref="/admin/auditoria"

@@ -169,7 +169,7 @@ export function NewsletterForm({
         <button
           type="submit"
           disabled={!hydrated || status === "submitting"}
-          className="inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-xl bg-brand-cyan px-5 text-sm font-semibold text-brand-cyan-foreground outline-hidden transition-colors hover:bg-brand-cyan/90 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface disabled:cursor-wait sm:mt-6 sm:w-auto"
+          className="inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-xl bg-brand-cyan px-5 text-sm font-semibold text-brand-cyan-foreground outline-hidden transition-colors hover:bg-brand-cyan/90 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface disabled:cursor-wait sm:mt-7 sm:w-auto"
         >
           {status === "submitting" ? "Registrando…" : "Suscribirme"}
         </button>

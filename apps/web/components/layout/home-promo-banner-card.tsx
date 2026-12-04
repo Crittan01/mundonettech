@@ -31,7 +31,7 @@ export default function HomePromoBannerCard({
       data-testid="home-promo-banner"
       data-promo-campaign={promo.campaignId}
       data-promo-source={promo.source}
-      className="mnt-obsidian-hero-card mnt-fade-up fixed right-4 bottom-4 left-4 z-30 mx-auto max-w-sm rounded-[24px] border p-5 text-brand-surface-foreground sm:right-6 sm:bottom-6 sm:left-auto"
+      className="mnt-obsidian-hero-card mnt-fade-up fixed right-4 bottom-20 left-4 z-30 mx-auto max-w-sm rounded-[24px] border p-5 text-brand-surface-foreground sm:right-auto sm:bottom-6 sm:left-6 sm:mx-0"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1.5">

@@ -1276,9 +1276,9 @@ export function AdminShellClient({
 
       {/* Floating Rounded Inner Canvas (Propuesta A Signature Architectural Lift) */}
       <div className="flex min-w-0 flex-1 flex-col lg:p-2.5 lg:pl-0">
-        <div className="mnt-obsidian-canvas flex min-h-screen min-w-0 flex-1 flex-col overflow-x-clip bg-studio-canvas text-foreground lg:min-h-[calc(100vh-1.25rem)] lg:rounded-[26px] lg:border lg:border-brand-surface-foreground/12 lg:shadow-2xl">
+        <div className="mnt-obsidian-canvas flex min-h-screen min-w-0 flex-1 flex-col overflow-clip bg-studio-canvas text-foreground lg:min-h-[calc(100vh-1.25rem)] lg:rounded-[26px] lg:border lg:border-brand-surface-foreground/12 lg:shadow-2xl">
           {/* Compact Crystalline Topbar */}
-          <header className="mnt-obsidian-topbar sticky top-0 z-30 border-b border-border/75 lg:rounded-t-[26px]">
+          <header className="mnt-obsidian-topbar sticky top-0 z-30 border-b border-border/75">
             <div className="mx-auto flex h-14 w-full max-w-[1600px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-7">
               <div className="flex min-w-0 items-center gap-3">
                 <Link

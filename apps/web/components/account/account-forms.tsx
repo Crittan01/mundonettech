@@ -592,7 +592,11 @@ export function AddressForm({
       noValidate
       onSubmit={(event) => submitValidatedForm(event, pending, errors, action, markTouched)}
       aria-busy={pending}
-      className="space-y-5 rounded-xl border border-border bg-card p-4 sm:p-5"
+      className={
+        initial
+          ? "space-y-5 border-t border-border/70 pt-5"
+          : "mnt-store-surface space-y-5 rounded-[24px] border border-border/80 p-5 sm:p-6"
+      }
     >
       <input type="hidden" name="addressId" value={initial?.id ?? ""} />
       <input type="hidden" name="expectedUpdatedAt" value={initial?.updatedAt ?? ""} />

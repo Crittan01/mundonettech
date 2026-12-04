@@ -296,15 +296,20 @@ export default async function HealthPage() {
         </div>
       </section>
 
-      <section aria-label="Resumen de salud" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        {cards.map((card) => {
+      <section
+        aria-label="Resumen de salud"
+        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
+      >
+        {cards.map((card, index) => {
           const Icon = card.icon;
+          const isLastOdd = cards.length % 2 === 1 && index === cards.length - 1;
           return (
             <AdminKpiCard
               key={card.label}
               label={card.label}
               value={card.value}
               tone={card.ok ? "success" : "warning"}
+              className={isLastOdd ? "sm:col-span-2 lg:col-span-1" : undefined}
               icon={<Icon className="size-4 shrink-0" strokeWidth={2} aria-hidden="true" />}
             />
           );

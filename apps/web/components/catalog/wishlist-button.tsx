@@ -278,10 +278,10 @@ export function WishlistButton({
         disabled={pending}
         aria-pressed={saved}
         data-testid={testId ?? "pdp-wishlist-button"}
-        className={`inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 ${
+        className={`inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-sm font-semibold outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 ${
           saved
             ? "border-primary bg-accent text-primary"
-            : "border-input bg-secondary/70 text-foreground hover:border-primary hover:bg-accent hover:text-accent-foreground"
+            : "border-border bg-studio-canvas text-foreground hover:border-primary/60 hover:bg-card hover:text-primary"
         } ${className}`}
       >
         <Heart className={`size-4 shrink-0 ${saved ? "fill-current" : ""}`} aria-hidden="true" />

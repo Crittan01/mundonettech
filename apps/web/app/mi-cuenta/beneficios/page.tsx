@@ -287,7 +287,7 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
                       movimientosPagina: txnPagination.page,
                       referidosPagina: referralPagination.page - 1,
                     })}
-                    className="inline-flex min-h-11 items-center rounded-md border border-input px-3 py-1.5 font-medium hover:bg-accent hover:text-accent-foreground"
+                    className="inline-flex min-h-11 items-center rounded-full border border-border bg-card px-4 py-1.5 font-medium transition-colors hover:border-primary/60 hover:bg-studio-canvas hover:text-primary"
                   >
                     Página anterior
                   </Link>
@@ -299,7 +299,7 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
                       movimientosPagina: txnPagination.page,
                       referidosPagina: referralPagination.page + 1,
                     })}
-                    className="inline-flex min-h-11 items-center rounded-md border border-input px-3 py-1.5 font-medium hover:bg-accent hover:text-accent-foreground"
+                    className="inline-flex min-h-11 items-center rounded-full border border-border bg-card px-4 py-1.5 font-medium transition-colors hover:border-primary/60 hover:bg-studio-canvas hover:text-primary"
                   >
                     Siguiente página
                   </Link>
@@ -315,7 +315,7 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
           Movimientos de puntos
         </h2>
         {txnPagination.total === 0 ? (
-          <p className="rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground shadow-xs">
+          <p className="mnt-store-surface rounded-[22px] border border-border/80 p-5 text-sm text-muted-foreground">
             Aún no tienes movimientos. Los puntos aparecerán cuando se confirme el pago completo de
             una compra elegible.
           </p>
@@ -325,11 +325,11 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
               role="region"
               aria-label="Tabla de historial de puntos y reversas"
               tabIndex={0}
-              className="overflow-x-auto rounded-2xl border border-border bg-card shadow-xs outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="mnt-store-surface overflow-x-auto rounded-[22px] border border-border/80 outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <table className="w-full min-w-[42rem] text-left text-sm">
                 <caption className="sr-only">Historial de puntos y reversas</caption>
-                <thead className="border-b border-border bg-secondary/50">
+                <thead className="border-b border-border bg-studio-canvas">
                   <tr>
                     <th scope="col" className="p-4">
                       Fecha
@@ -394,7 +394,7 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
                       movimientosPagina: txnPagination.page - 1,
                       referidosPagina: referralPagination.page,
                     })}
-                    className="inline-flex min-h-11 items-center rounded-md border border-input px-3 py-1.5 font-medium hover:bg-accent hover:text-accent-foreground"
+                    className="inline-flex min-h-11 items-center rounded-full border border-border bg-card px-4 py-1.5 font-medium transition-colors hover:border-primary/60 hover:bg-studio-canvas hover:text-primary"
                   >
                     Página anterior
                   </Link>
@@ -406,7 +406,7 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
                       movimientosPagina: txnPagination.page + 1,
                       referidosPagina: referralPagination.page,
                     })}
-                    className="inline-flex min-h-11 items-center rounded-md border border-input px-3 py-1.5 font-medium hover:bg-accent hover:text-accent-foreground"
+                    className="inline-flex min-h-11 items-center rounded-full border border-border bg-card px-4 py-1.5 font-medium transition-colors hover:border-primary/60 hover:bg-studio-canvas hover:text-primary"
                   >
                     Siguiente página
                   </Link>
