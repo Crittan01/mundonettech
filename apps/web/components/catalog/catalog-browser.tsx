@@ -72,7 +72,7 @@ export function CatalogBrowser({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-xs">
+      <div className="mnt-store-surface flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-border/80 px-5 py-3.5">
         <p role="status" className="text-sm font-medium text-muted-foreground tabular-nums">
           {error
             ? "Ajusta los filtros para consultar el catálogo"
@@ -105,7 +105,7 @@ export function CatalogBrowser({
             <Link
               key={chip.key}
               href={chip.removeHref}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-primary/30 bg-accent/60 px-3 py-1 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-primary/35 bg-accent/70 px-3.5 py-1 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span>{chip.label}</span>
               <X className="size-3.5 text-muted-foreground" aria-hidden="true" />
@@ -121,15 +121,15 @@ export function CatalogBrowser({
         </section>
       ) : null}
 
-      <div className="grid items-start gap-8 lg:grid-cols-[288px_minmax(0,1fr)]">
+      <div className="grid items-start gap-8 lg:grid-cols-[292px_minmax(0,1fr)]">
         <aside
           aria-label="Filtros laterales"
-          className="hidden rounded-2xl border border-border bg-card p-5 shadow-xs lg:sticky lg:top-24 lg:block lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto"
+          className="mnt-store-surface hidden rounded-[24px] border border-border/80 p-5 lg:sticky lg:top-28 lg:block lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto"
         >
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-sm font-bold tracking-wide text-foreground uppercase">Filtros</h2>
+          <div className="mb-4 flex items-center justify-between border-b border-border/70 pb-3">
+            <h2 className="text-xs font-bold tracking-widest text-foreground uppercase">Filtros</h2>
             {activeFilterCount > 0 ? (
-              <span className="rounded-full bg-secondary px-2 py-0.5 font-mono text-xs font-semibold text-foreground tabular-nums">
+              <span className="rounded-full bg-studio-frame px-2.5 py-0.5 font-mono text-xs font-semibold text-brand-cyan tabular-nums">
                 {activeFilterCount}
               </span>
             ) : null}
@@ -149,7 +149,7 @@ export function CatalogBrowser({
           {error ? (
             <div
               role="alert"
-              className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-destructive bg-card p-5 text-sm text-destructive"
+              className="flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-destructive bg-card p-5 text-sm text-destructive"
             >
               <p>{error}</p>
               <Button asChild variant="outline" size="sm" className="text-foreground">
@@ -171,7 +171,7 @@ export function CatalogBrowser({
               ))}
             </section>
           ) : (
-            <section className="space-y-4 rounded-2xl border border-border bg-card p-8 text-center">
+            <section className="mnt-store-surface space-y-4 rounded-[24px] border border-border/80 p-10 text-center">
               <h2 className="text-xl font-semibold">No hay productos con estos criterios</h2>
               <p className="text-muted-foreground">
                 Ajusta la búsqueda o elimina algunos filtros para ver otras opciones.
@@ -186,7 +186,7 @@ export function CatalogBrowser({
 
           {!error && result.totalPages > 1 ? (
             <nav
-              className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-card px-5 py-3.5"
+              className="mnt-store-surface flex flex-wrap items-center justify-between gap-4 rounded-[20px] border border-border/80 px-5 py-3.5"
               aria-label="Paginación del catálogo"
             >
               <span className="text-sm text-muted-foreground tabular-nums">

@@ -198,32 +198,32 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
         variants={product.variants}
         header={
           <>
-            <div>
-              <Link
-                href={`/marca/${product.brand.slug}`}
-                className="rounded-sm text-sm font-semibold text-primary outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {product.brand.name}
-              </Link>
-              <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">{product.name}</h1>
-              {reviewSummary ? (
-                <div className="mt-2.5 flex items-center gap-2 text-sm">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Link
+                  href={`/marca/${product.brand.slug}`}
+                  className="inline-flex items-center rounded-full border border-border bg-studio-canvas px-3 py-1 text-xs font-semibold tracking-wider text-primary uppercase outline-hidden transition-colors hover:border-primary/60 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {product.brand.name}
+                </Link>
+                {reviewSummary ? (
                   <a
                     href="#resenas"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/70 px-3 py-1 font-medium text-foreground outline-hidden hover:border-primary focus-visible:ring-2 focus-visible:ring-ring"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-studio-frame-border bg-studio-frame px-3 py-1 text-xs font-medium text-brand-surface-foreground outline-hidden transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-brand-cyan"
                   >
-                    <Star className="size-3.5 fill-current text-warning" aria-hidden="true" />
+                    <Star className="size-3.5 fill-current text-brand-cyan" aria-hidden="true" />
                     <span className="font-mono font-semibold tabular-nums">
                       {reviewSummary.averageRating.toFixed(1)}
                     </span>
-                    <span className="text-muted-foreground tabular-nums">
+                    <span className="text-brand-surface-muted tabular-nums">
                       ({reviewSummary.count}{" "}
                       {reviewSummary.count === 1 ? "reseña verificada" : "reseñas verificadas"})
                     </span>
                   </a>
-                </div>
-              ) : null}
-              <p className="mt-3 text-muted-foreground">
+                ) : null}
+              </div>
+              <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{product.name}</h1>
+              <p className="text-sm text-muted-foreground">
                 {authenticityLabels[product.authenticity]} · Garantía: {product.warrantyMonths}{" "}
                 {product.warrantyMonths === 1 ? "mes" : "meses"}
                 {" · "}
@@ -232,7 +232,9 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
               </p>
             </div>
             {product.shortDescription ? (
-              <p className="text-lg leading-8 text-muted-foreground">{product.shortDescription}</p>
+              <p className="text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">
+                {product.shortDescription}
+              </p>
             ) : null}
           </>
         }
@@ -255,20 +257,25 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
       />
 
       <section aria-labelledby="variants-title">
-        <h2 id="variants-title" className="text-2xl font-bold">
-          Variantes y disponibilidad
-        </h2>
+        <div className="border-b border-border/80 pb-4">
+          <p className="text-xs font-semibold tracking-widest text-primary uppercase">
+            Disponibilidad en vivo
+          </p>
+          <h2 id="variants-title" className="mt-1 text-2xl font-bold tracking-tight">
+            Variantes y disponibilidad
+          </h2>
+        </div>
         <div
           role="region"
           aria-label="Tabla de variantes y disponibilidad"
           tabIndex={0}
-          className="mt-4 overflow-x-auto rounded-xl border border-border outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          className="mnt-store-surface mt-5 overflow-x-auto rounded-[22px] border border-border/80 outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
           <table className="w-full min-w-[720px] text-left text-sm">
             <caption className="sr-only">
               Variantes activas, identificadores, precio y unidades disponibles
             </caption>
-            <thead className="bg-secondary">
+            <thead className="bg-studio-canvas text-xs tracking-wider text-muted-foreground uppercase">
               <tr>
                 <th scope="col" className="p-4">
                   SKU
@@ -286,11 +293,16 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
             </thead>
             <tbody>
               {product.variants.map((variant) => (
-                <tr key={variant.id} className="border-t border-border">
+                <tr
+                  key={variant.id}
+                  className="border-t border-border/80 transition-colors hover:bg-studio-canvas/70"
+                >
                   <th scope="row" className="p-4 font-mono text-xs">
                     {variant.sku}
                     {variant.isDefault ? (
-                      <span className="ml-2 font-sans text-muted-foreground">Principal</span>
+                      <span className="ml-2 rounded-full bg-studio-canvas px-2 py-0.5 font-sans text-[11px] font-semibold text-primary">
+                        Principal
+                      </span>
                     ) : null}
                   </th>
                   <td className="p-4">
@@ -298,7 +310,9 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                       ? variant.options.map((option) => option.label).join(" · ")
                       : "Configuración única"}
                   </td>
-                  <td className="p-4 font-semibold">{formatCopCents(variant.priceCents)}</td>
+                  <td className="p-4 font-semibold tabular-nums">
+                    {formatCopCents(variant.priceCents)}
+                  </td>
                   <td className="p-4">
                     {variant.available > 0
                       ? `${variant.available} ${variant.available === 1 ? "disponible" : "disponibles"}`
@@ -316,20 +330,25 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
 
       {product.attributes.length ? (
         <section aria-labelledby="specs-title">
-          <h2 id="specs-title" className="text-2xl font-bold">
-            Ficha técnica
-          </h2>
-          <dl className="mt-4 grid overflow-hidden rounded-xl border border-border sm:grid-cols-2">
+          <div className="border-b border-border/80 pb-4">
+            <p className="text-xs font-semibold tracking-widest text-primary uppercase">
+              Arquitectura del equipo
+            </p>
+            <h2 id="specs-title" className="mt-1 text-2xl font-bold tracking-tight">
+              Ficha técnica
+            </h2>
+          </div>
+          <dl className="mnt-store-surface mt-5 grid overflow-hidden rounded-[22px] border border-border/80 sm:grid-cols-2">
             {product.attributes.map((attribute, index) => (
               <div
                 key={`${attribute.key}-${attribute.normalizedValue}`}
-                className={`grid gap-1 p-4 ${index % 2 ? "sm:border-l" : ""} border-t border-border first:border-t-0 sm:[&:nth-child(2)]:border-t-0`}
+                className={`grid gap-1 p-4 sm:p-5 ${index % 2 ? "sm:border-l" : ""} border-t border-border/80 first:border-t-0 sm:[&:nth-child(2)]:border-t-0`}
               >
-                <dt className="text-sm text-muted-foreground">
+                <dt className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
                   {attribute.name}
                   {attribute.unit ? ` (${attribute.unit})` : ""}
                 </dt>
-                <dd className="font-medium break-words">
+                <dd className="text-sm font-semibold break-words text-foreground">
                   {attribute.valueType === "URL" && /^https?:\/\//i.test(attribute.value) ? (
                     <a
                       href={attribute.value}
@@ -352,12 +371,17 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
 
       {product.compatibility.length ? (
         <section aria-labelledby="compatibility-title">
-          <h2 id="compatibility-title" className="text-2xl font-bold">
-            Compatibilidad verificada
-          </h2>
-          <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="border-b border-border/80 pb-4">
+            <h2 id="compatibility-title" className="text-2xl font-bold tracking-tight">
+              Compatibilidad verificada
+            </h2>
+          </div>
+          <ul className="mt-5 grid gap-3 sm:grid-cols-2">
             {product.compatibility.map((device) => (
-              <li key={device.slug} className="rounded-xl border border-border bg-card p-4">
+              <li
+                key={device.slug}
+                className="mnt-store-surface rounded-[20px] border border-border/80 p-4"
+              >
                 <p className="font-semibold">
                   {device.brand} {device.model}
                   {device.generation ? ` (${device.generation})` : ""}
@@ -378,12 +402,17 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
 
       {product.bundles.length ? (
         <section aria-labelledby="bundles-title">
-          <h2 id="bundles-title" className="text-2xl font-bold">
-            Paquetes disponibles
-          </h2>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div className="border-b border-border/80 pb-4">
+            <h2 id="bundles-title" className="text-2xl font-bold tracking-tight">
+              Paquetes disponibles
+            </h2>
+          </div>
+          <div className="mt-5 grid gap-4 sm:grid-cols-2">
             {product.bundles.map((bundle) => (
-              <article key={bundle.slug} className="rounded-xl border border-border bg-card p-5">
+              <article
+                key={bundle.slug}
+                className="mnt-store-surface rounded-[22px] border border-border/80 p-5"
+              >
                 <h3 className="font-semibold">{bundle.name}</h3>
                 {bundle.description ? (
                   <p className="mt-1 text-sm text-muted-foreground">{bundle.description}</p>

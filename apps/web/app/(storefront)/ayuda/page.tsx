@@ -92,7 +92,7 @@ async function HelpExplorer({
     <>
       <section
         aria-labelledby="help-search-title"
-        className="rounded-2xl border border-border bg-card p-6 shadow-xs"
+        className="mnt-store-surface rounded-[24px] border border-border/80 p-6"
       >
         <div className="flex items-center gap-2.5">
           <Search className="size-5 text-primary" aria-hidden="true" />
@@ -118,7 +118,7 @@ async function HelpExplorer({
               maxLength={120}
               aria-describedby="help-query-hint"
               placeholder="Ejemplo: devolución, serial o pago"
-              className="mt-2 min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="mt-2 min-h-11 w-full rounded-xl border border-input bg-card px-3.5 py-2 outline-hidden transition-colors focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring"
             />
             <p id="help-query-hint" className="mt-2 text-xs text-muted-foreground">
               Puedes escribir con o sin tildes. Máximo 120 caracteres.
@@ -132,7 +132,7 @@ async function HelpExplorer({
               id="help-category"
               name="categoria"
               defaultValue={category ?? ""}
-              className="mt-2 min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="mt-2 min-h-11 w-full rounded-xl border border-input bg-card px-3.5 py-2 outline-hidden transition-colors focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring"
             >
               <option value="">Todos los temas</option>
               {helpCategories.map((item) => (
@@ -145,7 +145,7 @@ async function HelpExplorer({
           <div className="flex items-end gap-3">
             <button
               type="submit"
-              className="min-h-11 rounded-md bg-primary px-5 py-2 font-semibold text-primary-foreground outline-hidden transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="mnt-btn-primary min-h-11 rounded-full bg-primary px-6 py-2 font-semibold text-primary-foreground outline-hidden transition-all duration-150 hover:-translate-y-0.5 hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:translate-y-0"
             >
               Buscar
             </button>
@@ -305,14 +305,13 @@ export default async function HelpCenterPage({ searchParams }: PageProps<"/ayuda
     { name: "Centro de ayuda", url: canonicalUrl },
   ]);
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-12">
+    <div className="mx-auto w-full max-w-6xl space-y-12">
       <JsonLd data={breadcrumbs} />
       <JsonLd data={buildFaqJsonLd(helpFaqs)} />
 
-      <header className="relative overflow-hidden rounded-3xl border border-brand-surface-border bg-brand-surface p-7 text-brand-surface-foreground shadow-lg sm:p-10">
-        <div aria-hidden="true" className="mnt-hero-glow pointer-events-none absolute inset-0" />
+      <header className="mnt-store-hero relative overflow-hidden rounded-[26px] border border-studio-frame-border p-7 text-brand-surface-foreground sm:p-10">
         <div className="relative max-w-3xl space-y-4">
-          <p className="inline-flex items-center gap-2 rounded-full border border-brand-surface-border bg-brand-cyan-muted px-3 py-1 text-xs font-semibold tracking-wider text-brand-cyan uppercase">
+          <p className="inline-flex items-center gap-2 rounded-full border border-studio-frame-border bg-studio-frame-elevated px-3.5 py-1 text-xs font-semibold tracking-widest text-brand-cyan uppercase">
             <LifeBuoy className="size-3.5" aria-hidden="true" />
             <span>Centro de ayuda</span>
           </p>

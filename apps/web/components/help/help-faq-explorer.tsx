@@ -21,15 +21,15 @@ export function HelpFaqExplorer({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl border border-border bg-card p-4 shadow-xs sm:p-5">
+      <div className="mnt-store-surface rounded-[22px] border border-border/80 p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="flex-1">
-            <label htmlFor="help-faq-filter" className="text-sm font-medium text-foreground">
+            <label htmlFor="help-faq-filter" className="text-sm font-semibold text-foreground">
               Filtrar preguntas frecuentes
             </label>
             <div className="relative mt-2">
               <Search
-                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
                 aria-hidden="true"
               />
               <input
@@ -39,7 +39,7 @@ export function HelpFaqExplorer({
                 maxLength={120}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Escribe una palabra clave, por ejemplo: pedido, garantía o PQR"
-                className="min-h-11 w-full rounded-md border border-input bg-background py-2 pr-3 pl-9 text-base text-foreground outline-hidden placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
+                className="min-h-11 w-full rounded-xl border border-input bg-card py-2 pr-3.5 pl-10 text-base text-foreground outline-hidden transition-colors placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
               />
             </div>
           </div>
@@ -47,7 +47,7 @@ export function HelpFaqExplorer({
             <button
               type="button"
               onClick={() => setQuery("")}
-              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-input bg-background px-4 text-sm font-medium text-foreground outline-hidden transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full border border-border bg-studio-canvas px-4 text-sm font-semibold text-foreground outline-hidden transition-colors hover:border-primary/60 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring"
             >
               <X className="size-4" aria-hidden="true" />
               <span>Limpiar</span>
@@ -62,7 +62,10 @@ export function HelpFaqExplorer({
       </div>
 
       {filteredFaqs.length === 0 ? (
-        <div role="status" className="rounded-2xl border border-border bg-card p-6 text-center">
+        <div
+          role="status"
+          className="mnt-store-surface rounded-[22px] border border-border/80 p-8 text-center"
+        >
           <p className="font-semibold text-foreground">
             No encontramos preguntas frecuentes para «{trimmedQuery}»
           </p>
@@ -72,7 +75,7 @@ export function HelpFaqExplorer({
           <button
             type="button"
             onClick={() => setQuery("")}
-            className="mt-4 inline-flex min-h-10 items-center justify-center rounded-md border border-input bg-background px-4 text-sm font-semibold text-foreground outline-hidden transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="mt-4 inline-flex min-h-10 items-center justify-center rounded-full border border-border bg-studio-canvas px-5 text-sm font-semibold text-foreground outline-hidden transition-colors hover:border-primary/60 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring"
           >
             Limpiar
           </button>
@@ -82,7 +85,7 @@ export function HelpFaqExplorer({
           {filteredFaqs.map((faq) => (
             <details
               key={faq.question}
-              className="group rounded-2xl border border-border bg-card p-5 transition-colors open:border-primary/40"
+              className="mnt-store-surface group rounded-[22px] border border-border/80 p-5 transition-colors open:border-primary/45"
             >
               <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-4 rounded-sm font-semibold text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
                 <span>{faq.question}</span>

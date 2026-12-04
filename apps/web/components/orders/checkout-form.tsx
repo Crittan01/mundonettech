@@ -891,21 +891,21 @@ export function CheckoutForm({
                   type="button"
                   onClick={() => isCompleted && setStep(item.number)}
                   disabled={item.number >= step || pending}
-                  className={`flex w-full items-center gap-3 rounded-xl border bg-card p-3.5 text-left text-sm outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+                  className={`flex w-full items-center gap-3 rounded-2xl border p-3.5 text-left text-sm outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
                     isCurrent
-                      ? "border-primary bg-accent/40 text-foreground shadow-xs"
+                      ? "border-studio-frame bg-studio-frame text-brand-surface-foreground shadow-md"
                       : isCompleted
-                        ? "cursor-pointer border-success/40 bg-card text-foreground hover:bg-accent"
-                        : "border-border opacity-65"
+                        ? "cursor-pointer border-success/40 bg-card text-foreground hover:border-primary/50 hover:bg-studio-canvas"
+                        : "border-border bg-studio-canvas text-muted-foreground"
                   }`.trim()}
                 >
                   <span
                     className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${
                       isCurrent
-                        ? "bg-primary text-primary-foreground"
+                        ? "bg-brand-cyan text-brand-cyan-foreground"
                         : isCompleted
                           ? "bg-success text-success-foreground"
-                          : "bg-secondary text-muted-foreground"
+                          : "bg-card text-muted-foreground"
                     }`}
                   >
                     {isCompleted ? (
@@ -915,7 +915,11 @@ export function CheckoutForm({
                     )}
                   </span>
                   <span className="min-w-0">
-                    <span className="block text-xs font-medium text-muted-foreground">
+                    <span
+                      className={`block text-xs font-medium ${
+                        isCurrent ? "text-brand-surface-muted" : "text-muted-foreground"
+                      }`}
+                    >
                       Paso {item.number}
                     </span>
                     <span className="block truncate font-semibold">{item.label}</span>
@@ -929,7 +933,7 @@ export function CheckoutForm({
         <section
           hidden={step !== 1}
           aria-labelledby="checkout-contact"
-          className="min-w-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-6"
+          className="mnt-store-surface min-w-0 space-y-5 rounded-[24px] border border-border/80 p-5 sm:p-6"
         >
           <div>
             <h2
@@ -1301,7 +1305,7 @@ export function CheckoutForm({
         <section
           hidden={step !== 2}
           aria-labelledby="checkout-delivery"
-          className="min-w-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-6"
+          className="mnt-store-surface min-w-0 space-y-5 rounded-[24px] border border-border/80 p-5 sm:p-6"
         >
           <div>
             <h2
@@ -1676,7 +1680,7 @@ export function CheckoutForm({
         <section
           hidden={step !== 3}
           aria-labelledby="checkout-review"
-          className="min-w-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-6"
+          className="mnt-store-surface min-w-0 space-y-5 rounded-[24px] border border-border/80 p-5 sm:p-6"
         >
           <div>
             <h2
@@ -2013,7 +2017,7 @@ export function CheckoutForm({
         </p>
       </form>
 
-      <aside className="min-w-0 space-y-5 rounded-xl border border-border bg-card p-4 sm:p-6 lg:sticky lg:top-6">
+      <aside className="mnt-store-surface min-w-0 space-y-5 rounded-[24px] border border-border/80 p-5 sm:p-6 lg:sticky lg:top-24">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-xl font-bold">Tu pedido</h2>
           {preview.cart.coupon ? (

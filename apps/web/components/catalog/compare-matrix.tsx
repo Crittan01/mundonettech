@@ -162,9 +162,9 @@ export function CompareMatrix({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-xs">
+      <div className="mnt-store-surface flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-border/80 px-5 py-3.5">
         <div className="space-y-0.5">
-          <h2 id="comparison-table-title" className="text-base font-bold">
+          <h2 id="comparison-table-title" className="text-base font-bold tracking-tight">
             Comparación de {products.length} productos
           </h2>
           <p className="text-xs text-muted-foreground tabular-nums">
@@ -178,16 +178,16 @@ export function CompareMatrix({
           aria-checked={onlyDifferences}
           data-testid="compare-only-differences"
           onClick={() => setOnlyDifferences((prev) => !prev)}
-          className={`inline-flex min-h-10 items-center gap-2.5 rounded-full border px-4 py-1.5 text-xs font-semibold outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+          className={`inline-flex min-h-10 items-center gap-2.5 rounded-full border px-4 py-1.5 text-xs font-semibold outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring ${
             onlyDifferences
-              ? "border-primary bg-primary text-primary-foreground"
-              : "border-input bg-secondary/70 text-foreground hover:border-primary hover:bg-secondary"
+              ? "border-studio-frame bg-studio-frame text-brand-surface-foreground"
+              : "border-border bg-studio-canvas text-foreground hover:border-primary/60 hover:bg-card"
           }`}
         >
           <span
             aria-hidden="true"
             className={`inline-block size-2.5 rounded-full ${
-              onlyDifferences ? "bg-primary-foreground" : "bg-muted-foreground"
+              onlyDifferences ? "bg-brand-cyan" : "bg-muted-foreground"
             }`}
           />
           <span>Solo diferencias</span>
@@ -197,15 +197,15 @@ export function CompareMatrix({
       <section
         tabIndex={0}
         aria-labelledby="comparison-table-title"
-        className="max-h-[78vh] overflow-auto rounded-2xl border border-border bg-card shadow-xs outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        className="mnt-store-surface max-h-[78vh] overflow-auto rounded-[24px] border border-border/80 outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         <table className="w-full min-w-[760px] border-separate border-spacing-0 text-left text-sm">
           <caption className="sr-only">Comparación de {products.length} productos</caption>
           <thead>
-            <tr className="bg-secondary">
+            <tr className="bg-studio-canvas">
               <th
                 scope="col"
-                className="sticky top-0 left-0 z-30 w-32 border-r border-b border-border bg-secondary p-3 align-bottom text-xs font-bold tracking-wide text-muted-foreground uppercase sm:w-52 sm:p-4"
+                className="sticky top-0 left-0 z-30 w-32 border-r border-b border-border bg-studio-canvas p-3 align-bottom text-xs font-bold tracking-widest text-muted-foreground uppercase sm:w-52 sm:p-4"
               >
                 Característica
               </th>

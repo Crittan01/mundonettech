@@ -32,7 +32,7 @@ export default function CustomerAccountLayout({ children }: Readonly<{ children:
       <main
         id="contenido-principal"
         tabIndex={-1}
-        className="mx-auto w-full max-w-6xl flex-1 px-6 py-10 outline-none sm:px-8"
+        className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 outline-none sm:px-6 lg:px-8 lg:py-10"
       >
         <Suspense fallback={<AccountLoading />}>
           <AccountNav />

@@ -35,11 +35,11 @@ function CmsLink({ href, label, className }: { href: string; label: string; clas
 }
 
 const primaryLinkClass =
-  "inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-6 font-medium text-primary-foreground outline-hidden hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+  "mnt-btn-primary inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-6 font-semibold text-primary-foreground outline-hidden transition-all duration-150 hover:-translate-y-0.5 hover:bg-primary/90 active:translate-y-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 const ctaPrimaryLinkClass =
-  "inline-flex min-h-11 items-center justify-center rounded-md bg-brand-cyan px-6 font-semibold text-brand-cyan-foreground outline-hidden transition-colors hover:bg-brand-cyan/90 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface";
+  "inline-flex min-h-11 items-center justify-center rounded-full bg-brand-cyan px-6 font-semibold text-brand-cyan-foreground outline-hidden transition-all duration-150 hover:-translate-y-0.5 hover:bg-brand-cyan/90 active:translate-y-0 focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface";
 const ctaSecondaryLinkClass =
-  "inline-flex min-h-11 items-center justify-center rounded-md border border-brand-surface-border bg-brand-surface-elevated px-6 font-medium text-brand-surface-foreground outline-hidden transition-colors hover:border-brand-cyan hover:text-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface";
+  "inline-flex min-h-11 items-center justify-center rounded-full border border-studio-frame-border bg-studio-frame-elevated px-6 font-medium text-brand-surface-foreground outline-hidden transition-colors hover:border-brand-cyan hover:text-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-brand-surface";
 
 function CmsMediaImage({
   media,
@@ -199,9 +199,8 @@ function CtaBlock({
   return (
     <section
       aria-labelledby={`${block.id}-heading`}
-      className="relative overflow-hidden rounded-3xl border border-brand-surface-border bg-brand-surface p-8 text-brand-surface-foreground shadow-lg sm:p-10"
+      className="mnt-store-hero relative overflow-hidden rounded-[26px] border border-studio-frame-border p-8 text-brand-surface-foreground sm:p-10"
     >
-      <div aria-hidden="true" className="mnt-hero-glow pointer-events-none absolute inset-0" />
       <div className="relative">
         <Heading id={`${block.id}-heading`} className="text-2xl font-bold sm:text-3xl">
           {block.content.title}
@@ -291,7 +290,7 @@ function FaqBlock({
           {block.content.heading}
         </Heading>
       ) : null}
-      <div className="mt-5 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
+      <div className="mnt-store-surface mt-5 divide-y divide-border overflow-hidden rounded-[22px] border border-border/80">
         {block.content.items.map((item, index) => (
           <details
             key={`${block.id}-question-${index}`}

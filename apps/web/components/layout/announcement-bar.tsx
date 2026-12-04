@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Sparkles, X } from "lucide-react";
+import { ArrowRight, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useState, useSyncExternalStore } from "react";
 
@@ -66,12 +66,15 @@ export function AnnouncementBar({
     <div
       role="region"
       aria-label="Anuncio de la tienda"
-      className="border-b border-brand-surface-border bg-brand-surface text-brand-surface-foreground"
+      className="border-b border-studio-frame-border bg-studio-frame text-brand-surface-foreground"
     >
-      <div className="mx-auto flex min-h-10 w-full max-w-[1440px] items-center justify-between gap-3 px-4 py-1.5 text-xs sm:px-6 lg:px-8">
+      <div className="mx-auto flex min-h-9 w-full max-w-[1440px] items-center justify-between gap-3 px-4 py-1 text-xs sm:px-6 lg:px-8">
         <div className="flex min-w-0 flex-1 flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center sm:justify-start sm:text-left">
-          <span className="inline-flex items-center gap-1.5 font-medium text-brand-surface-foreground">
-            <Sparkles className="size-3.5 shrink-0 text-brand-cyan" aria-hidden="true" />
+          <span className="inline-flex items-center gap-2 font-medium tracking-tight text-brand-surface-foreground">
+            <span
+              aria-hidden="true"
+              className="inline-flex size-1.5 shrink-0 rounded-full bg-brand-cyan shadow-[0_0_8px_var(--brand-cyan)]"
+            />
             <span>{announcement.message}</span>
           </span>
           {announcement.ctaLabel && announcement.ctaHref ? (
@@ -80,20 +83,26 @@ export function AnnouncementBar({
                 href={announcement.ctaHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-semibold text-brand-cyan underline-offset-4 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-brand-cyan"
+                className="group inline-flex items-center gap-1 rounded-full bg-studio-frame-elevated px-2.5 py-0.5 font-semibold text-brand-cyan outline-hidden transition-colors hover:bg-brand-cyan hover:text-brand-cyan-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan"
               >
                 <span>{announcement.ctaLabel}</span>
-                <ArrowRight className="size-3" aria-hidden="true" />
+                <ArrowRight
+                  className="size-3 transition-transform duration-150 group-hover:translate-x-0.5"
+                  aria-hidden="true"
+                />
                 <span className="sr-only"> (se abre en una nueva pestaña)</span>
               </a>
             ) : (
               <Link
                 href={announcement.ctaHref}
                 prefetch={false}
-                className="inline-flex items-center gap-1 font-semibold text-brand-cyan underline-offset-4 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-brand-cyan"
+                className="group inline-flex items-center gap-1 rounded-full bg-studio-frame-elevated px-2.5 py-0.5 font-semibold text-brand-cyan outline-hidden transition-colors hover:bg-brand-cyan hover:text-brand-cyan-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan"
               >
                 <span>{announcement.ctaLabel}</span>
-                <ArrowRight className="size-3" aria-hidden="true" />
+                <ArrowRight
+                  className="size-3 transition-transform duration-150 group-hover:translate-x-0.5"
+                  aria-hidden="true"
+                />
               </Link>
             )
           ) : null}
@@ -102,7 +111,7 @@ export function AnnouncementBar({
           type="button"
           onClick={dismiss}
           aria-label="Cerrar anuncio"
-          className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-full text-brand-surface-muted outline-hidden transition-colors hover:bg-brand-surface-elevated hover:text-brand-surface-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan"
+          className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-full text-brand-surface-muted outline-hidden transition-colors hover:bg-studio-frame-elevated hover:text-brand-surface-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan"
         >
           <X className="size-3.5" strokeWidth={2} aria-hidden="true" />
         </button>

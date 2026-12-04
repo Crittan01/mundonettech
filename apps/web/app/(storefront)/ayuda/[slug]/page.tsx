@@ -98,8 +98,7 @@ export default async function HelpArticlePage({ params }: PageProps<"/ayuda/[slu
         </ol>
       </nav>
 
-      <header className="relative overflow-hidden rounded-3xl border border-brand-surface-border bg-brand-surface p-7 text-brand-surface-foreground shadow-lg sm:p-10">
-        <div aria-hidden="true" className="mnt-hero-glow pointer-events-none absolute inset-0" />
+      <header className="mnt-store-hero relative overflow-hidden rounded-[26px] border border-studio-frame-border p-7 text-brand-surface-foreground sm:p-10">
         <div className="relative space-y-4">
           {category ? (
             <p className="inline-flex items-center gap-2 rounded-full border border-brand-surface-border bg-brand-cyan-muted px-3 py-1 text-xs font-semibold tracking-wider text-brand-cyan uppercase">

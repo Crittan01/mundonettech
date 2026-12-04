@@ -76,7 +76,7 @@ export default async function PrivacyPage() {
             {account.consents.map((consent) => (
               <li
                 key={consent.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 text-sm shadow-xs"
+                className="mnt-store-surface flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-border/80 p-4 text-sm"
               >
                 <div className="min-w-0 space-y-1">
                   <p className="font-semibold text-foreground">

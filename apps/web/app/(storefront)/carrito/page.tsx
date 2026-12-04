@@ -148,17 +148,16 @@ export default async function CartPage({ searchParams }: PageProps<"/carrito">) 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-10">
       <CartBadgeServerSync itemCount={cartItemCount} />
-      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-6">
+      <header className="mnt-store-hero rounded-[26px] border border-studio-frame-border p-6 text-brand-surface-foreground sm:p-8">
         <div className="space-y-2">
-          <p className="text-xs font-semibold tracking-wider text-primary uppercase">
+          <p className="text-xs font-semibold tracking-widest text-brand-cyan uppercase">
             Compra validada en servidor
           </p>
-          <h1 className="text-3xl font-bold tracking-tight">Tu carrito</h1>
-          <p className="text-sm text-muted-foreground sm:text-base">
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Tu carrito</h1>
+          <p className="text-sm text-brand-surface-muted sm:text-base">
             Precios, descuentos y disponibilidad calculados con datos vigentes del servidor.
           </p>
         </div>
-        {cart && cart.items.length > 0 ? <ClearCartForm /> : null}
       </header>
 
       {query["venta-asistida"] === "aceptada" ? (
@@ -171,14 +170,17 @@ export default async function CartPage({ searchParams }: PageProps<"/carrito">) 
       ) : null}
 
       {!cart || cart.items.length === 0 ? (
-        <section className="rounded-3xl border border-border bg-secondary/70 p-10 text-center">
-          <h2 className="text-xl font-bold tracking-tight">Tu carrito está vacío</h2>
+        <section className="mnt-store-surface rounded-[26px] border border-border/80 bg-studio-canvas p-10 text-center sm:p-12">
+          <span className="mx-auto inline-flex size-14 items-center justify-center rounded-2xl bg-studio-frame text-brand-cyan shadow-sm">
+            <Package className="size-7" aria-hidden="true" />
+          </span>
+          <h2 className="mt-4 text-xl font-bold tracking-tight">Tu carrito está vacío</h2>
           <p className="mx-auto mt-2.5 max-w-md text-sm leading-6 text-muted-foreground">
             Explora el catálogo y añade variantes o paquetes para ver el detalle de tu compra.
           </p>
           <Link
             href="/productos"
-            className="mt-6 inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-xs outline-hidden transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            className="mnt-btn-primary mt-6 inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground outline-hidden transition-all duration-150 hover:-translate-y-0.5 hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:translate-y-0"
           >
             Explorar productos
           </Link>
@@ -205,17 +207,20 @@ export default async function CartPage({ searchParams }: PageProps<"/carrito">) 
 
           <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(340px,1fr)]">
             <section aria-labelledby="cart-items-title" className="space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 id="cart-items-title" className="text-lg font-semibold">
                   Productos en tu carrito ({cartItemCount}{" "}
                   {cartItemCount === 1 ? "unidad" : "unidades"})
                 </h2>
-                <Link
-                  href="/productos"
-                  className="text-sm font-medium text-primary hover:underline"
-                >
-                  Seguir comprando
-                </Link>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Link
+                    href="/productos"
+                    className="text-sm font-medium text-primary hover:underline"
+                  >
+                    Seguir comprando
+                  </Link>
+                  <ClearCartForm />
+                </div>
               </div>
               {cart.items.map((line, index) => {
                 const firstBundleLine =
@@ -232,7 +237,7 @@ export default async function CartPage({ searchParams }: PageProps<"/carrito">) 
                 return (
                   <article
                     key={line.id}
-                    className="rounded-2xl border border-border bg-card p-5 shadow-xs"
+                    className="mnt-store-surface rounded-[22px] border border-border/80 p-5"
                   >
                     {line.bundle && firstBundleLine ? (
                       <div className="mb-4 flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
@@ -265,15 +270,16 @@ export default async function CartPage({ searchParams }: PageProps<"/carrito">) 
                         <Link
                           href={`/producto/${line.productSlug}?variant=${line.variantId}`}
                           aria-label={`Ver ${line.productName}`}
-                          className="relative flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-secondary/40"
+                          className="mnt-store-stage relative flex size-22 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-border/70"
                         >
                           {image ? (
                             <Image
                               src={image.src}
                               alt={image.alt}
                               fill
-                              sizes="80px"
-                              className="object-cover"
+                              sizes="88px"
+                              className="object-contain p-2"
+                              unoptimized
                             />
                           ) : (
                             <Package className="size-7 text-muted-foreground" aria-hidden="true" />
@@ -344,7 +350,7 @@ export default async function CartPage({ searchParams }: PageProps<"/carrito">) 
               })}
             </section>
 
-            <aside className="space-y-5 rounded-2xl border border-border bg-card p-6 shadow-xs lg:sticky lg:top-24">
+            <aside className="mnt-store-surface space-y-5 rounded-[24px] border border-border/80 p-6 lg:sticky lg:top-24">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xl font-bold">Resumen</h2>
                 {totalSavings > 0n ? (
@@ -388,7 +394,7 @@ export default async function CartPage({ searchParams }: PageProps<"/carrito">) 
               {cart.canContinue ? (
                 <a
                   href="/checkout"
-                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-hidden"
+                  className="mnt-btn-primary inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground transition-all duration-150 hover:-translate-y-0.5 hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-hidden active:translate-y-0"
                 >
                   <span>Finalizar compra</span>
                   <ArrowRight className="size-4" aria-hidden="true" />
@@ -460,22 +466,23 @@ export default async function CartPage({ searchParams }: PageProps<"/carrito">) 
                 <article
                   key={product.id}
                   data-testid={`cart-cross-sell-card-${product.slug}`}
-                  className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-4 shadow-xs transition-colors hover:border-primary/40"
+                  className="mnt-store-surface flex flex-col justify-between gap-4 rounded-[22px] border border-border/80 p-4 hover:-translate-y-0.5"
                 >
                   <div className="space-y-3">
                     <Link
                       href={`/producto/${product.slug}`}
                       aria-label={`Ver ${product.name}`}
-                      className="block overflow-hidden rounded-xl border border-border bg-secondary/40"
+                      className="mnt-store-stage block overflow-hidden rounded-2xl border border-border/70"
                     >
-                      <div className="relative aspect-square w-full overflow-hidden">
+                      <div className="relative aspect-[4/3] w-full overflow-hidden">
                         {image ? (
                           <Image
                             src={image.src}
                             alt={image.alt}
                             fill
                             sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-                            className="object-cover"
+                            className="object-contain p-3"
+                            unoptimized
                           />
                         ) : (
                           <div className="flex size-full items-center justify-center text-muted-foreground">

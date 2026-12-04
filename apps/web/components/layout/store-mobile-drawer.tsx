@@ -134,7 +134,12 @@ export default function StoreMobileDrawer({
   ];
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex w-full flex-col overflow-x-hidden lg:hidden">
+    <div className="fixed inset-0 z-50 flex justify-end overflow-x-hidden lg:hidden">
+      <div
+        aria-hidden="true"
+        onMouseDown={() => onClose(true)}
+        className="mnt-backdrop-in fixed inset-0 cursor-pointer bg-studio-frame/75 backdrop-blur-sm"
+      />
       <div
         ref={dialogRef}
         id="store-mobile-drawer"
@@ -142,9 +147,9 @@ export default function StoreMobileDrawer({
         aria-modal="true"
         aria-labelledby={titleId}
         onKeyDown={handleDialogKeyDown}
-        className="max-h-[90vh] w-full overflow-x-hidden overflow-y-auto rounded-b-3xl border-b border-border bg-background shadow-2xl"
+        className="mnt-slide-in-right relative z-10 flex h-full w-full max-w-sm flex-col overflow-x-hidden border-l border-border bg-background shadow-2xl"
       >
-        <div className="flex min-h-16 items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+        <div className="flex min-h-16 shrink-0 items-center justify-between gap-3 border-b border-studio-frame-border bg-studio-frame px-4 py-3 text-brand-surface-foreground">
           <div className="min-w-0">
             <h2 id={titleId} className="sr-only">
               Menú de navegación de la tienda
@@ -153,9 +158,9 @@ export default function StoreMobileDrawer({
               href="/"
               prefetch={false}
               onClick={() => onClose(false)}
-              className="inline-flex rounded-lg outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex rounded-lg outline-hidden focus-visible:ring-2 focus-visible:ring-brand-cyan"
             >
-              <BrandWordmark variant="on-light" size={30} />
+              <BrandWordmark variant="on-dark" size={28} />
               <span className="sr-only">, inicio</span>
             </Link>
           </div>
@@ -163,13 +168,13 @@ export default function StoreMobileDrawer({
             type="button"
             aria-label="Cerrar menú de tienda"
             onClick={() => onClose(true)}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-input bg-secondary/70 text-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-full border border-studio-frame-border bg-studio-frame-elevated text-brand-surface-foreground outline-hidden transition-colors hover:border-brand-cyan/60 focus-visible:ring-2 focus-visible:ring-brand-cyan"
           >
             <X className="size-5" strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
 
-        <div className="px-4 py-5">
+        <div className="flex-1 overflow-y-auto px-4 py-5">
           <form
             action="/productos"
             method="get"
@@ -193,29 +198,29 @@ export default function StoreMobileDrawer({
                 name="q"
                 maxLength={100}
                 placeholder="Buscar en la tienda…"
-                className="flex h-11 w-full min-w-0 flex-1 rounded-full border border-input bg-secondary/70 pr-4 pl-10 text-base text-foreground outline-hidden placeholder:text-muted-foreground focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex h-11 w-full min-w-0 flex-1 rounded-full border border-input bg-studio-canvas pr-4 pl-10 text-base text-foreground outline-hidden placeholder:text-muted-foreground focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring"
               />
             </div>
             <button
               type="submit"
-              className="inline-flex h-11 shrink-0 items-center justify-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground outline-hidden hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="mnt-btn-primary inline-flex h-11 shrink-0 items-center justify-center rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground outline-hidden hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               Buscar
             </button>
           </form>
 
           {categories.length > 0 ? (
-            <div className="mt-4 rounded-2xl border border-border bg-secondary/40">
+            <div className="mt-4 rounded-2xl border border-border bg-studio-canvas">
               <button
                 type="button"
                 aria-expanded={categoriesOpen}
                 aria-controls={categoriesOpen ? categoriesPanelId : undefined}
                 onClick={() => setCategoriesOpen((current) => !current)}
-                className="flex min-h-12 w-full items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-left text-sm font-semibold text-foreground outline-hidden hover:bg-secondary/80 focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex min-h-12 w-full items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-left text-sm font-semibold text-foreground outline-hidden hover:bg-card focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span>Explorar categorías ({categories.length})</span>
                 <ChevronDown
-                  className={`size-4 shrink-0 text-muted-foreground transition-transform duration-150 ${
+                  className={`size-4 shrink-0 text-muted-foreground transition-transform duration-200 ${
                     categoriesOpen ? "rotate-180" : ""
                   }`}
                   aria-hidden="true"
@@ -273,18 +278,26 @@ export default function StoreMobileDrawer({
                       prefetch={false}
                       aria-current={active ? "page" : undefined}
                       onClick={() => onClose(false)}
-                      className={`flex min-h-12 items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                      className={`flex min-h-12 items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
                         active
-                          ? "bg-accent text-accent-foreground"
-                          : "text-foreground hover:bg-secondary/80"
+                          ? "bg-studio-frame text-brand-surface-foreground"
+                          : "text-foreground hover:bg-studio-canvas"
                       }`}
                     >
                       <span className="flex flex-col">
                         <span className="text-sm font-semibold">{item.label}</span>
-                        <span className="text-xs text-muted-foreground">{item.description}</span>
+                        <span
+                          className={`text-xs ${
+                            active ? "text-brand-surface-muted" : "text-muted-foreground"
+                          }`}
+                        >
+                          {item.description}
+                        </span>
                       </span>
                       <ChevronRight
-                        className="size-4 shrink-0 text-muted-foreground"
+                        className={`size-4 shrink-0 ${
+                          active ? "text-brand-cyan" : "text-muted-foreground"
+                        }`}
                         aria-hidden="true"
                       />
                     </Link>
@@ -295,11 +308,6 @@ export default function StoreMobileDrawer({
           </nav>
         </div>
       </div>
-      <div
-        aria-hidden="true"
-        onMouseDown={() => onClose(true)}
-        className="flex-1 cursor-pointer bg-brand-surface/70 backdrop-blur-xs"
-      />
     </div>,
     document.body,
   );

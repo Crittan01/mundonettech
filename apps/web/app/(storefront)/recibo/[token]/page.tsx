@@ -214,15 +214,15 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
           <p>Pedido {receipt.orderNumber}</p>
         </div>
       </div>
-      <div className="flex flex-wrap items-start justify-between gap-4 print:block">
+      <div className="mnt-store-surface flex flex-wrap items-start justify-between gap-4 rounded-[24px] border border-border/80 p-6 print:block print:rounded-none print:border-0 print:p-0 print:shadow-none">
         <div>
-          <p className="text-sm font-medium text-primary">
+          <p className="text-xs font-semibold tracking-widest text-primary uppercase">
             {confirmed ? "Pedido registrado" : "Comprobante verificado"}
           </p>
           <h1 className="mt-2 text-3xl font-bold tracking-tight">
             {confirmed ? "Tu pedido quedó registrado" : "Comprobante de compra"}
           </h1>
-          <p className="mt-2 text-muted-foreground">
+          <p className="mt-2 font-mono text-sm text-muted-foreground">
             {receipt.receiptNumber} · Pedido {receipt.orderNumber}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -302,7 +302,7 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
         paymentStatus={receipt.paymentStatus}
       />
 
-      <section className="grid gap-5 rounded-xl border border-border bg-card p-5 sm:grid-cols-2">
+      <section className="mnt-store-surface grid gap-5 rounded-[24px] border border-border/80 p-6 sm:grid-cols-2 print:rounded-xl print:shadow-none">
         <div className="min-w-0">
           <h2 className="font-semibold">Cliente y contacto</h2>
           <p className="mt-2 text-sm break-words">{receipt.recipientNameSnapshot}</p>
@@ -349,7 +349,7 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
 
       <section
         aria-label="Detalle del comprobante"
-        className="overflow-hidden rounded-xl border border-border bg-card"
+        className="mnt-store-surface overflow-hidden rounded-[24px] border border-border/80 print:rounded-xl print:shadow-none"
       >
         <ul className="divide-y divide-border">
           {receipt.items.map((item) => (

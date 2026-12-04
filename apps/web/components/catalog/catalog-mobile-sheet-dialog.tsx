@@ -122,11 +122,11 @@ export default function MobileFilterSheetDialog({
       <Suspense fallback={null}>
         <RouteCloseWatcher onRouteChange={() => onClose(false)} />
       </Suspense>
-      <div className="fixed inset-0 z-50 flex justify-end lg:hidden">
+      <div className="fixed inset-0 z-50 flex justify-end overflow-x-hidden lg:hidden">
         <div
           aria-hidden="true"
           onClick={() => onClose(true)}
-          className="fixed inset-0 bg-brand-surface/75 backdrop-blur-xs"
+          className="mnt-backdrop-in fixed inset-0 bg-studio-frame/75 backdrop-blur-sm"
         />
         <div
           ref={dialogRef}
@@ -135,9 +135,9 @@ export default function MobileFilterSheetDialog({
           aria-labelledby={titleId}
           onKeyDown={handleDialogKeyDown}
           data-testid="catalog-mobile-sheet"
-          className="relative z-10 flex h-full w-full max-w-sm flex-col border-l border-border bg-background text-foreground shadow-2xl"
+          className="mnt-slide-in-right relative z-10 flex h-full w-full max-w-sm flex-col border-l border-border bg-background text-foreground shadow-2xl"
         >
-          <div className="flex items-center justify-between border-b border-border px-5 py-4">
+          <div className="flex items-center justify-between border-b border-studio-frame-border bg-studio-frame px-5 py-4 text-brand-surface-foreground">
             <h2 id={titleId} className="text-lg font-bold tracking-tight">
               Filtrar catálogo
             </h2>
@@ -146,7 +146,7 @@ export default function MobileFilterSheetDialog({
               type="button"
               onClick={() => onClose(true)}
               aria-label="Cerrar panel de filtros"
-              className="inline-flex size-10 items-center justify-center rounded-xl border border-input bg-secondary/70 text-foreground outline-hidden hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex size-10 items-center justify-center rounded-full border border-studio-frame-border bg-studio-frame-elevated text-brand-surface-foreground outline-hidden transition-colors hover:border-brand-cyan/60 focus-visible:ring-2 focus-visible:ring-brand-cyan"
             >
               <X className="size-4" aria-hidden="true" />
             </button>

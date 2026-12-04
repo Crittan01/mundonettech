@@ -53,13 +53,16 @@ export function VerifiedReviewsSection({ data }: { readonly data: VerifiedHomeRe
       data-testid="home-verified-reviews"
       data-reviews-mode={data.mode}
     >
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border/80 pb-5">
         <div>
-          <p className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-primary uppercase">
+          <p className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-widest text-primary uppercase">
             <BadgeCheck className="size-4" aria-hidden="true" />
             100 % compra verificada
           </p>
-          <h2 id="home-verified-reviews" className="mt-1 text-2xl font-bold sm:text-3xl">
+          <h2
+            id="home-verified-reviews"
+            className="mt-1.5 text-2xl font-bold tracking-tight sm:text-3xl"
+          >
             Reseñas de clientes verificados
           </h2>
           <p className="mt-1.5 text-sm text-muted-foreground">
@@ -68,15 +71,15 @@ export function VerifiedReviewsSection({ data }: { readonly data: VerifiedHomeRe
         </div>
 
         {data.totalPublishedCount > 0 && data.overallAverageRating !== null ? (
-          <div className="inline-flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-2.5 shadow-xs">
-            <div className="flex items-center gap-1 text-warning">
+          <div className="inline-flex items-center gap-3 rounded-full border border-studio-frame-border bg-studio-frame px-4 py-2 text-brand-surface-foreground shadow-xs">
+            <div className="flex items-center gap-1.5 text-brand-cyan">
               <Star className="size-4 fill-current" aria-hidden="true" />
-              <span className="font-mono text-base font-bold text-foreground tabular-nums">
+              <span className="font-mono text-base font-bold text-brand-surface-foreground tabular-nums">
                 {data.overallAverageRating.toFixed(1)}
               </span>
             </div>
-            <span className="h-4 w-px bg-border" aria-hidden="true" />
-            <span className="text-xs font-medium text-muted-foreground tabular-nums">
+            <span className="h-4 w-px bg-studio-frame-border" aria-hidden="true" />
+            <span className="text-xs font-medium text-brand-surface-muted tabular-nums">
               {data.totalPublishedCount}{" "}
               {data.totalPublishedCount === 1 ? "reseña verificada" : "reseñas verificadas"}
             </span>
@@ -91,7 +94,7 @@ export function VerifiedReviewsSection({ data }: { readonly data: VerifiedHomeRe
               key={review.id}
               data-testid="home-review-card"
               data-review-featured={review.featured ? "1" : "0"}
-              className="mnt-card-hover flex h-full flex-col justify-between rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-xs"
+              className="mnt-store-surface flex h-full flex-col justify-between rounded-[24px] border border-border/80 p-6 text-card-foreground hover:-translate-y-0.5"
             >
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
