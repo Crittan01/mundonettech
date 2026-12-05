@@ -2,7 +2,17 @@
 
 import type { CatalogMedia } from "@mundonettech/db";
 import { buildSpinFrames, type SpinFrame } from "@mundonettech/media/viewers";
-import { Box, ChevronLeft, ChevronRight, Maximize2, Rotate3d, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  Box,
+  ChevronLeft,
+  ChevronRight,
+  Image as ImageIcon,
+  Maximize2,
+  Play,
+  Rotate3d,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -47,6 +57,33 @@ function resolveSpin360Frames(
 }
 
 const galleryImageSizes = "(min-width: 1024px) 45vw, 100vw";
+
+function interactiveLabel(mediaType: CatalogMedia["mediaType"]): string {
+  switch (mediaType) {
+    case "VIDEO":
+      return "Video";
+    case "SPIN_360":
+      return "Vista 360°";
+    case "MODEL_3D":
+      return "Vista 3D / AR";
+    case "GAUSSIAN_SPLAT":
+      return "Vista volumétrica";
+    default:
+      return "Foto";
+  }
+}
+
+function InteractiveIcon({
+  mediaType,
+  className = "size-4 shrink-0 text-primary",
+}: {
+  readonly mediaType: CatalogMedia["mediaType"];
+  readonly className?: string;
+}) {
+  if (mediaType === "VIDEO") return <Play className={className} aria-hidden="true" />;
+  if (mediaType === "SPIN_360") return <Rotate3d className={className} aria-hidden="true" />;
+  return <Box className={className} aria-hidden="true" />;
+}
 
 function MediaItem({
   media,
@@ -151,9 +188,10 @@ function MediaItem({
     return (
       <video
         controls
+        playsInline
         preload="none"
         {...(poster ? { poster } : {})}
-        className="w-full rounded-xl"
+        className="aspect-[4/3] w-full rounded-xl bg-brand-surface object-contain"
         aria-label={media.altText}
       >
         <source src={src} />
@@ -214,9 +252,9 @@ export function ProductMediaGallery({
     : media;
   const imageItems = visibleMedia.filter((item) => item.mediaType === "IMAGE");
   const interactiveItems = visibleMedia.filter((item) => item.mediaType !== "IMAGE");
-  const lightboxItems = [...imageItems, ...interactiveItems];
+  const galleryItems = [...imageItems, ...interactiveItems];
 
-  const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+  const [selectedIndex, setSelectedIndex] = useState(0);
   const [syncedVariantId, setSyncedVariantId] = useState<string | null>(selectedVariantId);
   const [zoomed, setZoomed] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState("50% 50%");
@@ -228,15 +266,24 @@ export function ProductMediaGallery({
     const variantImageIndex = selectedVariantId
       ? imageItems.findIndex((item) => item.variantId === selectedVariantId)
       : -1;
-    setSelectedImageIndex(variantImageIndex >= 0 ? variantImageIndex : 0);
+    const variantAnyIndex = selectedVariantId
+      ? galleryItems.findIndex((item) => item.variantId === selectedVariantId)
+      : -1;
+    setSelectedIndex(
+      variantImageIndex >= 0 ? variantImageIndex : variantAnyIndex >= 0 ? variantAnyIndex : 0,
+    );
     setZoomed(false);
     setZoomOrigin("50% 50%");
   }
 
-  const safeImageIndex =
-    imageItems.length > 0 ? Math.max(0, Math.min(selectedImageIndex, imageItems.length - 1)) : 0;
-  const activeImage = imageItems[safeImageIndex];
-  const activeImageId = activeImage?.id;
+  const safeIndex =
+    galleryItems.length > 0 ? Math.max(0, Math.min(selectedIndex, galleryItems.length - 1)) : 0;
+  const activeItem = galleryItems[safeIndex];
+  const isActiveImage = activeItem?.mediaType === "IMAGE";
+  const safeImageIndex = isActiveImage
+    ? Math.max(0, Math.min(safeIndex, imageItems.length - 1))
+    : 0;
+  const activeImageId = isActiveImage ? activeItem.id : undefined;
   const firstImageId = imageItems[0]?.id;
 
   useEffect(() => {
@@ -248,19 +295,19 @@ export function ProductMediaGallery({
     }
   }, [activeImageId, safeImageIndex]);
 
-  function selectImage(index: number) {
+  function selectItem(index: number) {
     setZoomed(false);
-    setSelectedImageIndex(index);
+    setZoomOrigin("50% 50%");
+    setSelectedIndex(index);
   }
 
-  function openLightboxForMediaId(mediaId: string) {
-    const idx = lightboxItems.findIndex((item) => item.id === mediaId);
-    setLightboxIndex(idx >= 0 ? idx : 0);
+  function openLightboxAt(index: number) {
+    setLightboxIndex(Math.max(0, Math.min(index, galleryItems.length - 1)));
   }
 
   return (
     <section aria-label={`Galería de ${productName}`} className="w-full min-w-0 space-y-3">
-      {visibleMedia.length === 0 ? (
+      {galleryItems.length === 0 ? (
         <div className="relative flex aspect-[4/3] items-center justify-center rounded-2xl border border-border bg-secondary p-8 text-center text-muted-foreground">
           {topRightAction ? (
             <div className="absolute top-3.5 right-3.5 z-10">{topRightAction}</div>
@@ -274,43 +321,57 @@ export function ProductMediaGallery({
           ) : null}
           <p role="status">Las imágenes de este producto no están disponibles en este momento.</p>
         </div>
-      ) : (
+      ) : activeItem ? (
         <>
-          {activeImage ? (
-            <div className="space-y-2.5 lg:flex lg:items-start lg:gap-4 lg:space-y-0">
-              <div
-                className="mnt-store-stage relative min-w-0 overflow-hidden rounded-[24px] border border-border/80 p-4 shadow-xs sm:p-6 lg:order-2 lg:flex-1 short-landscape:p-3"
-                onMouseMove={(event) => {
-                  if (!zoomed) return;
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  if (rect.width <= 0 || rect.height <= 0) return;
-                  const x = Math.max(
-                    0,
-                    Math.min(100, Math.round(((event.clientX - rect.left) / rect.width) * 100)),
-                  );
-                  const y = Math.max(
-                    0,
-                    Math.min(100, Math.round(((event.clientY - rect.top) / rect.height) * 100)),
-                  );
-                  setZoomOrigin(`${x}% ${y}%`);
-                }}
-              >
-                {imageItems.length > 1 ? (
-                  <span
-                    data-testid="pdp-gallery-position"
-                    aria-live="polite"
-                    aria-atomic="true"
-                    className="mnt-store-glass-bar absolute top-3.5 left-3.5 z-10 rounded-full border border-border/90 px-2.5 py-1 font-mono text-xs font-semibold text-foreground tabular-nums sm:hidden short-landscape:inline-flex"
-                  >
-                    {safeImageIndex + 1}/{imageItems.length}
-                  </span>
-                ) : null}
+          <div className="space-y-2.5 lg:flex lg:items-start lg:gap-4 lg:space-y-0">
+            <div
+              data-testid="pdp-media-stage"
+              className="mnt-store-stage relative min-w-0 overflow-hidden rounded-[24px] border border-border/80 p-4 shadow-xs sm:p-6 lg:order-2 lg:flex-1 short-landscape:p-3"
+              onMouseMove={(event) => {
+                if (!zoomed || !isActiveImage) return;
+                const rect = event.currentTarget.getBoundingClientRect();
+                if (rect.width <= 0 || rect.height <= 0) return;
+                const x = Math.max(
+                  0,
+                  Math.min(100, Math.round(((event.clientX - rect.left) / rect.width) * 100)),
+                );
+                const y = Math.max(
+                  0,
+                  Math.min(100, Math.round(((event.clientY - rect.top) / rect.height) * 100)),
+                );
+                setZoomOrigin(`${x}% ${y}%`);
+              }}
+            >
+              {isActiveImage && imageItems.length > 1 ? (
+                <span
+                  data-testid="pdp-gallery-position"
+                  aria-live="polite"
+                  aria-atomic="true"
+                  className="mnt-store-glass-bar absolute top-3.5 left-3.5 z-10 rounded-full border border-border/90 px-2.5 py-1 font-mono text-xs font-semibold text-foreground tabular-nums sm:hidden short-landscape:inline-flex"
+                >
+                  {safeImageIndex + 1}/{imageItems.length}
+                </span>
+              ) : null}
 
-                {topRightAction ? (
-                  <div className="absolute top-3.5 right-3.5 z-10">{topRightAction}</div>
-                ) : null}
+              {!isActiveImage ? (
+                <span
+                  data-testid="pdp-active-media-badge"
+                  className="mnt-store-glass-bar absolute top-3.5 left-3.5 z-10 inline-flex items-center gap-1.5 rounded-full border border-border/90 px-3 py-1 text-xs font-semibold text-foreground"
+                >
+                  <InteractiveIcon
+                    mediaType={activeItem.mediaType}
+                    className="size-3.5 text-primary"
+                  />
+                  <span>{interactiveLabel(activeItem.mediaType)}</span>
+                </span>
+              ) : null}
 
-                <div className="absolute right-3.5 bottom-3.5 z-10 flex items-center gap-2">
+              {topRightAction ? (
+                <div className="absolute top-3.5 right-3.5 z-10">{topRightAction}</div>
+              ) : null}
+
+              <div className="absolute right-3.5 bottom-3.5 z-10 flex items-center gap-2">
+                {isActiveImage ? (
                   <button
                     type="button"
                     onClick={() => setZoomed((prev) => !prev)}
@@ -325,40 +386,42 @@ export function ProductMediaGallery({
                       <ZoomIn className="size-4" aria-hidden="true" />
                     )}
                   </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => openLightboxAt(safeIndex)}
+                  aria-label="Abrir galería en pantalla completa"
+                  data-testid="pdp-open-lightbox"
+                  className="mnt-store-glass-bar inline-flex size-11 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:size-10"
+                >
+                  <Maximize2 className="size-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              {isActiveImage && galleryItems.length > 1 ? (
+                <>
                   <button
                     type="button"
-                    onClick={() => openLightboxForMediaId(activeImage.id)}
-                    aria-label="Abrir galería en pantalla completa"
-                    data-testid="pdp-open-lightbox"
-                    className="mnt-store-glass-bar inline-flex size-11 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:size-10"
+                    onClick={() =>
+                      selectItem((safeIndex - 1 + galleryItems.length) % galleryItems.length)
+                    }
+                    aria-label="Vista anterior"
+                    className="mnt-store-glass-bar absolute top-1/2 left-3.5 z-10 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:size-10"
                   >
-                    <Maximize2 className="size-4" aria-hidden="true" />
+                    <ChevronLeft className="size-4" aria-hidden="true" />
                   </button>
-                </div>
+                  <button
+                    type="button"
+                    onClick={() => selectItem((safeIndex + 1) % galleryItems.length)}
+                    aria-label="Siguiente vista"
+                    className="mnt-store-glass-bar absolute top-1/2 right-3.5 z-10 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:size-10"
+                  >
+                    <ChevronRight className="size-4" aria-hidden="true" />
+                  </button>
+                </>
+              ) : null}
 
-                {imageItems.length > 1 ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        selectImage((safeImageIndex - 1 + imageItems.length) % imageItems.length)
-                      }
-                      aria-label="Imagen anterior"
-                      className="mnt-store-glass-bar absolute top-1/2 left-3.5 z-10 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:size-10"
-                    >
-                      <ChevronLeft className="size-4" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectImage((safeImageIndex + 1) % imageItems.length)}
-                      aria-label="Siguiente imagen"
-                      className="mnt-store-glass-bar absolute top-1/2 right-3.5 z-10 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:size-10"
-                    >
-                      <ChevronRight className="size-4" aria-hidden="true" />
-                    </button>
-                  </>
-                ) : null}
-
+              {isActiveImage ? (
                 <div
                   ref={galleryTrackRef}
                   data-testid="pdp-gallery-track"
@@ -376,7 +439,7 @@ export function ProductMediaGallery({
                         Math.round(event.currentTarget.scrollLeft / width),
                       ),
                     );
-                    if (nextIndex !== safeImageIndex) selectImage(nextIndex);
+                    if (nextIndex !== safeImageIndex) selectItem(nextIndex);
                   }}
                 >
                   {imageItems.map((item, index) => (
@@ -397,144 +460,192 @@ export function ProductMediaGallery({
                     </div>
                   ))}
                 </div>
-              </div>
-
-              {imageItems.length > 1 ? (
+              ) : (
                 <div
-                  data-testid="pdp-gallery-dots"
-                  className="flex items-center justify-center gap-0.5 sm:hidden short-landscape:hidden"
+                  key={`${selectedVariantId ?? "all"}-${activeItem.id}`}
+                  data-testid="pdp-active-interactive-media"
+                  data-media-type={activeItem.mediaType}
+                  className="flex min-h-[260px] w-full flex-col justify-center pt-9 pb-12 sm:min-h-[340px]"
                 >
-                  {imageItems.map((item, index) => {
-                    const isSelected = index === safeImageIndex;
-                    return (
-                      <button
-                        key={`dot-${item.id}`}
-                        type="button"
-                        onClick={() => selectImage(index)}
-                        aria-current={isSelected ? "true" : undefined}
-                        aria-label={`Ver imagen ${index + 1} de ${imageItems.length}`}
-                        className="inline-flex size-11 items-center justify-center rounded-full outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`block h-2 rounded-full transition-all duration-150 motion-reduce:transition-none ${
-                            isSelected ? "w-5 bg-primary" : "w-2 bg-border"
-                          }`}
-                        />
-                      </button>
-                    );
-                  })}
+                  <MediaItem media={activeItem} origin={origin} priority={false} />
                 </div>
-              ) : null}
-
-              {imageItems.length > 1 || interactiveItems.length > 0 ? (
-                <div className="hidden flex-wrap items-center gap-2.5 sm:flex lg:order-1 lg:max-h-[70svh] lg:w-20 lg:shrink-0 lg:flex-col lg:flex-nowrap lg:overflow-y-auto short-landscape:hidden">
-                  {imageItems.map((item, index) => {
-                    const thumbSrc = resolveCatalogMediaUrl(item.storageKey, origin);
-                    const thumbPicture = resolveResponsiveImageSources(item, origin, "64px");
-                    const isSelected = index === safeImageIndex;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => selectImage(index)}
-                        aria-current={isSelected ? "true" : undefined}
-                        aria-label={`Ver imagen ${index + 1} de ${imageItems.length}`}
-                        className={`mnt-store-stage relative size-16 overflow-hidden rounded-2xl border p-1 outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring ${
-                          isSelected
-                            ? "border-primary ring-2 ring-primary/30"
-                            : "border-border/80 hover:border-primary/60"
-                        }`}
-                      >
-                        {thumbSrc ? (
-                          <picture className="relative block h-full w-full">
-                            {thumbPicture?.sources.map((source) => (
-                              <source
-                                key={source.type}
-                                type={source.type}
-                                srcSet={source.srcSet}
-                                {...(source.sizes ? { sizes: source.sizes } : {})}
-                              />
-                            ))}
-                            <Image
-                              src={thumbSrc}
-                              alt=""
-                              fill
-                              sizes="64px"
-                              className="object-contain p-1"
-                              unoptimized
-                            />
-                          </picture>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">{index + 1}</span>
-                        )}
-                      </button>
-                    );
-                  })}
-
-                  {interactiveItems.map((item) => (
-                    <button
-                      key={`jump-${item.id}`}
-                      type="button"
-                      onClick={() => openLightboxForMediaId(item.id)}
-                      className="inline-flex h-16 items-center gap-1.5 rounded-2xl border border-border bg-studio-canvas px-3.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary/60 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring lg:w-full lg:justify-center lg:px-2 lg:text-center"
-                    >
-                      {item.mediaType === "SPIN_360" ? (
-                        <Rotate3d className="size-4 text-primary" aria-hidden="true" />
-                      ) : (
-                        <Box className="size-4 text-primary" aria-hidden="true" />
-                      )}
-                      <span>
-                        {item.mediaType === "SPIN_360"
-                          ? "Vista 360°"
-                          : item.mediaType === "MODEL_3D"
-                            ? "Vista 3D / AR"
-                            : item.mediaType === "VIDEO"
-                              ? "Video"
-                              : "Vista volumétrica"}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
+              )}
             </div>
-          ) : null}
 
-          {interactiveItems.map((item, index) => (
-            <div
-              key={`${selectedVariantId ?? "all"}-${item.id}`}
-              className="mnt-store-surface overflow-hidden rounded-[24px] border border-border/80 p-5"
-            >
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1 text-xs font-semibold text-foreground">
-                  {item.mediaType === "SPIN_360"
-                    ? "Recorrido interactivo 360°"
-                    : item.mediaType === "MODEL_3D"
-                      ? "Modelo tridimensional 3D / AR"
-                      : item.mediaType === "VIDEO"
-                        ? "Video de producto"
-                        : "Vista volumétrica"}
-                </span>
-                <div className="flex items-center gap-2">
-                  {!activeImage && index === 0 ? topRightAction : null}
+            {isActiveImage && imageItems.length > 1 ? (
+              <div
+                data-testid="pdp-gallery-dots"
+                className="flex items-center justify-center gap-0.5 sm:hidden short-landscape:hidden"
+              >
+                {imageItems.map((item, index) => {
+                  const isSelected = index === safeImageIndex;
+                  return (
+                    <button
+                      key={`dot-${item.id}`}
+                      type="button"
+                      onClick={() => selectItem(index)}
+                      aria-current={isSelected ? "true" : undefined}
+                      aria-label={`Ver imagen ${index + 1} de ${imageItems.length}`}
+                      className="inline-flex size-11 items-center justify-center rounded-full outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`block h-2 rounded-full transition-all duration-150 motion-reduce:transition-none ${
+                          isSelected ? "w-5 bg-primary" : "w-2 bg-border"
+                        }`}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            {interactiveItems.length > 0 && galleryItems.length > 1 ? (
+              <div
+                data-testid="pdp-media-mode-rail"
+                className="flex items-center gap-2 overflow-x-auto pb-1 sm:hidden"
+              >
+                {imageItems.length > 0 ? (
                   <button
                     type="button"
-                    onClick={() => openLightboxForMediaId(item.id)}
-                    aria-label={`Ampliar ${item.altText || productName} en pantalla completa`}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-input bg-secondary/70 px-2.5 text-xs font-medium text-foreground outline-hidden hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() => selectItem(0)}
+                    aria-current={isActiveImage ? "true" : undefined}
+                    className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                      isActiveImage
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-card text-foreground hover:border-primary/60"
+                    }`}
                   >
-                    <Maximize2 className="size-3.5" aria-hidden="true" />
-                    <span>Pantalla completa</span>
+                    <ImageIcon className="size-3.5" aria-hidden="true" />
+                    <span>{imageItems.length > 1 ? `Fotos (${imageItems.length})` : "Foto"}</span>
                   </button>
-                </div>
+                ) : null}
+                {interactiveItems.map((item, idx) => {
+                  const itemIndex = imageItems.length + idx;
+                  const isSelected = itemIndex === safeIndex;
+                  return (
+                    <button
+                      key={`mobile-mode-${item.id}`}
+                      type="button"
+                      onClick={() => selectItem(itemIndex)}
+                      aria-current={isSelected ? "true" : undefined}
+                      className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                        isSelected
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-card text-foreground hover:border-primary/60"
+                      }`}
+                    >
+                      <InteractiveIcon
+                        mediaType={item.mediaType}
+                        className={`size-3.5 shrink-0 ${isSelected ? "text-primary-foreground" : "text-primary"}`}
+                      />
+                      <span>{interactiveLabel(item.mediaType)}</span>
+                    </button>
+                  );
+                })}
               </div>
-              <MediaItem media={item} origin={origin} priority={false} />
-            </div>
-          ))}
+            ) : null}
+
+            {galleryItems.length > 1 ? (
+              <div
+                data-testid="pdp-thumbnail-rail"
+                className="hidden flex-wrap items-center gap-2.5 sm:flex lg:order-1 lg:max-h-[70svh] lg:w-20 lg:shrink-0 lg:flex-col lg:flex-nowrap lg:overflow-y-auto short-landscape:hidden"
+              >
+                {imageItems.map((item, index) => {
+                  const thumbSrc = resolveCatalogMediaUrl(item.storageKey, origin);
+                  const thumbPicture = resolveResponsiveImageSources(item, origin, "64px");
+                  const isSelected = index === safeIndex;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => selectItem(index)}
+                      aria-current={isSelected ? "true" : undefined}
+                      aria-label={`Ver imagen ${index + 1} de ${imageItems.length}`}
+                      className={`mnt-store-stage relative size-16 overflow-hidden rounded-2xl border p-1 outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring ${
+                        isSelected
+                          ? "border-primary ring-2 ring-primary/30"
+                          : "border-border/80 hover:border-primary/60"
+                      }`}
+                    >
+                      {thumbSrc ? (
+                        <picture className="relative block h-full w-full">
+                          {thumbPicture?.sources.map((source) => (
+                            <source
+                              key={source.type}
+                              type={source.type}
+                              srcSet={source.srcSet}
+                              {...(source.sizes ? { sizes: source.sizes } : {})}
+                            />
+                          ))}
+                          <Image
+                            src={thumbSrc}
+                            alt=""
+                            fill
+                            sizes="64px"
+                            className="object-contain p-1"
+                            unoptimized
+                          />
+                        </picture>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">{index + 1}</span>
+                      )}
+                    </button>
+                  );
+                })}
+
+                {interactiveItems.map((item, idx) => {
+                  const itemIndex = imageItems.length + idx;
+                  const isSelected = itemIndex === safeIndex;
+                  const label = interactiveLabel(item.mediaType);
+                  const posterSrc =
+                    item.mediaType === "VIDEO" && item.posterKey
+                      ? resolveCatalogMediaUrl(item.posterKey, origin)
+                      : null;
+                  return (
+                    <button
+                      key={`thumb-${item.id}`}
+                      type="button"
+                      onClick={() => selectItem(itemIndex)}
+                      aria-current={isSelected ? "true" : undefined}
+                      aria-label={`Ver ${label.toLowerCase()}: ${item.altText || productName}`}
+                      data-testid={`pdp-media-thumb-${item.mediaType.toLowerCase()}`}
+                      className={`relative inline-flex h-16 items-center justify-center gap-1.5 overflow-hidden rounded-2xl border px-3 text-xs font-semibold outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring lg:w-full lg:flex-col lg:gap-1 lg:px-1.5 lg:text-center ${
+                        isSelected
+                          ? "border-primary bg-primary/10 text-primary ring-2 ring-primary/30"
+                          : "border-border bg-studio-canvas text-foreground hover:border-primary/60 hover:bg-card"
+                      }`}
+                    >
+                      {posterSrc ? (
+                        <>
+                          <Image
+                            src={posterSrc}
+                            alt=""
+                            fill
+                            sizes="64px"
+                            className="object-cover opacity-55"
+                            unoptimized
+                          />
+                          <span className="relative z-10 inline-flex size-7 items-center justify-center rounded-full bg-brand-surface/85 text-brand-surface-foreground shadow-xs">
+                            <Play className="size-3.5 fill-current" aria-hidden="true" />
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <InteractiveIcon mediaType={item.mediaType} />
+                          <span className="leading-tight">{label}</span>
+                        </>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
 
           {lightboxIndex !== null ? (
             <ProductLightbox
-              items={lightboxItems}
+              items={galleryItems}
               activeIndex={lightboxIndex}
               productName={productName}
               onChangeIndex={setLightboxIndex}
@@ -552,7 +663,7 @@ export function ProductMediaGallery({
             />
           ) : null}
         </>
-      )}
+      ) : null}
     </section>
   );
 }

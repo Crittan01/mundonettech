@@ -3,6 +3,7 @@ import { processImageSafely, type ImageDerivative } from "./sharp-safe.js";
 import { validateGlb, validateUsdz } from "./model-safety.js";
 import { R2MediaStorage, type StoredObject } from "./r2-storage.js";
 import { contentAddressedKey, normalizeStoragePrefix } from "./storage-keys.js";
+import { inspectVideoMagic } from "./video-safety.js";
 
 export interface StoredImageDerivative extends StoredObject {
   format: "avif" | "webp";
@@ -151,5 +152,24 @@ export async function storeModel3d(
     key: contentAddressedKey(safePrefix, input, `model.${kind}`),
     body: input,
     contentType: kind === "glb" ? "model/gltf-binary" : "model/vnd.usdz+zip",
+  });
+}
+
+export async function storeVideo(
+  storage: R2MediaStorage,
+  input: Uint8Array,
+  prefix: string,
+): Promise<StoredObject> {
+  const safePrefix = normalizeStoragePrefix(prefix);
+  let inspected;
+  try {
+    inspected = inspectVideoMagic(input);
+  } catch (error) {
+    throw new MediaSourceValidationError(error);
+  }
+  return storage.put({
+    key: contentAddressedKey(safePrefix, input, `video.${inspected.format}`),
+    body: input,
+    contentType: inspected.mimeType,
   });
 }

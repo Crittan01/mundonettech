@@ -1,7 +1,15 @@
 "use client";
 
+import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { type FormEvent, startTransition, useActionState, useRef, useState } from "react";
+import {
+  type FormEvent,
+  startTransition,
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { AdminConfirmDialog } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
@@ -19,8 +27,14 @@ import {
   uploadAdminMedia,
 } from "@/lib/media-upload-client";
 import { useHydrated } from "@/lib/use-hydrated";
+import {
+  extractSpinFramesFromVideo,
+  extractVideoPosterFrame,
+  type ExtractedSpinFrames,
+} from "@/lib/video-spin-extractor";
 
-type MediaKind = "IMAGE" | "SPIN_360" | "MODEL_3D";
+type MediaKind = "IMAGE" | "VIDEO" | "SPIN_360" | "MODEL_3D";
+type SpinInputMode = "video" | "manual";
 
 export function CatalogMediaUploadForm({
   productId,
@@ -32,7 +46,18 @@ export function CatalogMediaUploadForm({
   const router = useRouter();
   const hydrated = useHydrated();
   const submitting = useRef(false);
+  const extractAbortRef = useRef<AbortController | null>(null);
+  const previewDragRef = useRef<{ startX: number; startFrame: number } | null>(null);
+
   const [mediaType, setMediaType] = useState<MediaKind>("IMAGE");
+  const [spinMode, setSpinMode] = useState<SpinInputMode>("video");
+  const [spinFrameCount, setSpinFrameCount] = useState<number>(24);
+  const [spinSourceVideo, setSpinSourceVideo] = useState<File | null>(null);
+  const [extracting, setExtracting] = useState<{ done: number; total: number } | null>(null);
+  const [extractError, setExtractError] = useState<string | null>(null);
+  const [extractedSpin, setExtractedSpin] = useState<ExtractedSpinFrames | null>(null);
+  const [previewFrameIndex, setPreviewFrameIndex] = useState(0);
+
   const [status, setStatus] = useState<{
     phase: "idle" | "uploading" | "success" | "error";
     message: string;
@@ -41,23 +66,115 @@ export function CatalogMediaUploadForm({
   }>({ phase: "idle", message: "", code: "", progress: null });
   const id = `catalog-media-${productId}`;
   const pending = status.phase === "uploading";
+  const busy = pending || extracting !== null;
+
+  function clearExtractedSpin() {
+    extractAbortRef.current?.abort();
+    extractAbortRef.current = null;
+    setExtractedSpin((current) => {
+      if (current) {
+        for (const url of current.previewUrls) URL.revokeObjectURL(url);
+      }
+      return null;
+    });
+    setPreviewFrameIndex(0);
+    setExtractError(null);
+    setExtracting(null);
+  }
+
+  useEffect(() => {
+    return () => {
+      extractAbortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    const urls = extractedSpin?.previewUrls;
+    return () => {
+      if (!urls) return;
+      for (const url of urls) URL.revokeObjectURL(url);
+    };
+  }, [extractedSpin]);
+
+  async function handleExtractSpinFromVideo() {
+    if (!spinSourceVideo || busy) return;
+    clearExtractedSpin();
+    const controller = new AbortController();
+    extractAbortRef.current = controller;
+    setExtracting({ done: 0, total: spinFrameCount });
+    setExtractError(null);
+    try {
+      const result = await extractSpinFramesFromVideo(spinSourceVideo, {
+        frameCount: spinFrameCount,
+        onProgress: (done, total) => setExtracting({ done, total }),
+        signal: controller.signal,
+      });
+      setExtractedSpin(result);
+      setPreviewFrameIndex(0);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      setExtractError(
+        error instanceof Error
+          ? error.message
+          : "No pudimos extraer los fotogramas del video. Verifica que sea un MP4 o WebM válido.",
+      );
+    } finally {
+      setExtracting(null);
+      if (extractAbortRef.current === controller) extractAbortRef.current = null;
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current) return;
+    if (submitting.current || extracting !== null) return;
     submitting.current = true;
     const form = event.currentTarget;
-    setStatus({ phase: "uploading", message: "", code: "", progress: 0 });
+
     try {
+      const formData = new FormData(form);
+
+      if (mediaType === "SPIN_360" && spinMode === "video") {
+        if (!extractedSpin || extractedSpin.frames.length < 2) {
+          setStatus({
+            phase: "error",
+            message:
+              "Primero extrae los fotogramas del video giratorio para previsualizar el recorrido 360° antes de publicar.",
+            code: "invalid_upload",
+            progress: null,
+          });
+          return;
+        }
+        formData.delete("frames");
+        for (const frame of extractedSpin.frames) {
+          formData.append("frames", frame);
+        }
+      }
+
+      if (mediaType === "VIDEO") {
+        const videoEntry = formData.get("file");
+        const posterEntry = formData.get("poster");
+        const hasManualPoster = posterEntry instanceof File && posterEntry.size > 0;
+        if (!hasManualPoster) {
+          formData.delete("poster");
+          if (videoEntry instanceof File && videoEntry.size > 0) {
+            const autoPoster = await extractVideoPosterFrame(videoEntry);
+            if (autoPoster) formData.set("poster", autoPoster);
+          }
+        }
+      }
+
+      setStatus({ phase: "uploading", message: "", code: "", progress: 0 });
       const result = await uploadAdminMedia({
         url: "/api/admin/catalog-media/upload",
-        formData: new FormData(form),
+        formData,
         onProgress: (progress) =>
           setStatus((current) =>
             current.phase === "uploading" ? { ...current, progress } : current,
           ),
       });
       form.reset();
+      clearExtractedSpin();
+      setSpinSourceVideo(null);
       setMediaType("IMAGE");
       setStatus({
         phase: "success",
@@ -81,12 +198,14 @@ export function CatalogMediaUploadForm({
     }
   }
 
+  const activePreviewUrl = extractedSpin?.previewUrls[previewFrameIndex] ?? null;
+
   return (
     <form
       method="post"
       onSubmit={submit}
       aria-label="Añadir medio del producto"
-      aria-busy={pending}
+      aria-busy={busy}
       className="space-y-5 rounded-xl border border-border bg-card p-5"
     >
       <input type="hidden" name="productId" value={productId} />
@@ -97,17 +216,24 @@ export function CatalogMediaUploadForm({
             id={`${id}-type`}
             name="mediaType"
             value={mediaType}
-            onChange={(event) => setMediaType(event.target.value as MediaKind)}
-            disabled={!hydrated || pending}
+            onChange={(event) => {
+              const next = event.target.value as MediaKind;
+              setMediaType(next);
+              clearExtractedSpin();
+              setSpinSourceVideo(null);
+              setStatus({ phase: "idle", message: "", code: "", progress: null });
+            }}
+            disabled={!hydrated || busy}
           >
             <option value="IMAGE">Imagen con derivados AVIF/WebP</option>
-            <option value="SPIN_360">Secuencia 360°</option>
-            <option value="MODEL_3D">Modelo 3D / AR</option>
+            <option value="VIDEO">Video de producto (MP4 / WebM)</option>
+            <option value="SPIN_360">Vista 360° (desde video o fotogramas)</option>
+            <option value="MODEL_3D">Modelo 3D / AR (GLB / USDZ)</option>
           </Select>
         </div>
         <div className="space-y-2">
           <Label htmlFor={`${id}-variant`}>Asociación</Label>
-          <Select id={`${id}-variant`} name="variantId" defaultValue="" disabled={pending}>
+          <Select id={`${id}-variant`} name="variantId" defaultValue="" disabled={busy}>
             <option value="">Producto y todas sus variantes</option>
             {variants.map((variant) => (
               <option key={variant.id} value={variant.id}>
@@ -125,7 +251,7 @@ export function CatalogMediaUploadForm({
           defaultValue=""
           required
           maxLength={250}
-          disabled={pending}
+          disabled={busy}
           aria-describedby={`${id}-alt-help`}
         />
         <p id={`${id}-alt-help`} className="text-sm text-muted-foreground">
@@ -141,7 +267,7 @@ export function CatalogMediaUploadForm({
             type="file"
             accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif"
             required
-            disabled={pending}
+            disabled={busy}
             aria-describedby={`${id}-image-help`}
           />
           <p id={`${id}-image-help`} className="text-sm text-muted-foreground">
@@ -149,23 +275,216 @@ export function CatalogMediaUploadForm({
           </p>
         </div>
       ) : null}
+      {mediaType === "VIDEO" ? (
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor={`${id}-video`}>Video MP4 o WebM</Label>
+            <Input
+              id={`${id}-video`}
+              name="file"
+              type="file"
+              accept="video/mp4,video/webm,.mp4,.webm"
+              required
+              disabled={busy}
+              aria-describedby={`${id}-video-help`}
+            />
+            <p id={`${id}-video-help`} className="text-sm text-muted-foreground">
+              Máximo 50 MiB. Se valida por firma binaria real (MP4/WebM) y se aloja en R2.
+            </p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor={`${id}-poster`}>Imagen de portada / póster (opcional)</Label>
+            <Input
+              id={`${id}-poster`}
+              name="poster"
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif"
+              disabled={busy}
+              aria-describedby={`${id}-poster-help`}
+            />
+            <p id={`${id}-poster-help`} className="text-sm text-muted-foreground">
+              Máximo 10 MiB. Si la dejas vacía, capturamos automáticamente un cuadro inicial del
+              video.
+            </p>
+          </div>
+        </div>
+      ) : null}
       {mediaType === "SPIN_360" ? (
-        <div className="space-y-2">
-          <Label htmlFor={`${id}-frames`}>Fotogramas ordenados de la secuencia</Label>
-          <Input
-            id={`${id}-frames`}
-            name="frames"
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif"
-            multiple
-            required
-            disabled={pending}
-            aria-describedby={`${id}-frames-help`}
-          />
-          <p id={`${id}-frames-help`} className="text-sm text-muted-foreground">
-            Selecciona entre 2 y 120 imágenes en orden de giro. Máximo 20 MiB por imagen y 100 MiB
-            en total.
-          </p>
+        <div className="space-y-4 rounded-xl border border-border/80 bg-secondary/35 p-4">
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Origen 360°">
+            <Button
+              type="button"
+              size="sm"
+              variant={spinMode === "video" ? "default" : "outline"}
+              aria-pressed={spinMode === "video"}
+              disabled={busy}
+              onClick={() => {
+                setSpinMode("video");
+                setExtractError(null);
+              }}
+            >
+              Generar desde video giratorio (automático)
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={spinMode === "manual" ? "default" : "outline"}
+              aria-pressed={spinMode === "manual"}
+              disabled={busy}
+              onClick={() => {
+                setSpinMode("manual");
+                clearExtractedSpin();
+              }}
+            >
+              Subir fotogramas manuales
+            </Button>
+          </div>
+
+          {spinMode === "video" ? (
+            <div className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_14rem]">
+                <div className="space-y-2">
+                  <Label htmlFor={`${id}-spin-video`}>Video corto girando el producto</Label>
+                  <Input
+                    id={`${id}-spin-video`}
+                    type="file"
+                    accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
+                    disabled={busy}
+                    onChange={(event) => {
+                      clearExtractedSpin();
+                      setSpinSourceVideo(event.target.files?.[0] ?? null);
+                    }}
+                    aria-describedby={`${id}-spin-video-help`}
+                  />
+                  <p id={`${id}-spin-video-help`} className="text-xs text-muted-foreground">
+                    Graba 6–10 s dando una vuelta completa. Tu navegador extrae los cuadros sin
+                    costos externos y los envía al pipeline AVIF/WebP en R2.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor={`${id}-spin-count`}>Cantidad de cuadros</Label>
+                  <Select
+                    id={`${id}-spin-count`}
+                    value={String(spinFrameCount)}
+                    onChange={(event) => {
+                      clearExtractedSpin();
+                      setSpinFrameCount(Number(event.target.value));
+                    }}
+                    disabled={busy}
+                  >
+                    <option value="12">12 cuadros (ligero)</option>
+                    <option value="24">24 cuadros (recomendado)</option>
+                    <option value="36">36 cuadros (ultra fluido)</option>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!hydrated || busy || !spinSourceVideo}
+                  onClick={() => void handleExtractSpinFromVideo()}
+                  data-testid="admin-spin-extract-button"
+                >
+                  {extracting
+                    ? `Extrayendo cuadro ${extracting.done} de ${extracting.total}…`
+                    : "Extraer fotogramas del video"}
+                </Button>
+                {extractedSpin ? (
+                  <p role="status" className="text-xs font-medium text-success">
+                    {extractedSpin.frames.length} cuadros listos ({extractedSpin.width}×
+                    {extractedSpin.height}px · {extractedSpin.durationSec.toFixed(1)} s). Gira la
+                    vista previa para verificar antes de publicar.
+                  </p>
+                ) : null}
+              </div>
+
+              {extractError ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {extractError}
+                </p>
+              ) : null}
+
+              {extractedSpin && activePreviewUrl ? (
+                <div
+                  data-testid="admin-spin-preview"
+                  className="space-y-3 rounded-xl border border-border bg-card p-4"
+                >
+                  <div
+                    className="relative mx-auto aspect-[4/3] w-full max-w-md cursor-grab overflow-hidden rounded-lg bg-studio-canvas select-none active:cursor-grabbing"
+                    onPointerDown={(event) => {
+                      previewDragRef.current = {
+                        startX: event.clientX,
+                        startFrame: previewFrameIndex,
+                      };
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                    }}
+                    onPointerMove={(event) => {
+                      if (!previewDragRef.current) return;
+                      const delta = Math.round(
+                        (event.clientX - previewDragRef.current.startX) / 14,
+                      );
+                      const total = extractedSpin.previewUrls.length;
+                      const next =
+                        (((previewDragRef.current.startFrame + delta) % total) + total) % total;
+                      setPreviewFrameIndex(next);
+                    }}
+                    onPointerUp={() => {
+                      previewDragRef.current = null;
+                    }}
+                    onPointerCancel={() => {
+                      previewDragRef.current = null;
+                    }}
+                  >
+                    <Image
+                      src={activePreviewUrl}
+                      alt={`Vista previa 360° cuadro ${previewFrameIndex + 1} de ${extractedSpin.previewUrls.length}`}
+                      fill
+                      sizes="448px"
+                      className="pointer-events-none object-contain"
+                      unoptimized
+                    />
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <label
+                      htmlFor={`${id}-spin-preview-slider`}
+                      className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
+                    >
+                      Cuadro {previewFrameIndex + 1}/{extractedSpin.previewUrls.length}
+                    </label>
+                    <input
+                      id={`${id}-spin-preview-slider`}
+                      type="range"
+                      min={0}
+                      max={extractedSpin.previewUrls.length - 1}
+                      value={previewFrameIndex}
+                      onChange={(event) => setPreviewFrameIndex(Number(event.target.value))}
+                      className="w-full accent-primary"
+                    />
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <Label htmlFor={`${id}-frames`}>Fotogramas ordenados de la secuencia</Label>
+              <Input
+                id={`${id}-frames`}
+                name="frames"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif"
+                multiple
+                required
+                disabled={busy}
+                aria-describedby={`${id}-frames-help`}
+              />
+              <p id={`${id}-frames-help`} className="text-sm text-muted-foreground">
+                Selecciona entre 2 y 120 imágenes en orden de giro. Máximo 20 MiB por imagen y 100
+                MiB en total.
+              </p>
+            </div>
+          )}
         </div>
       ) : null}
       {mediaType === "MODEL_3D" ? (
@@ -178,7 +497,7 @@ export function CatalogMediaUploadForm({
               type="file"
               accept=".glb,model/gltf-binary"
               required
-              disabled={pending}
+              disabled={busy}
               aria-describedby={`${id}-glb-help`}
             />
             <p id={`${id}-glb-help`} className="text-sm text-muted-foreground">
@@ -192,7 +511,7 @@ export function CatalogMediaUploadForm({
               name="usdz"
               type="file"
               accept=".usdz,model/vnd.usdz+zip"
-              disabled={pending}
+              disabled={busy}
               aria-describedby={`${id}-usdz-help`}
             />
             <p id={`${id}-usdz-help`} className="text-sm text-muted-foreground">
@@ -201,7 +520,7 @@ export function CatalogMediaUploadForm({
           </div>
         </div>
       ) : null}
-      <Button type="submit" disabled={!hydrated || pending}>
+      <Button type="submit" disabled={!hydrated || busy}>
         {pending ? "Validando, procesando y subiendo…" : "Procesar y publicar medio"}
       </Button>
       {pending ? (

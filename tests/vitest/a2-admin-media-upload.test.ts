@@ -28,6 +28,7 @@ const harness = vi.hoisted(() => {
     createMediaStorage: vi.fn(),
     storageDestroy: vi.fn(),
     uploadImage: vi.fn(),
+    uploadVideo: vi.fn(),
     uploadSpin360: vi.fn(),
     uploadModel3d: vi.fn(),
     cmsUpload: vi.fn(),
@@ -56,6 +57,7 @@ vi.mock("@/lib/media-storage", () => ({
 vi.mock("@/lib/media-services", () => ({
   createCatalogMediaService: () => ({
     uploadImage: harness.uploadImage,
+    uploadVideo: harness.uploadVideo,
     uploadSpin360: harness.uploadSpin360,
     uploadModel3d: harness.uploadModel3d,
   }),
@@ -148,6 +150,11 @@ beforeEach(() => {
   harness.storageDestroy.mockResolvedValue(undefined);
   harness.uploadImage.mockResolvedValue({
     media: { id: mediaId, mediaType: "IMAGE" },
+    slug: "producto-real",
+    reused: false,
+  });
+  harness.uploadVideo.mockResolvedValue({
+    media: { id: mediaId, mediaType: "VIDEO" },
     slug: "producto-real",
     reused: false,
   });
@@ -347,6 +354,33 @@ describe("A2 — real multipart parsing, limits and safe responses", () => {
     } finally {
       spinSize.mockRestore();
     }
+  });
+
+  it("accepts VIDEO uploads with optional poster and rejects unexpected file fields", async () => {
+    const form = new FormData();
+    form.set("productId", productId);
+    form.set("variantId", "");
+    form.set("altText", "Video demostrativo del producto");
+    form.set("mediaType", "VIDEO");
+    form.set("file", new File([new Uint8Array([0, 0, 0, 20, 0x66, 0x74, 0x79, 0x70])], "demo.mp4"));
+    form.set("poster", new File([new Uint8Array([1, 2, 3, 4])], "poster.webp"));
+    const response = await catalogPost(uploadRequest({ ...(await multipart(form)) }));
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ ok: true, mediaType: "VIDEO", reused: false });
+    expect(harness.uploadVideo).toHaveBeenCalledOnce();
+    expect(harness.revalidateTag).toHaveBeenCalledWith("catalog:product:producto-real", {
+      expire: 0,
+    });
+
+    const invalidForm = new FormData();
+    invalidForm.set("productId", productId);
+    invalidForm.set("variantId", "");
+    invalidForm.set("altText", "Video con campo inválido");
+    invalidForm.set("mediaType", "VIDEO");
+    invalidForm.set("file", new File([new Uint8Array([1, 2, 3, 4])], "demo.mp4"));
+    invalidForm.set("glb", new File([new Uint8Array([1, 2, 3, 4])], "extra.glb"));
+    const invalidResponse = await catalogPost(uploadRequest({ ...(await multipart(invalidForm)) }));
+    expect(invalidResponse.status).toBe(400);
   });
 
   it("rejects more than 120 spin frames before opening R2", async () => {
