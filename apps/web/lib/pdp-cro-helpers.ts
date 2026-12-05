@@ -34,6 +34,7 @@ export interface NationalShippingEstimateResult {
 export type ShippingEstimateResult = LocalShippingEstimateResult | NationalShippingEstimateResult;
 
 export type ProductDescriptionBlock =
+  | { readonly kind: "heading"; readonly text: string }
   | { readonly kind: "paragraph"; readonly text: string }
   | { readonly kind: "list"; readonly items: readonly string[] };
 
@@ -312,6 +313,13 @@ export function parseProductDescriptionBlocks(
     };
 
     for (const line of lines) {
+      const headingMatch = /^#{2,4}\s+(.+)$/.exec(line);
+      if (headingMatch?.[1]) {
+        flushParagraph();
+        flushList();
+        blocks.push({ kind: "heading", text: headingMatch[1].trim() });
+        continue;
+      }
       const bulletMatch = /^(?:[-•*])\s+(.+)$/.exec(line);
       if (bulletMatch?.[1]) {
         flushParagraph();
@@ -380,6 +388,63 @@ export function buildShippingCoverageLine(deliveryPromiseText: string | null | u
     .trim();
   if (cleaned) return cleaned;
   return "Envíos a toda Colombia desde Bogotá D.C.";
+}
+
+export function buildBuyBoxKeyFacts({
+  shortDescription,
+  specAttributes,
+  compatibility,
+  authenticityLabel,
+  warrantyMonths,
+  trackSerial,
+  limit = 5,
+}: {
+  readonly shortDescription?: string | null | undefined;
+  readonly specAttributes: readonly CatalogAttributeValue[];
+  readonly compatibility?: ReadonlyArray<{
+    readonly brand: string;
+    readonly model: string;
+    readonly fit: "EXACT" | "ADAPTER" | "NOT_COMPATIBLE";
+  }>;
+  readonly authenticityLabel: string;
+  readonly warrantyMonths: number;
+  readonly trackSerial: boolean;
+  readonly limit?: number;
+}): readonly string[] {
+  const facts: string[] = [];
+  const pushUnique = (fact: string) => {
+    const trimmed = fact.trim();
+    if (!trimmed || facts.length >= limit) return;
+    if (!facts.includes(trimmed)) facts.push(trimmed);
+  };
+
+  if (shortDescription?.trim()) {
+    pushUnique(shortDescription.trim());
+  }
+
+  for (const attribute of specAttributes) {
+    if (facts.length >= Math.max(1, limit - 1)) break;
+    if (attribute.valueType === "URL" || attribute.valueType === "JSON") continue;
+    const rawValue = attribute.value.trim();
+    if (!rawValue || rawValue.length > 72) continue;
+    const formattedValue = attribute.unit ? `${rawValue} ${attribute.unit}` : rawValue;
+    pushUnique(`${attribute.name}: ${formattedValue}`);
+  }
+
+  const exactDevices = (compatibility ?? []).filter((device) => device.fit === "EXACT").slice(0, 2);
+  if (exactDevices.length > 0 && facts.length < limit - 1) {
+    const labels = exactDevices.map((device) => `${device.brand} ${device.model}`);
+    pushUnique(`Compatible con ${labels.join(" y ")}`);
+  }
+
+  const warrantyUnit = warrantyMonths === 1 ? "mes" : "meses";
+  pushUnique(
+    trackSerial
+      ? `${authenticityLabel} · Garantía de ${warrantyMonths} ${warrantyUnit} con trazabilidad por serial/IMEI`
+      : `${authenticityLabel} · Garantía de ${warrantyMonths} ${warrantyUnit}`,
+  );
+
+  return facts;
 }
 
 export function resolveActivePaymentIcons(

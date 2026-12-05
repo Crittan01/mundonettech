@@ -131,6 +131,7 @@ import { ProductReviews } from "../../apps/web/components/catalog/product-review
 import { ProductShippingEstimator } from "../../apps/web/components/catalog/product-shipping-estimator";
 import { ProductShowcase } from "../../apps/web/components/catalog/product-variant-panel";
 import {
+  buildBuyBoxKeyFacts,
   buildShippingCoverageLine,
   estimateShippingForMunicipality,
   extractProductColorAttribute,
@@ -343,16 +344,41 @@ describe("PDP E-commerce CRO — helpers puros", () => {
     ]);
   });
 
-  it("extrae color con swatch, filtra atributos redundantes, limpia cobertura sin DANE y resuelve mini íconos activos", () => {
+  it("extrae color con swatch, filtra atributos redundantes, limpia cobertura sin DANE, parsea subtítulos editoriales y arma datos clave desktop", () => {
     const blocks = parseProductDescriptionBlocks(
-      "Audio de alta resolución para trabajo y viaje.\n\n- Cancelación activa de ruido\n• Hasta 30 horas de batería\n* Carga rápida USB-C",
+      "Audio de alta resolución para trabajo y viaje.\n\n### Destacados\n- Cancelación activa de ruido\n• Hasta 30 horas de batería\n* Carga rápida USB-C",
     );
     expect(blocks).toEqual([
       { kind: "paragraph", text: "Audio de alta resolución para trabajo y viaje." },
+      { kind: "heading", text: "Destacados" },
       {
         kind: "list",
         items: ["Cancelación activa de ruido", "Hasta 30 horas de batería", "Carga rápida USB-C"],
       },
+    ]);
+
+    const keyFacts = buildBuyBoxKeyFacts({
+      shortDescription: "Mouse silencioso con sensor de 8000 DPI.",
+      specAttributes: [
+        {
+          key: "connectivity",
+          name: "Conectividad",
+          valueType: "TEXT",
+          unit: null,
+          value: "Bluetooth / Logi Bolt",
+          normalizedValue: "bluetooth / logi bolt",
+        },
+      ],
+      compatibility: [{ brand: "Apple", model: "MacBook Air M3", fit: "EXACT" }],
+      authenticityLabel: "Original",
+      warrantyMonths: 12,
+      trackSerial: false,
+    });
+    expect(keyFacts).toEqual([
+      "Mouse silencioso con sensor de 8000 DPI.",
+      "Conectividad: Bluetooth / Logi Bolt",
+      "Compatible con Apple MacBook Air M3",
+      "Original · Garantía de 12 meses",
     ]);
 
     const attrs: CatalogAttributeValue[] = [
@@ -666,6 +692,7 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI sin duplicidades
           daviplata: false,
         },
         codEnabled: true,
+        desktopKeyFacts: ["Cancelación activa multipunto", "Original · Garantía de 12 meses"],
         specAttributes: [
           {
             key: "battery",
@@ -681,9 +708,11 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI sin duplicidades
       }),
     );
 
-    expect(htmlInStock).toContain('data-testid="pdp-gallery-actions"');
     expect(htmlInStock).toContain('data-testid="pdp-wishlist-button"');
+    expect(htmlInStock).toContain('data-testid="pdp-compare-bar"');
     expect(htmlInStock).toContain('data-testid="pdp-compare-link"');
+    expect(htmlInStock).toContain('data-testid="pdp-desktop-highlights"');
+    expect(htmlInStock).toContain("Lo que tienes que saber de este producto");
     expect(htmlInStock).toContain('data-testid="pdp-quantity-stepper"');
     expect(htmlInStock).toContain('data-testid="pdp-micro-trust"');
     expect(htmlInStock).toContain('data-payment-icon="visa"');
@@ -709,10 +738,10 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI sin duplicidades
     expect(htmlInStock).not.toContain('data-testid="pdp-colombia-card"');
     expect(htmlInStock).not.toContain('data-testid="pdp-whatsapp-link"');
 
-    // Compare button lives in gallery actions, NEVER inside Buy Box
+    // Wishlist lives in gallery, Compare bar sits below accordions (NEVER inside Buy Box or gallery photo)
     const [galleryPart, afterBuyBoxStart] = htmlInStock.split('data-testid="pdp-buy-box-column"');
-    expect(galleryPart).toContain('data-testid="pdp-compare-link"');
     expect(galleryPart).toContain('data-testid="pdp-wishlist-button"');
+    expect(galleryPart).not.toContain('data-testid="pdp-compare-link"');
     const [buyBoxPart, accordionsPart] = (afterBuyBoxStart ?? "").split(
       'data-testid="pdp-accordions"',
     );
@@ -720,6 +749,8 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI sin duplicidades
     expect(buyBoxPart).not.toContain("Comparar este producto");
     expect(buyBoxPart).not.toContain("MNT-AUDIO-BLK");
     expect(buyBoxPart).not.toContain("Dimensiones");
+    expect(buyBoxPart).toContain('data-testid="pdp-desktop-highlights"');
+    expect(accordionsPart).toContain('data-testid="pdp-compare-link"');
 
     // Specs accordion has ONE unified <dl> combining attributes + SKU/Peso/Dimensiones
     const specsDlMatches = (accordionsPart ?? "").match(/<dl\b/g) ?? [];
@@ -878,8 +909,10 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI sin duplicidades
     expect(pageSource).not.toContain("daneCoverageText");
     expect(pageSource).not.toContain("Plazo máximo legal");
     expect(pageSource).not.toContain("Ley 1480");
-    expect(pageSource).toContain("pt-3");
+    expect(pageSource).toContain("pt-0.5");
     expect(pageSource).toContain("lg:pt-4");
+    expect(pageSource).toContain("-mb-4");
+    expect(pageSource).not.toContain("pb-20");
     expect(pageSource).toContain("ProductCompactCard");
     expect(pageSource).toContain("w-[180px]");
     expect(pageSource).toContain('data-testid="pdp-breadcrumb"');

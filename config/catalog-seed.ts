@@ -9,7 +9,7 @@ export const catalogSeed = {
       name: "MacBook Air M3 13 pulgadas 256 GB",
       shortDescription: "Portátil ultraligero con chip Apple M3, 8 GB de memoria y SSD de 256 GB.",
       description:
-        "Equipo original con pantalla Liquid Retina de 13,6 pulgadas, teclado en español y garantía de doce meses.",
+        "Diseñado para ofrecer movilidad silenciosa y alto rendimiento sostenido en trabajo creativo, estudio y oficina. Su arquitectura Apple Silicon M3 combina eficiencia energética con respuesta fluida en multitarea exigente sin ventiladores.\n\n### Diseño y pantalla\nChasis delgado de aluminio en acabado Medianoche con pantalla Liquid Retina de 13,6 pulgadas de alta nitidez y gama cromática amplia. Incluye teclado retroiluminado en español con Touch ID integrado y trackpad Force Touch de gran precisión.\n\n### Conectividad y productividad\n- Conexión inalámbrica Wi-Fi 6E y Bluetooth 5.3 para periféricos y redes de alta velocidad\n- Dos puertos Thunderbolt / USB 4, puerto de carga MagSafe 3 y salida de audio de 3,5 mm\n- Cámara FaceTime HD 1080p y arreglo de tres micrófonos con claridad vocal para videollamadas\n\n### Qué incluye la caja\n- MacBook Air M3 de 13 pulgadas\n- Adaptador de corriente USB-C y cable USB-C a MagSafe 3\n- Documentación oficial del fabricante",
       brandSlug: "apple",
       categorySlug: "ultrabooks",
       taxCode: "EXCLUIDO_TECH_50_UVT",
@@ -53,7 +53,7 @@ export const catalogSeed = {
       shortDescription:
         "Ultrabook empresarial con Intel Core Ultra 7, 16 GB de memoria y SSD de 512 GB.",
       description:
-        "Equipo original con chasis ligero, seguridad empresarial y garantía de doce meses.",
+        "Ultrabook corporativo ultraligero concebido para jornadas intensivas, viajes frecuentes y entornos empresariales exigentes. Combina procesador Intel Core Ultra 7 con 16 GB de memoria y unidad SSD rápida de 512 GB.\n\n### Rendimiento y construcción\nChasis reforzado en fibra de carbono y aluminio con peso contenido de 1,09 kg y teclado ergonómico de precisión pensado para escritura prolongada. Incorpora funciones de seguridad a nivel de hardware para proteger tu información laboral.\n\n### Conectividad y uso profesional\n- Wi-Fi 6E y Bluetooth 5.3 para trabajo híbrido y salas de reuniones\n- Puertos Thunderbolt 4, USB-A y HDMI para conectar monitores y docks sin adaptadores extra\n- Pantalla antirreflejo de 14 pulgadas cómoda para sesiones largas de productividad\n\n### Qué incluye la caja\n- Portátil Lenovo ThinkPad X1 Carbon Gen 12\n- Cargador USB-C oficial y guía de inicio rápido",
       brandSlug: "lenovo",
       categorySlug: "ultrabooks",
       taxCode: "EXCLUIDO_TECH_50_UVT",
@@ -96,7 +96,8 @@ export const catalogSeed = {
       name: "iPad Pro M4 11 pulgadas 256 GB",
       shortDescription:
         "Tableta con chip M4, pantalla Ultra Retina XDR y almacenamiento de 256 GB.",
-      description: "Equipo original compatible con Apple Pencil Pro y garantía de doce meses.",
+      description:
+        "Tableta profesional ultraligera impulsada por el chip Apple M4 para ilustración, edición audiovisual, toma de notas avanzada y productividad portátil en cualquier lugar.\n\n### Pantalla y experiencia visual\nPanel Ultra Retina XDR de 11 pulgadas con contraste profundo, negros precisos y fluidez adaptable pensada para lectura, retoque fotográfico y video HDR.\n\n### Productividad y ecosistema\n- Compatible con Apple Pencil Pro y teclados magnéticos para trabajar como estación compacta\n- Conectividad Wi-Fi 6E y Bluetooth 5.3 junto a puerto USB-C con soporte Thunderbolt\n- Chasis ultradelgado de 444 g ideal para llevar a reuniones, universidad o viajes\n\n### Qué incluye la caja\n- iPad Pro M4 de 11 pulgadas (256 GB)\n- Cable de carga USB-C trenzado y documentación oficial",
       brandSlug: "apple",
       categorySlug: "tabletas",
       taxCode: "EXCLUIDO_TECH_22_UVT",
@@ -137,7 +138,8 @@ export const catalogSeed = {
       slug: "samsung-galaxy-tab-s10-256gb",
       name: "Samsung Galaxy Tab S10 256 GB",
       shortDescription: "Tableta Android con 12 GB de memoria, almacenamiento de 256 GB y S Pen.",
-      description: "Equipo original con S Pen incluido y garantía de doce meses.",
+      description:
+        "Tableta Android versátil pensada para estudio, productividad multitarea y entretenimiento diario, con 12 GB de memoria RAM, 256 GB de almacenamiento y S Pen incluido de fábrica.\n\n### Productividad con S Pen incluido\nToma apuntes a mano, anota documentos PDF y edita presentaciones con baja latencia sin comprar accesorios adicionales. Permite dividir pantalla y usar varias aplicaciones en paralelo con fluidez.\n\n### Conectividad y portabilidad\n- Pantalla amplia de 11 pulgadas cómoda para lectura, clases virtuales y contenido multimedia\n- Conectividad Wi-Fi 6E y Bluetooth 5.3 para teclados, audífonos y transferencia rápida\n- Diseño delgado en acabado Gris fácil de transportar en morral o maletín\n\n### Qué incluye la caja\n- Samsung Galaxy Tab S10 (256 GB)\n- Lápiz óptico S Pen incluido\n- Cable USB-C y documentación del fabricante",
       brandSlug: "samsung",
       categorySlug: "tabletas",
       taxCode: "EXCLUIDO_TECH_22_UVT",
@@ -179,7 +181,7 @@ export const catalogSeed = {
       shortDescription:
         "Audífonos inalámbricos con cancelación activa de ruido y hasta 30 horas de batería.",
       description:
-        "Audífonos originales con Bluetooth multipunto, estuche y garantía de doce meses.",
+        "Audífonos circumaurales inalámbricos diseñados para aislarte del ruido en oficina, vuelos y trayectos urbanos sin sacrificar detalle acústico ni comodidad durante horas.\n\n### Cancelación de ruido y sonido\nSistema multicaptor de cancelación activa adaptativa que reduce ruidos constantes de cabina, tráfico y oficina, junto a perfil sonoro equilibrado para música, pódcasts y llamadas nítidas.\n\n### Comodidad y conectividad multipunto\n- Conexión Bluetooth 5.2 multipunto para alternar automáticamente entre computador y celular\n- Hasta 30 horas de autonomía con carga rápida mediante USB-C\n- Diadema ligera de 250 g con almohadillas suaves de baja presión para jornadas largas\n\n### Qué incluye la caja\n- Audífonos Sony WH-1000XM5\n- Estuche rígido de transporte\n- Cable de audio auxiliar de 3,5 mm y cable de carga USB-C",
       brandSlug: "sony",
       categorySlug: "audifonos",
       taxCode: "IVA_19",
@@ -222,7 +224,8 @@ export const catalogSeed = {
       name: "Parlante JBL Charge 5",
       shortDescription:
         "Parlante Bluetooth portátil con resistencia al agua IP67 y batería de 7500 mAh.",
-      description: "Parlante original con hasta 20 horas de reproducción y garantía de doce meses.",
+      description:
+        "Parlante portátil robusto pensado para exteriores, reuniones y uso diario en casa, con sonido potente de graves profundos, protección IP67 contra agua y polvo y batería de 7500 mAh.\n\n### Audio portátil y resistencia\nAcústica optimizada con tweeter independiente y radiadores pasivos dobles que mantienen volumen limpio incluso en espacios abiertos. Su cuerpo sellado IP67 soporta salpicaduras, lluvia y polvo sin complicaciones.\n\n### Autonomía y carga integrada\n- Hasta 20 horas de reproducción continua según nivel de volumen\n- Función power bank por USB para recargar tu teléfono cuando estás fuera de casa\n- Bluetooth 5.1 estable con emparejamiento rápido en celulares, tabletas y portátiles\n\n### Qué incluye la caja\n- Parlante JBL Charge 5\n- Cable de carga USB-C y guía de inicio rápido",
       brandSlug: "jbl",
       categorySlug: "parlantes",
       taxCode: "IVA_19",
@@ -265,7 +268,7 @@ export const catalogSeed = {
       shortDescription:
         "Mouse inalámbrico silencioso con sensor de 8000 DPI y conexión multipunto.",
       description:
-        "Mouse original compatible con Bluetooth y receptor Logi Bolt, con garantía de doce meses.",
+        "Mouse ergonómico inalámbrico diseñado para programadores, diseñadores y perfiles de oficina que buscan precisión silenciosa, desplazamiento ultrarrápido y control fluido entre varios equipos.\n\n### Ergonomía y precisión silenciosa\nSu contorno esculpido acompaña la postura natural de la mano y la muñeca durante jornadas extensas. Incorpora clics silenciosos que reducen el ruido táctil y un sensor óptico Darkfield de hasta 8000 DPI capaz de rastrear con exactitud incluso sobre vidrio.\n\n### Desplazamiento MagSpeed y flujo multidispositivo\n- Rueda electromagnética MagSpeed con cambio automático entre modo línea por línea y giro libre de hasta 1.000 líneas por segundo\n- Rueda lateral dedicada para desplazamiento horizontal en hojas de cálculo, líneas de tiempo y código\n- Emparejamiento hasta en 3 dispositivos vía Bluetooth o receptor USB Logi Bolt con cambio en un botón\n- Carga rápida USB-C con semanas de autonomía por carga completa\n\n### Qué incluye la caja\n- Mouse Logitech MX Master 3S en acabado Grafito\n- Receptor USB Logi Bolt\n- Cable de carga USB-C y documentación del fabricante",
       brandSlug: "logitech",
       categorySlug: "accesorios",
       taxCode: "IVA_19",
@@ -307,7 +310,8 @@ export const catalogSeed = {
       slug: "anker-737-powercore-24000",
       name: "Power bank Anker 737 PowerCore 24000",
       shortDescription: "Batería externa de 24000 mAh con carga bidireccional de hasta 140 W.",
-      description: "Batería original con pantalla de estado, USB-C y garantía de doce meses.",
+      description:
+        "Batería externa de alta capacidad (24.000 mAh) con carga bidireccional Power Delivery 3.1 de hasta 140 W, diseñada para alimentar portátiles, tabletas, consolas portátiles y teléfonos fuera de la oficina.\n\n### Potencia y monitoreo inteligente\nSu pantalla digital integrada muestra en tiempo real la potencia de entrada y salida por puerto, el porcentaje exacto de batería y el tiempo estimado de recarga completa.\n\n### Carga simultánea y seguridad\n- Hasta 140 W por puerto USB-C para recargar ultrabooks y dispositivos de alto consumo a máxima velocidad\n- Múltiples puertos USB-C y USB-A para cargar hasta tres equipos al mismo tiempo\n- Sistema de protección térmica y regulación inteligente de voltaje para cuidar tus baterías\n\n### Qué incluye la caja\n- Power bank Anker 737 PowerCore 24000\n- Cable USB-C a USB-C de alta potencia (140 W)\n- Bolsa de transporte y manual de usuario",
       brandSlug: "anker",
       categorySlug: "cargadores",
       taxCode: "IVA_19",
