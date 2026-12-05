@@ -13,6 +13,10 @@ import { getCatalogBrand, searchCatalog } from "@/lib/catalog";
 import { parseCatalogParams } from "@/lib/catalog-params";
 import { getPublicMediaOrigin } from "@/lib/env";
 
+// ADR-036: htmlLimitedBots resolves per-slug generateMetadata synchronously in <head>,
+// while generateStaticParams and <Suspense> keep prerendering and streaming intact.
+export const instant = false;
+
 export async function generateStaticParams() {
   const result = await searchCatalog({ pageSize: 1 });
   const slugs = result.facets.brands.map((brand) => ({ slug: brand.slug }));

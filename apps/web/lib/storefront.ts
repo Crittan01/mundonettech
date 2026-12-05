@@ -21,7 +21,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { getDatabaseClock } from "@/lib/database-clock";
 import { getDatabase } from "@/lib/db";
 
-const storefrontLife = { stale: 30, revalidate: 60, expire: 3600 } as const;
+const storefrontLife = { stale: 300, revalidate: 60, expire: 3600 } as const;
 
 export interface PublicLocalDeliveryZoneSummary {
   readonly code: string;

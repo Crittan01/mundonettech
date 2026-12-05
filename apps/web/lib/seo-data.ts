@@ -20,7 +20,7 @@ import { getDatabase } from "@/lib/db";
 import { getPublicMediaOrigin } from "@/lib/env";
 import { getLegalDocuments } from "@/lib/legal";
 
-const seoLife = { stale: 60, revalidate: 300, expire: 3600 } as const;
+const seoLife = { stale: 300, revalidate: 300, expire: 3600 } as const;
 
 function absolute(path: string): string {
   return new URL(path, storeConfig.url).toString();

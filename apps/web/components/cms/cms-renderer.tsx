@@ -11,7 +11,7 @@ import { getCatalogProductsBySlugs, searchCatalog } from "@/lib/catalog";
 import { buildCmsPicture } from "@/lib/cms-media";
 import { getPublicMediaOrigin } from "@/lib/env";
 
-const cmsRenderLife = { stale: 30, revalidate: 60, expire: 3600 } as const;
+const cmsRenderLife = { stale: 300, revalidate: 60, expire: 3600 } as const;
 
 const versionStatusLabels = {
   DRAFT: "Borrador",

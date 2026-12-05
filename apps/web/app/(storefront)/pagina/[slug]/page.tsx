@@ -8,6 +8,10 @@ import { buildCmsPageSeo, getPublicCmsPage, normalizeCmsSlug } from "@/lib/cms";
 import { getCmsOpenGraphImage } from "@/lib/cms-media";
 import { getPublicMediaOrigin } from "@/lib/env";
 
+// ADR-036: htmlLimitedBots resolves per-slug generateMetadata synchronously in <head>,
+// while <Suspense> keeps editorial streaming intact.
+export const instant = false;
+
 function isLiveEditRequested(value: string | string[] | undefined): boolean {
   return Array.isArray(value) ? value.includes("1") : value === "1";
 }

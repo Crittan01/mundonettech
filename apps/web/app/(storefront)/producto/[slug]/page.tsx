@@ -30,6 +30,10 @@ import { getProductImageUrls, getProductStructuredData, productUrl } from "@/lib
 import { getPublicReviews } from "@/lib/reviews";
 import { getPublicShippingEstimateConfig, getStorefrontPublicSettings } from "@/lib/storefront";
 
+// ADR-036: htmlLimitedBots resolves per-slug generateMetadata synchronously in <head>,
+// while generateStaticParams and <Suspense> keep prerendering and streaming intact.
+export const instant = false;
+
 export async function generateStaticParams() {
   const result = await searchCatalog({ pageSize: 48, sort: "newest" });
   if (result.items.length === 0) {

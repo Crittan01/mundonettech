@@ -15,7 +15,7 @@ import { getDatabase } from "@/lib/db";
 import { getAdminSession } from "@/lib/security/admin-auth";
 import { getCanonicalStorefrontTokens } from "@/lib/storefront-tokens";
 
-const cmsLife = { stale: 30, revalidate: 60, expire: 3600 } as const;
+const cmsLife = { stale: 300, revalidate: 60, expire: 3600 } as const;
 const safeSlugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export interface CmsPublicPageLink {

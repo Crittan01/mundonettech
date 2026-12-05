@@ -12,6 +12,10 @@ import { JsonLd } from "@/components/seo/json-ld";
 import { defaultSocialImage } from "@/lib/brand-seo";
 import { getStorefrontPublicSettings } from "@/lib/storefront";
 
+// ADR-036: htmlLimitedBots resolves per-slug generateMetadata synchronously in <head>,
+// while generateStaticParams and <Suspense> keep prerendering and streaming intact.
+export const instant = false;
+
 export function generateStaticParams() {
   return helpArticles.map((article) => ({ slug: article.slug }));
 }
