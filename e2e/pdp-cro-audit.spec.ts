@@ -205,7 +205,10 @@ test.beforeAll(async () => {
   });
 
   const batteryAttr = await db.attributeDefinition.findFirst({
-    where: { deletedAt: null },
+    where: {
+      deletedAt: null,
+      key: { notIn: ["color", "weight_grams"] },
+    },
   });
   if (batteryAttr) {
     await db.productAttributeValue.create({
@@ -255,7 +258,7 @@ test.afterAll(async () => {
   await db.$disconnect();
 });
 
-test("PDP CRO audit: clean above-the-fold, zero duplications, unified editorial accordion, inline stepper, human shipping estimator, horizontal strips, and mobile sticky bar", async ({
+test("PDP CRO audit: compact top spacing, gallery actions, color swatch, clean Buy Box payment mini icons, zero duplications, unified specs, human shipping, compact complements and mobile sticky bar", async ({
   page,
 }) => {
   await page.route(`**/catalog/cro-${runSuffix}-*`, async (route) => {
@@ -284,21 +287,30 @@ test("PDP CRO audit: clean above-the-fold, zero duplications, unified editorial 
   await expect(page.getByTestId("pdp-colombia-card")).toHaveCount(0);
   await expect(page.getByTestId("pdp-whatsapp-link")).toHaveCount(0);
   await expect(page.getByTestId("pdp-payment-methods")).toHaveCount(0);
+  await expect(page.getByTestId("pdp-highlight-bullets")).toHaveCount(0);
+  await expect(page.getByTestId("pdp-key-specs")).toHaveCount(0);
   await expect(page.getByText("Disponibilidad en vivo")).toHaveCount(0);
   await expect(page.getByText("Variantes y disponibilidad")).toHaveCount(0);
 
-  // 1-line breadcrumb never repeats <h1>
+  // Compact top spacing & 1-line breadcrumb never repeating <h1>
   const breadcrumb = page.getByTestId("pdp-breadcrumb");
   await expect(breadcrumb).not.toContainText(seededName);
   const desktopBreadcrumbBox = await breadcrumb.boundingBox();
-  expect(desktopBreadcrumbBox?.height ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(40);
+  expect(desktopBreadcrumbBox?.height ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(32);
 
-  // Favorites heart icon 44x44 in gallery corner
-  const wishlistHeart = page.getByTestId("pdp-wishlist-button");
+  // Both Favorites heart and Compare circular icons (>= 44x44) grouped in gallery corner (NOT Buy Box)
+  const galleryActions = page.getByTestId("pdp-gallery-actions");
+  await expect(galleryActions).toBeVisible();
+  const wishlistHeart = galleryActions.getByTestId("pdp-wishlist-button");
+  const compareButton = galleryActions.getByTestId("pdp-compare-link");
   await expect(wishlistHeart).toBeVisible();
+  await expect(compareButton).toBeVisible();
   const heartBox = await wishlistHeart.boundingBox();
+  const compareBox = await compareButton.boundingBox();
   expect(heartBox?.width ?? 0).toBeGreaterThanOrEqual(44);
   expect(heartBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(compareBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+  expect(compareBox?.height ?? 0).toBeGreaterThanOrEqual(44);
 
   // Uniform aspect-[4/3] stage -> CLS = 0 across images with different intrinsic ratios
   const galleryStage = page
@@ -312,12 +324,23 @@ test("PDP CRO audit: clean above-the-fold, zero duplications, unified editorial 
   expect(Math.abs((initialBox?.height ?? 0) - (secondBox?.height ?? 0))).toBeLessThanOrEqual(1);
   await page.getByRole("button", { name: /Ver imagen 1 de 2/ }).click();
 
-  // Clean Buy Box: no SKU/Dimensiones noise, inline stepper + CTA on same row, micro-trust line + compare link
+  // Clean Buy Box: color swatch visible, no SKU/Dimensiones, no compare link, mini SVG payment icons (18-22px)
   const buyBoxColumn = page.getByTestId("pdp-buy-box-column");
   await expect(buyBoxColumn).not.toContainText(`CRO-${runSuffix.toUpperCase()}-BLK`);
   await expect(buyBoxColumn).not.toContainText("Dimensiones");
-  await expect(buyBoxColumn.getByTestId("pdp-micro-trust")).toBeVisible();
-  await expect(buyBoxColumn.getByTestId("pdp-compare-link")).toBeVisible();
+  await expect(buyBoxColumn.getByTestId("pdp-compare-link")).toHaveCount(0);
+  await expect(buyBoxColumn.getByTestId("pdp-color-display")).toBeVisible();
+  await expect(buyBoxColumn.getByTestId("pdp-color-swatch")).toBeVisible();
+
+  const paymentIconsRow = buyBoxColumn.getByTestId("pdp-micro-trust");
+  await expect(paymentIconsRow).toBeVisible();
+  const paymentSvgs = paymentIconsRow.locator("svg[role='img']");
+  const paymentIconCount = await paymentSvgs.count();
+  expect(paymentIconCount).toBeGreaterThanOrEqual(1);
+  expect(paymentIconCount).toBeLessThanOrEqual(6);
+  const firstIconBox = await paymentSvgs.first().boundingBox();
+  expect(firstIconBox?.height ?? 0).toBeGreaterThanOrEqual(18);
+  expect(firstIconBox?.height ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(22);
 
   const quantityInput = page.getByLabel("Cantidad");
   await page.getByRole("button", { name: "Sumar una unidad" }).click();
@@ -342,22 +365,33 @@ test("PDP CRO audit: clean above-the-fold, zero duplications, unified editorial 
   await alternatives.getByRole("button", { name: /Negro/ }).click();
   await expect(page.getByRole("button", { name: "Añadir al carrito" })).toBeVisible();
 
-  // Unified editorial accordion: 3 canonical sections open cleanly on desktop
+  // Unified editorial accordion: 3 canonical sections open cleanly on desktop, 1 single specs table
   const descriptionSection = page.getByTestId("pdp-accordion-description");
   const specsSection = page.getByTestId("pdp-accordion-specs");
   const shippingAccordion = page.getByTestId("pdp-accordion-shipping");
   await expect(descriptionSection.getByRole("region")).toBeVisible();
   await expect(specsSection.getByRole("region")).toBeVisible();
+  await expect(specsSection.locator("dl")).toHaveCount(1);
   await expect(specsSection).toContainText(`CRO-${runSuffix.toUpperCase()}-BLK`);
   await expect(shippingAccordion.getByRole("button")).toHaveCount(0);
   await expect(shippingAccordion.getByRole("region")).toBeVisible();
 
-  // Human shipping estimator inside unified shipping section (no "DANE" in label)
+  // Concise shipping & warranty policies: max 1 coverage line + 1 warranty line + 1 returns line with inline links, zero "DANE" / "Ley 1480"
+  const policiesBlock = shippingAccordion.getByTestId("pdp-shipping-policies");
+  await expect(policiesBlock.locator("p")).toHaveCount(3);
+  await expect(policiesBlock.getByTestId("pdp-shipping-coverage-line")).toBeVisible();
+  await expect(policiesBlock.getByTestId("pdp-warranty-line")).toContainText("Ver condiciones");
+  await expect(policiesBlock.getByTestId("pdp-returns-line")).toContainText("Ver política");
+  await expect(policiesBlock).not.toContainText("DANE");
+  await expect(policiesBlock).not.toContainText("Ley 1480");
+  await expect(policiesBlock).not.toContainText("30 días");
+
+  // Human shipping estimator inside unified shipping section (no "DANE" anywhere)
   const estimator = shippingAccordion.getByTestId("pdp-shipping-estimator");
   await expect(estimator).toBeVisible();
+  await expect(estimator).not.toContainText("DANE");
   const cityCombobox = estimator.getByRole("combobox", { name: "¿A qué ciudad te lo enviamos?" });
   await expect(cityCombobox).toBeVisible();
-  await expect(estimator.locator("label")).not.toContainText("DANE");
   await cityCombobox.fill("Medellín");
   await page
     .getByRole("option", { name: /Medellín/i })
@@ -384,7 +418,7 @@ test("PDP CRO audit: clean above-the-fold, zero duplications, unified editorial 
   // 3. PDP Mobile 375x812 checks
   await page.setViewportSize({ width: 375, height: 812 });
 
-  // Mobile 1-line breadcrumb: ← Audio (no <h1> repetition)
+  // Compact top padding + Mobile 1-line breadcrumb: ← Audio (no <h1> repetition)
   await expect(breadcrumb).toContainText("Audio");
   await expect(breadcrumb).not.toContainText(seededName);
   const mobileBreadcrumbBox = await breadcrumb.boundingBox();
@@ -397,6 +431,10 @@ test("PDP CRO audit: clean above-the-fold, zero duplications, unified editorial 
   expect(ctaBox).not.toBeNull();
   expect(Math.abs((stepperBox?.y ?? 0) - (ctaBox?.y ?? 0))).toBeLessThanOrEqual(4);
   expect((stepperBox?.x ?? 0) + (stepperBox?.width ?? 0)).toBeLessThanOrEqual((ctaBox?.x ?? 0) + 2);
+
+  // Payment mini-icons stay in 1 clean row on 375px mobile
+  const mobilePaymentRowBox = await paymentIconsRow.boundingBox();
+  expect(mobilePaymentRowBox?.height ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(30);
 
   // All 3 unified editorial accordion rows closed by default on mobile
   const mobileDescTrigger = descriptionSection.getByRole("button");
@@ -411,24 +449,33 @@ test("PDP CRO audit: clean above-the-fold, zero duplications, unified editorial 
   await expect(shippingAccordion.getByRole("region")).toBeVisible();
   await mobileShippingTrigger.click();
 
-  // Collapsed 0-review row stays compact and related complements slide horizontally
+  // Collapsed 0-review row stays compact and related complements slide horizontally with compact cards (~180px)
   const emptyReviewBox = await page.getByTestId("pdp-reviews-empty-row").boundingBox();
   expect(emptyReviewBox?.height ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(110);
   const relatedTrack = page.getByTestId("pdp-related-track");
   if ((await relatedTrack.count()) > 0) {
     await expect(relatedTrack).toHaveCSS("scroll-snap-type", "x mandatory");
     await expect(relatedTrack).toHaveCSS("overflow-x", "auto");
+    const firstCompactCard = relatedTrack.getByTestId("pdp-compact-complement-card").first();
+    await expect(firstCompactCard).toBeVisible();
+    const compactCardBox = await firstCompactCard.boundingBox();
+    expect(compactCardBox?.width ?? 0).toBeGreaterThanOrEqual(170);
+    expect(compactCardBox?.width ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(196);
+    await expect(firstCompactCard.getByTestId("pdp-compact-quick-add")).toBeVisible();
   }
 
-  // Gallery snap track + 44x44 controls + mobile dots
+  // Gallery snap track + 44x44 controls (Heart, Compare, Zoom, Lightbox) + mobile dots
   const galleryTrack = page.getByTestId("pdp-gallery-track");
   await expect(galleryTrack).toHaveCSS("scroll-snap-type", "x mandatory");
   await expect(galleryTrack).toHaveCSS("overscroll-behavior-x", "contain");
   const mobileHeartBox = await wishlistHeart.boundingBox();
+  const mobileCompareBox = await compareButton.boundingBox();
   const zoomBox = await page.getByTestId("pdp-zoom-toggle").boundingBox();
   const lightboxBox = await page.getByTestId("pdp-open-lightbox").boundingBox();
   expect(mobileHeartBox?.width ?? 0).toBeGreaterThanOrEqual(44);
   expect(mobileHeartBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(mobileCompareBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+  expect(mobileCompareBox?.height ?? 0).toBeGreaterThanOrEqual(44);
   expect(zoomBox?.width ?? 0).toBeGreaterThanOrEqual(44);
   expect(zoomBox?.height ?? 0).toBeGreaterThanOrEqual(44);
   expect(lightboxBox?.width ?? 0).toBeGreaterThanOrEqual(44);
@@ -492,6 +539,57 @@ test("PDP CRO audit: clean above-the-fold, zero duplications, unified editorial 
     .getByTestId("pdp-primary-cta-anchor")
     .evaluate((element) => element.scrollIntoView({ behavior: "auto", block: "center" }));
   await expect(page.getByTestId("pdp-sticky-cta-bar")).toHaveCount(0);
+});
+
+test("PDP single-color product renders color swatch in Buy Box without repeating Color or Peso in unified Specs", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/producto/sony-wh-1000xm5", { waitUntil: "domcontentloaded" });
+
+  // Compact top padding (pt-3 = 12px mobile, pt-4 = 16px desktop)
+  await expect(page.getByTestId("pdp-page-shell")).toHaveCSS("padding-top", "12px");
+
+  const buyBox = page.getByTestId("pdp-buy-box-column");
+  await expect(buyBox.getByTestId("pdp-color-display")).toBeVisible();
+  await expect(buyBox.getByTestId("pdp-color-display")).toContainText("Negro");
+  await expect(buyBox.getByTestId("pdp-color-swatch")).toBeVisible();
+  await expect(buyBox.getByTestId("pdp-compare-link")).toHaveCount(0);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.getByTestId("pdp-page-shell")).toHaveCSS("padding-top", "16px");
+  const specsDl = page.getByTestId("pdp-accordion-specs").locator("dl");
+  await expect(specsDl).toHaveCount(1);
+  await expect(specsDl.locator("dt", { hasText: /^Peso$/ })).toHaveCount(1);
+  await expect(specsDl.locator("dt", { hasText: /^Color$/i })).toHaveCount(0);
+  await expectAccessibleAndNoOverflow(page, "PDP single-color 1440px");
+});
+
+test("PDP shipping estimator shows human error without DANE jargon if cities fail to load", async ({
+  page,
+}) => {
+  await page.route(`**/catalog/cro-${runSuffix}-*`, async (route) => {
+    await route.fulfill({ status: 200, contentType: "image/png", body: pngPixel });
+  });
+  await page.route("**/api/catalog/dane-municipalities", async (route) => {
+    await route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/producto/${seededSlug}`, { waitUntil: "domcontentloaded" });
+
+  const estimator = page.getByTestId("pdp-shipping-estimator");
+  await expect(estimator).toBeVisible();
+  const cityCombobox = estimator.getByRole("combobox", { name: "¿A qué ciudad te lo enviamos?" });
+  await cityCombobox.focus();
+
+  await expect(estimator.getByRole("alert")).toHaveText(
+    "No pudimos cargar las ciudades. Recarga para intentar de nuevo.",
+  );
+  await expect(
+    estimator.getByText("No pudimos cargar las ciudades. Recarga para intentar de nuevo."),
+  ).toHaveCount(1);
+  await expect(estimator).not.toContainText("DANE");
 });
 
 test("PDP responsive matrix: short landscape, tablet, desktop and ultrawide stay collision-free", async ({
