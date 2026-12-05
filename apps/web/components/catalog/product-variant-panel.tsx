@@ -515,11 +515,11 @@ export function ProductShowcase({
 
   return (
     <>
-      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)] lg:gap-10">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-8 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)] lg:gap-10">
         <Suspense fallback={null}>
           <VariantQueryInitializer variants={variants} onSelect={setSelectedId} />
         </Suspense>
-        <div className="lg:sticky lg:top-28">
+        <div className="lg:col-start-1 lg:row-start-1">
           <ProductMediaGallery
             media={media}
             origin={mediaOrigin}
@@ -527,7 +527,10 @@ export function ProductShowcase({
             selectedVariantId={selectedId}
           />
         </div>
-        <section className="space-y-5">
+        <section
+          data-testid="pdp-buy-box-column"
+          className="space-y-5 lg:sticky lg:top-28 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start"
+        >
           {header}
           <ProductVariantPanel
             productSlug={productSlug}
@@ -539,6 +542,8 @@ export function ProductShowcase({
             showWholesaleTiers={showWholesaleTiers}
             ctaAnchorRef={ctaAnchorRef}
           />
+        </section>
+        <div className="space-y-5 lg:col-start-1 lg:row-start-2">
           {trustCard}
           {shippingConfig ? (
             <ProductShippingEstimator
@@ -547,7 +552,7 @@ export function ProductShowcase({
             />
           ) : null}
           {footer}
-        </section>
+        </div>
       </div>
       <ProductStickyBar
         key={selectedVariant.id}

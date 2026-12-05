@@ -339,7 +339,7 @@ describe("PDP E-commerce CRO — helpers puros", () => {
 });
 
 describe("PDP E-commerce CRO — renderizado SSR y contratos UI", () => {
-  it("renderiza ProductCard con aspect-[4/3], imagen secundaria hover y fuentes AVIF/WebP", () => {
+  it("renderiza ProductCard con imagen secundaria exclusiva para hover y puntero fino", () => {
     const product: CatalogProductSummary = {
       id: "p1",
       slug: "audifonos-pro",
@@ -361,11 +361,14 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI", () => {
     const html = renderToStaticMarkup(createElement(ProductCard, { product, mediaOrigin }));
     expect(html).toContain("aspect-[4/3]");
     expect(html).toContain('data-testid="product-card-secondary-image"');
+    expect(html).toContain("hover-fine:group-hover:opacity-100");
+    expect(html).toContain("hover-fine:group-hover:opacity-0");
+    expect(html).not.toContain("sm:group-hover:opacity-0");
     expect(html).toContain('type="image/avif"');
     expect(html).toContain('type="image/webp"');
   });
 
-  it("renderiza ProductMediaGallery con escenario aspect-[4/3] uniforme y prioridad LCP", () => {
+  it("renderiza galería táctil con altura landscape acotada, indicador y prioridad LCP", () => {
     const html = renderToStaticMarkup(
       createElement(ProductMediaGallery, {
         media: [makeImageMedia("m1", "frontal"), makeImageMedia("m2", "detalle")],
@@ -374,6 +377,10 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI", () => {
       }),
     );
     expect(html).toContain("aspect-[4/3]");
+    expect(html).toContain("snap-x snap-mandatory");
+    expect(html).toContain("short-landscape:max-h-[70svh]");
+    expect(html).toContain('data-testid="pdp-gallery-position"');
+    expect(html).toContain('tabindex="0"');
     expect(html).toMatch(/fetchpriority="high"/i);
     expect(html).toContain('loading="eager"');
     expect(html).toContain('type="image/avif"');
@@ -419,6 +426,8 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI", () => {
     expect(htmlInStock).not.toContain('href="/mayoristas"');
     expect(htmlInStock).toContain("Desde 3 uds");
     expect(htmlInStock).toContain('data-testid="pdp-shipping-estimator"');
+    expect(htmlInStock).toContain('data-testid="pdp-buy-box-column"');
+    expect(htmlInStock).toContain("lg:sticky lg:top-28");
     expect(htmlInStock).toContain('data-testid="pdp-free-shipping-badge"');
     expect(htmlInStock).toContain('data-available="0"');
     expect(htmlInStock).toContain("Agotada");
@@ -443,7 +452,7 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI", () => {
     expect(htmlOutOfStock).toContain('data-testid="back-in-stock-card"');
   });
 
-  it("renderiza PdpAccordionSection cerrado por defecto manteniendo h2 visible y ARIA accesible", () => {
+  it("renderiza acordeón móvil cerrado y bloque desktop abierto con ARIA accesible", () => {
     const html = renderToStaticMarkup(
       createElement(
         PdpAccordionSection,
@@ -458,7 +467,10 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI", () => {
     );
     expect(html).toContain('<h2 id="specs-title"');
     expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('aria-labelledby="specs-title"');
     expect(html).toContain("hidden");
+    expect(html).toContain("lg:block");
+    expect(html).toContain("lg:hidden");
   });
 
   it("coordina barra sticky PDP, WhatsApp flotante y banner de cookies sin colores en duro", () => {
@@ -470,7 +482,12 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI", () => {
       resolve(root, "apps/web/components/layout/whatsapp-floating-widget.tsx"),
       "utf8",
     );
+    const globalStyles = readFileSync(resolve(root, "apps/web/app/globals.css"), "utf8");
     expect(stickySource).toContain("IntersectionObserver");
+    expect(stickySource).toContain("(orientation: landscape) and (max-height: 480px)");
+    expect(stickySource).toContain("!shortLandscapeQuery.matches");
+    expect(globalStyles).toContain("@media (hover: hover) and (pointer: fine)");
+    expect(globalStyles).toContain("@media (orientation: landscape) and (max-height: 480px)");
     expect(stickySource).toContain("data-cookie-banner-open");
     expect(stickySource).toContain("data-cookie-modal-open");
     expect(stickySource).toContain("pdpStickyBarOpen");

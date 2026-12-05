@@ -22,10 +22,26 @@ async function expectAccessibleAndNoOverflow(page: Page, label: string) {
   const overflow = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     innerWidth: window.innerWidth,
+    offenders: [...document.querySelectorAll("body *")]
+      .filter((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && (rect.left < -1 || rect.right > window.innerWidth + 1);
+      })
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          tag: element.tagName.toLowerCase(),
+          testId: element.getAttribute("data-testid"),
+          label: element.getAttribute("aria-label"),
+          left: Math.round(rect.left),
+          right: Math.round(rect.right),
+        };
+      })
+      .slice(0, 20),
   }));
   expect(
     overflow.scrollWidth,
-    `${label}: horizontal overflow ${overflow.scrollWidth} > ${overflow.innerWidth}`,
+    `${label}: horizontal overflow ${overflow.scrollWidth} > ${overflow.innerWidth}; ${JSON.stringify(overflow.offenders)}`,
   ).toBeLessThanOrEqual(overflow.innerWidth + 1);
 
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
@@ -253,7 +269,11 @@ test("PDP CRO audit: CLS=0 gallery, PLP hover image, OOS recovery, wholesale tie
   });
   const productCard = page.locator("article").filter({ hasText: seededName }).first();
   await expect(productCard).toBeVisible();
-  await expect(productCard.getByTestId("product-card-secondary-image")).toHaveCount(1);
+  const secondaryCardImage = productCard.getByTestId("product-card-secondary-image");
+  await expect(secondaryCardImage).toHaveCount(1);
+  await expect(secondaryCardImage).toHaveCSS("opacity", "0");
+  await productCard.hover();
+  await expect(secondaryCardImage).toHaveCSS("opacity", "1");
 
   // 2. PDP Desktop 1440px checks
   await page.goto(`/producto/${seededSlug}`, { waitUntil: "domcontentloaded" });
@@ -270,6 +290,7 @@ test("PDP CRO audit: CLS=0 gallery, PLP hover image, OOS recovery, wholesale tie
   const secondBox = await galleryStage.boundingBox();
   expect(secondBox).not.toBeNull();
   expect(Math.abs((initialBox?.height ?? 0) - (secondBox?.height ?? 0))).toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: /Ver imagen 1 de 2/ }).click();
 
   // Wholesale tier quick-fill quantity
   const wholesaleCard = page.getByTestId("pdp-wholesale-tiers");
@@ -301,21 +322,42 @@ test("PDP CRO audit: CLS=0 gallery, PLP hover image, OOS recovery, wholesale tie
     "Envío nacional estándar",
   );
 
-  // Progressive accordions: closed by default, heading visible, opens on click
+  // Desktop exposes technical content as open Bento blocks and keeps the buy box sticky
   const shippingAccordion = page.getByTestId("pdp-accordion-shipping");
-  const shippingTrigger = shippingAccordion.getByRole("button");
-  await expect(shippingTrigger).toHaveAttribute("aria-expanded", "false");
-  await shippingTrigger.click();
-  await expect(shippingTrigger).toHaveAttribute("aria-expanded", "true");
+  await expect(shippingAccordion.getByRole("button")).toHaveCount(0);
+  await expect(shippingAccordion.getByRole("region")).toBeVisible();
+  const buyBoxColumn = page.getByTestId("pdp-buy-box-column");
+  await expect(buyBoxColumn).toHaveCSS("position", "sticky");
 
   // Sticky bar never renders on 1440px desktop
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await expect(page.getByTestId("pdp-sticky-cta-bar")).toHaveCount(0);
   await page.evaluate(() => window.scrollTo(0, 0));
   await expectAccessibleAndNoOverflow(page, "PDP CRO Desktop 1440px");
+  await page.evaluate(() => window.scrollTo(0, 420));
+  await expect.poll(async () => Math.round((await buyBoxColumn.boundingBox())?.y ?? 0)).toBe(112);
+  await page.evaluate(() => window.scrollTo(0, 0));
 
   // 3. PDP Mobile 375px checks: sticky CTA bar + cookie banner non-collision + WhatsApp non-collision + WCAG 2.1 AA
   await page.setViewportSize({ width: 375, height: 812 });
+  const mobileShippingTrigger = shippingAccordion.getByRole("button");
+  await expect(mobileShippingTrigger).toHaveAttribute("aria-expanded", "false");
+  await expect(shippingAccordion.getByRole("region")).toBeHidden();
+  await mobileShippingTrigger.click();
+  await expect(mobileShippingTrigger).toHaveAttribute("aria-expanded", "true");
+  await expect(shippingAccordion.getByRole("region")).toBeVisible();
+  await mobileShippingTrigger.click();
+
+  const galleryTrack = page.getByTestId("pdp-gallery-track");
+  await expect(galleryTrack).toHaveCSS("scroll-snap-type", "x mandatory");
+  await expect(page.getByTestId("pdp-gallery-position")).toHaveText("1/2");
+  await galleryTrack.evaluate((element) => {
+    element.scrollTo({ left: element.clientWidth, behavior: "auto" });
+  });
+  await expect(page.getByTestId("pdp-gallery-position")).toHaveText("2/2");
+  await page.getByRole("button", { name: /Ver imagen 1 de 2/ }).click();
+  await expect(page.getByTestId("pdp-gallery-position")).toHaveText("1/2");
+
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight - 700));
 
   // While cookie banner is open, sticky bar must remain hidden to avoid bottom collisions
@@ -346,4 +388,111 @@ test("PDP CRO audit: CLS=0 gallery, PLP hover image, OOS recovery, wholesale tie
   // Scroll back to top -> sticky bar hides again when primary CTA is back in viewport
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(page.getByTestId("pdp-sticky-cta-bar")).toHaveCount(0);
+});
+
+test("PDP responsive matrix: short landscape, tablet, desktop and ultrawide stay collision-free", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.route(`**/catalog/cro-${runSuffix}-*`, async (route) => {
+    await route.fulfill({ status: 200, contentType: "image/png", body: pngPixel });
+  });
+  await page.setViewportSize({ width: 667, height: 375 });
+  await page.goto(`/producto/${seededSlug}`, { waitUntil: "domcontentloaded" });
+
+  const stickyBar = page.getByTestId("pdp-sticky-cta-bar");
+  const waButton = page.getByTestId("whatsapp-floating-button");
+  const cookieBanner = page.getByTestId("cookie-consent-banner");
+  await expect(cookieBanner).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(stickyBar).toHaveCount(0);
+  await expect(waButton).toHaveAttribute("data-repositioned", "1");
+  await expect
+    .poll(async () => {
+      const bannerBox = await cookieBanner.boundingBox();
+      const waBox = await waButton.boundingBox();
+      if (!bannerBox || !waBox) return false;
+      return waBox.y + waBox.height <= bannerBox.y - 4;
+    })
+    .toBe(true);
+  await cookieBanner.getByRole("button", { name: "Solo necesarias" }).click();
+  await expect(cookieBanner).toHaveCount(0);
+  await expect(stickyBar).toHaveCount(0);
+  await expect(waButton).toHaveAttribute("data-repositioned", "0");
+
+  const galleryPicture = page
+    .locator(`section[aria-label="Galería de ${seededName}"] picture`)
+    .first();
+  const landscapeBox = await galleryPicture.boundingBox();
+  expect(landscapeBox).not.toBeNull();
+  expect(landscapeBox?.height ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(375 * 0.7 + 1);
+  await expectAccessibleAndNoOverflow(page, "PDP landscape 667x375");
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(stickyBar).toHaveCount(0);
+  const wideLandscapeBox = await galleryPicture.boundingBox();
+  expect(wideLandscapeBox?.height ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(390 * 0.7 + 1);
+  await expectAccessibleAndNoOverflow(page, "PDP landscape 844x390");
+
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await expect(page.getByTestId("pdp-buy-box-column")).toHaveCSS("position", "static");
+  const tabletShippingTrigger = page.getByTestId("pdp-accordion-shipping").getByRole("button");
+  await expect(tabletShippingTrigger).toHaveAttribute("aria-expanded", "false");
+  await expect(stickyBar).toBeVisible();
+  await expectAccessibleAndNoOverflow(page, "PDP tablet 768x1024");
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(stickyBar).toHaveCount(0);
+  await expect(page.getByTestId("pdp-buy-box-column")).toHaveCSS("position", "sticky");
+  await expect(page.getByTestId("pdp-accordion-shipping").getByRole("button")).toHaveCount(0);
+  await expect(page.getByTestId("pdp-accordion-shipping").getByRole("region")).toBeVisible();
+  await expectAccessibleAndNoOverflow(page, "PDP desktop 1280x800");
+
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await expect(stickyBar).toHaveCount(0);
+  const main = page.locator("#contenido-principal");
+  const mainBox = await main.boundingBox();
+  expect(mainBox).not.toBeNull();
+  expect(mainBox?.width ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(1441);
+  const centering = await main.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const left = rect.left;
+    const right = window.innerWidth - rect.right;
+    return { left, right, difference: Math.abs(left - right) };
+  });
+  expect(centering.left).toBeGreaterThan(0);
+  expect(centering.right).toBeGreaterThan(0);
+  expect(centering.difference, JSON.stringify(centering)).toBeLessThanOrEqual(20);
+  await expectAccessibleAndNoOverflow(page, "PDP ultrawide 1600x1000");
+});
+
+test("PLP secondary image stays disabled with a coarse touch pointer", async ({ browser }) => {
+  const context = await browser.newContext({
+    baseURL: "http://127.0.0.1:4110",
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  try {
+    const touchPage = await context.newPage();
+    await touchPage.route(`**/catalog/cro-${runSuffix}-*`, async (route) => {
+      await route.fulfill({ status: 200, contentType: "image/png", body: pngPixel });
+    });
+    await touchPage.goto(`/productos?q=${encodeURIComponent(runSuffix)}`, {
+      waitUntil: "domcontentloaded",
+    });
+    const productCard = touchPage.locator("article").filter({ hasText: seededName }).first();
+    await expect(productCard).toBeVisible();
+    expect(
+      await touchPage.evaluate(
+        () => window.matchMedia("(hover: hover) and (pointer: fine)").matches,
+      ),
+    ).toBe(false);
+    const secondaryImage = productCard.getByTestId("product-card-secondary-image");
+    await expect(secondaryImage).toBeHidden();
+    await productCard.hover();
+    await expect(secondaryImage).toBeHidden();
+  } finally {
+    await context.close();
+  }
 });

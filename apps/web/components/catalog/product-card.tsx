@@ -80,7 +80,9 @@ export function ProductCard({
               {primaryPicture ? (
                 <picture
                   className={`absolute inset-0 block transition-opacity duration-300 motion-reduce:transition-none ${
-                    secondaryImage ? "sm:group-focus-within:opacity-0 sm:group-hover:opacity-0" : ""
+                    secondaryImage
+                      ? "hover-fine:group-focus-within:opacity-0 hover-fine:group-hover:opacity-0"
+                      : ""
                   }`}
                 >
                   {primaryPicture.sources.map((source) => (
@@ -107,7 +109,9 @@ export function ProductCard({
                   fill
                   sizes={cardImageSizes}
                   className={`object-contain p-5 transition-all duration-300 group-hover:scale-[1.04] motion-reduce:transition-none ${
-                    secondaryImage ? "sm:group-focus-within:opacity-0 sm:group-hover:opacity-0" : ""
+                    secondaryImage
+                      ? "hover-fine:group-focus-within:opacity-0 hover-fine:group-hover:opacity-0"
+                      : ""
                   } ${inStock ? "" : "opacity-65 grayscale"}`}
                   unoptimized
                 />
@@ -116,7 +120,7 @@ export function ProductCard({
                 <span
                   aria-hidden="true"
                   data-testid="product-card-secondary-image"
-                  className="pointer-events-none absolute inset-0 hidden opacity-0 transition-opacity duration-300 group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none sm:block"
+                  className="pointer-events-none absolute inset-0 hidden opacity-0 transition-opacity duration-300 motion-reduce:transition-none hover-fine:block hover-fine:group-focus-within:opacity-100 hover-fine:group-hover:opacity-100"
                 >
                   {secondaryPicture ? (
                     <picture className="block h-full w-full">
