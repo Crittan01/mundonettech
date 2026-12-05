@@ -468,8 +468,8 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI sin duplicidades
       }),
     );
     expect(html).toContain('data-testid="pdp-quantity-stepper"');
-    expect(html).toContain('aria-label="Disminuir cantidad"');
-    expect(html).toContain('aria-label="Aumentar cantidad"');
+    expect(html).toContain('aria-label="Quitar una unidad"');
+    expect(html).toContain('aria-label="Sumar una unidad"');
     expect(html).toContain('inputMode="numeric"');
     expect(html).toContain('name="quantity" value="1"');
     expect(html).not.toContain('type="number"');

@@ -319,10 +319,10 @@ test("PDP CRO audit: clean above-the-fold, zero duplications, unified editorial 
   await expect(buyBoxColumn.getByTestId("pdp-micro-trust")).toBeVisible();
   await expect(buyBoxColumn.getByTestId("pdp-compare-link")).toBeVisible();
 
-  const quantityInput = page.getByLabel(/^Cantidad/);
-  await page.getByRole("button", { name: "Aumentar cantidad" }).click();
+  const quantityInput = page.getByLabel("Cantidad");
+  await page.getByRole("button", { name: "Sumar una unidad" }).click();
   await expect(quantityInput).toHaveValue("2");
-  await page.getByRole("button", { name: "Disminuir cantidad" }).click();
+  await page.getByRole("button", { name: "Quitar una unidad" }).click();
   await expect(quantityInput).toHaveValue("1");
 
   // Wholesale tier quick-fill quantity

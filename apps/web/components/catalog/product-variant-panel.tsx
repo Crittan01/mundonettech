@@ -552,14 +552,14 @@ export function ProductShowcase({
                   className="grid gap-x-6 gap-y-2.5 text-sm sm:grid-cols-2"
                 >
                   <div className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-2">
-                    <dt className="text-xs font-medium text-muted-foreground">SKU</dt>
+                    <dt className="text-xs font-medium text-muted-foreground">SKU:</dt>
                     <dd className="font-mono text-xs font-semibold text-foreground">
                       {selectedVariant.sku}
                     </dd>
                   </div>
                   {selectedVariant.mpn ? (
                     <div className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-2">
-                      <dt className="text-xs font-medium text-muted-foreground">MPN</dt>
+                      <dt className="text-xs font-medium text-muted-foreground">MPN:</dt>
                       <dd className="font-mono text-xs font-semibold text-foreground">
                         {selectedVariant.mpn}
                       </dd>
@@ -567,7 +567,7 @@ export function ProductShowcase({
                   ) : null}
                   {selectedVariant.ean ? (
                     <div className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-2">
-                      <dt className="text-xs font-medium text-muted-foreground">EAN</dt>
+                      <dt className="text-xs font-medium text-muted-foreground">EAN:</dt>
                       <dd className="font-mono text-xs font-semibold text-foreground">
                         {selectedVariant.ean}
                       </dd>
@@ -575,20 +575,20 @@ export function ProductShowcase({
                   ) : null}
                   {selectedVariant.gtin ? (
                     <div className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-2">
-                      <dt className="text-xs font-medium text-muted-foreground">GTIN</dt>
+                      <dt className="text-xs font-medium text-muted-foreground">GTIN:</dt>
                       <dd className="font-mono text-xs font-semibold text-foreground">
                         {selectedVariant.gtin}
                       </dd>
                     </div>
                   ) : null}
                   <div className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-2">
-                    <dt className="text-xs font-medium text-muted-foreground">Peso</dt>
+                    <dt className="text-xs font-medium text-muted-foreground">Peso:</dt>
                     <dd className="text-xs font-semibold text-foreground tabular-nums">
                       {selectedVariant.weightGrams} g
                     </dd>
                   </div>
                   <div className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-2">
-                    <dt className="text-xs font-medium text-muted-foreground">Dimensiones</dt>
+                    <dt className="text-xs font-medium text-muted-foreground">Dimensiones:</dt>
                     <dd className="text-xs font-semibold text-foreground tabular-nums">
                       {selectedVariant.lengthMillimeters} × {selectedVariant.widthMillimeters} ×{" "}
                       {selectedVariant.heightMillimeters} mm

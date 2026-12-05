@@ -164,7 +164,7 @@ export function AddToCartForm({
             type="button"
             onClick={() => stepBy(-1)}
             disabled={!hydrated || isDisabled || numericQuantity <= 1}
-            aria-label="Disminuir cantidad"
+            aria-label="Quitar una unidad"
             className="inline-flex size-11 items-center justify-center rounded-l-full text-foreground outline-hidden transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
           >
             <Minus className="size-4" aria-hidden="true" />
@@ -216,7 +216,7 @@ export function AddToCartForm({
             type="button"
             onClick={() => stepBy(1)}
             disabled={!hydrated || isDisabled || numericQuantity >= maxQuantity}
-            aria-label="Aumentar cantidad"
+            aria-label="Sumar una unidad"
             className="inline-flex size-11 items-center justify-center rounded-r-full text-foreground outline-hidden transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
           >
             <Plus className="size-4" aria-hidden="true" />

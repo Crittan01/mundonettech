@@ -494,7 +494,7 @@ test("Mercado Libre OAuth, encrypted refresh, scheduler, reconnection and revoca
     const response = await page.request.get(`/producto/${channelProduct.slug}`);
     expect(response.status()).toBe(200);
     expect(await response.text()).toContain(
-      `${available} ${available === 1 ? "unidad disponible" : "unidades disponibles"} para compra`,
+      available > 0 ? `${available} ${available === 1 ? "disponible" : "disponibles"}` : "Agotada",
     );
   };
   await expectChannelAvailability(7);

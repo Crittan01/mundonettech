@@ -298,7 +298,7 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
     0,
   );
   const availabilityCopy = (available: number) =>
-    `${available} ${available === 1 ? "unidad disponible" : "unidades disponibles"} para compra`;
+    available > 0 ? `${available} ${available === 1 ? "disponible" : "disponibles"}` : "Agotada";
   const cachedPdp = await page.request.get(`/producto/${variant.product.slug}`);
   expect(cachedPdp.status()).toBe(200);
   expect(await cachedPdp.text()).toContain(availabilityCopy(availableBefore));
