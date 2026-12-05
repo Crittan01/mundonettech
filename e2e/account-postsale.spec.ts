@@ -622,7 +622,7 @@ test("review pagination preserves only the validated non-default variant", async
   await page.goto(
     `/producto/${productSlug}?variant=${secondaryVariant.id}&queryArbitraria=descartada#resenas`,
   );
-  const selectedVariantDetails = page.locator("dl").filter({ hasText: "SKU:" }).first();
+  const selectedVariantDetails = page.getByTestId("pdp-variant-metadata");
   await expect(selectedVariantDetails).toContainText(secondarySku);
   await expect(page.getByRole("button", { name: secondarySku, exact: true })).toHaveAttribute(
     "aria-pressed",

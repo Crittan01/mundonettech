@@ -144,8 +144,8 @@ test("catalog search, PDP and two-product comparison use persisted stock and att
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Audífonos Sony WH-1000XM5");
   await expect(page.getByText("6 disponibles", { exact: true })).toBeVisible();
   await expect(page.getByText("SONY-WH1000XM5-BLACK").first()).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Ficha técnica" })).toBeVisible();
-  await page.getByRole("link", { name: "Comparar este producto" }).click();
+  await expect(page.getByRole("heading", { name: "Especificaciones y medidas" })).toBeVisible();
+  await page.getByTestId("pdp-compare-link").click();
   await expect(page).toHaveURL(/\/comparar\?productos=sony/);
   await expect(page.getByText(/Añade al menos otro producto/)).toBeVisible();
   await page.getByLabel("Buscar producto para comparar").fill("JBL");
