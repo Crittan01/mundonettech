@@ -73,7 +73,8 @@ export function ProductStickyBar({
     const syncAnchor = () => {
       rafId = 0;
       const rect = anchor.getBoundingClientRect();
-      setCtaOutOfView(rect.bottom <= 0);
+      const isIntersecting = rect.bottom > 0 && rect.top < window.innerHeight;
+      setCtaOutOfView(!isIntersecting);
     };
 
     const scheduleSync = () => {
@@ -89,7 +90,7 @@ export function ProductStickyBar({
         (entries) => {
           const entry = entries[0];
           if (!entry) return;
-          setCtaOutOfView(!entry.isIntersecting && entry.boundingClientRect.bottom <= 0);
+          setCtaOutOfView(!entry.isIntersecting);
         },
         { threshold: 0 },
       );
@@ -168,7 +169,13 @@ export function ProductStickyBar({
               data-testid="pdp-sticky-add-to-cart"
               className="min-h-11 rounded-full px-5"
             >
-              {pending ? "Añadiendo…" : "Añadir"}
+              {pending ? (
+                "Añadiendo…"
+              ) : (
+                <>
+                  Añadir<span className="hidden min-[360px]:inline"> al carrito</span>
+                </>
+              )}
             </Button>
           </form>
         ) : (

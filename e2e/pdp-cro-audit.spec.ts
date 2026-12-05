@@ -392,8 +392,15 @@ test("PDP CRO audit: CLS=0 gallery, PLP hover image, OOS recovery, wholesale tie
 
   await expectAccessibleAndNoOverflow(page, "PDP CRO Mobile 375px");
 
-  // Scroll back to top -> sticky bar hides again when primary CTA is back in viewport
+  // Scroll back to top (CTA below the fold on 375x812) -> sticky bar remains visible and WhatsApp stays lifted
   await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(stickyBar).toBeVisible();
+  await expect(waButton).toHaveAttribute("data-repositioned", "1");
+
+  // Scroll primary CTA into the viewport -> sticky bar hides cleanly to avoid duplicate buy buttons
+  await page
+    .getByTestId("pdp-primary-cta-anchor")
+    .evaluate((element) => element.scrollIntoView({ behavior: "auto", block: "center" }));
   await expect(page.getByTestId("pdp-sticky-cta-bar")).toHaveCount(0);
 });
 

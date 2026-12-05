@@ -489,6 +489,8 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI", () => {
     );
     const globalStyles = readFileSync(resolve(root, "apps/web/app/globals.css"), "utf8");
     expect(stickySource).toContain("IntersectionObserver");
+    expect(stickySource).toContain("setCtaOutOfView(!entry.isIntersecting)");
+    expect(stickySource).toContain("rect.top < window.innerHeight");
     expect(stickySource).toContain("(orientation: landscape) and (max-height: 480px)");
     expect(stickySource).toContain("!shortLandscapeQuery.matches");
     expect(globalStyles).toContain("@media (hover: hover) and (pointer: fine)");
