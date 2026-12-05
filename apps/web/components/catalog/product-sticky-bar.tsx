@@ -21,7 +21,7 @@ export function ProductStickyBar({
   const hydrated = useHydrated();
   const [state, action, pending] = useActionState(addCartVariantAction, initialActionState);
   const [ctaOutOfView, setCtaOutOfView] = useState(false);
-  const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [isStickyViewport, setIsStickyViewport] = useState(false);
   const [cookieBlocking, setCookieBlocking] = useState(false);
 
   useEffect(() => {
@@ -31,13 +31,20 @@ export function ProductStickyBar({
   }, [state]);
 
   useEffect(() => {
-    const mediaQuery = window.matchMedia("(max-width: 1023px)");
-    const syncViewport = () => setIsMobileViewport(mediaQuery.matches || window.innerWidth < 1024);
+    const mobileLayoutQuery = window.matchMedia("(max-width: 1023px)");
+    const shortLandscapeQuery = window.matchMedia(
+      "(orientation: landscape) and (max-height: 480px)",
+    );
+    const syncViewport = () => {
+      setIsStickyViewport(mobileLayoutQuery.matches && !shortLandscapeQuery.matches);
+    };
     syncViewport();
-    mediaQuery.addEventListener("change", syncViewport);
+    mobileLayoutQuery.addEventListener("change", syncViewport);
+    shortLandscapeQuery.addEventListener("change", syncViewport);
     window.addEventListener("resize", syncViewport, { passive: true });
     return () => {
-      mediaQuery.removeEventListener("change", syncViewport);
+      mobileLayoutQuery.removeEventListener("change", syncViewport);
+      shortLandscapeQuery.removeEventListener("change", syncViewport);
       window.removeEventListener("resize", syncViewport);
     };
   }, []);
@@ -99,7 +106,7 @@ export function ProductStickyBar({
     };
   }, [ctaAnchorRef]);
 
-  const visible = hydrated && isMobileViewport && ctaOutOfView && !cookieBlocking;
+  const visible = hydrated && isStickyViewport && ctaOutOfView && !cookieBlocking;
 
   useEffect(() => {
     const root = document.documentElement;
@@ -122,7 +129,7 @@ export function ProductStickyBar({
       data-testid="pdp-sticky-cta-bar"
       role="region"
       aria-label="Compra rápida del producto"
-      className="mnt-store-glass-bar fixed inset-x-0 bottom-0 z-30 border-t border-border/90 px-4 py-3 shadow-xl lg:hidden print:hidden"
+      className="mnt-store-glass-bar fixed inset-x-0 bottom-0 z-30 border-t border-border/90 px-4 py-3 shadow-xl lg:hidden print:hidden short-landscape:hidden"
     >
       <div className="mx-auto flex max-w-xl items-center justify-between gap-3">
         <div className="min-w-0">

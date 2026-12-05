@@ -5,7 +5,7 @@ import { buildSpinFrames, type SpinFrame } from "@mundonettech/media/viewers";
 import { Box, ChevronLeft, ChevronRight, Maximize2, Rotate3d, ZoomIn, ZoomOut } from "lucide-react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { resolveCatalogMediaUrl, resolveResponsiveImageSources } from "./media-url";
 
@@ -120,7 +120,7 @@ function MediaItem({
 
     return (
       <picture
-        className="relative block aspect-[4/3] w-full overflow-hidden rounded-xl"
+        className="relative block aspect-[4/3] w-full overflow-hidden rounded-xl short-landscape:mx-auto short-landscape:h-[70svh] short-landscape:max-h-[70svh] short-landscape:w-[93.333333svh] short-landscape:max-w-full"
         onClick={onToggleZoom}
       >
         {picture?.sources.map((source) => (
@@ -219,6 +219,7 @@ export function ProductMediaGallery({
   const [zoomed, setZoomed] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState("50% 50%");
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const galleryTrackRef = useRef<HTMLDivElement | null>(null);
 
   if (syncedVariantId !== selectedVariantId) {
     setSyncedVariantId(selectedVariantId);
@@ -233,7 +234,22 @@ export function ProductMediaGallery({
   const safeImageIndex =
     imageItems.length > 0 ? Math.max(0, Math.min(selectedImageIndex, imageItems.length - 1)) : 0;
   const activeImage = imageItems[safeImageIndex];
+  const activeImageId = activeImage?.id;
   const firstImageId = imageItems[0]?.id;
+
+  useEffect(() => {
+    const track = galleryTrackRef.current;
+    if (!track || !activeImageId) return;
+    const targetLeft = safeImageIndex * track.clientWidth;
+    if (Math.abs(track.scrollLeft - targetLeft) > 1) {
+      track.scrollTo({ left: targetLeft, behavior: "auto" });
+    }
+  }, [activeImageId, safeImageIndex]);
+
+  function selectImage(index: number) {
+    setZoomed(false);
+    setSelectedImageIndex(index);
+  }
 
   function openLightboxForMediaId(mediaId: string) {
     const idx = lightboxItems.findIndex((item) => item.id === mediaId);
@@ -241,7 +257,7 @@ export function ProductMediaGallery({
   }
 
   return (
-    <section aria-label={`Galería de ${productName}`} className="space-y-4">
+    <section aria-label={`Galería de ${productName}`} className="w-full min-w-0 space-y-4">
       {visibleMedia.length === 0 ? (
         <div className="flex aspect-[4/3] items-center justify-center rounded-2xl border border-border bg-secondary p-8 text-center text-muted-foreground">
           Aún no hay imágenes publicadas para este producto.
@@ -256,9 +272,9 @@ export function ProductMediaGallery({
       ) : (
         <>
           {activeImage ? (
-            <div className="space-y-3.5">
+            <div className="space-y-3.5 lg:flex lg:items-start lg:gap-4 lg:space-y-0">
               <div
-                className="mnt-store-stage relative overflow-hidden rounded-[26px] border border-border/80 p-5 shadow-xs sm:p-6"
+                className="mnt-store-stage relative min-w-0 overflow-hidden rounded-[26px] border border-border/80 p-5 shadow-xs sm:p-6 lg:order-2 lg:flex-1"
                 onMouseMove={(event) => {
                   if (!zoomed) return;
                   const rect = event.currentTarget.getBoundingClientRect();
@@ -274,6 +290,16 @@ export function ProductMediaGallery({
                   setZoomOrigin(`${x}% ${y}%`);
                 }}
               >
+                {imageItems.length > 1 ? (
+                  <span
+                    data-testid="pdp-gallery-position"
+                    aria-live="polite"
+                    aria-atomic="true"
+                    className="mnt-store-glass-bar absolute top-3.5 left-3.5 z-10 rounded-full border border-border/90 px-2.5 py-1 font-mono text-xs font-semibold text-foreground tabular-nums sm:hidden"
+                  >
+                    {safeImageIndex + 1}/{imageItems.length}
+                  </span>
+                ) : null}
                 <div className="absolute top-3.5 right-3.5 z-10 flex items-center gap-2">
                   <button
                     type="button"
@@ -304,12 +330,9 @@ export function ProductMediaGallery({
                   <>
                     <button
                       type="button"
-                      onClick={() => {
-                        setZoomed(false);
-                        setSelectedImageIndex(
-                          (safeImageIndex - 1 + imageItems.length) % imageItems.length,
-                        );
-                      }}
+                      onClick={() =>
+                        selectImage((safeImageIndex - 1 + imageItems.length) % imageItems.length)
+                      }
                       aria-label="Imagen anterior"
                       className="mnt-store-glass-bar absolute top-1/2 left-3.5 z-10 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
                     >
@@ -317,10 +340,7 @@ export function ProductMediaGallery({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setZoomed(false);
-                        setSelectedImageIndex((safeImageIndex + 1) % imageItems.length);
-                      }}
+                      onClick={() => selectImage((safeImageIndex + 1) % imageItems.length)}
                       aria-label="Siguiente imagen"
                       className="mnt-store-glass-bar absolute top-1/2 right-3.5 z-10 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
                     >
@@ -329,19 +349,48 @@ export function ProductMediaGallery({
                   </>
                 ) : null}
 
-                <MediaItem
-                  key={`${selectedVariantId ?? "all"}-${activeImage.id}`}
-                  media={activeImage}
-                  origin={origin}
-                  priority={priorityFirstImage && activeImage.id === firstImageId}
-                  zoomed={zoomed}
-                  zoomOrigin={zoomOrigin}
-                  onToggleZoom={() => setZoomed((prev) => !prev)}
-                />
+                <div
+                  ref={galleryTrackRef}
+                  data-testid="pdp-gallery-track"
+                  role="group"
+                  aria-label="Vistas del producto"
+                  tabIndex={0}
+                  className="overscroll-behavior-x-contain flex w-full max-w-full min-w-0 snap-x snap-mandatory overflow-x-auto outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  onScroll={(event) => {
+                    const width = event.currentTarget.clientWidth;
+                    if (width <= 0) return;
+                    const nextIndex = Math.max(
+                      0,
+                      Math.min(
+                        imageItems.length - 1,
+                        Math.round(event.currentTarget.scrollLeft / width),
+                      ),
+                    );
+                    if (nextIndex !== safeImageIndex) selectImage(nextIndex);
+                  }}
+                >
+                  {imageItems.map((item, index) => (
+                    <div
+                      key={`${selectedVariantId ?? "all"}-${item.id}`}
+                      role="group"
+                      aria-label={`Imagen ${index + 1} de ${imageItems.length}`}
+                      className="w-full shrink-0 snap-center"
+                    >
+                      <MediaItem
+                        media={item}
+                        origin={origin}
+                        priority={priorityFirstImage && item.id === firstImageId}
+                        zoomed={zoomed && index === safeImageIndex}
+                        zoomOrigin={zoomOrigin}
+                        onToggleZoom={() => setZoomed((prev) => !prev)}
+                      />
+                    </div>
+                  ))}
+                </div>
               </div>
 
               {imageItems.length > 1 || interactiveItems.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2.5 lg:order-1 lg:max-h-[70svh] lg:w-20 lg:shrink-0 lg:flex-col lg:flex-nowrap lg:overflow-y-auto short-landscape:hidden">
                   {imageItems.map((item, index) => {
                     const thumbSrc = resolveCatalogMediaUrl(item.storageKey, origin);
                     const thumbPicture = resolveResponsiveImageSources(item, origin, "64px");
@@ -350,10 +399,7 @@ export function ProductMediaGallery({
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => {
-                          setZoomed(false);
-                          setSelectedImageIndex(index);
-                        }}
+                        onClick={() => selectImage(index)}
                         aria-current={isSelected ? "true" : undefined}
                         aria-label={`Ver imagen ${index + 1} de ${imageItems.length}`}
                         className={`mnt-store-stage relative size-16 overflow-hidden rounded-2xl border p-1 outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring ${
@@ -393,7 +439,7 @@ export function ProductMediaGallery({
                       key={`jump-${item.id}`}
                       type="button"
                       onClick={() => openLightboxForMediaId(item.id)}
-                      className="inline-flex h-16 items-center gap-1.5 rounded-2xl border border-border bg-studio-canvas px-3.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary/60 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring"
+                      className="inline-flex h-16 items-center gap-1.5 rounded-2xl border border-border bg-studio-canvas px-3.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary/60 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring lg:w-full lg:justify-center lg:px-2 lg:text-center"
                     >
                       {item.mediaType === "SPIN_360" ? (
                         <Rotate3d className="size-4 text-primary" aria-hidden="true" />

@@ -8,7 +8,6 @@ export function PdpAccordionSection({
   eyebrow,
   title,
   summary,
-  defaultOpen = false,
   testId,
   children,
 }: {
@@ -16,12 +15,10 @@ export function PdpAccordionSection({
   readonly eyebrow?: string;
   readonly title: string;
   readonly summary?: string;
-  readonly defaultOpen?: boolean;
   readonly testId?: string;
   readonly children?: ReactNode;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const buttonId = useId();
+  const [open, setOpen] = useState(false);
   const panelId = useId();
 
   return (
@@ -37,12 +34,11 @@ export function PdpAccordionSection({
         ) : null}
         <h2 id={id} className="mt-0.5">
           <button
-            id={buttonId}
             type="button"
             aria-expanded={open}
             aria-controls={panelId}
             onClick={() => setOpen((current) => !current)}
-            className="flex min-h-11 w-full items-center justify-between gap-4 text-left text-lg font-bold tracking-tight text-foreground outline-hidden transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring sm:text-xl"
+            className="flex min-h-11 w-full items-center justify-between gap-4 text-left text-lg font-bold tracking-tight text-foreground outline-hidden transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring sm:text-xl lg:hidden"
           >
             <span>{title}</span>
             <ChevronDown
@@ -52,17 +48,19 @@ export function PdpAccordionSection({
               }`}
             />
           </button>
+          <span className="hidden text-xl font-bold tracking-tight text-foreground lg:block">
+            {title}
+          </span>
         </h2>
         {summary && !open ? (
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">{summary}</p>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground lg:hidden">{summary}</p>
         ) : null}
       </div>
       <div
         id={panelId}
         role="region"
-        aria-labelledby={buttonId}
-        hidden={!open}
-        className="border-t border-border/80 px-5 py-5 sm:px-6"
+        aria-labelledby={id}
+        className={`${open ? "block" : "hidden"} border-t border-border/80 px-5 py-5 sm:px-6 lg:block`}
       >
         {children}
       </div>

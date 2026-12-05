@@ -383,7 +383,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
         </p>
       </section>
 
-      <div className="space-y-4" data-testid="pdp-accordions">
+      <div className="grid gap-4 lg:grid-cols-2 lg:items-start" data-testid="pdp-accordions">
         {product.attributes.length ? (
           <PdpAccordionSection
             id="specs-title"
