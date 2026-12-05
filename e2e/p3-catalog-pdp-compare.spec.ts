@@ -473,10 +473,12 @@ test("PDP flagship supports zoom, lightbox keyboard + 360/3D, back-in-stock, Col
   await page.goto(`/producto/${seededProduct.slug}`);
 
   await expect(page.getByTestId("pdp-savings-badge")).toContainText("-18%");
-  await expect(page.getByTestId("pdp-colombia-card")).toContainText(
+  await expect(page.getByTestId("pdp-accordion-shipping")).toContainText(
     "Control individual por Serial / IMEI",
   );
-  await expect(page.getByTestId("pdp-whatsapp-link")).toBeVisible();
+  await expect(page.getByTestId("pdp-colombia-card")).toHaveCount(0);
+  await expect(page.getByTestId("pdp-whatsapp-link")).toHaveCount(0);
+  await expect(page.getByTestId("whatsapp-floating-button")).toHaveAttribute("href", /wa\.me/);
   await expect(page.getByTestId("pdp-reviews-histogram")).toContainText("5 estrellas");
   await expectAccessibleAndNoOverflow(page, "PDP desktop 1440px");
 

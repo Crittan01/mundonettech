@@ -26,6 +26,11 @@ vi.mock(
   async () => import("../../apps/web/components/catalog/media-url"),
 );
 vi.mock(
+  "@/components/catalog/pdp-accordion",
+  async () => import("../../apps/web/components/catalog/pdp-accordion"),
+);
+vi.mock("@/components/catalog/pdp-review-form", () => ({ PdpReviewForm: () => null }));
+vi.mock(
   "@/components/catalog/product-media-gallery",
   async () => import("../../apps/web/components/catalog/product-media-gallery"),
 );
@@ -46,7 +51,25 @@ vi.mock(
   async () => import("../../apps/web/components/cart/add-to-cart-form"),
 );
 vi.mock("@/components/catalog/wishlist-button", () => ({
-  WishlistButton: () => createElement("button", { type: "button" }, "Guardar en favoritos"),
+  WishlistButton: ({
+    testId,
+    size,
+    productName,
+  }: {
+    testId?: string;
+    size?: "sm" | "lg";
+    productName: string;
+  }) =>
+    createElement(
+      "button",
+      {
+        type: "button",
+        "data-testid": testId ?? "wishlist-toggle",
+        className: size === "lg" ? "size-11" : "size-9",
+        "aria-label": `Guardar ${productName} en favoritos`,
+      },
+      "♥",
+    ),
 }));
 vi.mock(
   "@/components/forms/identity-utils",
@@ -59,6 +82,10 @@ vi.mock(
 vi.mock(
   "@/components/forms/input-guards",
   async () => import("../../apps/web/components/forms/input-guards"),
+);
+vi.mock(
+  "@/components/forms/numeric-utils",
+  async () => import("../../apps/web/components/forms/numeric-utils"),
 );
 vi.mock(
   "@/components/forms/use-native-validity",
@@ -79,18 +106,25 @@ vi.mock("../../apps/web/node_modules/next/navigation.js", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+import { AddToCartForm } from "../../apps/web/components/cart/add-to-cart-form";
 import {
   resolveCatalogCardImages,
   resolveResponsiveImageSources,
 } from "../../apps/web/components/catalog/media-url";
-import { PdpAccordionSection } from "../../apps/web/components/catalog/pdp-accordion";
+import {
+  PdpAccordionList,
+  PdpAccordionSection,
+} from "../../apps/web/components/catalog/pdp-accordion";
 import { ProductCard } from "../../apps/web/components/catalog/product-card";
 import { ProductMediaGallery } from "../../apps/web/components/catalog/product-media-gallery";
+import { ProductReviews } from "../../apps/web/components/catalog/product-reviews";
 import { ProductShowcase } from "../../apps/web/components/catalog/product-variant-panel";
 import {
   buildProductHighlights,
+  buildProductKeySpecLine,
   estimateShippingForMunicipality,
   findAlternativeAvailableVariants,
+  formatActivePaymentSummary,
   getGlobalFreeShippingHint,
   isOptionChoiceAvailable,
   parseProductDescriptionBlocks,
@@ -155,7 +189,7 @@ const shippingConfigWithFreeThreshold: PublicShippingEstimateConfig = {
   standardShippingCents: "1800000",
   deliveryPromiseDays: 5,
   deliveryPromiseText: "Envíos nacionales vía Aveonline en 2 a 5 días hábiles.",
-  daneCoverageText: "Cobertura nacional verificada DANE en toda Colombia",
+  daneCoverageText: "Cobertura nacional verificada en toda Colombia",
   localDeliveryEnabled: true,
   clickAndCollectEnabled: true,
   localZones: [
@@ -296,7 +330,7 @@ describe("PDP E-commerce CRO — helpers puros", () => {
     ]);
   });
 
-  it("formatea párrafos y viñetas verificables de descripción y atributos clave", () => {
+  it("formatea párrafos, viñetas, línea breve de specs clave y resumen real de medios de pago", () => {
     const blocks = parseProductDescriptionBlocks(
       "Audio de alta resolución para trabajo y viaje.\n\n- Cancelación activa de ruido\n• Hasta 30 horas de batería\n* Carga rápida USB-C",
     );
@@ -335,10 +369,39 @@ describe("PDP E-commerce CRO — helpers puros", () => {
       },
     ];
     expect(buildProductHighlights(attrs, 4)).toEqual(["Batería: 30 h", "Bluetooth: 5.3"]);
+    expect(buildProductKeySpecLine(attrs, 3)).toBe("Batería: 30 h · Bluetooth: 5.3");
+    expect(
+      formatActivePaymentSummary(
+        {
+          wompi: true,
+          visa: true,
+          mastercard: true,
+          pse: true,
+          nequi: true,
+          bancolombia: false,
+          daviplata: false,
+        },
+        true,
+      ),
+    ).toBe("Wompi, PSE, Nequi, Tarjetas");
+    expect(
+      formatActivePaymentSummary(
+        {
+          wompi: false,
+          visa: false,
+          mastercard: false,
+          pse: true,
+          nequi: false,
+          bancolombia: false,
+          daviplata: false,
+        },
+        true,
+      ),
+    ).toBe("PSE, Contraentrega");
   });
 });
 
-describe("PDP E-commerce CRO — renderizado SSR y contratos UI", () => {
+describe("PDP E-commerce CRO — renderizado SSR y contratos UI sin duplicidades", () => {
   it("renderiza ProductCard con imagen secundaria exclusiva para hover y puntero fino", () => {
     const product: CatalogProductSummary = {
       id: "p1",
@@ -368,30 +431,53 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI", () => {
     expect(html).toContain('type="image/webp"');
   });
 
-  it("renderiza galería táctil con altura landscape acotada, indicador y prioridad LCP", () => {
+  it("renderiza galería táctil con corazón 44x44 en esquina, puntos móviles, landscape acotado y LCP", () => {
     const html = renderToStaticMarkup(
       createElement(ProductMediaGallery, {
         media: [makeImageMedia("m1", "frontal"), makeImageMedia("m2", "detalle")],
         origin: mediaOrigin,
         productName: "Audífonos Pro ANC",
+        topRightAction: createElement("button", {
+          type: "button",
+          "data-testid": "pdp-wishlist-button",
+          className: "size-11",
+        }),
       }),
     );
     expect(html).toContain("aspect-[4/3]");
     expect(html).toContain("snap-x snap-mandatory");
     expect(html).toContain("overscroll-x-contain");
-    expect(html).not.toContain("overscroll-behavior-x-contain");
     expect(html).toContain("short-landscape:max-h-[70svh]");
     expect(html).toContain("short-landscape:inline-flex");
     expect(html).toContain("short-landscape:p-3");
     expect(html).toContain("size-11");
+    expect(html).toContain('data-testid="pdp-wishlist-button"');
     expect(html).toContain('data-testid="pdp-gallery-position"');
+    expect(html).toContain('data-testid="pdp-gallery-dots"');
     expect(html).toContain('tabindex="0"');
     expect(html).toMatch(/fetchpriority="high"/i);
     expect(html).toContain('loading="eager"');
     expect(html).toContain('type="image/avif"');
   });
 
-  it("renderiza ProductShowcase con escalas mayoristas, estimador DANE, OOS marcado y alternativas en stock", () => {
+  it("renderiza AddToCartForm en fila única con stepper compacto − 1 + y CTA dominante", () => {
+    const html = renderToStaticMarkup(
+      createElement(AddToCartForm, {
+        variantId: "v-1",
+        available: 8,
+      }),
+    );
+    expect(html).toContain('data-testid="pdp-quantity-stepper"');
+    expect(html).toContain('aria-label="Disminuir cantidad"');
+    expect(html).toContain('aria-label="Aumentar cantidad"');
+    expect(html).toContain('inputMode="numeric"');
+    expect(html).toContain('name="quantity" value="1"');
+    expect(html).not.toContain('type="number"');
+    expect(html).toContain("flex items-center gap-2.5");
+    expect(html).toContain("Añadir al carrito");
+  });
+
+  it("renderiza ProductShowcase limpio: corazón en galería, micro-confianza, acordeón editorial único y envío humano sin DANE", () => {
     const outVariant = makeVariant({
       id: "v-oos",
       sku: "MNT-AUDIO-SLV",
@@ -422,22 +508,41 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI", () => {
         defaultVariantId: inStockVariant.id,
         variants: [inStockVariant, outVariant],
         header: createElement("h1", null, "Audífonos Pro ANC"),
+        microTrustLine: "Wompi, PSE, Nequi · Garantía 12 meses · Original",
         shippingConfig: shippingConfigWithFreeThreshold,
         showWholesaleTiers: true,
       }),
     );
+    expect(htmlInStock).toContain('data-testid="pdp-wishlist-button"');
+    expect(htmlInStock).toContain('data-testid="pdp-quantity-stepper"');
+    expect(htmlInStock).toContain('data-testid="pdp-micro-trust"');
+    expect(htmlInStock).toContain('data-testid="pdp-compare-link"');
     expect(htmlInStock).toContain('data-testid="pdp-wholesale-tiers"');
     expect(htmlInStock).toContain('href="/empresas"');
-    expect(htmlInStock).not.toContain('href="/mayoristas"');
     expect(htmlInStock).toContain("Desde 3 uds");
-    expect(htmlInStock).toContain('data-testid="pdp-shipping-estimator"');
     expect(htmlInStock).toContain('data-testid="pdp-buy-box-column"');
     expect(htmlInStock).toContain("lg:sticky lg:top-28");
+    expect(htmlInStock).toContain('data-testid="pdp-accordions"');
+    expect(htmlInStock).toContain("divide-y divide-border");
+    expect(htmlInStock).toContain("Descripción");
+    expect(htmlInStock).toContain("Especificaciones y medidas");
+    expect(htmlInStock).toContain("Envíos y entrega · Calcula tu ciudad");
+    expect(htmlInStock).toContain('data-testid="pdp-variant-metadata"');
+    expect(htmlInStock).toContain('data-testid="pdp-shipping-estimator"');
+    expect(htmlInStock).toContain("¿A qué ciudad te lo enviamos?");
+    expect(htmlInStock).not.toContain("Municipio de destino (DANE)");
     expect(htmlInStock).toContain('data-testid="pdp-free-shipping-badge"');
     expect(htmlInStock).toContain('data-available="0"');
     expect(htmlInStock).toContain("Agotada");
-    expect(htmlInStock).not.toContain("opacity-80");
-    expect(htmlInStock).toContain("w-full");
+    expect(htmlInStock).not.toContain('data-testid="pdp-colombia-card"');
+    expect(htmlInStock).not.toContain('data-testid="pdp-whatsapp-link"');
+
+    // Technical metadata (SKU/Peso/Dimensiones) lives inside Especificaciones accordion, NOT Buy Box
+    const buyBoxSplit = htmlInStock.split('data-testid="pdp-accordions"');
+    expect(buyBoxSplit[0]).not.toContain("MNT-AUDIO-BLK");
+    expect(buyBoxSplit[0]).not.toContain("Dimensiones");
+    expect(buyBoxSplit[1]).toContain("MNT-AUDIO-BLK");
+    expect(buyBoxSplit[1]).toContain("Dimensiones");
 
     const htmlOutOfStock = renderToStaticMarkup(
       createElement(ProductShowcase, {
@@ -457,28 +562,92 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI", () => {
     expect(htmlOutOfStock).toContain('data-testid="back-in-stock-card"');
   });
 
-  it("renderiza acordeón móvil cerrado y bloque desktop abierto con ARIA accesible", () => {
+  it("renderiza acordeón editorial único (divide-y) cerrado en móvil y abierto en desktop sin tarjetas ni eyebrows", () => {
     const html = renderToStaticMarkup(
       createElement(
-        PdpAccordionSection,
-        {
-          id: "specs-title",
-          title: "Ficha técnica",
-          summary: "5 especificaciones verificadas",
-          testId: "pdp-accordion-specs",
-        },
-        createElement("p", null, "Contenido técnico"),
+        PdpAccordionList,
+        null,
+        createElement(
+          PdpAccordionSection,
+          {
+            id: "specs-title",
+            title: "Especificaciones y medidas",
+            testId: "pdp-accordion-specs",
+          },
+          createElement("p", null, "Contenido técnico"),
+        ),
       ),
     );
+    expect(html).toContain("divide-y divide-border");
     expect(html).toContain('<h2 id="specs-title"');
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('aria-labelledby="specs-title"');
     expect(html).toContain("hidden");
     expect(html).toContain("lg:block");
     expect(html).toContain("lg:hidden");
+    expect(html).not.toContain("rounded-[22px]");
   });
 
-  it("coordina barra sticky PDP, WhatsApp flotante y banner de cookies sin colores en duro", () => {
+  it("colapsa reseñas a 1 fila compacta con 0 reseñas y usa tira snap-x horizontal cuando hay reseñas", () => {
+    const emptyHtml = renderToStaticMarkup(
+      createElement(ProductReviews, {
+        slug: "audifonos-pro",
+        variantId: undefined,
+        reviews: {
+          count: 0,
+          averageRating: null,
+          distribution: ([5, 4, 3, 2, 1] as const).map((rating) => ({
+            rating,
+            count: 0,
+            percentage: 0,
+          })),
+          items: [],
+          nextCursor: null,
+        },
+      }),
+    );
+    expect(emptyHtml).toContain('data-testid="pdp-reviews-empty-row"');
+    expect(emptyHtml).toContain("Reseñas (0)");
+    expect(emptyHtml).not.toContain('data-testid="pdp-reviews-histogram"');
+
+    const populatedHtml = renderToStaticMarkup(
+      createElement(ProductReviews, {
+        slug: "audifonos-pro",
+        variantId: undefined,
+        reviews: {
+          count: 2,
+          averageRating: 5,
+          distribution: [
+            { rating: 5, count: 2, percentage: 100 },
+            { rating: 4, count: 0, percentage: 0 },
+            { rating: 3, count: 0, percentage: 0 },
+            { rating: 2, count: 0, percentage: 0 },
+            { rating: 1, count: 0, percentage: 0 },
+          ],
+          items: [
+            {
+              id: "r1",
+              rating: 5,
+              title: "Sonido impecable",
+              body: "Excelente aislamiento y empaque sellado.",
+              authorDisplayName: "Camila R.",
+              createdAt: new Date("2026-10-10T12:00:00Z"),
+            },
+          ],
+          nextCursor: null,
+        },
+      }),
+    );
+    expect(populatedHtml).toContain('data-testid="pdp-reviews-track"');
+    expect(populatedHtml).toContain("snap-x snap-mandatory");
+    expect(populatedHtml).toContain("overflow-x-auto");
+  });
+
+  it("verifica cero duplicidades en page.tsx y coordinación sticky/WhatsApp/cookies sin colores en duro", () => {
+    const pageSource = readFileSync(
+      resolve(root, "apps/web/app/(storefront)/producto/[slug]/page.tsx"),
+      "utf8",
+    );
     const stickySource = readFileSync(
       resolve(root, "apps/web/components/catalog/product-sticky-bar.tsx"),
       "utf8",
@@ -488,6 +657,15 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI", () => {
       "utf8",
     );
     const globalStyles = readFileSync(resolve(root, "apps/web/app/globals.css"), "utf8");
+
+    expect(pageSource).not.toContain("ProductColombiaCard");
+    expect(pageSource).not.toContain("Disponibilidad en vivo");
+    expect(pageSource).not.toContain("Variantes y disponibilidad");
+    expect(pageSource).not.toContain("pdp-whatsapp-link");
+    expect(pageSource).toContain('data-testid="pdp-breadcrumb"');
+    expect(pageSource).toContain('data-testid="pdp-related-track"');
+    expect(pageSource).toContain("snap-x snap-mandatory");
+
     expect(stickySource).toContain("IntersectionObserver");
     expect(stickySource).toContain("setCtaOutOfView(!entry.isIntersecting)");
     expect(stickySource).toContain("rect.top < window.innerHeight");

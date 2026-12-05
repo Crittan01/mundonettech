@@ -1,8 +1,7 @@
-import { buildWhatsAppUrl, formatProductWhatsAppMessage } from "@mundonettech/cms";
 import { storeConfig } from "@mundonettech/config/store";
 import { formatCopCents } from "@mundonettech/core";
 import { PostSaleError } from "@mundonettech/db";
-import { Check, Star } from "lucide-react";
+import { ArrowLeft, Check, Star } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -10,9 +9,7 @@ import { Suspense } from "react";
 import { z } from "zod";
 
 import { AddBundleToCartForm } from "@/components/cart/add-to-cart-form";
-import { PdpAccordionSection } from "@/components/catalog/pdp-accordion";
 import { ProductCard } from "@/components/catalog/product-card";
-import { ProductColombiaCard } from "@/components/catalog/product-colombia-card";
 import { ProductReviews } from "@/components/catalog/product-reviews";
 import { ProductShowcase } from "@/components/catalog/product-variant-panel";
 import { JsonLd } from "@/components/seo/json-ld";
@@ -22,14 +19,19 @@ import { getCatalogProduct, getComplementaryCatalogProducts, searchCatalog } fro
 import { authenticityLabels } from "@/lib/catalog-presenters";
 import { getOptionalAuthenticatedCustomer } from "@/lib/engagement";
 import { getPublicMediaOrigin } from "@/lib/env";
-import { buildProductHighlights, parseProductDescriptionBlocks } from "@/lib/pdp-cro-helpers";
+import {
+  buildProductHighlights,
+  buildProductKeySpecLine,
+  formatActivePaymentSummary,
+  parseProductDescriptionBlocks,
+} from "@/lib/pdp-cro-helpers";
 import { getProductImageUrls, getProductStructuredData, productUrl } from "@/lib/product-seo";
 import { getPublicReviews } from "@/lib/reviews";
 import { getPublicShippingEstimateConfig, getStorefrontPublicSettings } from "@/lib/storefront";
 
 const retractLabels = {
-  STANDARD: "Retracto estándar (Ley 1480)",
-  LEGAL_EXCEPTION_REVIEW: "Sujeto a revisión de excepción legal",
+  STANDARD: "Retracto estándar (5 días hábiles · Ley 1480)",
+  LEGAL_EXCEPTION_REVIEW: "Sujeto a revisión de excepción legal (Ley 1480)",
 } as const;
 
 export async function generateStaticParams() {
@@ -139,7 +141,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   let shippingConfig;
   try {
     [related, reviews, storefrontSettings, shippingConfig] = await Promise.all([
-      getComplementaryCatalogProducts(product.id, product.category.slug, 3),
+      getComplementaryCatalogProducts(product.id, product.category.slug, 4),
       getPublicReviews(product.slug),
       getStorefrontPublicSettings(),
       getPublicShippingEstimateConfig(),
@@ -153,252 +155,87 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
     reviews.count > 0 && reviews.averageRating !== null
       ? { count: reviews.count, averageRating: reviews.averageRating }
       : undefined;
-  const whatsappProductHref = buildWhatsAppUrl(
-    storefrontSettings.whatsappE164,
-    formatProductWhatsAppMessage(storefrontSettings.whatsapp.productMessageTemplate, product.name),
-  );
-  const highlightBullets = buildProductHighlights(product.attributes, 4);
+
+  const keySpecLine = buildProductKeySpecLine(product.attributes, 3);
+  const highlightBullets = buildProductHighlights(product.attributes, 6);
   const descriptionBlocks = parseProductDescriptionBlocks(product.description);
+  const paymentSummary = formatActivePaymentSummary(
+    storefrontSettings.paymentMethods,
+    storefrontSettings.codEnabled,
+  );
+  const microTrustLine = [
+    paymentSummary || null,
+    `Garantía ${product.warrantyMonths} ${product.warrantyMonths === 1 ? "mes" : "meses"}`,
+    authenticityLabels[product.authenticity],
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const mobileBackCategory =
+    product.categoryBreadcrumbs[product.categoryBreadcrumbs.length - 1] ?? product.category;
+
   const relatedHeading =
     related.mode === "complementary"
       ? "Complementos compatibles"
       : related.mode === "mixed"
         ? "Complementos y recomendados"
         : `También en ${product.category.name}`;
-  return (
-    <div className="space-y-12 pb-20 lg:pb-0" data-whatsapp-product-name={product.name}>
-      <JsonLd data={getProductStructuredData(product, mediaOrigin, reviewSummary)} />
-      <nav aria-label="Migas de pan" className="text-sm text-muted-foreground">
-        <ol className="flex flex-wrap gap-2">
-          <li>
-            <Link
-              href="/productos"
-              className="rounded-sm outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Catálogo
-            </Link>
-          </li>
-          {product.categoryBreadcrumbs.map((crumb) => (
-            <li key={crumb.slug} className="flex gap-2">
-              <span aria-hidden="true">/</span>
-              <Link
-                href={`/categoria/${crumb.slug}`}
-                className="rounded-sm outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {crumb.name}
-              </Link>
-            </li>
-          ))}
-          <li className="flex gap-2">
-            <span aria-hidden="true">/</span>
-            <span aria-current="page" className="text-foreground">
-              {product.name}
-            </span>
-          </li>
-        </ol>
-      </nav>
-      <ProductShowcase
-        productSlug={product.slug}
-        productName={product.name}
-        media={product.media}
-        mediaOrigin={mediaOrigin}
-        defaultVariantId={product.defaultVariantId}
-        variants={product.variants}
-        shippingConfig={shippingConfig}
-        showWholesaleTiers={storeConfig.modules.wholesale}
-        header={
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <Link
-                href={`/marca/${product.brand.slug}`}
-                className="inline-flex items-center rounded-full border border-border bg-studio-canvas px-3 py-1 text-xs font-semibold tracking-wider text-primary uppercase outline-hidden transition-colors hover:border-primary/60 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {product.brand.name}
-              </Link>
-              <span className="text-xs font-medium text-muted-foreground">
-                {authenticityLabels[product.authenticity]} · Garantía {product.warrantyMonths}{" "}
-                {product.warrantyMonths === 1 ? "mes" : "meses"}
-              </span>
-            </div>
-            <h1 className="text-2xl font-bold tracking-tight sm:text-4xl">{product.name}</h1>
-            {reviewSummary ? (
-              <div>
-                <a
-                  href="#resenas"
-                  data-testid="pdp-rating-anchor"
-                  className="inline-flex items-center gap-2 rounded-full border border-border/80 bg-studio-canvas px-3 py-1 text-xs font-medium text-foreground outline-hidden transition-colors hover:border-primary/60 focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <span
-                    className="inline-flex items-center gap-0.5 text-warning"
-                    aria-hidden="true"
-                  >
-                    {[1, 2, 3, 4, 5].map((index) => (
-                      <Star
-                        key={index}
-                        className={`size-3.5 ${index <= Math.round(reviewSummary.averageRating) ? "fill-current" : "text-border"}`}
-                        strokeWidth={1.8}
-                      />
-                    ))}
-                  </span>
-                  <span className="font-mono font-semibold tabular-nums">
-                    {reviewSummary.averageRating.toFixed(1)}
-                  </span>
-                  <span className="text-muted-foreground tabular-nums">
-                    ({reviewSummary.count}{" "}
-                    {reviewSummary.count === 1 ? "reseña verificada" : "reseñas verificadas"})
-                  </span>
-                </a>
-              </div>
-            ) : null}
-            {product.shortDescription ? (
-              <p className="text-base leading-7 text-muted-foreground">
-                {product.shortDescription}
-              </p>
-            ) : null}
-            {highlightBullets.length > 0 ? (
-              <ul
-                data-testid="pdp-highlight-bullets"
-                aria-label="Características principales"
-                className="grid gap-1.5 text-sm text-foreground sm:grid-cols-2"
-              >
-                {highlightBullets.map((bullet) => (
-                  <li key={bullet} className="flex items-start gap-2">
-                    <Check
-                      className="mt-1 size-3.5 shrink-0 text-primary"
-                      strokeWidth={2.5}
-                      aria-hidden="true"
-                    />
-                    <span className="min-w-0 text-xs leading-5 break-words sm:text-sm">
-                      {bullet}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        }
-        trustCard={
-          <ProductColombiaCard
-            authenticityLabel={authenticityLabels[product.authenticity]}
-            warrantyMonths={product.warrantyMonths}
-            retractPolicy={product.retractPolicy}
-            trackSerial={product.trackSerial}
-            paymentMethods={storefrontSettings.paymentMethods}
-            codEnabled={storefrontSettings.codEnabled}
-            daneCoverageText={storefrontSettings.footer.daneCoverageText}
-            deliveryPromiseText={storefrontSettings.policies.deliveryPromiseText}
-            whatsappProductHref={whatsappProductHref}
-          />
-        }
-        footer={
-          descriptionBlocks.length > 0 ? (
-            <div data-testid="pdp-description-blocks" className="space-y-3 text-sm leading-7">
-              {descriptionBlocks.map((block, index) =>
-                block.kind === "paragraph" ? (
-                  <p key={`p-${index}`} className="text-foreground">
-                    {block.text}
-                  </p>
-                ) : (
-                  <ul key={`ul-${index}`} className="list-disc space-y-1.5 pl-5 text-foreground">
-                    {block.items.map((item, itemIndex) => (
-                      <li key={`li-${index}-${itemIndex}`}>{item}</li>
-                    ))}
-                  </ul>
-                ),
-              )}
-            </div>
-          ) : null
-        }
-      />
 
-      <section aria-labelledby="variants-title">
-        <div className="border-b border-border/80 pb-4">
-          <p className="text-xs font-semibold tracking-widest text-primary uppercase">
-            Disponibilidad en vivo
-          </p>
-          <h2 id="variants-title" className="mt-1 text-2xl font-bold tracking-tight">
-            Variantes y disponibilidad
-          </h2>
-        </div>
-        <div
-          role="region"
-          aria-label="Tabla de variantes y disponibilidad"
-          tabIndex={0}
-          className="mnt-store-surface mt-5 overflow-x-auto rounded-[22px] border border-border/80 outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-        >
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <caption className="sr-only">
-              Variantes activas, identificadores, precio y unidades disponibles
-            </caption>
-            <thead className="bg-studio-canvas text-xs tracking-wider text-muted-foreground uppercase">
-              <tr>
-                <th scope="col" className="p-4">
-                  SKU
-                </th>
-                <th scope="col" className="p-4">
-                  Opciones
-                </th>
-                <th scope="col" className="p-4">
-                  Precio
-                </th>
-                <th scope="col" className="p-4">
-                  Disponibilidad
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {product.variants.map((variant) => (
-                <tr
-                  key={variant.id}
-                  className="border-t border-border/80 transition-colors hover:bg-studio-canvas/70"
-                >
-                  <th scope="row" className="p-4 font-mono text-xs">
-                    {variant.sku}
-                    {variant.isDefault ? (
-                      <span className="ml-2 rounded-full bg-studio-canvas px-2 py-0.5 font-sans text-[11px] font-semibold text-primary">
-                        Principal
-                      </span>
-                    ) : null}
-                  </th>
-                  <td className="p-4">
-                    {variant.options.length
-                      ? variant.options.map((option) => option.label).join(" · ")
-                      : "Configuración única"}
-                  </td>
-                  <td className="p-4 font-semibold tabular-nums">
-                    {formatCopCents(variant.priceCents)}
-                  </td>
-                  <td className="p-4">
-                    {variant.available > 0
-                      ? `${variant.available} ${variant.available === 1 ? "disponible" : "disponibles"}`
-                      : "Agotada"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="mt-3 text-sm text-muted-foreground">
-          La disponibilidad descuenta unidades comprometidas y stock de seguridad.
-        </p>
-      </section>
-
-      <div className="grid gap-4 lg:grid-cols-2 lg:items-start" data-testid="pdp-accordions">
-        {product.attributes.length ? (
-          <PdpAccordionSection
-            id="specs-title"
-            eyebrow="Arquitectura del equipo"
-            title="Ficha técnica"
-            summary={`${product.attributes.length} ${product.attributes.length === 1 ? "especificación verificada" : "especificaciones verificadas"}`}
-            testId="pdp-accordion-specs"
+  const descriptionContent =
+    product.shortDescription || highlightBullets.length > 0 || descriptionBlocks.length > 0 ? (
+      <div data-testid="pdp-description-blocks" className="space-y-4 text-sm leading-6">
+        {product.shortDescription ? (
+          <p className="font-medium text-foreground">{product.shortDescription}</p>
+        ) : null}
+        {highlightBullets.length > 0 ? (
+          <ul
+            data-testid="pdp-highlight-bullets"
+            aria-label="Características principales"
+            className="grid gap-1.5 sm:grid-cols-2"
           >
-            <dl className="grid overflow-hidden rounded-2xl border border-border/80 sm:grid-cols-2">
+            {highlightBullets.map((bullet) => (
+              <li key={bullet} className="flex items-start gap-2">
+                <Check
+                  className="mt-1 size-3.5 shrink-0 text-primary"
+                  strokeWidth={2.5}
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 text-xs leading-5 break-words text-foreground sm:text-sm">
+                  {bullet}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {descriptionBlocks.map((block, index) =>
+          block.kind === "paragraph" ? (
+            <p key={`p-${index}`} className="text-muted-foreground">
+              {block.text}
+            </p>
+          ) : (
+            <ul key={`ul-${index}`} className="list-disc space-y-1.5 pl-5 text-muted-foreground">
+              {block.items.map((item, itemIndex) => (
+                <li key={`li-${index}-${itemIndex}`}>{item}</li>
+              ))}
+            </ul>
+          ),
+        )}
+      </div>
+    ) : undefined;
+
+  const specsContent =
+    product.attributes.length > 0 || product.compatibility.length > 0 ? (
+      <div className="space-y-5">
+        {product.attributes.length > 0 ? (
+          <div className="space-y-2.5">
+            <h3 className="text-sm font-semibold text-foreground">Ficha técnica</h3>
+            <dl className="grid overflow-hidden rounded-xl border border-border/80 sm:grid-cols-2">
               {product.attributes.map((attribute, index) => (
                 <div
                   key={`${attribute.key}-${attribute.normalizedValue}`}
-                  className={`grid gap-1 p-4 sm:p-5 ${index % 2 ? "sm:border-l" : ""} border-t border-border/80 first:border-t-0 sm:[&:nth-child(2)]:border-t-0`}
+                  className={`grid gap-1 p-3.5 ${index % 2 ? "sm:border-l" : ""} border-t border-border/80 first:border-t-0 sm:[&:nth-child(2)]:border-t-0`}
                 >
-                  <dt className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                  <dt className="text-xs font-medium text-muted-foreground">
                     {attribute.name}
                     {attribute.unit ? ` (${attribute.unit})` : ""}
                   </dt>
@@ -420,28 +257,23 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                 </div>
               ))}
             </dl>
-          </PdpAccordionSection>
+          </div>
         ) : null}
 
-        {product.compatibility.length ? (
-          <PdpAccordionSection
-            id="compatibility-title"
-            eyebrow="Integración"
-            title="Compatibilidad verificada"
-            summary={`${product.compatibility.length} ${product.compatibility.length === 1 ? "dispositivo validado" : "dispositivos validados"}`}
-            testId="pdp-accordion-compatibility"
-          >
-            <ul className="grid gap-3 sm:grid-cols-2">
+        {product.compatibility.length > 0 ? (
+          <div className="space-y-2.5">
+            <h3 className="text-sm font-semibold text-foreground">Compatibilidad verificada</h3>
+            <ul className="grid gap-2.5 sm:grid-cols-2">
               {product.compatibility.map((device) => (
                 <li
                   key={device.slug}
-                  className="rounded-2xl border border-border/80 bg-studio-canvas p-4"
+                  className="rounded-xl border border-border/80 bg-studio-canvas px-3.5 py-3 text-sm"
                 >
-                  <p className="font-semibold">
+                  <p className="font-semibold text-foreground">
                     {device.brand} {device.model}
                     {device.generation ? ` (${device.generation})` : ""}
                   </p>
-                  <p className="mt-1 text-sm text-muted-foreground">
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     {device.fit === "EXACT"
                       ? "Compatibilidad directa"
                       : device.fit === "ADAPTER"
@@ -452,74 +284,177 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                 </li>
               ))}
             </ul>
-          </PdpAccordionSection>
+          </div>
         ) : null}
-
-        <PdpAccordionSection
-          id="shipping-policy-title"
-          eyebrow="Logística DANE"
-          title="Envíos y cobertura"
-          summary={storefrontSettings.footer.daneCoverageText}
-          testId="pdp-accordion-shipping"
-        >
-          <div className="space-y-3 text-sm leading-6 text-muted-foreground">
-            <p className="text-foreground">{storefrontSettings.footer.daneCoverageText}.</p>
-            {storefrontSettings.policies.deliveryPromiseText ? (
-              <p>{storefrontSettings.policies.deliveryPromiseText}</p>
-            ) : null}
-            <p>
-              Plazo máximo legal de entrega configurado: {storefrontSettings.deliveryPromiseDays}{" "}
-              días calendario. Puedes consultar el valor estimado por municipio en el calculador
-              superior o confirmar la dirección exacta en el checkout.
-            </p>
-          </div>
-        </PdpAccordionSection>
-
-        <PdpAccordionSection
-          id="warranty-policy-title"
-          eyebrow="Ley 1480 de 2011"
-          title="Garantía y cambios"
-          summary={`${authenticityLabels[product.authenticity]} · ${product.warrantyMonths} ${product.warrantyMonths === 1 ? "mes" : "meses"} · ${retractLabels[product.retractPolicy]}`}
-          testId="pdp-accordion-warranty"
-        >
-          <div className="space-y-3 text-sm leading-6 text-muted-foreground">
-            <p>
-              <strong className="font-semibold text-foreground">
-                {authenticityLabels[product.authenticity]}:
-              </strong>{" "}
-              garantía de {product.warrantyMonths} {product.warrantyMonths === 1 ? "mes" : "meses"}.{" "}
-              {storefrontSettings.policies.warrantySummary}
-            </p>
-            <p>
-              <strong className="font-semibold text-foreground">Derecho de retracto:</strong>{" "}
-              {retractLabels[product.retractPolicy]}.
-              {product.trackSerial
-                ? " Cada unidad se registra con su Serial / IMEI en el recibo para agilizar validaciones."
-                : ""}
-            </p>
-            <div className="flex flex-wrap gap-4 pt-1 text-xs font-semibold">
-              <Link href="/legal/garantias" className="text-primary underline underline-offset-4">
-                Consultar condiciones de garantía
-              </Link>
-              <Link
-                href="/legal/retracto-y-devoluciones"
-                className="text-primary underline underline-offset-4"
-              >
-                Consultar política de retracto y devoluciones
-              </Link>
-            </div>
-          </div>
-        </PdpAccordionSection>
       </div>
+    ) : undefined;
+
+  const shippingPolicyContent = (
+    <div
+      data-testid="pdp-shipping-policies"
+      className="space-y-3 border-t border-border/70 pt-4 text-xs leading-5 text-muted-foreground sm:text-sm sm:leading-6"
+    >
+      <div className="space-y-1.5">
+        <p className="text-foreground">{storefrontSettings.footer.daneCoverageText}.</p>
+        {storefrontSettings.policies.deliveryPromiseText ? (
+          <p>{storefrontSettings.policies.deliveryPromiseText}</p>
+        ) : null}
+        <p>
+          Plazo máximo legal de entrega: {storefrontSettings.deliveryPromiseDays} días calendario.
+        </p>
+      </div>
+      <div className="space-y-1.5 border-t border-border/60 pt-3">
+        <p>
+          <strong className="font-semibold text-foreground">
+            {authenticityLabels[product.authenticity]}:
+          </strong>{" "}
+          garantía de {product.warrantyMonths} {product.warrantyMonths === 1 ? "mes" : "meses"}.{" "}
+          {storefrontSettings.policies.warrantySummary}
+        </p>
+        <p>
+          <strong className="font-semibold text-foreground">Cambios y retracto:</strong>{" "}
+          {retractLabels[product.retractPolicy]}.
+          {product.trackSerial
+            ? " Control individual por Serial / IMEI registrado en tu recibo."
+            : ""}
+        </p>
+        <div className="flex flex-wrap gap-4 pt-1 text-xs font-semibold">
+          <Link href="/legal/garantias" className="text-primary underline underline-offset-4">
+            Condiciones de garantía
+          </Link>
+          <Link
+            href="/legal/retracto-y-devoluciones"
+            className="text-primary underline underline-offset-4"
+          >
+            Política de retracto y devoluciones
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div
+      className="space-y-8 pb-20 lg:space-y-12 lg:pb-0"
+      data-whatsapp-product-name={product.name}
+    >
+      <JsonLd data={getProductStructuredData(product, mediaOrigin, reviewSummary)} />
+
+      <nav
+        aria-label="Migas de pan"
+        data-testid="pdp-breadcrumb"
+        className="text-xs text-muted-foreground sm:text-sm"
+      >
+        <div className="flex items-center md:hidden">
+          <Link
+            href={`/categoria/${mobileBackCategory.slug}`}
+            className="inline-flex min-h-11 max-w-full items-center gap-1.5 truncate rounded-sm font-medium text-foreground outline-hidden hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">{mobileBackCategory.name}</span>
+          </Link>
+        </div>
+        <ol className="hidden flex-nowrap items-center gap-1.5 overflow-hidden whitespace-nowrap md:flex">
+          <li className="shrink-0">
+            <Link
+              href="/productos"
+              className="rounded-sm outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Catálogo
+            </Link>
+          </li>
+          {product.categoryBreadcrumbs.map((crumb, index) => {
+            const isLast = index === product.categoryBreadcrumbs.length - 1;
+            return (
+              <li
+                key={crumb.slug}
+                className={`flex items-center gap-1.5 ${isLast ? "min-w-0" : "shrink-0"}`}
+              >
+                <span aria-hidden="true">/</span>
+                <Link
+                  href={`/categoria/${crumb.slug}`}
+                  className={`rounded-sm outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring ${
+                    isLast ? "truncate font-medium text-foreground" : ""
+                  }`}
+                >
+                  {crumb.name}
+                </Link>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+
+      <ProductShowcase
+        productSlug={product.slug}
+        productName={product.name}
+        media={product.media}
+        mediaOrigin={mediaOrigin}
+        defaultVariantId={product.defaultVariantId}
+        variants={product.variants}
+        shippingConfig={shippingConfig}
+        showWholesaleTiers={storeConfig.modules.wholesale}
+        microTrustLine={microTrustLine}
+        header={
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Link
+                href={`/marca/${product.brand.slug}`}
+                className="inline-flex min-h-7 items-center rounded-sm text-xs font-semibold tracking-wider text-primary uppercase outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {product.brand.name}
+              </Link>
+              {reviewSummary ? (
+                <a
+                  href="#resenas"
+                  data-testid="pdp-rating-anchor"
+                  className="inline-flex items-center gap-1.5 rounded-sm text-xs font-medium text-foreground outline-hidden transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span
+                    className="inline-flex items-center gap-0.5 text-warning"
+                    aria-hidden="true"
+                  >
+                    {[1, 2, 3, 4, 5].map((index) => (
+                      <Star
+                        key={index}
+                        className={`size-3.5 ${index <= Math.round(reviewSummary.averageRating) ? "fill-current" : "text-border"}`}
+                        strokeWidth={1.8}
+                      />
+                    ))}
+                  </span>
+                  <span className="font-mono font-semibold tabular-nums">
+                    {reviewSummary.averageRating.toFixed(1)}
+                  </span>
+                  <span className="text-muted-foreground tabular-nums">
+                    ({reviewSummary.count})
+                  </span>
+                </a>
+              ) : null}
+            </div>
+            <h1 className="text-2xl leading-tight font-bold tracking-tight sm:text-3xl">
+              {product.name}
+            </h1>
+            {keySpecLine ? (
+              <p
+                data-testid="pdp-key-specs"
+                className="truncate text-xs text-muted-foreground sm:text-sm"
+              >
+                {keySpecLine}
+              </p>
+            ) : null}
+          </div>
+        }
+        descriptionContent={descriptionContent}
+        specsContent={specsContent}
+        shippingPolicyContent={shippingPolicyContent}
+      />
 
       {product.bundles.length ? (
-        <section aria-labelledby="bundles-title">
-          <div className="border-b border-border/80 pb-4">
-            <h2 id="bundles-title" className="text-2xl font-bold tracking-tight">
-              Paquetes disponibles
-            </h2>
-          </div>
-          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <section aria-labelledby="bundles-title" className="space-y-4">
+          <h2 id="bundles-title" className="text-xl font-bold tracking-tight sm:text-2xl">
+            Paquetes disponibles
+          </h2>
+          <div className="grid gap-4 sm:grid-cols-2">
             {product.bundles.map((bundle) => (
               <article
                 key={bundle.slug}
@@ -564,7 +499,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
 
       <Suspense
         fallback={
-          <p role="status" className="rounded-xl border border-border bg-card p-5 text-sm">
+          <p role="status" className="border-t border-border py-4 text-sm text-muted-foreground">
             Cargando reseñas verificadas…
           </p>
         }
@@ -579,18 +514,28 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
       </Suspense>
 
       {related.items.length ? (
-        <section aria-labelledby="related-title" data-testid="pdp-related-section">
-          <h2 id="related-title" className="text-2xl font-bold">
+        <section
+          aria-labelledby="related-title"
+          data-testid="pdp-related-section"
+          className="space-y-4"
+        >
+          <h2 id="related-title" className="text-xl font-bold tracking-tight sm:text-2xl">
             {relatedHeading}
           </h2>
-          <div className="mt-5 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div
+            data-testid="pdp-related-track"
+            role="region"
+            aria-label={relatedHeading}
+            tabIndex={0}
+            className="flex w-full max-w-full min-w-0 snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-2 outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:grid lg:grid-cols-3 lg:gap-5 lg:overflow-visible lg:pb-0 xl:grid-cols-4"
+          >
             {related.items.map((item) => (
-              <ProductCard
+              <div
                 key={item.id}
-                product={item}
-                mediaOrigin={mediaOrigin}
-                headingLevel={3}
-              />
+                className="w-[78%] max-w-[290px] shrink-0 snap-start sm:w-[46%] sm:max-w-[320px] lg:w-auto lg:max-w-none"
+              >
+                <ProductCard product={item} mediaOrigin={mediaOrigin} headingLevel={3} />
+              </div>
             ))}
           </div>
         </section>

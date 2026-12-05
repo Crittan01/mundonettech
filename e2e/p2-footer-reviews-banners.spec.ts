@@ -364,11 +364,13 @@ test("P2 WhatsApp floating button is exclusive to catalog/PDP and repositions cl
   await page.goto(`/categoria/${seededCategorySlug}`, { waitUntil: "domcontentloaded" });
   await expect(page.getByTestId("whatsapp-floating-button")).toBeVisible();
 
-  // Visible on PDP with product-specific message and synchronized payment badges (desktop & mobile)
+  // Visible on PDP with contextual floating WhatsApp (no duplicate inline button or 8-chip payment card)
   await page.goto(`/producto/${seededProductSlug}`, { waitUntil: "domcontentloaded" });
   await expect(page.getByTestId("whatsapp-floating-button")).toBeVisible();
-  await expect(page.getByTestId("pdp-whatsapp-link")).toHaveAttribute("href", /wa\.me/);
-  await expect(page.getByTestId("pdp-payment-methods")).toBeVisible();
+  await expect(page.getByTestId("whatsapp-floating-button")).toHaveAttribute("href", /wa\.me/);
+  await expect(page.getByTestId("pdp-whatsapp-link")).toHaveCount(0);
+  await expect(page.getByTestId("pdp-colombia-card")).toHaveCount(0);
+  await expect(page.getByTestId("pdp-micro-trust")).toBeVisible();
   await expectAccessibleAndNoOverflow(page, "PDP 1440px P2");
   await page.setViewportSize({ width: 375, height: 812 });
   await expectAccessibleAndNoOverflow(page, "PDP 375px P2");

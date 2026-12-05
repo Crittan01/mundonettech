@@ -5,7 +5,7 @@ import { buildSpinFrames, type SpinFrame } from "@mundonettech/media/viewers";
 import { Box, ChevronLeft, ChevronRight, Maximize2, Rotate3d, ZoomIn, ZoomOut } from "lucide-react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { resolveCatalogMediaUrl, resolveResponsiveImageSources } from "./media-url";
 
@@ -200,12 +200,14 @@ export function ProductMediaGallery({
   productName,
   selectedVariantId = null,
   priorityFirstImage = true,
+  topRightAction,
 }: {
   media: readonly CatalogMedia[];
   origin: string | null;
   productName: string;
   selectedVariantId?: string | null;
   priorityFirstImage?: boolean;
+  topRightAction?: ReactNode;
 }) {
   const visibleMedia = selectedVariantId
     ? media.filter((item) => item.variantId === null || item.variantId === selectedVariantId)
@@ -257,24 +259,27 @@ export function ProductMediaGallery({
   }
 
   return (
-    <section aria-label={`Galería de ${productName}`} className="w-full min-w-0 space-y-4">
+    <section aria-label={`Galería de ${productName}`} className="w-full min-w-0 space-y-3">
       {visibleMedia.length === 0 ? (
-        <div className="flex aspect-[4/3] items-center justify-center rounded-2xl border border-border bg-secondary p-8 text-center text-muted-foreground">
+        <div className="relative flex aspect-[4/3] items-center justify-center rounded-2xl border border-border bg-secondary p-8 text-center text-muted-foreground">
+          {topRightAction ? (
+            <div className="absolute top-3.5 right-3.5 z-10">{topRightAction}</div>
+          ) : null}
           Aún no hay imágenes publicadas para este producto.
         </div>
       ) : !origin ? (
-        <p
-          role="status"
-          className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground"
-        >
-          Las imágenes de este producto no están disponibles en este momento.
-        </p>
+        <div className="relative rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
+          {topRightAction ? (
+            <div className="absolute top-3.5 right-3.5 z-10">{topRightAction}</div>
+          ) : null}
+          <p role="status">Las imágenes de este producto no están disponibles en este momento.</p>
+        </div>
       ) : (
         <>
           {activeImage ? (
-            <div className="space-y-3.5 lg:flex lg:items-start lg:gap-4 lg:space-y-0">
+            <div className="space-y-2.5 lg:flex lg:items-start lg:gap-4 lg:space-y-0">
               <div
-                className="mnt-store-stage relative min-w-0 overflow-hidden rounded-[26px] border border-border/80 p-5 shadow-xs sm:p-6 lg:order-2 lg:flex-1 short-landscape:p-3"
+                className="mnt-store-stage relative min-w-0 overflow-hidden rounded-[24px] border border-border/80 p-4 shadow-xs sm:p-6 lg:order-2 lg:flex-1 short-landscape:p-3"
                 onMouseMove={(event) => {
                   if (!zoomed) return;
                   const rect = event.currentTarget.getBoundingClientRect();
@@ -300,7 +305,12 @@ export function ProductMediaGallery({
                     {safeImageIndex + 1}/{imageItems.length}
                   </span>
                 ) : null}
-                <div className="absolute top-3.5 right-3.5 z-10 flex items-center gap-2">
+
+                {topRightAction ? (
+                  <div className="absolute top-3.5 right-3.5 z-10">{topRightAction}</div>
+                ) : null}
+
+                <div className="absolute right-3.5 bottom-3.5 z-10 flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setZoomed((prev) => !prev)}
@@ -389,8 +399,36 @@ export function ProductMediaGallery({
                 </div>
               </div>
 
+              {imageItems.length > 1 ? (
+                <div
+                  data-testid="pdp-gallery-dots"
+                  className="flex items-center justify-center gap-0.5 sm:hidden short-landscape:hidden"
+                >
+                  {imageItems.map((item, index) => {
+                    const isSelected = index === safeImageIndex;
+                    return (
+                      <button
+                        key={`dot-${item.id}`}
+                        type="button"
+                        onClick={() => selectImage(index)}
+                        aria-current={isSelected ? "true" : undefined}
+                        aria-label={`Ver imagen ${index + 1} de ${imageItems.length}`}
+                        className="inline-flex size-11 items-center justify-center rounded-full outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`block h-2 rounded-full transition-all duration-150 motion-reduce:transition-none ${
+                            isSelected ? "w-5 bg-primary" : "w-2 bg-border"
+                          }`}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+
               {imageItems.length > 1 || interactiveItems.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-2.5 lg:order-1 lg:max-h-[70svh] lg:w-20 lg:shrink-0 lg:flex-col lg:flex-nowrap lg:overflow-y-auto short-landscape:hidden">
+                <div className="hidden flex-wrap items-center gap-2.5 sm:flex lg:order-1 lg:max-h-[70svh] lg:w-20 lg:shrink-0 lg:flex-col lg:flex-nowrap lg:overflow-y-auto short-landscape:hidden">
                   {imageItems.map((item, index) => {
                     const thumbSrc = resolveCatalogMediaUrl(item.storageKey, origin);
                     const thumbPicture = resolveResponsiveImageSources(item, origin, "64px");

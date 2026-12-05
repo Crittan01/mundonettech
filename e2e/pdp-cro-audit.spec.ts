@@ -255,7 +255,7 @@ test.afterAll(async () => {
   await db.$disconnect();
 });
 
-test("PDP CRO audit: CLS=0 gallery, PLP hover image, OOS recovery, wholesale tiers, DANE shipping estimator, accordions, and mobile sticky bar without WhatsApp/cookie collisions", async ({
+test("PDP CRO audit: clean above-the-fold, zero duplications, unified editorial accordion, inline stepper, human shipping estimator, horizontal strips, and mobile sticky bar", async ({
   page,
 }) => {
   await page.route(`**/catalog/cro-${runSuffix}-*`, async (route) => {
@@ -280,6 +280,26 @@ test("PDP CRO audit: CLS=0 gallery, PLP hover image, OOS recovery, wholesale tie
   const cookieBanner = page.getByTestId("cookie-consent-banner");
   await expect(cookieBanner).toBeVisible();
 
+  // Zero duplications on PDP
+  await expect(page.getByTestId("pdp-colombia-card")).toHaveCount(0);
+  await expect(page.getByTestId("pdp-whatsapp-link")).toHaveCount(0);
+  await expect(page.getByTestId("pdp-payment-methods")).toHaveCount(0);
+  await expect(page.getByText("Disponibilidad en vivo")).toHaveCount(0);
+  await expect(page.getByText("Variantes y disponibilidad")).toHaveCount(0);
+
+  // 1-line breadcrumb never repeats <h1>
+  const breadcrumb = page.getByTestId("pdp-breadcrumb");
+  await expect(breadcrumb).not.toContainText(seededName);
+  const desktopBreadcrumbBox = await breadcrumb.boundingBox();
+  expect(desktopBreadcrumbBox?.height ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(40);
+
+  // Favorites heart icon 44x44 in gallery corner
+  const wishlistHeart = page.getByTestId("pdp-wishlist-button");
+  await expect(wishlistHeart).toBeVisible();
+  const heartBox = await wishlistHeart.boundingBox();
+  expect(heartBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+  expect(heartBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+
   // Uniform aspect-[4/3] stage -> CLS = 0 across images with different intrinsic ratios
   const galleryStage = page
     .locator(`section[aria-label="Galería de ${seededName}"] picture`)
@@ -292,11 +312,24 @@ test("PDP CRO audit: CLS=0 gallery, PLP hover image, OOS recovery, wholesale tie
   expect(Math.abs((initialBox?.height ?? 0) - (secondBox?.height ?? 0))).toBeLessThanOrEqual(1);
   await page.getByRole("button", { name: /Ver imagen 1 de 2/ }).click();
 
+  // Clean Buy Box: no SKU/Dimensiones noise, inline stepper + CTA on same row, micro-trust line + compare link
+  const buyBoxColumn = page.getByTestId("pdp-buy-box-column");
+  await expect(buyBoxColumn).not.toContainText(`CRO-${runSuffix.toUpperCase()}-BLK`);
+  await expect(buyBoxColumn).not.toContainText("Dimensiones");
+  await expect(buyBoxColumn.getByTestId("pdp-micro-trust")).toBeVisible();
+  await expect(buyBoxColumn.getByTestId("pdp-compare-link")).toBeVisible();
+
+  const quantityInput = page.getByLabel(/^Cantidad/);
+  await page.getByRole("button", { name: "Aumentar cantidad" }).click();
+  await expect(quantityInput).toHaveValue("2");
+  await page.getByRole("button", { name: "Disminuir cantidad" }).click();
+  await expect(quantityInput).toHaveValue("1");
+
   // Wholesale tier quick-fill quantity
   const wholesaleCard = page.getByTestId("pdp-wholesale-tiers");
   await expect(wholesaleCard).toBeVisible();
   await wholesaleCard.getByRole("button", { name: /Desde 3 uds/ }).click();
-  await expect(page.getByLabel(/^Cantidad/)).toHaveValue("3");
+  await expect(quantityInput).toHaveValue("3");
 
   // OOS visual marking + 1-click alternative variant recovery
   const oosButton = page.getByRole("button", { name: /Plata/ });
@@ -309,11 +342,23 @@ test("PDP CRO audit: CLS=0 gallery, PLP hover image, OOS recovery, wholesale tie
   await alternatives.getByRole("button", { name: /Negro/ }).click();
   await expect(page.getByRole("button", { name: "Añadir al carrito" })).toBeVisible();
 
-  // Live DANE shipping estimator (cache-safe national municipality lookup via DaneCombobox)
-  const estimator = page.getByTestId("pdp-shipping-estimator");
+  // Unified editorial accordion: 3 canonical sections open cleanly on desktop
+  const descriptionSection = page.getByTestId("pdp-accordion-description");
+  const specsSection = page.getByTestId("pdp-accordion-specs");
+  const shippingAccordion = page.getByTestId("pdp-accordion-shipping");
+  await expect(descriptionSection.getByRole("region")).toBeVisible();
+  await expect(specsSection.getByRole("region")).toBeVisible();
+  await expect(specsSection).toContainText(`CRO-${runSuffix.toUpperCase()}-BLK`);
+  await expect(shippingAccordion.getByRole("button")).toHaveCount(0);
+  await expect(shippingAccordion.getByRole("region")).toBeVisible();
+
+  // Human shipping estimator inside unified shipping section (no "DANE" in label)
+  const estimator = shippingAccordion.getByTestId("pdp-shipping-estimator");
   await expect(estimator).toBeVisible();
-  const daneInput = estimator.getByRole("combobox");
-  await daneInput.fill("Medellín");
+  const cityCombobox = estimator.getByRole("combobox", { name: "¿A qué ciudad te lo enviamos?" });
+  await expect(cityCombobox).toBeVisible();
+  await expect(estimator.locator("label")).not.toContainText("DANE");
+  await cityCombobox.fill("Medellín");
   await page
     .getByRole("option", { name: /Medellín/i })
     .first()
@@ -322,14 +367,12 @@ test("PDP CRO audit: CLS=0 gallery, PLP hover image, OOS recovery, wholesale tie
     "Envío nacional estándar",
   );
 
-  // Desktop exposes technical content as open Bento blocks and keeps the buy box sticky
-  const shippingAccordion = page.getByTestId("pdp-accordion-shipping");
-  await expect(shippingAccordion.getByRole("button")).toHaveCount(0);
-  await expect(shippingAccordion.getByRole("region")).toBeVisible();
-  const buyBoxColumn = page.getByTestId("pdp-buy-box-column");
-  await expect(buyBoxColumn).toHaveCSS("position", "sticky");
+  // Zero reviews collapses to 1 compact row
+  await expect(page.getByTestId("pdp-reviews-empty-row")).toBeVisible();
+  await expect(page.getByTestId("pdp-reviews-empty-row")).toContainText("Reseñas (0)");
 
-  // Sticky bar never renders on 1440px desktop
+  // Desktop keeps buy box sticky and never renders mobile sticky bar
+  await expect(buyBoxColumn).toHaveCSS("position", "sticky");
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await expect(page.getByTestId("pdp-sticky-cta-bar")).toHaveCount(0);
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -338,9 +381,29 @@ test("PDP CRO audit: CLS=0 gallery, PLP hover image, OOS recovery, wholesale tie
   await expect.poll(async () => Math.round((await buyBoxColumn.boundingBox())?.y ?? 0)).toBe(112);
   await page.evaluate(() => window.scrollTo(0, 0));
 
-  // 3. PDP Mobile 375px checks: sticky CTA bar + cookie banner non-collision + WhatsApp non-collision + WCAG 2.1 AA
+  // 3. PDP Mobile 375x812 checks
   await page.setViewportSize({ width: 375, height: 812 });
+
+  // Mobile 1-line breadcrumb: ← Audio (no <h1> repetition)
+  await expect(breadcrumb).toContainText("Audio");
+  await expect(breadcrumb).not.toContainText(seededName);
+  const mobileBreadcrumbBox = await breadcrumb.boundingBox();
+  expect(mobileBreadcrumbBox?.height ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(48);
+
+  // Single row: inline stepper + CTA side-by-side on 375px mobile
+  const stepperBox = await page.getByTestId("pdp-quantity-stepper").boundingBox();
+  const ctaBox = await page.getByRole("button", { name: "Añadir al carrito" }).boundingBox();
+  expect(stepperBox).not.toBeNull();
+  expect(ctaBox).not.toBeNull();
+  expect(Math.abs((stepperBox?.y ?? 0) - (ctaBox?.y ?? 0))).toBeLessThanOrEqual(4);
+  expect((stepperBox?.x ?? 0) + (stepperBox?.width ?? 0)).toBeLessThanOrEqual((ctaBox?.x ?? 0) + 2);
+
+  // All 3 unified editorial accordion rows closed by default on mobile
+  const mobileDescTrigger = descriptionSection.getByRole("button");
+  const mobileSpecsTrigger = specsSection.getByRole("button");
   const mobileShippingTrigger = shippingAccordion.getByRole("button");
+  await expect(mobileDescTrigger).toHaveAttribute("aria-expanded", "false");
+  await expect(mobileSpecsTrigger).toHaveAttribute("aria-expanded", "false");
   await expect(mobileShippingTrigger).toHaveAttribute("aria-expanded", "false");
   await expect(shippingAccordion.getByRole("region")).toBeHidden();
   await mobileShippingTrigger.click();
@@ -348,11 +411,24 @@ test("PDP CRO audit: CLS=0 gallery, PLP hover image, OOS recovery, wholesale tie
   await expect(shippingAccordion.getByRole("region")).toBeVisible();
   await mobileShippingTrigger.click();
 
+  // Collapsed 0-review row stays compact and related complements slide horizontally
+  const emptyReviewBox = await page.getByTestId("pdp-reviews-empty-row").boundingBox();
+  expect(emptyReviewBox?.height ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(110);
+  const relatedTrack = page.getByTestId("pdp-related-track");
+  if ((await relatedTrack.count()) > 0) {
+    await expect(relatedTrack).toHaveCSS("scroll-snap-type", "x mandatory");
+    await expect(relatedTrack).toHaveCSS("overflow-x", "auto");
+  }
+
+  // Gallery snap track + 44x44 controls + mobile dots
   const galleryTrack = page.getByTestId("pdp-gallery-track");
   await expect(galleryTrack).toHaveCSS("scroll-snap-type", "x mandatory");
   await expect(galleryTrack).toHaveCSS("overscroll-behavior-x", "contain");
+  const mobileHeartBox = await wishlistHeart.boundingBox();
   const zoomBox = await page.getByTestId("pdp-zoom-toggle").boundingBox();
   const lightboxBox = await page.getByTestId("pdp-open-lightbox").boundingBox();
+  expect(mobileHeartBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+  expect(mobileHeartBox?.height ?? 0).toBeGreaterThanOrEqual(44);
   expect(zoomBox?.width ?? 0).toBeGreaterThanOrEqual(44);
   expect(zoomBox?.height ?? 0).toBeGreaterThanOrEqual(44);
   expect(lightboxBox?.width ?? 0).toBeGreaterThanOrEqual(44);
@@ -364,6 +440,12 @@ test("PDP CRO audit: CLS=0 gallery, PLP hover image, OOS recovery, wholesale tie
   await expect(page.getByTestId("pdp-gallery-position")).toHaveText("2/2");
   await page.getByRole("button", { name: /Ver imagen 1 de 2/ }).click();
   await expect(page.getByTestId("pdp-gallery-position")).toHaveText("1/2");
+
+  // Scroll budget check on 375x812 (accordions closed, 0 reviews)
+  const pdpContentHeight = await page
+    .locator("#contenido-principal")
+    .evaluate((el) => el.scrollHeight);
+  expect(pdpContentHeight).toBeLessThanOrEqual(812 * 3.5);
 
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight - 700));
 
@@ -392,10 +474,18 @@ test("PDP CRO audit: CLS=0 gallery, PLP hover image, OOS recovery, wholesale tie
 
   await expectAccessibleAndNoOverflow(page, "PDP CRO Mobile 375px");
 
-  // Scroll back to top (CTA below the fold on 375x812) -> sticky bar remains visible and WhatsApp stays lifted
+  // Scroll back to top: if CTA is above/outside viewport, sticky bar shows; when CTA is visible, sticky bar hides
   await page.evaluate(() => window.scrollTo(0, 0));
-  await expect(stickyBar).toBeVisible();
-  await expect(waButton).toHaveAttribute("data-repositioned", "1");
+  const ctaVisibleAtTop = await page.getByTestId("pdp-primary-cta-anchor").evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    return rect.bottom > 0 && rect.top < window.innerHeight;
+  });
+  if (ctaVisibleAtTop) {
+    await expect(stickyBar).toHaveCount(0);
+  } else {
+    await expect(stickyBar).toBeVisible();
+    await expect(waButton).toHaveAttribute("data-repositioned", "1");
+  }
 
   // Scroll primary CTA into the viewport -> sticky bar hides cleanly to avoid duplicate buy buttons
   await page
@@ -455,6 +545,7 @@ test("PDP responsive matrix: short landscape, tablet, desktop and ultrawide stay
   await expect(page.getByTestId("pdp-buy-box-column")).toHaveCSS("position", "static");
   const tabletShippingTrigger = page.getByTestId("pdp-accordion-shipping").getByRole("button");
   await expect(tabletShippingTrigger).toHaveAttribute("aria-expanded", "false");
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await expect(stickyBar).toBeVisible();
   await expectAccessibleAndNoOverflow(page, "PDP tablet 768x1024");
 
