@@ -202,9 +202,10 @@ test("P7 Integral Admin ↔ Storefront: live settings, catalog stock, focused CO
 
     await page.goto("/producto/sony-wh-1000xm5", { waitUntil: "domcontentloaded" });
     await expect(page.getByTestId("whatsapp-floating-button")).toBeVisible();
-    const colombiaCard = page.getByTestId("pdp-colombia-card");
-    await expect(colombiaCard).toBeVisible();
-    await expect(colombiaCard).toContainText(testDeliveryPromise);
+    await expect(page.getByTestId("pdp-colombia-card")).toHaveCount(0);
+    const shippingSection = page.getByTestId("pdp-accordion-shipping");
+    await expect(shippingSection).toBeVisible();
+    await expect(shippingSection).toContainText(testDeliveryPromise);
 
     await page.getByRole("button", { name: "Añadir al carrito" }).click();
     await expect(page.getByText(/Producto añadido/)).toBeVisible();

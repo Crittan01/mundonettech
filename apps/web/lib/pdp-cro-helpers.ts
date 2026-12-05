@@ -1,3 +1,4 @@
+import type { ResolvedPaymentMethodsConfig } from "@mundonettech/cms";
 import type { CatalogAttributeValue, CatalogVariant } from "@mundonettech/db";
 
 import type { PublicShippingEstimateConfig } from "@/lib/storefront";
@@ -266,4 +267,35 @@ export function buildProductHighlights(
     highlights.push(`${attribute.name}: ${formattedValue}`);
   }
   return highlights;
+}
+
+export function buildProductKeySpecLine(
+  attributes: readonly CatalogAttributeValue[],
+  limit = 3,
+): string | null {
+  const specs: string[] = [];
+  for (const attribute of attributes) {
+    if (specs.length >= limit) break;
+    if (attribute.valueType === "URL" || attribute.valueType === "JSON") continue;
+    const rawValue = attribute.value.trim();
+    if (!rawValue || rawValue.length > 36) continue;
+    const formattedValue = attribute.unit ? `${rawValue} ${attribute.unit}` : rawValue;
+    specs.push(`${attribute.name}: ${formattedValue}`);
+  }
+  return specs.length > 0 ? specs.join(" · ") : null;
+}
+
+export function formatActivePaymentSummary(
+  methods: ResolvedPaymentMethodsConfig,
+  codEnabled: boolean,
+): string {
+  const labels: string[] = [];
+  if (methods.wompi) labels.push("Wompi");
+  if (methods.pse) labels.push("PSE");
+  if (methods.nequi) labels.push("Nequi");
+  if (methods.visa || methods.mastercard) labels.push("Tarjetas");
+  if (methods.bancolombia) labels.push("Bancolombia");
+  if (methods.daviplata) labels.push("Daviplata");
+  if (codEnabled) labels.push("Contraentrega");
+  return labels.slice(0, 4).join(", ");
 }

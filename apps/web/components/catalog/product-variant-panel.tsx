@@ -17,6 +17,7 @@ import {
 
 import { AddToCartForm } from "@/components/cart/add-to-cart-form";
 import { BackInStockForm } from "@/components/catalog/back-in-stock-form";
+import { PdpAccordionList, PdpAccordionSection } from "@/components/catalog/pdp-accordion";
 import { ProductMediaGallery } from "@/components/catalog/product-media-gallery";
 import { ProductShippingEstimator } from "@/components/catalog/product-shipping-estimator";
 import { ProductStickyBar } from "@/components/catalog/product-sticky-bar";
@@ -57,6 +58,7 @@ function ProductVariantPanel({
   selectedVariantId,
   onSelectVariant,
   showWholesaleTiers = false,
+  microTrustLine,
   ctaAnchorRef,
 }: {
   productSlug: string;
@@ -66,6 +68,7 @@ function ProductVariantPanel({
   selectedVariantId?: string;
   onSelectVariant?: (variantId: string) => void;
   showWholesaleTiers?: boolean;
+  microTrustLine?: string | undefined;
   ctaAnchorRef?: RefObject<HTMLDivElement | null>;
 }) {
   const [internalSelectedId, setInternalSelectedId] = useState(defaultVariantId);
@@ -171,24 +174,20 @@ function ProductVariantPanel({
   );
 
   return (
-    <div className="mnt-store-surface space-y-5 rounded-[24px] border border-border/80 p-5 sm:p-6">
+    <div className="space-y-4">
       {!onSelectVariant ? (
         <Suspense fallback={null}>
           <VariantQueryInitializer variants={variants} onSelect={handleSelectVariant} />
         </Suspense>
       ) : null}
 
-      <div
-        aria-live="polite"
-        aria-atomic="true"
-        className="rounded-2xl border border-border/70 bg-studio-canvas p-4 sm:p-5"
-      >
+      <div aria-live="polite" aria-atomic="true" className="space-y-1.5">
         <div className="flex flex-wrap items-baseline gap-2.5">
-          <p className="text-3xl font-bold tracking-tight tabular-nums sm:text-4xl">
+          <p className="text-3xl font-bold tracking-tight text-foreground tabular-nums">
             {formatCopCents(selected.priceCents)}
           </p>
           {savings && selected.compareAtPriceCents ? (
-            <s className="text-base font-medium text-muted-foreground tabular-nums">
+            <s className="text-sm font-medium text-muted-foreground tabular-nums">
               {formatCopCents(selected.compareAtPriceCents)}
             </s>
           ) : null}
@@ -201,9 +200,10 @@ function ProductVariantPanel({
             </span>
           ) : null}
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           <p
-            className={`inline-flex items-center gap-2 text-sm font-semibold ${
+            data-testid="pdp-stock-status"
+            className={`inline-flex items-center gap-1.5 font-semibold ${
               selected.available > 0 ? "text-success" : "text-muted-foreground"
             }`}
           >
@@ -211,12 +211,14 @@ function ProductVariantPanel({
               aria-hidden="true"
               className={`size-2 rounded-full ${selected.available > 0 ? "bg-success" : "bg-muted-foreground"}`}
             />
-            {selected.available > 0
-              ? `${selected.available} ${selected.available === 1 ? "unidad disponible" : "unidades disponibles"} para compra`
-              : "Sin unidades disponibles"}
+            <span>
+              {selected.available > 0
+                ? `${selected.available} ${selected.available === 1 ? "disponible" : "disponibles"}`
+                : "Agotada"}
+            </span>
           </p>
           {selected.available > 0 && selected.available <= 3 ? (
-            <span className="rounded-full bg-warning/15 px-2.5 py-0.5 text-xs font-semibold text-warning">
+            <span className="rounded-full bg-warning/15 px-2 py-0.5 font-semibold text-warning">
               Últimas unidades
             </span>
           ) : null}
@@ -224,15 +226,15 @@ function ProductVariantPanel({
       </div>
 
       {optionAxes.length > 0 ? (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {optionAxes.map((axis) => {
             const activeValue = selected.options.find((opt) => opt.key === axis.key)?.value;
             return (
-              <div key={axis.key} className="space-y-2">
-                <p className="text-sm font-semibold text-foreground">
+              <div key={axis.key} className="space-y-1.5">
+                <p className="text-xs font-semibold text-foreground">
                   {axis.name}
                   {activeValue ? (
-                    <span className="ml-2 font-normal text-muted-foreground">
+                    <span className="ml-1.5 font-normal text-muted-foreground">
                       {axis.values.find((item) => item.value === activeValue)?.label}
                     </span>
                   ) : null}
@@ -253,7 +255,7 @@ function ProductVariantPanel({
                         aria-pressed={isSelected}
                         data-available={choiceAvailable ? "1" : "0"}
                         onClick={() => selectOptionValue(axis.key, choice.value)}
-                        className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 py-1.5 text-sm font-medium outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+                        className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-medium outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
                           isSelected
                             ? "border-studio-frame bg-studio-frame text-brand-surface-foreground shadow-xs"
                             : choiceAvailable
@@ -289,8 +291,8 @@ function ProductVariantPanel({
       ) : null}
 
       {showSkuFallback ? (
-        <div className="space-y-2">
-          <p className="text-sm font-semibold text-foreground">Selecciona una variante</p>
+        <div className="space-y-1.5">
+          <p className="text-xs font-semibold text-foreground">Opción</p>
           <div className="flex flex-wrap gap-2" role="group" aria-label="Variantes del producto">
             {variants.map((variant) => {
               const isSelected = variant.id === selected.id;
@@ -328,22 +330,22 @@ function ProductVariantPanel({
         <section
           data-testid="pdp-wholesale-tiers"
           aria-label="Precios mayoristas por volumen"
-          className="space-y-2.5 rounded-2xl border border-primary/25 bg-accent/45 p-3.5"
+          className="space-y-2 rounded-xl border border-border/80 bg-studio-canvas/70 px-3 py-2.5"
         >
-          <div className="flex items-center justify-between gap-2">
-            <p className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wide text-foreground uppercase">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <p className="inline-flex items-center gap-1.5 font-semibold text-foreground">
               <Layers className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-              <span>Precios por volumen</span>
+              <span>Volumen</span>
             </p>
             <Link
               href="/empresas"
               prefetch={false}
-              className="text-xs font-semibold text-primary underline underline-offset-4"
+              className="font-semibold text-primary underline underline-offset-4"
             >
               Cotizar B2B
             </Link>
           </div>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="flex flex-wrap gap-1.5">
             {wholesaleTiers.map((tier) => {
               const canApply = tier.minimumQuantity <= selected.available;
               return (
@@ -355,14 +357,16 @@ function ProductVariantPanel({
                     setPrefilledQuantity(tier.minimumQuantity);
                     setQuantityResetKey((current) => current + 1);
                   }}
-                  className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-border/80 bg-card px-3 py-2 text-left text-xs outline-hidden transition-colors hover:border-primary/60 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border/80 bg-card px-3 text-xs outline-hidden transition-colors hover:border-primary/60 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <span className="font-semibold text-foreground tabular-nums">
                     Desde {tier.minimumQuantity} uds
                   </span>
-                  <span className="text-right font-mono font-bold text-primary tabular-nums">
+                  <span className="font-mono font-bold text-primary tabular-nums">
                     {formatCopCents(tier.unitPriceCents)}
-                    <span className="ml-1 text-[11px] text-success">(-{tier.savingsPercent}%)</span>
+                  </span>
+                  <span className="text-[11px] font-semibold text-success">
+                    (-{tier.savingsPercent}%)
                   </span>
                 </button>
               );
@@ -371,7 +375,7 @@ function ProductVariantPanel({
         </section>
       ) : null}
 
-      <div ref={ctaAnchorRef} data-testid="pdp-primary-cta-anchor" className="space-y-4">
+      <div ref={ctaAnchorRef} data-testid="pdp-primary-cta-anchor" className="space-y-3">
         {selected.available > 0 ? (
           <AddToCartForm
             key={selected.sku}
@@ -418,58 +422,23 @@ function ProductVariantPanel({
         )}
       </div>
 
-      <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
-        <WishlistButton
-          variantId={selected.id}
-          productName={productName}
-          variant="button"
-          testId="pdp-wishlist-button"
-        />
+      {microTrustLine ? (
+        <p data-testid="pdp-micro-trust" className="text-xs leading-5 text-muted-foreground">
+          {microTrustLine}
+        </p>
+      ) : null}
+
+      <div className="flex items-center">
         <Link
           href={`/comparar?productos=${encodeURIComponent(productSlug)}`}
           prefetch={false}
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-border bg-studio-canvas px-4 py-2.5 text-sm font-semibold text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:bg-card hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+          data-testid="pdp-compare-link"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-sm text-xs font-medium text-muted-foreground underline-offset-4 outline-hidden transition-colors hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <GitCompareArrows className="size-4 shrink-0 text-primary" aria-hidden="true" />
+          <GitCompareArrows className="size-3.5 shrink-0" aria-hidden="true" />
           <span>Comparar este producto</span>
         </Link>
       </div>
-
-      <dl className="grid gap-2 border-t border-border pt-4 text-xs text-muted-foreground sm:grid-cols-2">
-        <div>
-          <dt className="inline font-medium text-foreground">SKU: </dt>
-          <dd className="inline font-mono">{selected.sku}</dd>
-        </div>
-        {selected.mpn ? (
-          <div>
-            <dt className="inline font-medium text-foreground">MPN: </dt>
-            <dd className="inline font-mono">{selected.mpn}</dd>
-          </div>
-        ) : null}
-        {selected.ean ? (
-          <div>
-            <dt className="inline font-medium text-foreground">EAN: </dt>
-            <dd className="inline font-mono">{selected.ean}</dd>
-          </div>
-        ) : null}
-        {selected.gtin ? (
-          <div>
-            <dt className="inline font-medium text-foreground">GTIN: </dt>
-            <dd className="inline font-mono">{selected.gtin}</dd>
-          </div>
-        ) : null}
-        <div>
-          <dt className="inline font-medium text-foreground">Peso: </dt>
-          <dd className="inline">{selected.weightGrams} g</dd>
-        </div>
-        <div>
-          <dt className="inline font-medium text-foreground">Dimensiones: </dt>
-          <dd className="inline">
-            {selected.lengthMillimeters} × {selected.widthMillimeters} ×{" "}
-            {selected.heightMillimeters} mm
-          </dd>
-        </div>
-      </dl>
     </div>
   );
 }
@@ -482,10 +451,12 @@ export function ProductShowcase({
   defaultVariantId,
   variants,
   header,
-  trustCard,
+  microTrustLine,
   shippingConfig,
   showWholesaleTiers = false,
-  footer,
+  descriptionContent,
+  specsContent,
+  shippingPolicyContent,
 }: {
   productSlug: string;
   productName: string;
@@ -494,10 +465,12 @@ export function ProductShowcase({
   defaultVariantId: string;
   variants: readonly CatalogVariant[];
   header: ReactNode;
-  trustCard?: ReactNode;
+  microTrustLine?: string;
   shippingConfig?: PublicShippingEstimateConfig;
   showWholesaleTiers?: boolean;
-  footer?: ReactNode;
+  descriptionContent?: ReactNode;
+  specsContent?: ReactNode;
+  shippingPolicyContent?: ReactNode;
 }) {
   const [selectedId, setSelectedId] = useState(defaultVariantId);
   const [syncedDefaultId, setSyncedDefaultId] = useState(defaultVariantId);
@@ -515,7 +488,7 @@ export function ProductShowcase({
 
   return (
     <>
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-8 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)] lg:gap-10">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)] lg:gap-10 short-landscape:grid-cols-[minmax(0,0.94fr)_minmax(0,1.06fr)] short-landscape:gap-5">
         <Suspense fallback={null}>
           <VariantQueryInitializer variants={variants} onSelect={setSelectedId} />
         </Suspense>
@@ -525,11 +498,21 @@ export function ProductShowcase({
             origin={mediaOrigin}
             productName={productName}
             selectedVariantId={selectedId}
+            topRightAction={
+              <WishlistButton
+                variantId={selectedVariant.id}
+                productName={productName}
+                variant="icon"
+                size="lg"
+                testId="pdp-wishlist-button"
+                className="mnt-store-glass-bar border-border/90"
+              />
+            }
           />
         </div>
         <section
           data-testid="pdp-buy-box-column"
-          className="space-y-5 lg:sticky lg:top-28 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start"
+          className="space-y-4 lg:sticky lg:top-28 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start"
         >
           {header}
           <ProductVariantPanel
@@ -540,18 +523,99 @@ export function ProductShowcase({
             selectedVariantId={selectedId}
             onSelectVariant={setSelectedId}
             showWholesaleTiers={showWholesaleTiers}
+            microTrustLine={microTrustLine}
             ctaAnchorRef={ctaAnchorRef}
           />
         </section>
-        <div className="space-y-5 lg:col-start-1 lg:row-start-2">
-          {trustCard}
-          {shippingConfig ? (
-            <ProductShippingEstimator
-              config={shippingConfig}
-              itemPriceCents={selectedVariant.priceCents}
-            />
-          ) : null}
-          {footer}
+        <div className="lg:col-start-1 lg:row-start-2 short-landscape:col-span-2">
+          <PdpAccordionList>
+            <PdpAccordionSection
+              id="description-title"
+              title="Descripción"
+              testId="pdp-accordion-description"
+            >
+              {descriptionContent ?? (
+                <p className="text-sm text-muted-foreground">
+                  Información editorial del producto verificada por nuestro equipo técnico.
+                </p>
+              )}
+            </PdpAccordionSection>
+
+            <PdpAccordionSection
+              id="specs-title"
+              title="Especificaciones y medidas"
+              testId="pdp-accordion-specs"
+            >
+              <div className="space-y-5">
+                <dl
+                  data-testid="pdp-variant-metadata"
+                  className="grid gap-x-6 gap-y-2.5 text-sm sm:grid-cols-2"
+                >
+                  <div className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-2">
+                    <dt className="text-xs font-medium text-muted-foreground">SKU:</dt>
+                    <dd className="font-mono text-xs font-semibold text-foreground">
+                      {selectedVariant.sku}
+                    </dd>
+                  </div>
+                  {selectedVariant.mpn ? (
+                    <div className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-2">
+                      <dt className="text-xs font-medium text-muted-foreground">MPN:</dt>
+                      <dd className="font-mono text-xs font-semibold text-foreground">
+                        {selectedVariant.mpn}
+                      </dd>
+                    </div>
+                  ) : null}
+                  {selectedVariant.ean ? (
+                    <div className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-2">
+                      <dt className="text-xs font-medium text-muted-foreground">EAN:</dt>
+                      <dd className="font-mono text-xs font-semibold text-foreground">
+                        {selectedVariant.ean}
+                      </dd>
+                    </div>
+                  ) : null}
+                  {selectedVariant.gtin ? (
+                    <div className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-2">
+                      <dt className="text-xs font-medium text-muted-foreground">GTIN:</dt>
+                      <dd className="font-mono text-xs font-semibold text-foreground">
+                        {selectedVariant.gtin}
+                      </dd>
+                    </div>
+                  ) : null}
+                  <div className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-2">
+                    <dt className="text-xs font-medium text-muted-foreground">Peso:</dt>
+                    <dd className="text-xs font-semibold text-foreground tabular-nums">
+                      {selectedVariant.weightGrams} g
+                    </dd>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-2">
+                    <dt className="text-xs font-medium text-muted-foreground">Dimensiones:</dt>
+                    <dd className="text-xs font-semibold text-foreground tabular-nums">
+                      {selectedVariant.lengthMillimeters} × {selectedVariant.widthMillimeters} ×{" "}
+                      {selectedVariant.heightMillimeters} mm
+                    </dd>
+                  </div>
+                </dl>
+                {specsContent}
+              </div>
+            </PdpAccordionSection>
+
+            <PdpAccordionSection
+              id="shipping-policy-title"
+              title="Envíos y entrega · Calcula tu ciudad"
+              testId="pdp-accordion-shipping"
+            >
+              <div className="space-y-5">
+                {shippingConfig ? (
+                  <ProductShippingEstimator
+                    config={shippingConfig}
+                    itemPriceCents={selectedVariant.priceCents}
+                    embedded
+                  />
+                ) : null}
+                {shippingPolicyContent}
+              </div>
+            </PdpAccordionSection>
+          </PdpAccordionList>
         </div>
       </div>
       <ProductStickyBar

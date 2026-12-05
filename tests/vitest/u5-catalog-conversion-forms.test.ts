@@ -18,6 +18,10 @@ vi.mock(
   async () => import("../../apps/web/components/forms/input-guards"),
 );
 vi.mock(
+  "@/components/forms/numeric-utils",
+  async () => import("../../apps/web/components/forms/numeric-utils"),
+);
+vi.mock(
   "@/components/forms/use-native-validity",
   async () => import("../../apps/web/components/forms/use-native-validity"),
 );

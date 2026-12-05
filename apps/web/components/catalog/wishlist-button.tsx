@@ -153,12 +153,14 @@ export function WishlistButton({
   variantId,
   productName,
   variant = "icon",
+  size = "sm",
   className = "",
   testId,
 }: {
   readonly variantId: string;
   readonly productName: string;
   readonly variant?: "icon" | "button";
+  readonly size?: "sm" | "lg";
   readonly className?: string;
   readonly testId?: string;
 }) {
@@ -242,6 +244,8 @@ export function WishlistButton({
     : `Guardar ${productName} en favoritos`;
 
   if (variant === "icon") {
+    const iconButtonSize = size === "lg" ? "size-11" : "size-9";
+    const iconGlyphSize = size === "lg" ? "size-5" : "size-4";
     return (
       <div className="relative inline-flex shrink-0 flex-col items-end">
         <button
@@ -252,11 +256,11 @@ export function WishlistButton({
           aria-label={label}
           title={saved ? "En tus favoritos" : "Guardar en favoritos"}
           data-testid={testId ?? `wishlist-toggle-${variantId}`}
-          className={`inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-input bg-background/95 text-foreground shadow-xs outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-primary focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 ${
+          className={`inline-flex ${iconButtonSize} shrink-0 items-center justify-center rounded-full border border-input bg-background/95 text-foreground shadow-xs outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-primary focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 ${
             saved ? "border-primary/40 bg-accent text-primary" : ""
           } ${className}`}
         >
-          <Heart className={`size-4 ${saved ? "fill-current" : ""}`} aria-hidden="true" />
+          <Heart className={`${iconGlyphSize} ${saved ? "fill-current" : ""}`} aria-hidden="true" />
         </button>
         {errorMessage ? (
           <p

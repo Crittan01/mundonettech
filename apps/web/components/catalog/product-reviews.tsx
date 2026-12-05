@@ -33,19 +33,67 @@ export function ProductReviews({
   const nextQuery = new URLSearchParams();
   if (variantId) nextQuery.set("variant", variantId);
   if (reviews.nextCursor) nextQuery.set("reviewCursor", reviews.nextCursor);
-  const firstPageHref = `/producto/${slug}${variantId ? `?variant=${encodeURIComponent(variantId)}` : ""}#resenas`;
+  const returnPath = `/producto/${slug}${variantId ? `?variant=${encodeURIComponent(variantId)}` : ""}`;
+  const firstPageHref = `${returnPath}#resenas`;
+
+  if (reviews.count === 0 && eligibleItems.length === 0 && alreadyReviewedCount === 0) {
+    return (
+      <section
+        aria-labelledby="reviews-public-title"
+        id="resenas"
+        data-testid="pdp-reviews-empty-row"
+        className="border-t border-border pt-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+            <h2 id="reviews-public-title" className="text-base font-bold text-foreground">
+              Reseñas (0)
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Aún sin reseñas · Solo compras verificadas
+            </p>
+          </div>
+          <div className="flex items-center gap-3 text-xs font-semibold">
+            {isAuthenticated ? (
+              <Link
+                href="/mi-cuenta/pedidos"
+                className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Mis pedidos
+              </Link>
+            ) : (
+              <>
+                <Link
+                  href={`/ingresar?next=${encodeURIComponent(returnPath)}`}
+                  className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Iniciar sesión
+                </Link>
+                <Link
+                  href="/rastrear"
+                  className="inline-flex min-h-11 items-center text-muted-foreground underline underline-offset-4 outline-hidden hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Rastrear pedido
+                </Link>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
-    <section aria-labelledby="reviews-public-title" id="resenas" className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <section aria-labelledby="reviews-public-title" id="resenas" className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 id="reviews-public-title" className="text-2xl font-bold">
+          <h2 id="reviews-public-title" className="text-xl font-bold tracking-tight sm:text-2xl">
             Reseñas verificadas
           </h2>
-          <p className="mt-1.5 text-sm text-muted-foreground">
+          <p className="mt-1 text-sm text-muted-foreground">
             {reviews.count === 0
-              ? "Aún no hay reseñas publicadas para este producto."
-              : `${reviews.averageRating?.toFixed(1)} de 5 en ${reviews.count} ${reviews.count === 1 ? "reseña" : "reseñas"} de compras entregadas y moderadas.`}
+              ? "Comparte tu experiencia con esta compra entregada."
+              : `${reviews.averageRating?.toFixed(1)} de 5 en ${reviews.count} ${reviews.count === 1 ? "reseña" : "reseñas"} de compras entregadas.`}
           </p>
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/70 px-3 py-1 text-xs font-semibold text-foreground">
@@ -57,17 +105,20 @@ export function ProductReviews({
       {reviews.count > 0 && reviews.averageRating !== null ? (
         <div
           data-testid="pdp-reviews-histogram"
-          className="mnt-store-surface grid gap-6 rounded-[24px] border border-border/80 p-6 lg:grid-cols-[260px_minmax(0,1fr)]"
+          className="mnt-store-surface grid gap-5 rounded-[22px] border border-border/80 p-5 lg:grid-cols-[240px_minmax(0,1fr)]"
         >
-          <div className="mnt-obsidian-hero-card flex flex-col justify-center rounded-2xl border p-5 text-brand-surface-foreground">
+          <div className="mnt-obsidian-hero-card flex flex-col justify-center rounded-2xl border p-4 text-brand-surface-foreground">
             <p className="text-xs font-semibold tracking-widest text-brand-cyan uppercase">
               Calificación promedio
             </p>
-            <p className="mt-2 text-4xl font-bold tracking-tight tabular-nums">
+            <p className="mt-1.5 text-3xl font-bold tracking-tight tabular-nums sm:text-4xl">
               {reviews.averageRating.toFixed(1)}
-              <span className="text-lg font-medium text-brand-surface-muted"> / 5</span>
+              <span className="text-base font-medium text-brand-surface-muted"> / 5</span>
             </p>
-            <div className="mt-2 inline-flex items-center gap-1 text-brand-cyan" aria-hidden="true">
+            <div
+              className="mt-1.5 inline-flex items-center gap-1 text-brand-cyan"
+              aria-hidden="true"
+            >
               {[1, 2, 3, 4, 5].map((index) => (
                 <Star
                   key={index}
@@ -76,7 +127,7 @@ export function ProductReviews({
                 />
               ))}
             </div>
-            <p className="mt-2.5 text-xs text-brand-surface-muted tabular-nums">
+            <p className="mt-2 text-xs text-brand-surface-muted tabular-nums">
               Basado en {reviews.count}{" "}
               {reviews.count === 1 ? "compra entregada" : "compras entregadas"}
             </p>
@@ -84,7 +135,7 @@ export function ProductReviews({
 
           <ul
             aria-label="Distribución de calificaciones"
-            className="flex flex-col justify-center space-y-2.5"
+            className="flex flex-col justify-center space-y-2"
           >
             {reviews.distribution.map((row, index) => (
               <li key={row.rating} className="flex items-center gap-3 text-xs">
@@ -93,7 +144,7 @@ export function ProductReviews({
                 </span>
                 <div
                   aria-hidden="true"
-                  className="h-2.5 flex-1 overflow-hidden rounded-full bg-studio-canvas"
+                  className="h-2 flex-1 overflow-hidden rounded-full bg-studio-canvas"
                 >
                   <div
                     className={`mnt-bar-grow h-full rounded-full bg-primary ${
@@ -131,14 +182,14 @@ export function ProductReviews({
       ) : (
         <div
           data-testid="pdp-review-verified-policy"
-          className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-secondary/40 p-4 text-sm"
+          className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3 text-xs"
         >
           <p className="text-muted-foreground">
             {isAuthenticated
-              ? "Solo puedes publicar reseñas sobre unidades de este producto ya entregadas en tus pedidos."
+              ? "Solo puedes publicar reseñas sobre unidades ya entregadas en tus pedidos."
               : "Solo clientes con compra entregada pueden publicar una reseña verificada."}
           </p>
-          <div className="flex flex-wrap gap-3 text-xs font-semibold">
+          <div className="flex flex-wrap gap-3 font-semibold">
             {isAuthenticated ? (
               <Link href="/mi-cuenta/pedidos" className="text-primary underline underline-offset-4">
                 Ver mis pedidos
@@ -146,7 +197,7 @@ export function ProductReviews({
             ) : (
               <>
                 <Link
-                  href={`/ingresar?next=${encodeURIComponent(`/producto/${slug}${variantId ? `?variant=${encodeURIComponent(variantId)}` : ""}`)}`}
+                  href={`/ingresar?next=${encodeURIComponent(returnPath)}`}
                   className="text-primary underline underline-offset-4"
                 >
                   Iniciar sesión
@@ -161,10 +212,18 @@ export function ProductReviews({
       )}
 
       {reviews.items.length ? (
-        <ol className="grid gap-4 lg:grid-cols-2">
+        <ol
+          data-testid="pdp-reviews-track"
+          tabIndex={0}
+          aria-label="Reseñas de clientes verificados"
+          className="flex w-full max-w-full min-w-0 snap-x snap-mandatory gap-3.5 overflow-x-auto overscroll-x-contain pb-2 outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:grid lg:grid-cols-2 lg:gap-4 lg:overflow-visible lg:pb-0"
+        >
           {reviews.items.map((review) => (
-            <li key={review.id}>
-              <article className="flex h-full flex-col rounded-2xl border border-border bg-card p-5 shadow-xs">
+            <li
+              key={review.id}
+              className="w-[82%] max-w-[320px] shrink-0 snap-start sm:w-[48%] sm:max-w-[360px] lg:w-auto lg:max-w-none"
+            >
+              <article className="flex h-full flex-col rounded-2xl border border-border bg-card p-4 shadow-xs sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-semibold text-foreground">{review.title}</h3>
                   <div className="inline-flex items-center gap-1.5">
@@ -188,10 +247,10 @@ export function ProductReviews({
                     </p>
                   </div>
                 </div>
-                <p className="mt-3 text-sm leading-6 whitespace-pre-wrap text-foreground">
+                <p className="mt-2.5 text-sm leading-6 whitespace-pre-wrap text-foreground">
                   {review.body}
                 </p>
-                <footer className="mt-auto pt-4 text-xs text-muted-foreground">
+                <footer className="mt-auto pt-3.5 text-xs text-muted-foreground">
                   <span className="font-medium text-foreground">{review.authorDisplayName}</span> ·
                   compra verificada · {dateFormatter.format(review.createdAt)}
                 </footer>

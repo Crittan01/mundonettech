@@ -413,9 +413,7 @@ test("checkout and reservation expiry refresh every inventory-tagged public surf
       waitUntil: "domcontentloaded",
     });
     expect(pdpResponse?.status(), `/producto/${product.slug}`).toBe(200);
-    await expect(page.locator("main")).toContainText(
-      available > 0 ? "1 unidad disponible para compra" : "Sin unidades disponibles",
-    );
+    await expect(page.locator("main")).toContainText(available > 0 ? "1 disponible" : "Agotada");
     const comparePath = `/comparar?productos=${encodeURIComponent(`${product.slug},sony-wh-1000xm5`)}`;
     const compareResponse = await page.goto(comparePath, { waitUntil: "domcontentloaded" });
     expect(compareResponse?.status(), comparePath).toBe(200);
