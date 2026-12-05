@@ -585,6 +585,27 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI sin duplicidades
     expect(html).toMatch(/fetchpriority="high"/i);
     expect(html).toContain('loading="eager"');
     expect(html).toContain('type="image/avif"');
+
+    // Interactive-only gallery (no IMAGE items) still renders topRightAction (Compare + Wishlist)
+    const interactiveOnlyHtml = renderToStaticMarkup(
+      createElement(ProductMediaGallery, {
+        media: [
+          {
+            ...makeImageMedia("m-vid", "demo"),
+            mediaType: "VIDEO",
+            storageKey: "catalog/demo.mp4",
+          },
+        ],
+        origin: mediaOrigin,
+        productName: "Audífonos Pro ANC",
+        topRightAction: createElement("button", {
+          type: "button",
+          "data-testid": "pdp-compare-link",
+          className: "size-11",
+        }),
+      }),
+    );
+    expect(interactiveOnlyHtml).toContain('data-testid="pdp-compare-link"');
   });
 
   it("renderiza AddToCartForm en fila única con stepper compacto − 1 + y CTA dominante", () => {

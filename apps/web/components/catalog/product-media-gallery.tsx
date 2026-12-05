@@ -500,12 +500,12 @@ export function ProductMediaGallery({
             </div>
           ) : null}
 
-          {interactiveItems.map((item) => (
+          {interactiveItems.map((item, index) => (
             <div
               key={`${selectedVariantId ?? "all"}-${item.id}`}
               className="mnt-store-surface overflow-hidden rounded-[24px] border border-border/80 p-5"
             >
-              <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1 text-xs font-semibold text-foreground">
                   {item.mediaType === "SPIN_360"
                     ? "Recorrido interactivo 360°"
@@ -515,15 +515,18 @@ export function ProductMediaGallery({
                         ? "Video de producto"
                         : "Vista volumétrica"}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => openLightboxForMediaId(item.id)}
-                  aria-label={`Ampliar ${item.altText || productName} en pantalla completa`}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-input bg-secondary/70 px-2.5 text-xs font-medium text-foreground outline-hidden hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Maximize2 className="size-3.5" aria-hidden="true" />
-                  <span>Pantalla completa</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  {!activeImage && index === 0 ? topRightAction : null}
+                  <button
+                    type="button"
+                    onClick={() => openLightboxForMediaId(item.id)}
+                    aria-label={`Ampliar ${item.altText || productName} en pantalla completa`}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-input bg-secondary/70 px-2.5 text-xs font-medium text-foreground outline-hidden hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Maximize2 className="size-3.5" aria-hidden="true" />
+                    <span>Pantalla completa</span>
+                  </button>
+                </div>
               </div>
               <MediaItem media={item} origin={origin} priority={false} />
             </div>
