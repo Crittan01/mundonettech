@@ -15,16 +15,20 @@ import {
   storeImageDerivatives,
   storeModel3d,
   storeSpin360,
+  storeVideo,
   type StoredImageDerivative,
 } from "./pipeline.js";
 import { contentAddressedKey } from "./storage-keys.js";
 import type { R2MediaStorage } from "./r2-storage.js";
+import { inspectVideoMagic } from "./video-safety.js";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const maxPosition = 1_000_000;
 
 export const productMediaLimits = {
   imageBytes: 20 * 1024 * 1024,
+  videoBytes: 50 * 1024 * 1024,
+  posterBytes: 10 * 1024 * 1024,
   spinFrameBytes: 20 * 1024 * 1024,
   spinTotalBytes: 100 * 1024 * 1024,
   spinMinFrames: 2,
@@ -48,6 +52,11 @@ export interface ProductMediaTargetInput {
 
 export interface ProductImageUploadInput extends ProductMediaTargetInput {
   readonly bytes: Uint8Array;
+}
+
+export interface ProductVideoUploadInput extends ProductMediaTargetInput {
+  readonly bytes: Uint8Array;
+  readonly poster?: Uint8Array;
 }
 
 export interface ProductSpinUploadInput extends ProductMediaTargetInput {
@@ -109,13 +118,14 @@ interface LockedTarget {
 }
 
 interface PreparedMedia {
-  readonly mediaType: "IMAGE" | "SPIN_360" | "MODEL_3D";
+  readonly mediaType: "IMAGE" | "VIDEO" | "SPIN_360" | "MODEL_3D";
   readonly storageKey: string;
   readonly mimeType: string;
   readonly width: number | null;
   readonly height: number | null;
   readonly frames: Prisma.JsonArray | null;
   readonly frameCount: number | null;
+  readonly posterKey: string | null;
   readonly usdzKey: string | null;
   readonly derivativeCount: number;
   readonly objectGroups: readonly (readonly string[])[];
@@ -231,6 +241,7 @@ function isSameAsset(
     existing.status === "READY" &&
     existing.mediaType === prepared.mediaType &&
     existing.storageKey === prepared.storageKey &&
+    existing.posterKey === prepared.posterKey &&
     existing.usdzKey === prepared.usdzKey &&
     existing.frameCount === prepared.frameCount
   );
@@ -475,6 +486,7 @@ export class ProductMediaService {
             height: prepared.height,
             ...(prepared.frames ? { frames: prepared.frames } : {}),
             frameCount: prepared.frameCount,
+            posterKey: prepared.posterKey,
             usdzKey: prepared.usdzKey,
             position,
           },
@@ -489,6 +501,7 @@ export class ProductMediaService {
             status: created.status,
             position: created.position,
             frameCount: created.frameCount,
+            hasPoster: created.posterKey !== null,
             hasUsdz: created.usdzKey !== null,
             deleted: created.deletedAt !== null,
           },
@@ -569,8 +582,82 @@ export class ProductMediaService {
         height: primary.height,
         frames: null,
         frameCount: null,
+        posterKey: null,
         usdzKey: null,
         derivativeCount: stored.length,
+        objectGroups,
+      },
+      audit,
+    );
+  }
+
+  async uploadVideo(
+    input: ProductVideoUploadInput,
+    audit: ProductMediaAudit,
+  ): Promise<ProductMediaUploadResult> {
+    const target = normalizeTarget(input);
+    validateAudit(audit);
+    validateBytes(input.bytes, productMediaLimits.videoBytes, "Video bytes");
+    if (input.poster) {
+      validateBytes(input.poster, productMediaLimits.posterBytes, "Video poster bytes");
+    }
+    try {
+      inspectVideoMagic(input.bytes, { maxBytes: productMediaLimits.videoBytes });
+      if (input.poster) inspectImageMagic(input.poster);
+    } catch (error) {
+      throw new ProductMediaValidationError(
+        error instanceof Error ? error.message : "Invalid product video asset.",
+      );
+    }
+    await this.assertActorAndTargetBeforeUpload(target, audit);
+    const storage = this.requireStorage();
+    const videoPrefix = targetPrefix(target, "video");
+    const videoDigest = createHash("sha256").update(input.bytes).digest("hex").slice(0, 16);
+    const posterPrefix = `${targetPrefix(target, "video-poster")}-${videoDigest}`;
+    const objectGroups: string[][] = [];
+    let storedVideo;
+    let posterPrimary: StoredImageDerivative | null = null;
+    let posterDerivativeCount = 0;
+    try {
+      storedVideo = await storeVideo(storage, input.bytes, videoPrefix);
+      objectGroups.push([storedVideo.key]);
+      if (input.poster) {
+        const posterDerivatives = await storeImageDerivatives(
+          storage,
+          input.poster,
+          posterPrefix,
+          [640, 1280],
+          { cleanup: (keys) => this.compensate(target.productId, [...objectGroups, keys]) },
+        );
+        objectGroups.push(posterDerivatives.map((item) => item.key));
+        posterPrimary = primaryDerivative(posterDerivatives);
+        posterDerivativeCount = posterDerivatives.length;
+      }
+    } catch (error) {
+      const normalized =
+        error instanceof MediaSourceValidationError
+          ? new ProductMediaValidationError(error.message)
+          : error;
+      return this.failUpload(
+        target.productId,
+        objectGroups,
+        normalized,
+        "Video upload and R2 compensation both failed.",
+      );
+    }
+    return this.persist(
+      target,
+      {
+        mediaType: "VIDEO",
+        storageKey: storedVideo.key,
+        mimeType: storedVideo.contentType,
+        width: posterPrimary?.width ?? null,
+        height: posterPrimary?.height ?? null,
+        frames: null,
+        frameCount: null,
+        posterKey: posterPrimary?.key ?? null,
+        usdzKey: null,
+        derivativeCount: posterDerivativeCount,
         objectGroups,
       },
       audit,
@@ -649,6 +736,7 @@ export class ProductMediaService {
           derivatives: derivativeJson(frame.derivatives),
         })),
         frameCount: stored.length,
+        posterKey: null,
         usdzKey: null,
         derivativeCount: stored.reduce((sum, frame) => sum + frame.derivatives.length, 0),
         objectGroups,
@@ -710,6 +798,7 @@ export class ProductMediaService {
         height: null,
         frames: null,
         frameCount: null,
+        posterKey: null,
         usdzKey: usdz?.key ?? null,
         derivativeCount: 0,
         objectGroups,

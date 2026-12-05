@@ -56,8 +56,9 @@ export function ProductMediaAdmin({
           Medios del producto
         </h2>
         <p className="mt-2 text-muted-foreground">
-          Imágenes responsivas, recorridos 360° y modelos 3D/AR almacenados en R2. El archivo
-          conserva el objeto y la auditoría, pero lo retira de la ficha pública.
+          Fotos responsivas, videos de producto, recorridos 360° (manuales o generados desde un
+          video giratorio) y modelos 3D/AR almacenados en R2. Solo los medios cargados y publicados
+          aparecen en la ficha del cliente.
         </p>
       </div>
       {canWrite ? (
@@ -73,7 +74,7 @@ export function ProductMediaAdmin({
           <h3 className="text-lg font-semibold">Este producto aún no tiene medios</h3>
           <p className="mt-2 text-muted-foreground">
             {canWrite
-              ? "Sube una imagen, una secuencia 360° o un modelo 3D para publicarlo en la ficha."
+              ? "Sube una foto, un video, una secuencia 360° o un modelo 3D para publicarlo en la ficha."
               : "No hay recursos multimedia para consultar."}
           </p>
         </div>

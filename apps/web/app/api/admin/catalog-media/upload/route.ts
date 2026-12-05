@@ -36,6 +36,7 @@ const allowedFields = new Set([
   "altText",
   "mediaType",
   "file",
+  "poster",
   "frames",
   "glb",
   "usdz",
@@ -45,12 +46,12 @@ const targetSchema = z
     productId: z.string().uuid(),
     variantId: z.union([z.string().uuid(), z.literal("")]),
     altText: z.string().trim().min(1).max(250),
-    mediaType: z.enum(["IMAGE", "SPIN_360", "MODEL_3D"]),
+    mediaType: z.enum(["IMAGE", "VIDEO", "SPIN_360", "MODEL_3D"]),
   })
   .strict();
 
 function hasOnlyFileFields(form: FormData, expected: readonly string[]): boolean {
-  const actual = ["file", "frames", "glb", "usdz"].filter((key) => form.has(key));
+  const actual = ["file", "poster", "frames", "glb", "usdz"].filter((key) => form.has(key));
   return actual.length === expected.length && expected.every((key) => form.has(key));
 }
 
@@ -130,6 +131,23 @@ export async function POST(request: Request): Promise<Response> {
       if (!file) return adminUploadError(400, "invalid_upload");
       const bytes = await uploadFileBytes(file);
       operation = (service) => service.uploadImage({ ...target, bytes }, audit);
+    } else if (parsed.data.mediaType === "VIDEO") {
+      if (!hasOnlyFileFields(form, ["file"]) && !hasOnlyFileFields(form, ["file", "poster"])) {
+        return adminUploadError(400, "invalid_upload");
+      }
+      if (
+        fileExceeds(form, "file", productMediaLimits.videoBytes) ||
+        fileExceeds(form, "poster", productMediaLimits.posterBytes)
+      ) {
+        return adminUploadError(413, "payload_too_large");
+      }
+      const videoFile = requiredAdminUploadFile(form, "file", productMediaLimits.videoBytes);
+      const posterFile = optionalAdminUploadFile(form, "poster", productMediaLimits.posterBytes);
+      if (!videoFile || posterFile === null) return adminUploadError(400, "invalid_upload");
+      const bytes = await uploadFileBytes(videoFile);
+      const poster = posterFile ? await uploadFileBytes(posterFile) : undefined;
+      operation = (service) =>
+        service.uploadVideo({ ...target, bytes, ...(poster ? { poster } : {}) }, audit);
     } else if (parsed.data.mediaType === "SPIN_360") {
       if (!hasOnlyFileFields(form, ["frames"])) return adminUploadError(400, "invalid_upload");
       const entries = form.getAll("frames");

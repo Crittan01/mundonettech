@@ -821,4 +821,73 @@ describe("A2 — ProductMedia audit redaction and transactional rollback", () =>
     );
     assert.equal(await db.adminActionLog.count(), auditCount);
   });
+
+  it("uploads MP4/WebM product videos with optional poster, reuses idempotently, and rejects spoofed binaries", async () => {
+    const mp4Bytes = Buffer.alloc(32);
+    mp4Bytes.writeUInt32BE(24, 0);
+    mp4Bytes.write("ftyp", 4, "ascii");
+    mp4Bytes.write("isom", 8, "ascii");
+    mp4Bytes.write("mp42", 16, "ascii");
+    const posterBytes = createPng(160, 120);
+
+    const created = await service.uploadVideo(
+      {
+        productId: fixture.productId,
+        bytes: mp4Bytes,
+        poster: posterBytes,
+        altText: "Video demostrativo MP4",
+      },
+      audit,
+    );
+    assert.equal(created.reused, false);
+    assert.equal(created.media.mediaType, "VIDEO");
+    assert.equal(created.media.mimeType, "video/mp4");
+    assert.ok(created.media.storageKey.endsWith("/video.mp4"));
+    assert.ok(created.media.posterKey?.endsWith(".webp"));
+    assert.ok(objects.has(created.media.storageKey));
+    assert.ok(objects.has(created.media.posterKey));
+
+    const replayed = await service.uploadVideo(
+      {
+        productId: fixture.productId,
+        bytes: mp4Bytes,
+        poster: posterBytes,
+        altText: "Video demostrativo MP4",
+      },
+      audit,
+    );
+    assert.equal(replayed.reused, true);
+    assert.equal(replayed.media.id, created.media.id);
+
+    const webmBytes = Buffer.from([
+      0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01, 0x42, 0x82, 0x84, 0x77, 0x65, 0x62,
+      0x6d, 0x42, 0x87, 0x81, 0x04,
+    ]);
+    const webm = await service.uploadVideo(
+      {
+        productId: fixture.productId,
+        bytes: webmBytes,
+        altText: "Video demostrativo WebM",
+      },
+      audit,
+    );
+    assert.equal(webm.reused, false);
+    assert.equal(webm.media.mimeType, "video/webm");
+    assert.equal(webm.media.posterKey, null);
+    assert.ok(objects.has(webm.media.storageKey));
+
+    const objectCountBeforeReject = objects.size;
+    await assert.rejects(
+      service.uploadVideo(
+        {
+          productId: fixture.productId,
+          bytes: Buffer.from("<svg><script>alert(1)</script></svg>"),
+          altText: "SVG disfrazado de video",
+        },
+        audit,
+      ),
+      ProductMediaValidationError,
+    );
+    assert.equal(objects.size, objectCountBeforeReject);
+  });
 });

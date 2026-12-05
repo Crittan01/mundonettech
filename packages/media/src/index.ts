@@ -30,6 +30,7 @@ export type {
   ProductMediaUploadResult,
   ProductModelUploadInput,
   ProductSpinUploadInput,
+  ProductVideoUploadInput,
 } from "./product-media-service.js";
 export { buildPictureSources, buildSpinFrames } from "./responsive-sources.js";
 export type {
