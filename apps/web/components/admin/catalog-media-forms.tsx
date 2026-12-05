@@ -50,7 +50,7 @@ export function CatalogMediaUploadForm({
   const previewDragRef = useRef<{ startX: number; startFrame: number } | null>(null);
 
   const [mediaType, setMediaType] = useState<MediaKind>("IMAGE");
-  const [spinMode, setSpinMode] = useState<SpinInputMode>("video");
+  const [spinMode, setSpinMode] = useState<SpinInputMode>("manual");
   const [spinFrameCount, setSpinFrameCount] = useState<number>(24);
   const [spinSourceVideo, setSpinSourceVideo] = useState<File | null>(null);
   const [extracting, setExtracting] = useState<{ done: number; total: number } | null>(null);
@@ -276,55 +276,50 @@ export function CatalogMediaUploadForm({
         </div>
       ) : null}
       {mediaType === "VIDEO" ? (
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-video`}>Video MP4 o WebM</Label>
-            <Input
-              id={`${id}-video`}
-              name="file"
-              type="file"
-              accept="video/mp4,video/webm,.mp4,.webm"
-              required
-              disabled={busy}
-              aria-describedby={`${id}-video-help`}
-            />
-            <p id={`${id}-video-help`} className="text-sm text-muted-foreground">
-              Máximo 50 MiB. Se valida por firma binaria real (MP4/WebM) y se aloja en R2.
-            </p>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-poster`}>Imagen de portada / póster (opcional)</Label>
-            <Input
-              id={`${id}-poster`}
-              name="poster"
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif"
-              disabled={busy}
-              aria-describedby={`${id}-poster-help`}
-            />
-            <p id={`${id}-poster-help`} className="text-sm text-muted-foreground">
-              Máximo 10 MiB. Si la dejas vacía, capturamos automáticamente un cuadro inicial del
-              video.
-            </p>
+        <div className="space-y-4 rounded-xl border border-border/80 bg-secondary/35 p-4">
+          <p className="text-xs leading-5 text-muted-foreground">
+            <strong className="font-semibold text-foreground">Guía rápida de video:</strong> graba o
+            sube un clip corto de 10–30 s en horizontal (4:3 o 16:9) mostrando uso real, puertos y
+            acabados. Solo aparecerá el botón «Video» en la ficha del cliente si publicas este
+            archivo.
+          </p>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor={`${id}-video`}>Video MP4 o WebM</Label>
+              <Input
+                id={`${id}-video`}
+                name="file"
+                type="file"
+                accept="video/mp4,video/webm,.mp4,.webm"
+                required
+                disabled={busy}
+                aria-describedby={`${id}-video-help`}
+              />
+              <p id={`${id}-video-help`} className="text-sm text-muted-foreground">
+                Máximo 50 MiB. Se valida por firma binaria real (MP4/WebM) y se aloja en R2.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor={`${id}-poster`}>Imagen de portada / póster (opcional)</Label>
+              <Input
+                id={`${id}-poster`}
+                name="poster"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif"
+                disabled={busy}
+                aria-describedby={`${id}-poster-help`}
+              />
+              <p id={`${id}-poster-help`} className="text-sm text-muted-foreground">
+                Máximo 10 MiB. Si la dejas vacía, capturamos automáticamente un cuadro inicial del
+                video.
+              </p>
+            </div>
           </div>
         </div>
       ) : null}
       {mediaType === "SPIN_360" ? (
         <div className="space-y-4 rounded-xl border border-border/80 bg-secondary/35 p-4">
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Origen 360°">
-            <Button
-              type="button"
-              size="sm"
-              variant={spinMode === "video" ? "default" : "outline"}
-              aria-pressed={spinMode === "video"}
-              disabled={busy}
-              onClick={() => {
-                setSpinMode("video");
-                setExtractError(null);
-              }}
-            >
-              Generar desde video giratorio (automático)
-            </Button>
             <Button
               type="button"
               size="sm"
@@ -336,12 +331,40 @@ export function CatalogMediaUploadForm({
                 clearExtractedSpin();
               }}
             >
-              Subir fotogramas manuales
+              Secuencia de fotos (recomendado)
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={spinMode === "video" ? "default" : "outline"}
+              aria-pressed={spinMode === "video"}
+              disabled={busy}
+              onClick={() => {
+                setSpinMode("video");
+                setExtractError(null);
+              }}
+            >
+              Generar desde video giratorio
             </Button>
           </div>
 
           {spinMode === "video" ? (
             <div className="space-y-4">
+              <div className="rounded-lg border border-border/70 bg-card p-3 text-xs leading-5 text-muted-foreground">
+                <p className="font-semibold text-foreground">
+                  Cómo lograr un 360° nítido desde video:
+                </p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                  <li>
+                    Usa trípode fijo, luz uniforme y base giratoria a velocidad constante (evita
+                    grabar a pulso para prevenir desenfoque o saltos).
+                  </li>
+                  <li>
+                    Graba 1 vuelta completa en 6–10 s sobre fondo limpio; extrae 12, 24 o 36 cuadros
+                    y revisa la vista previa giratoria antes de publicar.
+                  </li>
+                </ul>
+              </div>
               <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_14rem]">
                 <div className="space-y-2">
                   <Label htmlFor={`${id}-spin-video`}>Video corto girando el producto</Label>
@@ -467,56 +490,84 @@ export function CatalogMediaUploadForm({
               ) : null}
             </div>
           ) : (
-            <div className="space-y-2">
-              <Label htmlFor={`${id}-frames`}>Fotogramas ordenados de la secuencia</Label>
-              <Input
-                id={`${id}-frames`}
-                name="frames"
-                type="file"
-                accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif"
-                multiple
-                required
-                disabled={busy}
-                aria-describedby={`${id}-frames-help`}
-              />
-              <p id={`${id}-frames-help`} className="text-sm text-muted-foreground">
-                Selecciona entre 2 y 120 imágenes en orden de giro. Máximo 20 MiB por imagen y 100
-                MiB en total.
-              </p>
+            <div className="space-y-3">
+              <div className="rounded-lg border border-border/70 bg-card p-3 text-xs leading-5 text-muted-foreground">
+                <p className="font-semibold text-foreground">
+                  Cómo preparar la secuencia de fotos 360°:
+                </p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                  <li>
+                    Usa fondo neutro, luz uniforme y cámara fija en trípode manteniendo el producto
+                    centrado y con la misma orientación en todas las tomas.
+                  </li>
+                  <li>
+                    Toma 8, 12, 24 o 36 fotos girando el producto en pasos iguales (cada 45°, 30° o
+                    15°) y nómbralas en orden ascendente (ej.{" "}
+                    <span className="font-mono">01.jpg</span>,{" "}
+                    <span className="font-mono">02.jpg</span>…).
+                  </li>
+                </ul>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor={`${id}-frames`}>Fotogramas ordenados de la secuencia</Label>
+                <Input
+                  id={`${id}-frames`}
+                  name="frames"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif"
+                  multiple
+                  required
+                  disabled={busy}
+                  aria-describedby={`${id}-frames-help`}
+                />
+                <p id={`${id}-frames-help`} className="text-sm text-muted-foreground">
+                  Selecciona entre 2 y 120 imágenes en orden de giro. Máximo 20 MiB por imagen y 100
+                  MiB en total.
+                </p>
+              </div>
             </div>
           )}
         </div>
       ) : null}
       {mediaType === "MODEL_3D" ? (
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-glb`}>Modelo GLB 2.0 autocontenido</Label>
-            <Input
-              id={`${id}-glb`}
-              name="glb"
-              type="file"
-              accept=".glb,model/gltf-binary"
-              required
-              disabled={busy}
-              aria-describedby={`${id}-glb-help`}
-            />
-            <p id={`${id}-glb-help`} className="text-sm text-muted-foreground">
-              Máximo 50 MiB, sin recursos externos ni compresión Draco/Meshopt.
-            </p>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-usdz`}>Modelo USDZ para AR en iOS (opcional)</Label>
-            <Input
-              id={`${id}-usdz`}
-              name="usdz"
-              type="file"
-              accept=".usdz,model/vnd.usdz+zip"
-              disabled={busy}
-              aria-describedby={`${id}-usdz-help`}
-            />
-            <p id={`${id}-usdz-help`} className="text-sm text-muted-foreground">
-              Máximo 25 MiB. Se validan la etapa raíz y todas las texturas embebidas.
-            </p>
+        <div className="space-y-4 rounded-xl border border-border/80 bg-secondary/35 p-4">
+          <p className="text-xs leading-5 text-muted-foreground">
+            <strong className="font-semibold text-foreground">Guía de Modelo 3D / AR:</strong> un{" "}
+            <span className="font-mono">.glb</span> bien texturizado ya ofrece rotación 360° libre
+            en todos los ejes y realidad aumentada en Android; agrega el{" "}
+            <span className="font-mono">.usdz</span> para AR nativo en iPhone. Si no cargas este
+            archivo, el cliente no verá opciones 3D/AR.
+          </p>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor={`${id}-glb`}>Modelo GLB 2.0 autocontenido</Label>
+              <Input
+                id={`${id}-glb`}
+                name="glb"
+                type="file"
+                accept=".glb,model/gltf-binary"
+                required
+                disabled={busy}
+                aria-describedby={`${id}-glb-help`}
+              />
+              <p id={`${id}-glb-help`} className="text-sm text-muted-foreground">
+                Máximo 50 MiB, sin recursos externos ni compresión Draco/Meshopt.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor={`${id}-usdz`}>Modelo USDZ para AR en iOS (opcional)</Label>
+              <Input
+                id={`${id}-usdz`}
+                name="usdz"
+                type="file"
+                accept=".usdz,model/vnd.usdz+zip"
+                disabled={busy}
+                aria-describedby={`${id}-usdz-help`}
+              />
+              <p id={`${id}-usdz-help`} className="text-sm text-muted-foreground">
+                Máximo 25 MiB. Se validan la etapa raíz y todas las texturas embebidas.
+              </p>
+            </div>
           </div>
         </div>
       ) : null}

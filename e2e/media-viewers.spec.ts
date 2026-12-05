@@ -304,6 +304,7 @@ test("real PDP hydrates lazy viewers, supports keyboard, loading, failure and re
   await slider.press("Home");
   await expect(slider).toHaveAttribute("aria-valuenow", "1");
 
+  await page.getByTestId("pdp-media-thumb-model_3d").click();
   const modelSection = page.locator(`section[aria-label="${modelAlt}"]`);
   const modelButton = modelSection.getByRole("button", { name: "Explorar en 3D / AR" });
   await expect(modelSection.locator("model-viewer")).toHaveCount(0);

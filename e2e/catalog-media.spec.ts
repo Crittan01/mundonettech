@@ -251,6 +251,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     await uploadForm.getByRole("button", { name: "Procesar y publicar medio" }).click();
     await expect(page.getByText(/Medio validado, almacenado en R2/)).toBeVisible();
     await page.goto(`/producto/${product.slug}`);
+    await page.getByTestId("pdp-media-thumb-spin_360").click();
     const spin = page.getByRole("slider", { name: spinAlt });
     await expect(spin).toBeVisible();
     await spin.focus();
@@ -289,6 +290,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     const modelRequests: string[] = [];
     page.on("request", (request) => modelRequests.push(request.url()));
     await page.goto(`/producto/${product.slug}`);
+    await page.getByTestId("pdp-media-thumb-model_3d").click();
     const modelStart = page.getByRole("button", { name: "Explorar en 3D / AR" });
     await expect(modelStart).toBeVisible();
     await expect(page.locator("model-viewer")).toHaveCount(0);
@@ -349,6 +351,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     await page.goto(`/producto/${product.slug}`);
     await expect(page.getByRole("img", { name: updatedAlt, exact: true })).toHaveCount(0);
     await expect(page.getByRole("slider", { name: spinAlt })).toBeVisible();
+    await page.getByTestId("pdp-media-thumb-model_3d").click();
     await expect(page.getByRole("button", { name: "Explorar en 3D / AR" })).toBeVisible();
     expect((await page.request.get(imageUrl!)).status()).toBe(200);
     const [merchantAfterArchive, metaAfterArchive] = await Promise.all([
