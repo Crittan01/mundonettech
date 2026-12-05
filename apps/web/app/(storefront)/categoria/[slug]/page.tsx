@@ -13,6 +13,10 @@ import { getCatalogCategory, searchCatalog } from "@/lib/catalog";
 import { parseCatalogParams } from "@/lib/catalog-params";
 import { getPublicMediaOrigin } from "@/lib/env";
 
+// ADR-036: htmlLimitedBots resolves per-slug generateMetadata synchronously in <head>,
+// while generateStaticParams and <Suspense> keep prerendering and streaming intact.
+export const instant = false;
+
 export async function generateStaticParams() {
   const result = await searchCatalog({ pageSize: 1 });
   const slugs = result.facets.categories.map((category) => ({ slug: category.slug }));
@@ -75,10 +79,18 @@ async function CategoryResults({
   );
 }
 
-export default async function CategoryPage({
-  params,
-  searchParams,
-}: PageProps<"/categoria/[slug]">) {
+function CategoryPageSkeleton() {
+  return (
+    <div role="status" aria-live="polite" className="space-y-6">
+      <span className="sr-only">Cargando categoría y productos…</span>
+      <div className="h-4 w-48 rounded bg-secondary" />
+      <div className="mnt-shimmer h-40 rounded-[26px] border border-border/70 bg-card" />
+      <div className="min-h-[60vh] rounded-[24px] border border-border/80 bg-card p-6" />
+    </div>
+  );
+}
+
+async function CategoryPageContent({ params, searchParams }: PageProps<"/categoria/[slug]">) {
   const { slug } = await params;
   const category = await getCatalogCategory(slug);
   if (!category) notFound();
@@ -161,5 +173,13 @@ export default async function CategoryPage({
         <CategoryResults category={category} searchParams={searchParams} />
       </Suspense>
     </div>
+  );
+}
+
+export default function CategoryPage({ params, searchParams }: PageProps<"/categoria/[slug]">) {
+  return (
+    <Suspense fallback={<CategoryPageSkeleton />}>
+      <CategoryPageContent params={params} searchParams={searchParams} />
+    </Suspense>
   );
 }

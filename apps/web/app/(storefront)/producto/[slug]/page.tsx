@@ -30,6 +30,10 @@ import { getProductImageUrls, getProductStructuredData, productUrl } from "@/lib
 import { getPublicReviews } from "@/lib/reviews";
 import { getPublicShippingEstimateConfig, getStorefrontPublicSettings } from "@/lib/storefront";
 
+// ADR-036: htmlLimitedBots resolves per-slug generateMetadata synchronously in <head>,
+// while generateStaticParams and <Suspense> keep prerendering and streaming intact.
+export const instant = false;
+
 export async function generateStaticParams() {
   const result = await searchCatalog({ pageSize: 48, sort: "newest" });
   if (result.items.length === 0) {
@@ -127,7 +131,31 @@ async function ProductReviewsSlot({
   );
 }
 
-export default async function ProductPage({ params, searchParams }: PageProps<"/producto/[slug]">) {
+function ProductPageSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="-mt-8 -mb-4 space-y-7 pt-0.5 pb-0 lg:-mt-10 lg:mb-0 lg:space-y-10 lg:pt-4 short-landscape:pt-1"
+    >
+      <span className="sr-only">Cargando detalles del producto…</span>
+      <div className="space-y-2.5">
+        <div className="h-5 w-44 rounded bg-secondary" />
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1.08fr)_minmax(21rem,0.92fr)] lg:gap-10">
+          <div className="mnt-shimmer aspect-square w-full rounded-[24px] border border-border/70 bg-studio-canvas" />
+          <div className="space-y-4 rounded-[24px] border border-border/70 bg-card p-6">
+            <div className="h-4 w-24 rounded bg-secondary" />
+            <div className="h-8 w-4/5 rounded bg-secondary" />
+            <div className="h-9 w-40 rounded bg-secondary" />
+            <div className="h-12 w-full rounded-full bg-secondary" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+async function ProductPageContent({ params, searchParams }: PageProps<"/producto/[slug]">) {
   const { slug } = await params;
   const product = await getCatalogProduct(slug);
   if (!product) notFound();
@@ -457,5 +485,13 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
         </section>
       ) : null}
     </div>
+  );
+}
+
+export default function ProductPage({ params, searchParams }: PageProps<"/producto/[slug]">) {
+  return (
+    <Suspense fallback={<ProductPageSkeleton />}>
+      <ProductPageContent params={params} searchParams={searchParams} />
+    </Suspense>
   );
 }

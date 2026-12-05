@@ -13,6 +13,10 @@ import { getCatalogBrand, searchCatalog } from "@/lib/catalog";
 import { parseCatalogParams } from "@/lib/catalog-params";
 import { getPublicMediaOrigin } from "@/lib/env";
 
+// ADR-036: htmlLimitedBots resolves per-slug generateMetadata synchronously in <head>,
+// while generateStaticParams and <Suspense> keep prerendering and streaming intact.
+export const instant = false;
+
 export async function generateStaticParams() {
   const result = await searchCatalog({ pageSize: 1 });
   const slugs = result.facets.brands.map((brand) => ({ slug: brand.slug }));
@@ -73,7 +77,18 @@ async function BrandResults({
   );
 }
 
-export default async function BrandPage({ params, searchParams }: PageProps<"/marca/[slug]">) {
+function BrandPageSkeleton() {
+  return (
+    <div role="status" aria-live="polite" className="space-y-6">
+      <span className="sr-only">Cargando marca y productos…</span>
+      <div className="h-4 w-44 rounded bg-secondary" />
+      <div className="mnt-shimmer h-40 rounded-[26px] border border-border/70 bg-card" />
+      <div className="min-h-[60vh] rounded-[24px] border border-border/80 bg-card p-6" />
+    </div>
+  );
+}
+
+async function BrandPageContent({ params, searchParams }: PageProps<"/marca/[slug]">) {
   const { slug } = await params;
   const brand = await getCatalogBrand(slug);
   if (!brand) notFound();
@@ -139,5 +154,13 @@ export default async function BrandPage({ params, searchParams }: PageProps<"/ma
         <BrandResults brand={brand} searchParams={searchParams} />
       </Suspense>
     </div>
+  );
+}
+
+export default function BrandPage({ params, searchParams }: PageProps<"/marca/[slug]">) {
+  return (
+    <Suspense fallback={<BrandPageSkeleton />}>
+      <BrandPageContent params={params} searchParams={searchParams} />
+    </Suspense>
   );
 }

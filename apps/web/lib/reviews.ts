@@ -18,14 +18,14 @@ function normalizeReviewSlug(raw: string): string {
 
 async function readFirstPublicReviewsPage(productSlug: string) {
   "use cache";
-  cacheLife({ stale: 30, revalidate: 120, expire: 1800 });
+  cacheLife({ stale: 300, revalidate: 120, expire: 1800 });
   cacheTag("reviews", `reviews:${productSlug}`);
   return postSaleService().publicReviews(productSlug, { limit: 10 });
 }
 
 export async function getHomeFeaturedReviews(limit = 6) {
   "use cache";
-  cacheLife({ stale: 30, revalidate: 120, expire: 1800 });
+  cacheLife({ stale: 300, revalidate: 120, expire: 1800 });
   cacheTag("reviews", "storefront:reviews", "catalog");
   return postSaleService().homeFeaturedReviews({ limit });
 }

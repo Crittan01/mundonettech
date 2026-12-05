@@ -14,7 +14,7 @@ import { cacheLife, cacheTag } from "next/cache";
 
 import { getDatabase } from "@/lib/db";
 
-const catalogLife = { stale: 30, revalidate: 60, expire: 3600 } as const;
+const catalogLife = { stale: 300, revalidate: 60, expire: 3600 } as const;
 const safeSlugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 function catalogService(): CatalogService {

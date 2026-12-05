@@ -141,7 +141,7 @@ const showcaseFallbackBrands = [
 
 export default async function HomePage() {
   "use cache";
-  cacheLife({ stale: 30, revalidate: 60, expire: 3600 });
+  cacheLife({ stale: 300, revalidate: 60, expire: 3600 });
   cacheTag("storefront:home");
   cacheTag("storefront:settings");
   cacheTag("storefront:reviews");

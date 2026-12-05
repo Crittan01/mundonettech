@@ -8,6 +8,10 @@ import { buildCmsPageSeo, getPublicCmsPage, normalizeCmsSlug } from "@/lib/cms";
 import { getCmsOpenGraphImage } from "@/lib/cms-media";
 import { getPublicMediaOrigin } from "@/lib/env";
 
+// ADR-036: htmlLimitedBots resolves per-slug generateMetadata synchronously in <head>,
+// while <Suspense> keeps editorial streaming intact.
+export const instant = false;
+
 function isLiveEditRequested(value: string | string[] | undefined): boolean {
   return Array.isArray(value) ? value.includes("1") : value === "1";
 }
@@ -43,24 +47,24 @@ export async function generateMetadata({
 }
 
 async function EditorialPageSlot({
-  slug,
+  params,
   searchParams,
 }: {
-  slug: string;
+  params: PageProps<"/pagina/[slug]">["params"];
   searchParams: PageProps<"/pagina/[slug]">["searchParams"];
 }) {
-  const [publicPage, query] = await Promise.all([getPublicCmsPage(slug), searchParams]);
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
+  const normalizedSlug = normalizeCmsSlug(slug);
+  if (!normalizedSlug) notFound();
+  const publicPage = await getPublicCmsPage(normalizedSlug);
   if (isLiveEditRequested(query.liveEdit)) {
-    return <CmsLiveEditor slug={slug} publicPage={publicPage} />;
+    return <CmsLiveEditor slug={normalizedSlug} publicPage={publicPage} />;
   }
   if (!publicPage) notFound();
   return <CachedCmsPageRenderer page={publicPage} />;
 }
 
-export default async function EditorialPage({ params, searchParams }: PageProps<"/pagina/[slug]">) {
-  const { slug } = await params;
-  const normalizedSlug = normalizeCmsSlug(slug);
-  if (!normalizedSlug) notFound();
+export default function EditorialPage({ params, searchParams }: PageProps<"/pagina/[slug]">) {
   return (
     <Suspense
       fallback={
@@ -69,7 +73,7 @@ export default async function EditorialPage({ params, searchParams }: PageProps<
         </section>
       }
     >
-      <EditorialPageSlot slug={normalizedSlug} searchParams={searchParams} />
+      <EditorialPageSlot params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
