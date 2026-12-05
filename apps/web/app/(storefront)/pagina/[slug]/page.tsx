@@ -47,24 +47,24 @@ export async function generateMetadata({
 }
 
 async function EditorialPageSlot({
-  params,
+  slug,
   searchParams,
 }: {
-  params: PageProps<"/pagina/[slug]">["params"];
+  slug: string;
   searchParams: PageProps<"/pagina/[slug]">["searchParams"];
 }) {
-  const [{ slug }, query] = await Promise.all([params, searchParams]);
-  const normalizedSlug = normalizeCmsSlug(slug);
-  if (!normalizedSlug) notFound();
-  const publicPage = await getPublicCmsPage(normalizedSlug);
+  const [publicPage, query] = await Promise.all([getPublicCmsPage(slug), searchParams]);
   if (isLiveEditRequested(query.liveEdit)) {
-    return <CmsLiveEditor slug={normalizedSlug} publicPage={publicPage} />;
+    return <CmsLiveEditor slug={slug} publicPage={publicPage} />;
   }
   if (!publicPage) notFound();
   return <CachedCmsPageRenderer page={publicPage} />;
 }
 
-export default function EditorialPage({ params, searchParams }: PageProps<"/pagina/[slug]">) {
+export default async function EditorialPage({ params, searchParams }: PageProps<"/pagina/[slug]">) {
+  const { slug } = await params;
+  const normalizedSlug = normalizeCmsSlug(slug);
+  if (!normalizedSlug) notFound();
   return (
     <Suspense
       fallback={
@@ -73,7 +73,7 @@ export default function EditorialPage({ params, searchParams }: PageProps<"/pagi
         </section>
       }
     >
-      <EditorialPageSlot params={params} searchParams={searchParams} />
+      <EditorialPageSlot slug={normalizedSlug} searchParams={searchParams} />
     </Suspense>
   );
 }

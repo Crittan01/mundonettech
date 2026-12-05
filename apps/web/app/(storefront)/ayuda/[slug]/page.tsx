@@ -7,7 +7,6 @@ import type { Metadata } from "next";
 import { cacheLife, cacheTag } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
 
 import { JsonLd } from "@/components/seo/json-ld";
 import { defaultSocialImage } from "@/lib/brand-seo";
@@ -47,11 +46,11 @@ export async function generateMetadata({ params }: PageProps<"/ayuda/[slug]">): 
   };
 }
 
-async function CachedHelpArticle({ slug }: { readonly slug: string }) {
+export default async function HelpArticlePage({ params }: PageProps<"/ayuda/[slug]">) {
   "use cache";
   cacheLife("max");
   cacheTag("help-center", "storefront:settings");
-  const storefrontSettings = await getStorefrontPublicSettings();
+  const [{ slug }, storefrontSettings] = await Promise.all([params, getStorefrontPublicSettings()]);
   const article = getHelpArticle(slug);
   if (!article) notFound();
   const canonical = new URL(`/ayuda/${article.slug}`, storeConfig.url).toString();
@@ -247,26 +246,5 @@ async function CachedHelpArticle({ slug }: { readonly slug: string }) {
         </nav>
       ) : null}
     </article>
-  );
-}
-
-async function HelpArticleContent({ params }: Pick<PageProps<"/ayuda/[slug]">, "params">) {
-  const { slug } = await params;
-  return <CachedHelpArticle slug={slug} />;
-}
-
-export default function HelpArticlePage({ params }: PageProps<"/ayuda/[slug]">) {
-  return (
-    <Suspense
-      fallback={
-        <div role="status" aria-live="polite" className="mx-auto w-full max-w-4xl space-y-6">
-          <span className="sr-only">Cargando guía de ayuda…</span>
-          <div className="mnt-shimmer h-44 rounded-[26px] border border-border/70 bg-card" />
-          <div className="h-64 rounded-2xl border border-border bg-card p-6" />
-        </div>
-      }
-    >
-      <HelpArticleContent params={params} />
-    </Suspense>
   );
 }

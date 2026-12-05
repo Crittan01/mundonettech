@@ -79,18 +79,10 @@ async function CategoryResults({
   );
 }
 
-function CategoryPageSkeleton() {
-  return (
-    <div role="status" aria-live="polite" className="space-y-6">
-      <span className="sr-only">Cargando categoría y productos…</span>
-      <div className="h-4 w-48 rounded bg-secondary" />
-      <div className="mnt-shimmer h-40 rounded-[26px] border border-border/70 bg-card" />
-      <div className="min-h-[60vh] rounded-[24px] border border-border/80 bg-card p-6" />
-    </div>
-  );
-}
-
-async function CategoryPageContent({ params, searchParams }: PageProps<"/categoria/[slug]">) {
+export default async function CategoryPage({
+  params,
+  searchParams,
+}: PageProps<"/categoria/[slug]">) {
   const { slug } = await params;
   const category = await getCatalogCategory(slug);
   if (!category) notFound();
@@ -173,13 +165,5 @@ async function CategoryPageContent({ params, searchParams }: PageProps<"/categor
         <CategoryResults category={category} searchParams={searchParams} />
       </Suspense>
     </div>
-  );
-}
-
-export default function CategoryPage({ params, searchParams }: PageProps<"/categoria/[slug]">) {
-  return (
-    <Suspense fallback={<CategoryPageSkeleton />}>
-      <CategoryPageContent params={params} searchParams={searchParams} />
-    </Suspense>
   );
 }

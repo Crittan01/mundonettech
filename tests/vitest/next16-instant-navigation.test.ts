@@ -46,7 +46,7 @@ describe("Next.js 16 Instant Navigation & Cache Components contract", () => {
     expect(violations).toEqual([]);
   });
 
-  it("wraps params behind Suspense and declares instant = false on every dynamic storefront page with blocking head metadata", () => {
+  it("declares instant = false on every dynamic storefront page that resolves blocking head metadata and HTTP 404 before streaming", () => {
     const dynamicMetadataPages = [
       "app/(storefront)/producto/[slug]/page.tsx",
       "app/(storefront)/categoria/[slug]/page.tsx",
@@ -60,17 +60,8 @@ describe("Next.js 16 Instant Navigation & Cache Components contract", () => {
       const source = readFileSync(join(webRoot, relativePath), "utf8");
       expect(
         source,
-        `${relativePath} must export instant = false for ADR-036 blocking head metadata`,
+        `${relativePath} must export instant = false for ADR-036 blocking head metadata and true HTTP 404 status`,
       ).toMatch(/export\s+const\s+instant\s*=\s*false\b/);
-      expect(
-        source,
-        `${relativePath} default page export must be synchronous (params inside Suspense)`,
-      ).toMatch(/export\s+default\s+function\s+\w+\(/);
-      expect(
-        source,
-        `${relativePath} must not export an async default page reading params outside Suspense`,
-      ).not.toMatch(/export\s+default\s+async\s+function\s+\w+\(/);
-      expect(source, `${relativePath} must render <Suspense>`).toContain("<Suspense");
     }
   });
 });

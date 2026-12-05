@@ -77,18 +77,7 @@ async function BrandResults({
   );
 }
 
-function BrandPageSkeleton() {
-  return (
-    <div role="status" aria-live="polite" className="space-y-6">
-      <span className="sr-only">Cargando marca y productos…</span>
-      <div className="h-4 w-44 rounded bg-secondary" />
-      <div className="mnt-shimmer h-40 rounded-[26px] border border-border/70 bg-card" />
-      <div className="min-h-[60vh] rounded-[24px] border border-border/80 bg-card p-6" />
-    </div>
-  );
-}
-
-async function BrandPageContent({ params, searchParams }: PageProps<"/marca/[slug]">) {
+export default async function BrandPage({ params, searchParams }: PageProps<"/marca/[slug]">) {
   const { slug } = await params;
   const brand = await getCatalogBrand(slug);
   if (!brand) notFound();
@@ -154,13 +143,5 @@ async function BrandPageContent({ params, searchParams }: PageProps<"/marca/[slu
         <BrandResults brand={brand} searchParams={searchParams} />
       </Suspense>
     </div>
-  );
-}
-
-export default function BrandPage({ params, searchParams }: PageProps<"/marca/[slug]">) {
-  return (
-    <Suspense fallback={<BrandPageSkeleton />}>
-      <BrandPageContent params={params} searchParams={searchParams} />
-    </Suspense>
   );
 }

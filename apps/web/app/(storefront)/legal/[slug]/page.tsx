@@ -6,7 +6,6 @@ import type { Metadata } from "next";
 import { cacheLife, cacheTag } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
 
 import { CookiePreferencesTrigger } from "@/components/layout/cookie-preferences-trigger";
 import { JsonLd } from "@/components/seo/json-ld";
@@ -204,25 +203,9 @@ async function CachedLegalArticle({ document }: { document: LegalDocument }) {
   );
 }
 
-async function LegalDocumentContent({ params }: Pick<PageProps<"/legal/[slug]">, "params">) {
+export default async function LegalDocumentPage({ params }: PageProps<"/legal/[slug]">) {
   const { slug } = await params;
   const document = await getLegalDocument(slug);
   if (!document) notFound();
   return <CachedLegalArticle document={document} />;
-}
-
-export default function LegalDocumentPage({ params }: PageProps<"/legal/[slug]">) {
-  return (
-    <Suspense
-      fallback={
-        <div role="status" aria-live="polite" className="mx-auto w-full max-w-4xl space-y-6">
-          <span className="sr-only">Cargando documento legal…</span>
-          <div className="mnt-shimmer h-48 rounded-[26px] border border-border/70 bg-card" />
-          <div className="h-64 rounded-2xl border border-border bg-card p-6" />
-        </div>
-      }
-    >
-      <LegalDocumentContent params={params} />
-    </Suspense>
-  );
 }
