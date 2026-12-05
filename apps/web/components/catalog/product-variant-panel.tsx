@@ -397,7 +397,7 @@ function ProductVariantPanel({
                       key={candidate.id}
                       type="button"
                       onClick={() => handleSelectVariant(candidate.id)}
-                      className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                      className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:min-h-10"
                     >
                       <span>{formatVariantShortLabel(candidate)}</span>
                       <span className="font-mono text-primary tabular-nums">

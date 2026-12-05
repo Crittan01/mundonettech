@@ -350,6 +350,13 @@ test("PDP CRO audit: CLS=0 gallery, PLP hover image, OOS recovery, wholesale tie
 
   const galleryTrack = page.getByTestId("pdp-gallery-track");
   await expect(galleryTrack).toHaveCSS("scroll-snap-type", "x mandatory");
+  await expect(galleryTrack).toHaveCSS("overscroll-behavior-x", "contain");
+  const zoomBox = await page.getByTestId("pdp-zoom-toggle").boundingBox();
+  const lightboxBox = await page.getByTestId("pdp-open-lightbox").boundingBox();
+  expect(zoomBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+  expect(zoomBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(lightboxBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+  expect(lightboxBox?.height ?? 0).toBeGreaterThanOrEqual(44);
   await expect(page.getByTestId("pdp-gallery-position")).toHaveText("1/2");
   await galleryTrack.evaluate((element) => {
     element.scrollTo({ left: element.clientWidth, behavior: "auto" });
@@ -423,6 +430,8 @@ test("PDP responsive matrix: short landscape, tablet, desktop and ultrawide stay
   const galleryPicture = page
     .locator(`section[aria-label="Galería de ${seededName}"] picture`)
     .first();
+  await expect(page.getByTestId("pdp-gallery-position")).toBeVisible();
+  await expect(page.getByTestId("pdp-gallery-position")).toHaveText("1/2");
   const landscapeBox = await galleryPicture.boundingBox();
   expect(landscapeBox).not.toBeNull();
   expect(landscapeBox?.height ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(375 * 0.7 + 1);
@@ -430,6 +439,7 @@ test("PDP responsive matrix: short landscape, tablet, desktop and ultrawide stay
 
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(stickyBar).toHaveCount(0);
+  await expect(page.getByTestId("pdp-gallery-position")).toBeVisible();
   const wideLandscapeBox = await galleryPicture.boundingBox();
   expect(wideLandscapeBox?.height ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(390 * 0.7 + 1);
   await expectAccessibleAndNoOverflow(page, "PDP landscape 844x390");
