@@ -36,7 +36,8 @@ const chromeFlags = [
 ];
 
 async function runAudit(url, profile) {
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const chrome = await launch({
       chromePath: process.env.CHROME_PATH ?? chromium.executablePath(),
       startingUrl: "about:blank",
@@ -54,9 +55,20 @@ async function runAudit(url, profile) {
         },
         profile === "desktop" ? desktopConfig : undefined,
       );
-      if (result && (!result.lhr.runtimeError || attempt === 2)) {
+      const nullCategories = result
+        ? categories.filter((category) => result.lhr.categories[category]?.score === null)
+        : categories;
+      if (result && !result.lhr.runtimeError && nullCategories.length === 0) {
         return result;
       }
+      if (attempt < maxAttempts) {
+        const reason = result?.lhr.runtimeError?.code ?? `null:${nullCategories.join(",")}`;
+        console.warn(
+          `Retrying Lighthouse ${profile} ${url} (attempt ${attempt}/${maxAttempts}, reason=${reason})…`,
+        );
+        continue;
+      }
+      if (result) return result;
     } finally {
       await chrome.kill();
     }

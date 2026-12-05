@@ -891,7 +891,7 @@ export function CheckoutForm({
                   type="button"
                   onClick={() => isCompleted && setStep(item.number)}
                   disabled={item.number >= step || pending}
-                  className={`flex w-full items-center gap-3 rounded-2xl border p-3.5 text-left text-sm outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+                  className={`flex w-full items-center gap-3 rounded-2xl border p-3.5 text-left text-sm outline-hidden transition-[border-color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
                     isCurrent
                       ? "border-studio-frame bg-studio-frame text-brand-surface-foreground shadow-md"
                       : isCompleted
