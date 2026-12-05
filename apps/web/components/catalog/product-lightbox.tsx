@@ -144,7 +144,7 @@ export default function ProductLightbox({
               onClick={() => setZoomed((prev) => !prev)}
               aria-pressed={zoomed}
               aria-label={zoomed ? "Restablecer zoom" : "Acercar imagen"}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-brand-surface-border bg-brand-surface-elevated px-3 text-xs font-semibold text-brand-surface-foreground outline-hidden hover:border-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-brand-surface-border bg-brand-surface-elevated px-3 text-xs font-semibold text-brand-surface-foreground outline-hidden hover:border-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan lg:min-h-10"
             >
               {zoomed ? (
                 <ZoomOut className="size-4" aria-hidden="true" />
@@ -160,7 +160,7 @@ export default function ProductLightbox({
             onClick={onClose}
             aria-label="Cerrar galería ampliada"
             data-testid="pdp-lightbox-close"
-            className="inline-flex size-10 items-center justify-center rounded-xl border border-brand-surface-border bg-brand-surface-elevated text-brand-surface-foreground outline-hidden hover:border-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan"
+            className="inline-flex size-11 items-center justify-center rounded-xl border border-brand-surface-border bg-brand-surface-elevated text-brand-surface-foreground outline-hidden hover:border-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan lg:size-10"
           >
             <X className="size-5" aria-hidden="true" />
           </button>

@@ -378,7 +378,12 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI", () => {
     );
     expect(html).toContain("aspect-[4/3]");
     expect(html).toContain("snap-x snap-mandatory");
+    expect(html).toContain("overscroll-x-contain");
+    expect(html).not.toContain("overscroll-behavior-x-contain");
     expect(html).toContain("short-landscape:max-h-[70svh]");
+    expect(html).toContain("short-landscape:inline-flex");
+    expect(html).toContain("short-landscape:p-3");
+    expect(html).toContain("size-11");
     expect(html).toContain('data-testid="pdp-gallery-position"');
     expect(html).toContain('tabindex="0"');
     expect(html).toMatch(/fetchpriority="high"/i);

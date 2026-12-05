@@ -274,7 +274,7 @@ export function ProductMediaGallery({
           {activeImage ? (
             <div className="space-y-3.5 lg:flex lg:items-start lg:gap-4 lg:space-y-0">
               <div
-                className="mnt-store-stage relative min-w-0 overflow-hidden rounded-[26px] border border-border/80 p-5 shadow-xs sm:p-6 lg:order-2 lg:flex-1"
+                className="mnt-store-stage relative min-w-0 overflow-hidden rounded-[26px] border border-border/80 p-5 shadow-xs sm:p-6 lg:order-2 lg:flex-1 short-landscape:p-3"
                 onMouseMove={(event) => {
                   if (!zoomed) return;
                   const rect = event.currentTarget.getBoundingClientRect();
@@ -295,7 +295,7 @@ export function ProductMediaGallery({
                     data-testid="pdp-gallery-position"
                     aria-live="polite"
                     aria-atomic="true"
-                    className="mnt-store-glass-bar absolute top-3.5 left-3.5 z-10 rounded-full border border-border/90 px-2.5 py-1 font-mono text-xs font-semibold text-foreground tabular-nums sm:hidden"
+                    className="mnt-store-glass-bar absolute top-3.5 left-3.5 z-10 rounded-full border border-border/90 px-2.5 py-1 font-mono text-xs font-semibold text-foreground tabular-nums sm:hidden short-landscape:inline-flex"
                   >
                     {safeImageIndex + 1}/{imageItems.length}
                   </span>
@@ -307,7 +307,7 @@ export function ProductMediaGallery({
                     aria-pressed={zoomed}
                     aria-label={zoomed ? "Desactivar zoom" : "Activar zoom en imagen"}
                     data-testid="pdp-zoom-toggle"
-                    className="mnt-store-glass-bar inline-flex size-10 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                    className="mnt-store-glass-bar inline-flex size-11 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:size-10"
                   >
                     {zoomed ? (
                       <ZoomOut className="size-4" aria-hidden="true" />
@@ -320,7 +320,7 @@ export function ProductMediaGallery({
                     onClick={() => openLightboxForMediaId(activeImage.id)}
                     aria-label="Abrir galería en pantalla completa"
                     data-testid="pdp-open-lightbox"
-                    className="mnt-store-glass-bar inline-flex size-10 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                    className="mnt-store-glass-bar inline-flex size-11 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:size-10"
                   >
                     <Maximize2 className="size-4" aria-hidden="true" />
                   </button>
@@ -334,7 +334,7 @@ export function ProductMediaGallery({
                         selectImage((safeImageIndex - 1 + imageItems.length) % imageItems.length)
                       }
                       aria-label="Imagen anterior"
-                      className="mnt-store-glass-bar absolute top-1/2 left-3.5 z-10 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                      className="mnt-store-glass-bar absolute top-1/2 left-3.5 z-10 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:size-10"
                     >
                       <ChevronLeft className="size-4" aria-hidden="true" />
                     </button>
@@ -342,7 +342,7 @@ export function ProductMediaGallery({
                       type="button"
                       onClick={() => selectImage((safeImageIndex + 1) % imageItems.length)}
                       aria-label="Siguiente imagen"
-                      className="mnt-store-glass-bar absolute top-1/2 right-3.5 z-10 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                      className="mnt-store-glass-bar absolute top-1/2 right-3.5 z-10 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:size-10"
                     >
                       <ChevronRight className="size-4" aria-hidden="true" />
                     </button>
@@ -355,7 +355,7 @@ export function ProductMediaGallery({
                   role="group"
                   aria-label="Vistas del producto"
                   tabIndex={0}
-                  className="overscroll-behavior-x-contain flex w-full max-w-full min-w-0 snap-x snap-mandatory overflow-x-auto outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  className="flex w-full max-w-full min-w-0 snap-x snap-mandatory overflow-x-auto overscroll-x-contain outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                   onScroll={(event) => {
                     const width = event.currentTarget.clientWidth;
                     if (width <= 0) return;
