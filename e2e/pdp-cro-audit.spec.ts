@@ -298,19 +298,16 @@ test("PDP CRO audit: compact top spacing, gallery actions, color swatch, clean B
   const desktopBreadcrumbBox = await breadcrumb.boundingBox();
   expect(desktopBreadcrumbBox?.height ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(32);
 
-  // Both Favorites heart and Compare circular icons (>= 44x44) grouped in gallery corner (NOT Buy Box)
-  const galleryActions = page.getByTestId("pdp-gallery-actions");
-  await expect(galleryActions).toBeVisible();
-  const wishlistHeart = galleryActions.getByTestId("pdp-wishlist-button");
-  const compareButton = galleryActions.getByTestId("pdp-compare-link");
+  // Favorites heart (>= 44x44) in gallery corner; Compare sits in its own editorial bar below accordions (not on photo or Buy Box)
+  const wishlistHeart = page.getByTestId("pdp-wishlist-button");
+  const compareBar = page.getByTestId("pdp-compare-bar");
+  const compareButton = compareBar.getByTestId("pdp-compare-link");
   await expect(wishlistHeart).toBeVisible();
   await expect(compareButton).toBeVisible();
+  await expect(compareButton).toContainText("Comparar este producto");
   const heartBox = await wishlistHeart.boundingBox();
-  const compareBox = await compareButton.boundingBox();
   expect(heartBox?.width ?? 0).toBeGreaterThanOrEqual(44);
   expect(heartBox?.height ?? 0).toBeGreaterThanOrEqual(44);
-  expect(compareBox?.width ?? 0).toBeGreaterThanOrEqual(44);
-  expect(compareBox?.height ?? 0).toBeGreaterThanOrEqual(44);
 
   // Uniform aspect-[4/3] stage -> CLS = 0 across images with different intrinsic ratios
   const galleryStage = page
@@ -341,6 +338,11 @@ test("PDP CRO audit: compact top spacing, gallery actions, color swatch, clean B
   const firstIconBox = await paymentSvgs.first().boundingBox();
   expect(firstIconBox?.height ?? 0).toBeGreaterThanOrEqual(18);
   expect(firstIconBox?.height ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(22);
+
+  // Desktop Buy Box shows "Lo que tienes que saber de este producto" right below payment mini icons
+  const desktopHighlights = buyBoxColumn.getByTestId("pdp-desktop-highlights");
+  await expect(desktopHighlights).toBeVisible();
+  await expect(desktopHighlights).toContainText("Lo que tienes que saber de este producto");
 
   const quantityInput = page.getByLabel("Cantidad");
   await page.getByRole("button", { name: "Sumar una unidad" }).click();
@@ -432,9 +434,13 @@ test("PDP CRO audit: compact top spacing, gallery actions, color swatch, clean B
   expect(Math.abs((stepperBox?.y ?? 0) - (ctaBox?.y ?? 0))).toBeLessThanOrEqual(4);
   expect((stepperBox?.x ?? 0) + (stepperBox?.width ?? 0)).toBeLessThanOrEqual((ctaBox?.x ?? 0) + 2);
 
-  // Payment mini-icons stay in 1 clean row on 375px mobile
+  // Payment mini-icons stay in 1 clean row on 375px mobile; desktop-only highlights stay hidden on mobile
   const mobilePaymentRowBox = await paymentIconsRow.boundingBox();
   expect(mobilePaymentRowBox?.height ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(30);
+  await expect(desktopHighlights).toBeHidden();
+  await expect(compareButton).toBeVisible();
+  const mobileCompareBox = await compareButton.boundingBox();
+  expect(mobileCompareBox?.height ?? 0).toBeGreaterThanOrEqual(44);
 
   // All 3 unified editorial accordion rows closed by default on mobile
   const mobileDescTrigger = descriptionSection.getByRole("button");
@@ -464,18 +470,15 @@ test("PDP CRO audit: compact top spacing, gallery actions, color swatch, clean B
     await expect(firstCompactCard.getByTestId("pdp-compact-quick-add")).toBeVisible();
   }
 
-  // Gallery snap track + 44x44 controls (Heart, Compare, Zoom, Lightbox) + mobile dots
+  // Gallery snap track + 44x44 controls (Heart, Zoom, Lightbox) + mobile dots
   const galleryTrack = page.getByTestId("pdp-gallery-track");
   await expect(galleryTrack).toHaveCSS("scroll-snap-type", "x mandatory");
   await expect(galleryTrack).toHaveCSS("overscroll-behavior-x", "contain");
   const mobileHeartBox = await wishlistHeart.boundingBox();
-  const mobileCompareBox = await compareButton.boundingBox();
   const zoomBox = await page.getByTestId("pdp-zoom-toggle").boundingBox();
   const lightboxBox = await page.getByTestId("pdp-open-lightbox").boundingBox();
   expect(mobileHeartBox?.width ?? 0).toBeGreaterThanOrEqual(44);
   expect(mobileHeartBox?.height ?? 0).toBeGreaterThanOrEqual(44);
-  expect(mobileCompareBox?.width ?? 0).toBeGreaterThanOrEqual(44);
-  expect(mobileCompareBox?.height ?? 0).toBeGreaterThanOrEqual(44);
   expect(zoomBox?.width ?? 0).toBeGreaterThanOrEqual(44);
   expect(zoomBox?.height ?? 0).toBeGreaterThanOrEqual(44);
   expect(lightboxBox?.width ?? 0).toBeGreaterThanOrEqual(44);
@@ -541,23 +544,27 @@ test("PDP CRO audit: compact top spacing, gallery actions, color swatch, clean B
   await expect(page.getByTestId("pdp-sticky-cta-bar")).toHaveCount(0);
 });
 
-test("PDP single-color product renders color swatch in Buy Box without repeating Color or Peso in unified Specs", async ({
+test("PDP single-color product renders color swatch in Buy Box without repeating Color or Peso in unified Specs, with rich structured description and tight mobile margins", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto("/producto/sony-wh-1000xm5", { waitUntil: "domcontentloaded" });
+  await page.goto("/producto/logitech-mx-master-3s", { waitUntil: "domcontentloaded" });
 
-  // Compact top padding (pt-3 = 12px mobile, pt-4 = 16px desktop)
-  await expect(page.getByTestId("pdp-page-shell")).toHaveCSS("padding-top", "12px");
+  // Ultra-compact mobile top padding (pt-0.5 = 2px) and tight desktop padding (pt-4 = 16px)
+  await expect(page.getByTestId("pdp-page-shell")).toHaveCSS("padding-top", "2px");
+  await expect(page.getByTestId("pdp-page-shell")).toHaveCSS("padding-bottom", "0px");
 
   const buyBox = page.getByTestId("pdp-buy-box-column");
   await expect(buyBox.getByTestId("pdp-color-display")).toBeVisible();
-  await expect(buyBox.getByTestId("pdp-color-display")).toContainText("Negro");
+  await expect(buyBox.getByTestId("pdp-color-display")).toContainText("Grafito");
   await expect(buyBox.getByTestId("pdp-color-swatch")).toBeVisible();
   await expect(buyBox.getByTestId("pdp-compare-link")).toHaveCount(0);
+  await expect(buyBox.getByTestId("pdp-desktop-highlights")).toBeHidden();
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByTestId("pdp-page-shell")).toHaveCSS("padding-top", "16px");
+  await expect(buyBox.getByTestId("pdp-desktop-highlights")).toBeVisible();
+  await expect(page.getByTestId("pdp-description-blocks").locator("h3")).toHaveCount(3);
   const specsDl = page.getByTestId("pdp-accordion-specs").locator("dl");
   await expect(specsDl).toHaveCount(1);
   await expect(specsDl.locator("dt", { hasText: /^Peso$/ })).toHaveCount(1);

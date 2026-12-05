@@ -90,6 +90,7 @@ function ProductVariantPanel({
   showWholesaleTiers = false,
   paymentMethods,
   codEnabled = false,
+  desktopKeyFacts = [],
   ctaAnchorRef,
 }: {
   productName: string;
@@ -101,6 +102,7 @@ function ProductVariantPanel({
   showWholesaleTiers?: boolean | undefined;
   paymentMethods?: ResolvedPaymentMethodsConfig | undefined;
   codEnabled?: boolean | undefined;
+  desktopKeyFacts?: readonly string[] | undefined;
   ctaAnchorRef?: RefObject<HTMLDivElement | null> | undefined;
 }) {
   const [internalSelectedId, setInternalSelectedId] = useState(defaultVariantId);
@@ -496,6 +498,32 @@ function ProductVariantPanel({
       </div>
 
       {paymentMethods ? <PdpPaymentIcons methods={paymentMethods} codEnabled={codEnabled} /> : null}
+
+      {desktopKeyFacts.length > 0 ? (
+        <section
+          data-testid="pdp-desktop-highlights"
+          aria-labelledby="pdp-desktop-highlights-title"
+          className="hidden space-y-2.5 border-t border-border/70 pt-4 lg:block"
+        >
+          <h2
+            id="pdp-desktop-highlights-title"
+            className="text-sm font-semibold tracking-tight text-foreground"
+          >
+            Lo que tienes que saber de este producto
+          </h2>
+          <ul className="space-y-1.5 text-xs leading-5 text-muted-foreground">
+            {desktopKeyFacts.map((fact) => (
+              <li key={fact} className="flex items-start gap-2">
+                <span
+                  aria-hidden="true"
+                  className="mt-2 size-1.5 shrink-0 rounded-full bg-primary"
+                />
+                <span className="min-w-0 break-words">{fact}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
 }
@@ -519,6 +547,7 @@ export function ProductShowcase({
   productColor,
   paymentMethods,
   codEnabled = false,
+  desktopKeyFacts = [],
   shippingConfig,
   showWholesaleTiers = false,
   descriptionContent,
@@ -536,6 +565,7 @@ export function ProductShowcase({
   productColor?: ProductColorDisplay | null | undefined;
   paymentMethods?: ResolvedPaymentMethodsConfig | undefined;
   codEnabled?: boolean | undefined;
+  desktopKeyFacts?: readonly string[] | undefined;
   shippingConfig?: PublicShippingEstimateConfig | undefined;
   showWholesaleTiers?: boolean | undefined;
   descriptionContent?: ReactNode;
@@ -596,26 +626,14 @@ export function ProductShowcase({
             productName={productName}
             selectedVariantId={selectedId}
             topRightAction={
-              <div data-testid="pdp-gallery-actions" className="flex items-center gap-2">
-                <Link
-                  href={`/comparar?productos=${encodeURIComponent(productSlug)}`}
-                  prefetch={false}
-                  data-testid="pdp-compare-link"
-                  aria-label={`Comparar ${productName}`}
-                  title="Comparar este producto"
-                  className="mnt-store-glass-bar inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-border/90 text-foreground shadow-xs outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <GitCompareArrows className="size-5" aria-hidden="true" />
-                </Link>
-                <WishlistButton
-                  variantId={selectedVariant.id}
-                  productName={productName}
-                  variant="icon"
-                  size="lg"
-                  testId="pdp-wishlist-button"
-                  className="mnt-store-glass-bar border-border/90"
-                />
-              </div>
+              <WishlistButton
+                variantId={selectedVariant.id}
+                productName={productName}
+                variant="icon"
+                size="lg"
+                testId="pdp-wishlist-button"
+                className="mnt-store-glass-bar border-border/90"
+              />
             }
           />
         </div>
@@ -634,6 +652,7 @@ export function ProductShowcase({
             showWholesaleTiers={showWholesaleTiers}
             paymentMethods={paymentMethods}
             codEnabled={codEnabled}
+            desktopKeyFacts={desktopKeyFacts}
             ctaAnchorRef={ctaAnchorRef}
           />
         </section>
@@ -738,6 +757,24 @@ export function ProductShowcase({
               </div>
             </PdpAccordionSection>
           </PdpAccordionList>
+
+          <div
+            data-testid="pdp-compare-bar"
+            className="flex flex-wrap items-center justify-between gap-3 border-b border-border py-3.5"
+          >
+            <p className="text-xs text-muted-foreground sm:text-sm">
+              ¿Dudas entre modelos? Compara especificaciones lado a lado.
+            </p>
+            <Link
+              href={`/comparar?productos=${encodeURIComponent(productSlug)}`}
+              prefetch={false}
+              data-testid="pdp-compare-link"
+              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-border bg-studio-canvas px-4 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary/60 hover:bg-card hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:min-h-9"
+            >
+              <GitCompareArrows className="size-4 shrink-0 text-primary" aria-hidden="true" />
+              <span>Comparar este producto</span>
+            </Link>
+          </div>
         </div>
       </div>
       <ProductStickyBar

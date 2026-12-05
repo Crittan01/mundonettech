@@ -20,6 +20,7 @@ import { authenticityLabels } from "@/lib/catalog-presenters";
 import { getOptionalAuthenticatedCustomer } from "@/lib/engagement";
 import { getPublicMediaOrigin } from "@/lib/env";
 import {
+  buildBuyBoxKeyFacts,
   buildShippingCoverageLine,
   extractProductColorAttribute,
   filterNonRedundantSpecAttributes,
@@ -158,6 +159,15 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   );
   if (productColor) buyBoxOptionKeys.add("color");
   const specAttributes = filterNonRedundantSpecAttributes(product.attributes, buyBoxOptionKeys);
+  const desktopKeyFacts = buildBuyBoxKeyFacts({
+    shortDescription: product.shortDescription,
+    specAttributes,
+    compatibility: product.compatibility,
+    authenticityLabel: authenticityLabels[product.authenticity],
+    warrantyMonths: product.warrantyMonths,
+    trackSerial: product.trackSerial,
+    limit: 5,
+  });
   const shippingCoverageLine = buildShippingCoverageLine(
     storefrontSettings.policies.deliveryPromiseText,
   );
@@ -174,12 +184,21 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
 
   const descriptionContent =
     product.shortDescription || descriptionBlocks.length > 0 ? (
-      <div data-testid="pdp-description-blocks" className="space-y-3.5 text-sm leading-6">
+      <div data-testid="pdp-description-blocks" className="space-y-4 text-sm leading-6">
         {product.shortDescription ? (
-          <p className="font-medium text-foreground">{product.shortDescription}</p>
+          <p className="text-[15px] leading-6 font-medium text-foreground">
+            {product.shortDescription}
+          </p>
         ) : null}
         {descriptionBlocks.map((block, index) =>
-          block.kind === "paragraph" ? (
+          block.kind === "heading" ? (
+            <h3
+              key={`h-${index}`}
+              className="pt-1 text-sm font-semibold tracking-tight text-foreground"
+            >
+              {block.text}
+            </h3>
+          ) : block.kind === "paragraph" ? (
             <p key={`p-${index}`} className="text-muted-foreground">
               {block.text}
             </p>
@@ -237,16 +256,16 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   return (
     <div
       data-testid="pdp-page-shell"
-      className="-mt-8 space-y-8 pt-3 pb-20 lg:-mt-10 lg:space-y-10 lg:pt-4 lg:pb-0 short-landscape:pt-2"
+      className="-mt-8 -mb-4 space-y-7 pt-0.5 pb-0 lg:-mt-10 lg:mb-0 lg:space-y-10 lg:pt-4 short-landscape:pt-1"
       data-whatsapp-product-name={product.name}
     >
       <JsonLd data={getProductStructuredData(product, mediaOrigin, reviewSummary)} />
 
-      <div className="space-y-1.5 md:space-y-2.5">
+      <div className="space-y-0 md:space-y-2.5">
         <nav
           aria-label="Migas de pan"
           data-testid="pdp-breadcrumb"
-          className="text-xs text-muted-foreground sm:text-sm"
+          className="-my-1 text-xs text-muted-foreground sm:text-sm md:my-0"
         >
           <div className="flex items-center md:hidden">
             <Link
@@ -298,6 +317,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           productColor={productColor}
           paymentMethods={storefrontSettings.paymentMethods}
           codEnabled={storefrontSettings.codEnabled}
+          desktopKeyFacts={desktopKeyFacts}
           shippingConfig={shippingConfig}
           showWholesaleTiers={storeConfig.modules.wholesale}
           header={
