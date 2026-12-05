@@ -29,6 +29,14 @@ vi.mock(
   "@/components/catalog/pdp-accordion",
   async () => import("../../apps/web/components/catalog/pdp-accordion"),
 );
+vi.mock(
+  "@/components/catalog/pdp-payment-icons",
+  async () => import("../../apps/web/components/catalog/pdp-payment-icons"),
+);
+vi.mock(
+  "@/components/catalog/quick-add-button",
+  async () => import("../../apps/web/components/catalog/quick-add-button"),
+);
 vi.mock("@/components/catalog/pdp-review-form", () => ({ PdpReviewForm: () => null }));
 vi.mock(
   "@/components/catalog/product-media-gallery",
@@ -115,19 +123,24 @@ import {
   PdpAccordionList,
   PdpAccordionSection,
 } from "../../apps/web/components/catalog/pdp-accordion";
+import { PdpPaymentIcons } from "../../apps/web/components/catalog/pdp-payment-icons";
 import { ProductCard } from "../../apps/web/components/catalog/product-card";
+import { ProductCompactCard } from "../../apps/web/components/catalog/product-compact-card";
 import { ProductMediaGallery } from "../../apps/web/components/catalog/product-media-gallery";
 import { ProductReviews } from "../../apps/web/components/catalog/product-reviews";
+import { ProductShippingEstimator } from "../../apps/web/components/catalog/product-shipping-estimator";
 import { ProductShowcase } from "../../apps/web/components/catalog/product-variant-panel";
 import {
-  buildProductHighlights,
-  buildProductKeySpecLine,
+  buildShippingCoverageLine,
   estimateShippingForMunicipality,
+  extractProductColorAttribute,
+  filterNonRedundantSpecAttributes,
   findAlternativeAvailableVariants,
-  formatActivePaymentSummary,
   getGlobalFreeShippingHint,
   isOptionChoiceAvailable,
   parseProductDescriptionBlocks,
+  resolveActivePaymentIcons,
+  resolveColorSwatchColor,
 } from "../../apps/web/lib/pdp-cro-helpers";
 import type { PublicShippingEstimateConfig } from "../../apps/web/lib/storefront";
 
@@ -330,7 +343,7 @@ describe("PDP E-commerce CRO — helpers puros", () => {
     ]);
   });
 
-  it("formatea párrafos, viñetas, línea breve de specs clave y resumen real de medios de pago", () => {
+  it("extrae color con swatch, filtra atributos redundantes, limpia cobertura sin DANE y resuelve mini íconos activos", () => {
     const blocks = parseProductDescriptionBlocks(
       "Audio de alta resolución para trabajo y viaje.\n\n- Cancelación activa de ruido\n• Hasta 30 horas de batería\n* Carga rápida USB-C",
     );
@@ -344,6 +357,22 @@ describe("PDP E-commerce CRO — helpers puros", () => {
 
     const attrs: CatalogAttributeValue[] = [
       {
+        key: "color",
+        name: "Color",
+        valueType: "TEXT",
+        unit: null,
+        value: "Medianoche",
+        normalizedValue: "medianoche",
+      },
+      {
+        key: "weight_grams",
+        name: "Peso",
+        valueType: "INTEGER",
+        unit: "g",
+        value: "250",
+        normalizedValue: "250",
+      },
+      {
         key: "battery",
         name: "Batería",
         valueType: "INTEGER",
@@ -351,41 +380,41 @@ describe("PDP E-commerce CRO — helpers puros", () => {
         value: "30",
         normalizedValue: "30",
       },
-      {
-        key: "manual",
-        name: "Manual",
-        valueType: "URL",
-        unit: null,
-        value: "https://example.com",
-        normalizedValue: "https://example.com",
-      },
-      {
-        key: "bluetooth",
-        name: "Bluetooth",
-        valueType: "TEXT",
-        unit: null,
-        value: "5.3",
-        normalizedValue: "5.3",
-      },
     ];
-    expect(buildProductHighlights(attrs, 4)).toEqual(["Batería: 30 h", "Bluetooth: 5.3"]);
-    expect(buildProductKeySpecLine(attrs, 3)).toBe("Batería: 30 h · Bluetooth: 5.3");
+
+    expect(extractProductColorAttribute(attrs)).toEqual({
+      label: "Medianoche",
+      swatchColor: "midnightblue",
+    });
+    expect(resolveColorSwatchColor("Negro", "#111111")).toBe("#111111");
+    expect(resolveColorSwatchColor("Grafito")).toBe("dimgray");
+    expect(resolveColorSwatchColor("Edición desconocida")).toBeNull();
+
+    const nonRedundant = filterNonRedundantSpecAttributes(attrs, new Set(["color"]));
+    expect(nonRedundant.map((attr) => attr.key)).toEqual(["battery"]);
+
+    expect(buildShippingCoverageLine("Envíos verificados DANE a toda Colombia.")).toBe(
+      "Envíos verificados a toda Colombia.",
+    );
+    expect(buildShippingCoverageLine("")).toBe("Envíos a toda Colombia desde Bogotá D.C.");
+
     expect(
-      formatActivePaymentSummary(
+      resolveActivePaymentIcons(
         {
           wompi: true,
           visa: true,
           mastercard: true,
           pse: true,
           nequi: true,
-          bancolombia: false,
-          daviplata: false,
+          bancolombia: true,
+          daviplata: true,
         },
         true,
       ),
-    ).toBe("Wompi, PSE, Nequi, Tarjetas");
+    ).toEqual(["visa", "mastercard", "pse", "nequi", "wompi", "cod"]);
+
     expect(
-      formatActivePaymentSummary(
+      resolveActivePaymentIcons(
         {
           wompi: false,
           visa: false,
@@ -393,11 +422,11 @@ describe("PDP E-commerce CRO — helpers puros", () => {
           pse: true,
           nequi: false,
           bancolombia: false,
-          daviplata: false,
+          daviplata: true,
         },
-        true,
+        false,
       ),
-    ).toBe("PSE, Contraentrega");
+    ).toEqual(["pse", "daviplata"]);
   });
 });
 
@@ -431,7 +460,105 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI sin duplicidades
     expect(html).toContain('type="image/webp"');
   });
 
-  it("renderiza galería táctil con corazón 44x44 en esquina, puntos móviles, landscape acotado y LCP", () => {
+  it("renderiza ProductCompactCard para complementos: aspect-square, título 2 líneas, precio y + Agregar sin descripción ni acciones secundarias", () => {
+    const product: CatalogProductSummary = {
+      id: "p2",
+      slug: "estuche-rigido",
+      name: "Estuche rígido de viaje para audífonos",
+      shortDescription: "Descripción que no debe aparecer en la tarjeta compacta.",
+      brand: { slug: "sony", name: "Sony" },
+      category: { slug: "accesorios", name: "Accesorios" },
+      priceCents: "8900000",
+      maxPriceCents: "8900000",
+      compareAtPriceCents: null,
+      available: 4,
+      variantCount: 1,
+      defaultVariantId: "v-estuche",
+      reviewCount: 3,
+      averageRating: 4.9,
+      media: [makeImageMedia("m1", "estuche")],
+    };
+
+    const html = renderToStaticMarkup(createElement(ProductCompactCard, { product, mediaOrigin }));
+    expect(html).toContain('data-testid="pdp-compact-complement-card"');
+    expect(html).toContain("aspect-square");
+    expect(html).toContain("line-clamp-2");
+    expect(html).toContain('data-testid="pdp-compact-quick-add"');
+    expect(html).toContain("Agregar");
+    expect(html).not.toContain("Descripción que no debe aparecer");
+    expect(html).not.toContain("Añadir al comparador");
+    expect(html).not.toContain("Guardar");
+  });
+
+  it("renderiza mini íconos SVG de medios de pago habilitados (20px alto, sin título ni caja contenedora)", () => {
+    const html = renderToStaticMarkup(
+      createElement(PdpPaymentIcons, {
+        methods: {
+          wompi: false,
+          visa: true,
+          mastercard: false,
+          pse: true,
+          nequi: true,
+          bancolombia: false,
+          daviplata: false,
+        },
+        codEnabled: false,
+      }),
+    );
+    expect(html).toContain('data-testid="pdp-micro-trust"');
+    expect(html).toContain('aria-label="Medios de pago aceptados"');
+    expect(html).toContain('data-payment-icon="visa"');
+    expect(html).toContain('data-payment-icon="pse"');
+    expect(html).toContain('data-payment-icon="nequi"');
+    expect(html).not.toContain('data-payment-icon="mastercard"');
+    expect(html).not.toContain('data-payment-icon="wompi"');
+    expect(html).not.toContain('data-payment-icon="cod"');
+    expect(html).toContain("h-5");
+    expect(html).not.toContain("Medios de pago aceptados<");
+    expect(html).not.toContain("rounded-[22px]");
+
+    const emptyHtml = renderToStaticMarkup(
+      createElement(PdpPaymentIcons, {
+        methods: {
+          wompi: false,
+          visa: false,
+          mastercard: false,
+          pse: false,
+          nequi: false,
+          bancolombia: false,
+          daviplata: false,
+        },
+        codEnabled: false,
+      }),
+    );
+    expect(emptyHtml).toBe("");
+  });
+
+  it("renderiza ProductShippingEstimator sin error falso en carga inicial y con mensaje humano sin DANE si falla", () => {
+    const idleHtml = renderToStaticMarkup(
+      createElement(ProductShippingEstimator, {
+        config: shippingConfigWithFreeThreshold,
+        itemPriceCents: "35000000",
+        embedded: true,
+      }),
+    );
+    expect(idleHtml).toContain("¿A qué ciudad te lo enviamos?");
+    expect(idleHtml).not.toContain("DANE");
+    expect(idleHtml).not.toContain("No pudimos cargar las ciudades");
+
+    const errorHtml = renderToStaticMarkup(
+      createElement(ProductShippingEstimator, {
+        config: shippingConfigWithFreeThreshold,
+        itemPriceCents: "35000000",
+        initialLoadFailed: true,
+        embedded: true,
+      }),
+    );
+    expect(errorHtml).toContain("No pudimos cargar las ciudades. Recarga para intentar de nuevo.");
+    expect(errorHtml).not.toContain("DANE");
+  });
+
+  it("renderiza galería táctil con botones circulares 44x44 en esquina, puntos móviles, landscape acotado y LCP", () => {
     const html = renderToStaticMarkup(
       createElement(ProductMediaGallery, {
         media: [makeImageMedia("m1", "frontal"), makeImageMedia("m2", "detalle")],
@@ -477,7 +604,7 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI sin duplicidades
     expect(html).toContain("Añadir al carrito");
   });
 
-  it("renderiza ProductShowcase limpio: corazón en galería, micro-confianza, acordeón editorial único y envío humano sin DANE", () => {
+  it("renderiza ProductShowcase limpio: Favoritos y Comparar en galería (fuera del Buy Box), color único con swatch, tabla única de specs y mini íconos de pago", () => {
     const outVariant = makeVariant({
       id: "v-oos",
       sku: "MNT-AUDIO-SLV",
@@ -508,15 +635,39 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI sin duplicidades
         defaultVariantId: inStockVariant.id,
         variants: [inStockVariant, outVariant],
         header: createElement("h1", null, "Audífonos Pro ANC"),
-        microTrustLine: "Wompi, PSE, Nequi · Garantía 12 meses · Original",
+        paymentMethods: {
+          wompi: true,
+          visa: true,
+          mastercard: true,
+          pse: true,
+          nequi: true,
+          bancolombia: false,
+          daviplata: false,
+        },
+        codEnabled: true,
+        specAttributes: [
+          {
+            key: "battery",
+            name: "Batería",
+            valueType: "INTEGER",
+            unit: "h",
+            value: "30",
+            normalizedValue: "30",
+          },
+        ],
         shippingConfig: shippingConfigWithFreeThreshold,
         showWholesaleTiers: true,
       }),
     );
+
+    expect(htmlInStock).toContain('data-testid="pdp-gallery-actions"');
     expect(htmlInStock).toContain('data-testid="pdp-wishlist-button"');
+    expect(htmlInStock).toContain('data-testid="pdp-compare-link"');
     expect(htmlInStock).toContain('data-testid="pdp-quantity-stepper"');
     expect(htmlInStock).toContain('data-testid="pdp-micro-trust"');
-    expect(htmlInStock).toContain('data-testid="pdp-compare-link"');
+    expect(htmlInStock).toContain('data-payment-icon="visa"');
+    expect(htmlInStock).toContain('data-testid="pdp-color-display"');
+    expect(htmlInStock).toContain('data-testid="pdp-color-swatch"');
     expect(htmlInStock).toContain('data-testid="pdp-wholesale-tiers"');
     expect(htmlInStock).toContain('href="/empresas"');
     expect(htmlInStock).toContain("Desde 3 uds");
@@ -530,19 +681,54 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI sin duplicidades
     expect(htmlInStock).toContain('data-testid="pdp-variant-metadata"');
     expect(htmlInStock).toContain('data-testid="pdp-shipping-estimator"');
     expect(htmlInStock).toContain("¿A qué ciudad te lo enviamos?");
-    expect(htmlInStock).not.toContain("Municipio de destino (DANE)");
+    expect(htmlInStock).not.toContain("DANE");
     expect(htmlInStock).toContain('data-testid="pdp-free-shipping-badge"');
     expect(htmlInStock).toContain('data-available="0"');
     expect(htmlInStock).toContain("Agotada");
     expect(htmlInStock).not.toContain('data-testid="pdp-colombia-card"');
     expect(htmlInStock).not.toContain('data-testid="pdp-whatsapp-link"');
 
-    // Technical metadata (SKU/Peso/Dimensiones) lives inside Especificaciones accordion, NOT Buy Box
-    const buyBoxSplit = htmlInStock.split('data-testid="pdp-accordions"');
-    expect(buyBoxSplit[0]).not.toContain("MNT-AUDIO-BLK");
-    expect(buyBoxSplit[0]).not.toContain("Dimensiones");
-    expect(buyBoxSplit[1]).toContain("MNT-AUDIO-BLK");
-    expect(buyBoxSplit[1]).toContain("Dimensiones");
+    // Compare button lives in gallery actions, NEVER inside Buy Box
+    const [galleryPart, afterBuyBoxStart] = htmlInStock.split('data-testid="pdp-buy-box-column"');
+    expect(galleryPart).toContain('data-testid="pdp-compare-link"');
+    expect(galleryPart).toContain('data-testid="pdp-wishlist-button"');
+    const [buyBoxPart, accordionsPart] = (afterBuyBoxStart ?? "").split(
+      'data-testid="pdp-accordions"',
+    );
+    expect(buyBoxPart).not.toContain('data-testid="pdp-compare-link"');
+    expect(buyBoxPart).not.toContain("Comparar este producto");
+    expect(buyBoxPart).not.toContain("MNT-AUDIO-BLK");
+    expect(buyBoxPart).not.toContain("Dimensiones");
+
+    // Specs accordion has ONE unified <dl> combining attributes + SKU/Peso/Dimensiones
+    const specsDlMatches = (accordionsPart ?? "").match(/<dl\b/g) ?? [];
+    expect(specsDlMatches.length).toBe(1);
+    expect(accordionsPart).toContain("Batería (h)");
+    expect(accordionsPart).toContain("MNT-AUDIO-BLK");
+    expect(accordionsPart).toContain("Dimensiones");
+
+    // Single-color product without variant options still shows Color swatch + name in Buy Box
+    const singleVariantNoOptions = makeVariant({
+      id: "v-single",
+      sku: "MNT-SINGLE-MDN",
+      options: [],
+      wholesaleTiers: [],
+    });
+    const htmlSingleColor = renderToStaticMarkup(
+      createElement(ProductShowcase, {
+        productSlug: "macbook-air-m3",
+        productName: "MacBook Air M3",
+        media: [makeImageMedia("m1", "macbook")],
+        mediaOrigin,
+        defaultVariantId: singleVariantNoOptions.id,
+        variants: [singleVariantNoOptions],
+        productColor: { label: "Medianoche", swatchColor: "midnightblue" },
+        header: createElement("h1", null, "MacBook Air M3"),
+      }),
+    );
+    expect(htmlSingleColor).toContain('data-testid="pdp-color-display"');
+    expect(htmlSingleColor).toContain("Medianoche");
+    expect(htmlSingleColor).toContain("background-color:midnightblue");
 
     const htmlOutOfStock = renderToStaticMarkup(
       createElement(ProductShowcase, {
@@ -643,9 +829,13 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI sin duplicidades
     expect(populatedHtml).toContain("overflow-x-auto");
   });
 
-  it("verifica cero duplicidades en page.tsx y coordinación sticky/WhatsApp/cookies sin colores en duro", () => {
+  it("verifica cero duplicidades en page.tsx, aire superior compacto, políticas concisas y tokens semánticos sin colores en duro", () => {
     const pageSource = readFileSync(
       resolve(root, "apps/web/app/(storefront)/producto/[slug]/page.tsx"),
+      "utf8",
+    );
+    const paymentIconsSource = readFileSync(
+      resolve(root, "apps/web/components/catalog/pdp-payment-icons.tsx"),
       "utf8",
     );
     const stickySource = readFileSync(
@@ -662,7 +852,19 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI sin duplicidades
     expect(pageSource).not.toContain("Disponibilidad en vivo");
     expect(pageSource).not.toContain("Variantes y disponibilidad");
     expect(pageSource).not.toContain("pdp-whatsapp-link");
+    expect(pageSource).not.toContain("pdp-highlight-bullets");
+    expect(pageSource).not.toContain("pdp-key-specs");
+    expect(pageSource).not.toContain("daneCoverageText");
+    expect(pageSource).not.toContain("Plazo máximo legal");
+    expect(pageSource).not.toContain("Ley 1480");
+    expect(pageSource).toContain("pt-3");
+    expect(pageSource).toContain("lg:pt-4");
+    expect(pageSource).toContain("ProductCompactCard");
+    expect(pageSource).toContain("w-[180px]");
     expect(pageSource).toContain('data-testid="pdp-breadcrumb"');
+    expect(pageSource).toContain('data-testid="pdp-shipping-coverage-line"');
+    expect(pageSource).toContain('data-testid="pdp-warranty-line"');
+    expect(pageSource).toContain('data-testid="pdp-returns-line"');
     expect(pageSource).toContain('data-testid="pdp-related-track"');
     expect(pageSource).toContain("snap-x snap-mandatory");
 
@@ -678,6 +880,7 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI sin duplicidades
     expect(stickySource).toContain("pdpStickyBarOpen");
     expect(whatsappSource).toContain("data-pdp-sticky-bar-open");
     expect(whatsappSource).toContain('[data-testid="pdp-sticky-cta-bar"]');
+    expect(paymentIconsSource).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(stickySource).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(whatsappSource).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });

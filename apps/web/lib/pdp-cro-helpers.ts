@@ -37,7 +37,79 @@ export type ProductDescriptionBlock =
   | { readonly kind: "paragraph"; readonly text: string }
   | { readonly kind: "list"; readonly items: readonly string[] };
 
+export interface ProductColorDisplay {
+  readonly label: string;
+  readonly swatchColor: string | null;
+}
+
+export type PaymentIconKey =
+  "visa" | "mastercard" | "pse" | "nequi" | "wompi" | "cod" | "bancolombia" | "daviplata";
+
 const daneCodePattern = /^[0-9]{5}$/;
+const hexColorPattern = /^#[0-9A-Fa-f]{6}$/;
+
+const namedColorSwatches: ReadonlyArray<readonly [string, string]> = [
+  ["negro espacial", "darkslategray"],
+  ["space black", "darkslategray"],
+  ["medianoche", "midnightblue"],
+  ["midnight", "midnightblue"],
+  ["negro", "black"],
+  ["black", "black"],
+  ["carbon", "darkslategray"],
+  ["grafito", "dimgray"],
+  ["graphite", "dimgray"],
+  ["gris espacial", "gray"],
+  ["space gray", "gray"],
+  ["titanio", "darkgray"],
+  ["titanium", "darkgray"],
+  ["gris", "gray"],
+  ["gray", "gray"],
+  ["grey", "gray"],
+  ["plata", "silver"],
+  ["plateado", "silver"],
+  ["silver", "silver"],
+  ["blanco", "whitesmoke"],
+  ["estelar", "linen"],
+  ["starlight", "linen"],
+  ["white", "whitesmoke"],
+  ["azul marino", "navy"],
+  ["navy", "navy"],
+  ["azul", "steelblue"],
+  ["blue", "steelblue"],
+  ["rojo", "crimson"],
+  ["red", "crimson"],
+  ["verde", "seagreen"],
+  ["green", "seagreen"],
+  ["dorado", "goldenrod"],
+  ["oro", "goldenrod"],
+  ["gold", "goldenrod"],
+  ["morado", "rebeccapurple"],
+  ["violeta", "rebeccapurple"],
+  ["purple", "rebeccapurple"],
+  ["rosa", "rosybrown"],
+  ["rosado", "rosybrown"],
+  ["pink", "rosybrown"],
+  ["naranja", "darkorange"],
+  ["orange", "darkorange"],
+  ["amarillo", "gold"],
+  ["yellow", "gold"],
+  ["cafe", "saddlebrown"],
+  ["marron", "saddlebrown"],
+  ["brown", "saddlebrown"],
+  ["beige", "wheat"],
+  ["arena", "wheat"],
+  ["crema", "wheat"],
+];
+
+const redundantWeightAttributeKeys = new Set(["weight_grams", "weight", "peso", "peso_gramos"]);
+
+function normalizeColorToken(raw: string): string {
+  return raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
 
 function parseNonNegativeBigInt(raw: string | bigint): bigint {
   if (typeof raw === "bigint") return raw >= 0n ? raw : 0n;
@@ -173,7 +245,7 @@ export function isOptionChoiceAvailable(
 
   const exactMatches = variants.filter((candidate) =>
     [...desired.entries()].every(([key, value]) =>
-      candidate.options.some((opt) => opt.key === key && opt.value === value),
+      candidate.options.some((opt) => opt.key === key && opt.value === valOrEmpty(value)),
     ),
   );
   if (exactMatches.length > 0) {
@@ -184,6 +256,10 @@ export function isOptionChoiceAvailable(
       candidate.available > 0 &&
       candidate.options.some((opt) => opt.key === axisKey && opt.value === optionValue),
   );
+}
+
+function valOrEmpty(value: string): string {
+  return value;
 }
 
 export function findAlternativeAvailableVariants(
@@ -253,49 +329,72 @@ export function parseProductDescriptionBlocks(
   return blocks;
 }
 
-export function buildProductHighlights(
-  attributes: readonly CatalogAttributeValue[],
-  limit = 4,
-): readonly string[] {
-  const highlights: string[] = [];
-  for (const attribute of attributes) {
-    if (highlights.length >= limit) break;
-    if (attribute.valueType === "URL" || attribute.valueType === "JSON") continue;
-    const rawValue = attribute.value.trim();
-    if (!rawValue || rawValue.length > 90) continue;
-    const formattedValue = attribute.unit ? `${rawValue} ${attribute.unit}` : rawValue;
-    highlights.push(`${attribute.name}: ${formattedValue}`);
+export function resolveColorSwatchColor(label: string, hexColor?: string | null): string | null {
+  const trimmedHex = hexColor?.trim() ?? "";
+  if (hexColorPattern.test(trimmedHex)) return trimmedHex;
+
+  const normalized = normalizeColorToken(label);
+  if (!normalized) return null;
+
+  for (const [token, cssColor] of namedColorSwatches) {
+    if (normalized === token) return cssColor;
   }
-  return highlights;
+  for (const [token, cssColor] of namedColorSwatches) {
+    if (normalized.includes(token)) return cssColor;
+  }
+  return null;
 }
 
-export function buildProductKeySpecLine(
+export function extractProductColorAttribute(
   attributes: readonly CatalogAttributeValue[],
-  limit = 3,
-): string | null {
-  const specs: string[] = [];
-  for (const attribute of attributes) {
-    if (specs.length >= limit) break;
-    if (attribute.valueType === "URL" || attribute.valueType === "JSON") continue;
-    const rawValue = attribute.value.trim();
-    if (!rawValue || rawValue.length > 36) continue;
-    const formattedValue = attribute.unit ? `${rawValue} ${attribute.unit}` : rawValue;
-    specs.push(`${attribute.name}: ${formattedValue}`);
-  }
-  return specs.length > 0 ? specs.join(" · ") : null;
+): ProductColorDisplay | null {
+  const colorAttr = attributes.find(
+    (attr) => attr.key.trim().toLowerCase() === "color" && attr.value.trim().length > 0,
+  );
+  if (!colorAttr) return null;
+  const label = colorAttr.value.trim();
+  return {
+    label,
+    swatchColor: resolveColorSwatchColor(label),
+  };
 }
 
-export function formatActivePaymentSummary(
+export function filterNonRedundantSpecAttributes(
+  attributes: readonly CatalogAttributeValue[],
+  excludedKeys: ReadonlySet<string> = new Set(),
+): readonly CatalogAttributeValue[] {
+  const normalizedExcluded = new Set([...excludedKeys].map((key) => key.trim().toLowerCase()));
+  return attributes.filter((attribute) => {
+    const key = attribute.key.trim().toLowerCase();
+    if (redundantWeightAttributeKeys.has(key)) return false;
+    if (normalizedExcluded.has(key)) return false;
+    return true;
+  });
+}
+
+export function buildShippingCoverageLine(deliveryPromiseText: string | null | undefined): string {
+  const cleaned = (deliveryPromiseText ?? "")
+    .replace(/\s*\(?\bDANE\b\)?\s*/gi, " ")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([.,;:])/g, "$1")
+    .trim();
+  if (cleaned) return cleaned;
+  return "Envíos a toda Colombia desde Bogotá D.C.";
+}
+
+export function resolveActivePaymentIcons(
   methods: ResolvedPaymentMethodsConfig,
   codEnabled: boolean,
-): string {
-  const labels: string[] = [];
-  if (methods.wompi) labels.push("Wompi");
-  if (methods.pse) labels.push("PSE");
-  if (methods.nequi) labels.push("Nequi");
-  if (methods.visa || methods.mastercard) labels.push("Tarjetas");
-  if (methods.bancolombia) labels.push("Bancolombia");
-  if (methods.daviplata) labels.push("Daviplata");
-  if (codEnabled) labels.push("Contraentrega");
-  return labels.slice(0, 4).join(", ");
+  maxIcons = 6,
+): readonly PaymentIconKey[] {
+  const ordered: PaymentIconKey[] = [];
+  if (methods.visa) ordered.push("visa");
+  if (methods.mastercard) ordered.push("mastercard");
+  if (methods.pse) ordered.push("pse");
+  if (methods.nequi) ordered.push("nequi");
+  if (methods.wompi) ordered.push("wompi");
+  if (codEnabled) ordered.push("cod");
+  if (methods.bancolombia) ordered.push("bancolombia");
+  if (methods.daviplata) ordered.push("daviplata");
+  return ordered.slice(0, Math.max(1, maxIcons));
 }

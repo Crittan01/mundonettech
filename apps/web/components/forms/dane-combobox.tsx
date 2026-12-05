@@ -30,6 +30,8 @@ export interface DaneComboboxProps extends SmartFieldProps {
   readonly listboxLabel?: string | undefined;
   readonly missingSelectionMessage?: string | undefined;
   readonly emptyMessage?: string | undefined;
+  readonly catalogUnavailableMessage?: string | null | undefined;
+  readonly noMatchesHint?: string | undefined;
 }
 
 export function DaneCombobox({
@@ -54,6 +56,8 @@ export function DaneCombobox({
   listboxLabel = "Municipios DANE",
   missingSelectionMessage: customMissingSelectionMessage,
   emptyMessage,
+  catalogUnavailableMessage = "El catálogo DANE no está disponible. Recarga el formulario para intentarlo de nuevo.",
+  noMatchesHint = "Revisa la escritura o busca por código DANE.",
 }: DaneComboboxProps) {
   const [initialResolution] = useState(() =>
     resolveDaneDefaults(options, { defaultValue, defaultValues, multiple, departmentCode }),
@@ -111,10 +115,8 @@ export function DaneCombobox({
   const missingSelectionMessage =
     customMissingSelectionMessage ??
     (multiple ? "Selecciona al menos un municipio." : "Selecciona un municipio de la lista.");
-  const catalogError =
-    options.length === 0
-      ? "El catálogo DANE no está disponible. Recarga el formulario para intentarlo de nuevo."
-      : null;
+  const catalogError = options.length === 0 ? (catalogUnavailableMessage ?? null) : null;
+  const popoverOpen = open && !catalogError;
   const localError =
     resolutionError ??
     catalogError ??
@@ -246,10 +248,10 @@ export function DaneCombobox({
           required={isRequired && selected.length === 0}
           aria-required={isRequired || undefined}
           aria-autocomplete="list"
-          aria-expanded={open}
-          aria-controls={open ? listboxId : undefined}
+          aria-expanded={popoverOpen}
+          aria-controls={popoverOpen ? listboxId : undefined}
           aria-activedescendant={
-            open && activeOption ? `${id}-option-${activeOption.code}` : undefined
+            popoverOpen && activeOption ? `${id}-option-${activeOption.code}` : undefined
           }
           aria-invalid={visibleError ? true : undefined}
           aria-describedby={describedBy}
@@ -273,7 +275,7 @@ export function DaneCombobox({
           onKeyDown={handleKeyDown}
         />
 
-        {open ? (
+        {popoverOpen ? (
           <div
             onMouseDown={(event) => event.preventDefault()}
             className="absolute z-50 mt-1 max-h-80 w-full min-w-0 overflow-x-hidden overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg"
@@ -287,7 +289,7 @@ export function DaneCombobox({
                 {catalogError
                   ? (emptyMessage ?? "No hay municipios disponibles en el catálogo.")
                   : query.trim()
-                    ? `No encontramos coincidencias para «${query.trim()}». Revisa la escritura o busca por código DANE.`
+                    ? `No encontramos coincidencias para «${query.trim()}». ${noMatchesHint}`
                     : departmentCode
                       ? (emptyMessage ??
                         "No hay municipios disponibles para el departamento seleccionado.")

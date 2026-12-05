@@ -1,7 +1,13 @@
 "use client";
 
+import type { ResolvedPaymentMethodsConfig } from "@mundonettech/cms";
 import { formatCopCents } from "@mundonettech/core";
-import type { CatalogMedia, CatalogVariant } from "@mundonettech/db";
+import type {
+  CatalogAttributeValue,
+  CatalogMedia,
+  CatalogProductDetail,
+  CatalogVariant,
+} from "@mundonettech/db";
 import { GitCompareArrows, Layers, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -18,6 +24,7 @@ import {
 import { AddToCartForm } from "@/components/cart/add-to-cart-form";
 import { BackInStockForm } from "@/components/catalog/back-in-stock-form";
 import { PdpAccordionList, PdpAccordionSection } from "@/components/catalog/pdp-accordion";
+import { PdpPaymentIcons } from "@/components/catalog/pdp-payment-icons";
 import { ProductMediaGallery } from "@/components/catalog/product-media-gallery";
 import { ProductShippingEstimator } from "@/components/catalog/product-shipping-estimator";
 import { ProductStickyBar } from "@/components/catalog/product-sticky-bar";
@@ -27,6 +34,8 @@ import {
   findAlternativeAvailableVariants,
   formatVariantShortLabel,
   isOptionChoiceAvailable,
+  resolveColorSwatchColor,
+  type ProductColorDisplay,
 } from "@/lib/pdp-cro-helpers";
 import type { PublicShippingEstimateConfig } from "@/lib/storefront";
 
@@ -50,26 +59,49 @@ function VariantQueryInitializer({
   return null;
 }
 
+function ColorSwatchDot({
+  swatchColor,
+  muted = false,
+  testId,
+}: {
+  readonly swatchColor: string | null;
+  readonly muted?: boolean | undefined;
+  readonly testId?: string | undefined;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      data-testid={testId}
+      className={`inline-block size-3.5 shrink-0 rounded-full border border-input shadow-2xs ${
+        swatchColor ? "" : "bg-muted-foreground/40"
+      } ${muted ? "opacity-50" : ""}`}
+      style={swatchColor ? { backgroundColor: swatchColor } : undefined}
+    />
+  );
+}
+
 function ProductVariantPanel({
-  productSlug,
   productName,
   defaultVariantId,
   variants,
   selectedVariantId,
   onSelectVariant,
+  productColor,
   showWholesaleTiers = false,
-  microTrustLine,
+  paymentMethods,
+  codEnabled = false,
   ctaAnchorRef,
 }: {
-  productSlug: string;
   productName: string;
   defaultVariantId: string;
   variants: readonly CatalogVariant[];
   selectedVariantId?: string;
   onSelectVariant?: (variantId: string) => void;
-  showWholesaleTiers?: boolean;
-  microTrustLine?: string | undefined;
-  ctaAnchorRef?: RefObject<HTMLDivElement | null>;
+  productColor?: ProductColorDisplay | null | undefined;
+  showWholesaleTiers?: boolean | undefined;
+  paymentMethods?: ResolvedPaymentMethodsConfig | undefined;
+  codEnabled?: boolean | undefined;
+  ctaAnchorRef?: RefObject<HTMLDivElement | null> | undefined;
 }) {
   const [internalSelectedId, setInternalSelectedId] = useState(defaultVariantId);
   const [syncedDefaultId, setSyncedDefaultId] = useState(defaultVariantId);
@@ -128,6 +160,14 @@ function ProductVariantPanel({
       values: [...axis.values.values()],
     }));
   }, [variants]);
+
+  const hasColorOptionAxis = useMemo(
+    () =>
+      optionAxes.some(
+        (axis) => axis.key.trim().toLowerCase() === "color" || axis.displayType === "SWATCH",
+      ),
+    [optionAxes],
+  );
 
   const showSkuFallback = useMemo(() => {
     if (variants.length <= 1) return false;
@@ -225,18 +265,54 @@ function ProductVariantPanel({
         </div>
       </div>
 
+      {!hasColorOptionAxis && productColor ? (
+        <div
+          data-testid="pdp-color-display"
+          className="inline-flex items-center gap-1.5 text-xs text-foreground"
+        >
+          <span className="font-semibold">Color:</span>
+          <span className="font-medium text-muted-foreground">{productColor.label}</span>
+          <ColorSwatchDot swatchColor={productColor.swatchColor} testId="pdp-color-swatch" />
+        </div>
+      ) : null}
+
       {optionAxes.length > 0 ? (
         <div className="space-y-3">
           {optionAxes.map((axis) => {
+            const isColorAxis =
+              axis.key.trim().toLowerCase() === "color" || axis.displayType === "SWATCH";
             const activeValue = selected.options.find((opt) => opt.key === axis.key)?.value;
+            const activeChoice = axis.values.find((item) => item.value === activeValue);
+            const activeSwatch = activeChoice
+              ? resolveColorSwatchColor(activeChoice.label, activeChoice.hexColor)
+              : null;
+
+            if (isColorAxis && axis.values.length === 1 && activeChoice) {
+              return (
+                <div
+                  key={axis.key}
+                  data-testid="pdp-color-display"
+                  className="inline-flex items-center gap-1.5 text-xs text-foreground"
+                >
+                  <span className="font-semibold">{axis.name}:</span>
+                  <span className="font-medium text-muted-foreground">{activeChoice.label}</span>
+                  <ColorSwatchDot swatchColor={activeSwatch} testId="pdp-color-swatch" />
+                </div>
+              );
+            }
+
             return (
               <div key={axis.key} className="space-y-1.5">
-                <p className="text-xs font-semibold text-foreground">
-                  {axis.name}
-                  {activeValue ? (
-                    <span className="ml-1.5 font-normal text-muted-foreground">
-                      {axis.values.find((item) => item.value === activeValue)?.label}
-                    </span>
+                <p
+                  data-testid={isColorAxis ? "pdp-color-display" : undefined}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground"
+                >
+                  <span>{axis.name}:</span>
+                  {activeChoice ? (
+                    <span className="font-normal text-muted-foreground">{activeChoice.label}</span>
+                  ) : null}
+                  {isColorAxis && activeChoice ? (
+                    <ColorSwatchDot swatchColor={activeSwatch} testId="pdp-color-swatch" />
                   ) : null}
                 </p>
                 <div className="flex flex-wrap gap-2" role="group" aria-label={axis.name}>
@@ -248,6 +324,9 @@ function ProductVariantPanel({
                       axis.key,
                       choice.value,
                     );
+                    const choiceSwatch = isColorAxis
+                      ? resolveColorSwatchColor(choice.label, choice.hexColor)
+                      : null;
                     return (
                       <button
                         key={choice.value}
@@ -263,14 +342,8 @@ function ProductVariantPanel({
                               : "border-dashed border-border bg-studio-canvas/60 text-muted-foreground hover:border-primary/50"
                         }`}
                       >
-                        {axis.displayType === "SWATCH" &&
-                        choice.hexColor &&
-                        /^#[0-9A-Fa-f]{6}$/.test(choice.hexColor) ? (
-                          <span
-                            aria-hidden="true"
-                            className={`size-3.5 rounded-full border border-input ${choiceAvailable ? "" : "opacity-50"}`}
-                            style={{ backgroundColor: choice.hexColor }}
-                          />
+                        {isColorAxis ? (
+                          <ColorSwatchDot swatchColor={choiceSwatch} muted={!choiceAvailable} />
                         ) : null}
                         <span className={choiceAvailable ? undefined : "line-through"}>
                           {choice.label}
@@ -422,25 +495,17 @@ function ProductVariantPanel({
         )}
       </div>
 
-      {microTrustLine ? (
-        <p data-testid="pdp-micro-trust" className="text-xs leading-5 text-muted-foreground">
-          {microTrustLine}
-        </p>
-      ) : null}
-
-      <div className="flex items-center">
-        <Link
-          href={`/comparar?productos=${encodeURIComponent(productSlug)}`}
-          prefetch={false}
-          data-testid="pdp-compare-link"
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-sm text-xs font-medium text-muted-foreground underline-offset-4 outline-hidden transition-colors hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <GitCompareArrows className="size-3.5 shrink-0" aria-hidden="true" />
-          <span>Comparar este producto</span>
-        </Link>
-      </div>
+      {paymentMethods ? <PdpPaymentIcons methods={paymentMethods} codEnabled={codEnabled} /> : null}
     </div>
   );
+}
+
+interface SpecRow {
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+  readonly mono?: boolean;
+  readonly isUrl?: boolean;
 }
 
 export function ProductShowcase({
@@ -451,11 +516,14 @@ export function ProductShowcase({
   defaultVariantId,
   variants,
   header,
-  microTrustLine,
+  productColor,
+  paymentMethods,
+  codEnabled = false,
   shippingConfig,
   showWholesaleTiers = false,
   descriptionContent,
-  specsContent,
+  specAttributes = [],
+  compatibility = [],
   shippingPolicyContent,
 }: {
   productSlug: string;
@@ -465,11 +533,14 @@ export function ProductShowcase({
   defaultVariantId: string;
   variants: readonly CatalogVariant[];
   header: ReactNode;
-  microTrustLine?: string;
-  shippingConfig?: PublicShippingEstimateConfig;
-  showWholesaleTiers?: boolean;
+  productColor?: ProductColorDisplay | null | undefined;
+  paymentMethods?: ResolvedPaymentMethodsConfig | undefined;
+  codEnabled?: boolean | undefined;
+  shippingConfig?: PublicShippingEstimateConfig | undefined;
+  showWholesaleTiers?: boolean | undefined;
   descriptionContent?: ReactNode;
-  specsContent?: ReactNode;
+  specAttributes?: readonly CatalogAttributeValue[] | undefined;
+  compatibility?: CatalogProductDetail["compatibility"] | undefined;
   shippingPolicyContent?: ReactNode;
 }) {
   const [selectedId, setSelectedId] = useState(defaultVariantId);
@@ -486,6 +557,32 @@ export function ProductShowcase({
     [selectedId, variants],
   );
 
+  const unifiedSpecRows = useMemo<readonly SpecRow[]>(() => {
+    const rows: SpecRow[] = specAttributes.map((attribute) => ({
+      id: `attr-${attribute.key}-${attribute.normalizedValue}`,
+      label: attribute.unit ? `${attribute.name} (${attribute.unit})` : attribute.name,
+      value: attribute.value,
+      isUrl: attribute.valueType === "URL" && /^https?:\/\//i.test(attribute.value),
+    }));
+    rows.push({ id: "var-sku", label: "SKU", value: selectedVariant.sku, mono: true });
+    if (selectedVariant.mpn) {
+      rows.push({ id: "var-mpn", label: "MPN", value: selectedVariant.mpn, mono: true });
+    }
+    if (selectedVariant.ean) {
+      rows.push({ id: "var-ean", label: "EAN", value: selectedVariant.ean, mono: true });
+    }
+    if (selectedVariant.gtin) {
+      rows.push({ id: "var-gtin", label: "GTIN", value: selectedVariant.gtin, mono: true });
+    }
+    rows.push({ id: "var-weight", label: "Peso", value: `${selectedVariant.weightGrams} g` });
+    rows.push({
+      id: "var-dimensions",
+      label: "Dimensiones",
+      value: `${selectedVariant.lengthMillimeters} × ${selectedVariant.widthMillimeters} × ${selectedVariant.heightMillimeters} mm`,
+    });
+    return rows;
+  }, [selectedVariant, specAttributes]);
+
   return (
     <>
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)] lg:gap-10 short-landscape:grid-cols-[minmax(0,0.94fr)_minmax(0,1.06fr)] short-landscape:gap-5">
@@ -499,14 +596,26 @@ export function ProductShowcase({
             productName={productName}
             selectedVariantId={selectedId}
             topRightAction={
-              <WishlistButton
-                variantId={selectedVariant.id}
-                productName={productName}
-                variant="icon"
-                size="lg"
-                testId="pdp-wishlist-button"
-                className="mnt-store-glass-bar border-border/90"
-              />
+              <div data-testid="pdp-gallery-actions" className="flex items-center gap-2">
+                <Link
+                  href={`/comparar?productos=${encodeURIComponent(productSlug)}`}
+                  prefetch={false}
+                  data-testid="pdp-compare-link"
+                  aria-label={`Comparar ${productName}`}
+                  title="Comparar este producto"
+                  className="mnt-store-glass-bar inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-border/90 text-foreground shadow-xs outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <GitCompareArrows className="size-5" aria-hidden="true" />
+                </Link>
+                <WishlistButton
+                  variantId={selectedVariant.id}
+                  productName={productName}
+                  variant="icon"
+                  size="lg"
+                  testId="pdp-wishlist-button"
+                  className="mnt-store-glass-bar border-border/90"
+                />
+              </div>
             }
           />
         </div>
@@ -516,14 +625,15 @@ export function ProductShowcase({
         >
           {header}
           <ProductVariantPanel
-            productSlug={productSlug}
             productName={productName}
             defaultVariantId={defaultVariantId}
             variants={variants}
             selectedVariantId={selectedId}
             onSelectVariant={setSelectedId}
+            productColor={productColor}
             showWholesaleTiers={showWholesaleTiers}
-            microTrustLine={microTrustLine}
+            paymentMethods={paymentMethods}
+            codEnabled={codEnabled}
             ctaAnchorRef={ctaAnchorRef}
           />
         </section>
@@ -549,53 +659,65 @@ export function ProductShowcase({
               <div className="space-y-5">
                 <dl
                   data-testid="pdp-variant-metadata"
-                  className="grid gap-x-6 gap-y-2.5 text-sm sm:grid-cols-2"
+                  className="grid overflow-hidden rounded-xl border border-border/80 sm:grid-cols-2"
                 >
-                  <div className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-2">
-                    <dt className="text-xs font-medium text-muted-foreground">SKU:</dt>
-                    <dd className="font-mono text-xs font-semibold text-foreground">
-                      {selectedVariant.sku}
-                    </dd>
-                  </div>
-                  {selectedVariant.mpn ? (
-                    <div className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-2">
-                      <dt className="text-xs font-medium text-muted-foreground">MPN:</dt>
-                      <dd className="font-mono text-xs font-semibold text-foreground">
-                        {selectedVariant.mpn}
+                  {unifiedSpecRows.map((row, index) => (
+                    <div
+                      key={row.id}
+                      className={`grid gap-1 p-3.5 ${index % 2 ? "sm:border-l" : ""} border-t border-border/80 first:border-t-0 sm:[&:nth-child(2)]:border-t-0`}
+                    >
+                      <dt className="text-xs font-medium text-muted-foreground">{row.label}</dt>
+                      <dd
+                        className={`text-sm font-semibold break-words text-foreground tabular-nums ${
+                          row.mono ? "font-mono text-xs" : ""
+                        }`}
+                      >
+                        {row.isUrl ? (
+                          <a
+                            href={row.value}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-primary underline underline-offset-4"
+                          >
+                            {row.value}
+                            <span className="sr-only"> (se abre en una nueva pestaña)</span>
+                          </a>
+                        ) : (
+                          row.value
+                        )}
                       </dd>
                     </div>
-                  ) : null}
-                  {selectedVariant.ean ? (
-                    <div className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-2">
-                      <dt className="text-xs font-medium text-muted-foreground">EAN:</dt>
-                      <dd className="font-mono text-xs font-semibold text-foreground">
-                        {selectedVariant.ean}
-                      </dd>
-                    </div>
-                  ) : null}
-                  {selectedVariant.gtin ? (
-                    <div className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-2">
-                      <dt className="text-xs font-medium text-muted-foreground">GTIN:</dt>
-                      <dd className="font-mono text-xs font-semibold text-foreground">
-                        {selectedVariant.gtin}
-                      </dd>
-                    </div>
-                  ) : null}
-                  <div className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-2">
-                    <dt className="text-xs font-medium text-muted-foreground">Peso:</dt>
-                    <dd className="text-xs font-semibold text-foreground tabular-nums">
-                      {selectedVariant.weightGrams} g
-                    </dd>
-                  </div>
-                  <div className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-2">
-                    <dt className="text-xs font-medium text-muted-foreground">Dimensiones:</dt>
-                    <dd className="text-xs font-semibold text-foreground tabular-nums">
-                      {selectedVariant.lengthMillimeters} × {selectedVariant.widthMillimeters} ×{" "}
-                      {selectedVariant.heightMillimeters} mm
-                    </dd>
-                  </div>
+                  ))}
                 </dl>
-                {specsContent}
+
+                {compatibility.length > 0 ? (
+                  <div className="space-y-2.5">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      Compatibilidad verificada
+                    </h3>
+                    <ul className="grid gap-2.5 sm:grid-cols-2">
+                      {compatibility.map((device) => (
+                        <li
+                          key={device.slug}
+                          className="rounded-xl border border-border/80 bg-studio-canvas px-3.5 py-3 text-sm"
+                        >
+                          <p className="font-semibold text-foreground">
+                            {device.brand} {device.model}
+                            {device.generation ? ` (${device.generation})` : ""}
+                          </p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            {device.fit === "EXACT"
+                              ? "Compatibilidad directa"
+                              : device.fit === "ADAPTER"
+                                ? "Requiere adaptador"
+                                : "No compatible"}
+                            {device.notes ? ` · ${device.notes}` : ""}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
               </div>
             </PdpAccordionSection>
 
@@ -604,7 +726,7 @@ export function ProductShowcase({
               title="Envíos y entrega · Calcula tu ciudad"
               testId="pdp-accordion-shipping"
             >
-              <div className="space-y-5">
+              <div className="space-y-4">
                 {shippingConfig ? (
                   <ProductShippingEstimator
                     config={shippingConfig}

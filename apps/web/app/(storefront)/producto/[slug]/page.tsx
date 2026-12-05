@@ -1,7 +1,7 @@
 import { storeConfig } from "@mundonettech/config/store";
 import { formatCopCents } from "@mundonettech/core";
 import { PostSaleError } from "@mundonettech/db";
-import { ArrowLeft, Check, Star } from "lucide-react";
+import { ArrowLeft, Star } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -9,7 +9,7 @@ import { Suspense } from "react";
 import { z } from "zod";
 
 import { AddBundleToCartForm } from "@/components/cart/add-to-cart-form";
-import { ProductCard } from "@/components/catalog/product-card";
+import { ProductCompactCard } from "@/components/catalog/product-compact-card";
 import { ProductReviews } from "@/components/catalog/product-reviews";
 import { ProductShowcase } from "@/components/catalog/product-variant-panel";
 import { JsonLd } from "@/components/seo/json-ld";
@@ -20,19 +20,14 @@ import { authenticityLabels } from "@/lib/catalog-presenters";
 import { getOptionalAuthenticatedCustomer } from "@/lib/engagement";
 import { getPublicMediaOrigin } from "@/lib/env";
 import {
-  buildProductHighlights,
-  buildProductKeySpecLine,
-  formatActivePaymentSummary,
+  buildShippingCoverageLine,
+  extractProductColorAttribute,
+  filterNonRedundantSpecAttributes,
   parseProductDescriptionBlocks,
 } from "@/lib/pdp-cro-helpers";
 import { getProductImageUrls, getProductStructuredData, productUrl } from "@/lib/product-seo";
 import { getPublicReviews } from "@/lib/reviews";
 import { getPublicShippingEstimateConfig, getStorefrontPublicSettings } from "@/lib/storefront";
-
-const retractLabels = {
-  STANDARD: "Retracto estándar (5 días hábiles · Ley 1480)",
-  LEGAL_EXCEPTION_REVIEW: "Sujeto a revisión de excepción legal (Ley 1480)",
-} as const;
 
 export async function generateStaticParams() {
   const result = await searchCatalog({ pageSize: 48, sort: "newest" });
@@ -156,20 +151,16 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
       ? { count: reviews.count, averageRating: reviews.averageRating }
       : undefined;
 
-  const keySpecLine = buildProductKeySpecLine(product.attributes, 3);
-  const highlightBullets = buildProductHighlights(product.attributes, 6);
   const descriptionBlocks = parseProductDescriptionBlocks(product.description);
-  const paymentSummary = formatActivePaymentSummary(
-    storefrontSettings.paymentMethods,
-    storefrontSettings.codEnabled,
+  const productColor = extractProductColorAttribute(product.attributes);
+  const buyBoxOptionKeys = new Set(
+    product.variants.flatMap((variant) => variant.options.map((opt) => opt.key.toLowerCase())),
   );
-  const microTrustLine = [
-    paymentSummary || null,
-    `Garantía ${product.warrantyMonths} ${product.warrantyMonths === 1 ? "mes" : "meses"}`,
-    authenticityLabels[product.authenticity],
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  if (productColor) buyBoxOptionKeys.add("color");
+  const specAttributes = filterNonRedundantSpecAttributes(product.attributes, buyBoxOptionKeys);
+  const shippingCoverageLine = buildShippingCoverageLine(
+    storefrontSettings.policies.deliveryPromiseText,
+  );
 
   const mobileBackCategory =
     product.categoryBreadcrumbs[product.categoryBreadcrumbs.length - 1] ?? product.category;
@@ -182,30 +173,10 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
         : `También en ${product.category.name}`;
 
   const descriptionContent =
-    product.shortDescription || highlightBullets.length > 0 || descriptionBlocks.length > 0 ? (
-      <div data-testid="pdp-description-blocks" className="space-y-4 text-sm leading-6">
+    product.shortDescription || descriptionBlocks.length > 0 ? (
+      <div data-testid="pdp-description-blocks" className="space-y-3.5 text-sm leading-6">
         {product.shortDescription ? (
           <p className="font-medium text-foreground">{product.shortDescription}</p>
-        ) : null}
-        {highlightBullets.length > 0 ? (
-          <ul
-            data-testid="pdp-highlight-bullets"
-            aria-label="Características principales"
-            className="grid gap-1.5 sm:grid-cols-2"
-          >
-            {highlightBullets.map((bullet) => (
-              <li key={bullet} className="flex items-start gap-2">
-                <Check
-                  className="mt-1 size-3.5 shrink-0 text-primary"
-                  strokeWidth={2.5}
-                  aria-hidden="true"
-                />
-                <span className="min-w-0 text-xs leading-5 break-words text-foreground sm:text-sm">
-                  {bullet}
-                </span>
-              </li>
-            ))}
-          </ul>
         ) : null}
         {descriptionBlocks.map((block, index) =>
           block.kind === "paragraph" ? (
@@ -223,231 +194,159 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
       </div>
     ) : undefined;
 
-  const specsContent =
-    product.attributes.length > 0 || product.compatibility.length > 0 ? (
-      <div className="space-y-5">
-        {product.attributes.length > 0 ? (
-          <div className="space-y-2.5">
-            <h3 className="text-sm font-semibold text-foreground">Ficha técnica</h3>
-            <dl className="grid overflow-hidden rounded-xl border border-border/80 sm:grid-cols-2">
-              {product.attributes.map((attribute, index) => (
-                <div
-                  key={`${attribute.key}-${attribute.normalizedValue}`}
-                  className={`grid gap-1 p-3.5 ${index % 2 ? "sm:border-l" : ""} border-t border-border/80 first:border-t-0 sm:[&:nth-child(2)]:border-t-0`}
-                >
-                  <dt className="text-xs font-medium text-muted-foreground">
-                    {attribute.name}
-                    {attribute.unit ? ` (${attribute.unit})` : ""}
-                  </dt>
-                  <dd className="text-sm font-semibold break-words text-foreground">
-                    {attribute.valueType === "URL" && /^https?:\/\//i.test(attribute.value) ? (
-                      <a
-                        href={attribute.value}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-primary underline underline-offset-4"
-                      >
-                        {attribute.value}
-                        <span className="sr-only"> (se abre en una nueva pestaña)</span>
-                      </a>
-                    ) : (
-                      attribute.value
-                    )}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        ) : null}
-
-        {product.compatibility.length > 0 ? (
-          <div className="space-y-2.5">
-            <h3 className="text-sm font-semibold text-foreground">Compatibilidad verificada</h3>
-            <ul className="grid gap-2.5 sm:grid-cols-2">
-              {product.compatibility.map((device) => (
-                <li
-                  key={device.slug}
-                  className="rounded-xl border border-border/80 bg-studio-canvas px-3.5 py-3 text-sm"
-                >
-                  <p className="font-semibold text-foreground">
-                    {device.brand} {device.model}
-                    {device.generation ? ` (${device.generation})` : ""}
-                  </p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    {device.fit === "EXACT"
-                      ? "Compatibilidad directa"
-                      : device.fit === "ADAPTER"
-                        ? "Requiere adaptador"
-                        : "No compatible"}
-                    {device.notes ? ` · ${device.notes}` : ""}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </div>
-    ) : undefined;
-
   const shippingPolicyContent = (
     <div
       data-testid="pdp-shipping-policies"
-      className="space-y-3 border-t border-border/70 pt-4 text-xs leading-5 text-muted-foreground sm:text-sm sm:leading-6"
+      className="space-y-2.5 border-t border-border/70 pt-3.5 text-xs leading-5 text-muted-foreground sm:text-sm sm:leading-6"
     >
-      <div className="space-y-1.5">
-        <p className="text-foreground">{storefrontSettings.footer.daneCoverageText}.</p>
-        {storefrontSettings.policies.deliveryPromiseText ? (
-          <p>{storefrontSettings.policies.deliveryPromiseText}</p>
-        ) : null}
-        <p>
-          Plazo máximo legal de entrega: {storefrontSettings.deliveryPromiseDays} días calendario.
-        </p>
-      </div>
-      <div className="space-y-1.5 border-t border-border/60 pt-3">
-        <p>
-          <strong className="font-semibold text-foreground">
-            {authenticityLabels[product.authenticity]}:
-          </strong>{" "}
-          garantía de {product.warrantyMonths} {product.warrantyMonths === 1 ? "mes" : "meses"}.{" "}
-          {storefrontSettings.policies.warrantySummary}
-        </p>
-        <p>
-          <strong className="font-semibold text-foreground">Cambios y retracto:</strong>{" "}
-          {retractLabels[product.retractPolicy]}.
+      <p data-testid="pdp-shipping-coverage-line" className="text-foreground">
+        {shippingCoverageLine}
+      </p>
+      <div className="space-y-1.5 border-t border-border/60 pt-2.5">
+        <p data-testid="pdp-warranty-line">
+          <strong className="font-semibold text-foreground">Garantía:</strong>{" "}
+          {product.warrantyMonths} {product.warrantyMonths === 1 ? "mes" : "meses"}
           {product.trackSerial
-            ? " Control individual por Serial / IMEI registrado en tu recibo."
-            : ""}
-        </p>
-        <div className="flex flex-wrap gap-4 pt-1 text-xs font-semibold">
-          <Link href="/legal/garantias" className="text-primary underline underline-offset-4">
-            Condiciones de garantía
+            ? " con trazabilidad"
+            : ` · ${authenticityLabels[product.authenticity]}`}
+          {" · "}
+          <Link
+            href="/legal/garantias"
+            className="font-semibold text-primary underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Ver condiciones
           </Link>
+        </p>
+        <p data-testid="pdp-returns-line">
+          <strong className="font-semibold text-foreground">Cambios y retracto:</strong>{" "}
+          {product.retractPolicy === "STANDARD"
+            ? "5 días hábiles"
+            : "sujeto a revisión de excepción legal"}
+          {" · "}
           <Link
             href="/legal/retracto-y-devoluciones"
-            className="text-primary underline underline-offset-4"
+            className="font-semibold text-primary underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Política de retracto y devoluciones
+            Ver política
           </Link>
-        </div>
+        </p>
       </div>
     </div>
   );
 
   return (
     <div
-      className="space-y-8 pb-20 lg:space-y-12 lg:pb-0"
+      data-testid="pdp-page-shell"
+      className="-mt-8 space-y-8 pt-3 pb-20 lg:-mt-10 lg:space-y-10 lg:pt-4 lg:pb-0 short-landscape:pt-2"
       data-whatsapp-product-name={product.name}
     >
       <JsonLd data={getProductStructuredData(product, mediaOrigin, reviewSummary)} />
 
-      <nav
-        aria-label="Migas de pan"
-        data-testid="pdp-breadcrumb"
-        className="text-xs text-muted-foreground sm:text-sm"
-      >
-        <div className="flex items-center md:hidden">
-          <Link
-            href={`/categoria/${mobileBackCategory.slug}`}
-            className="inline-flex min-h-11 max-w-full items-center gap-1.5 truncate rounded-sm font-medium text-foreground outline-hidden hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">{mobileBackCategory.name}</span>
-          </Link>
-        </div>
-        <ol className="hidden flex-nowrap items-center gap-1.5 overflow-hidden whitespace-nowrap md:flex">
-          <li className="shrink-0">
+      <div className="space-y-1.5 md:space-y-2.5">
+        <nav
+          aria-label="Migas de pan"
+          data-testid="pdp-breadcrumb"
+          className="text-xs text-muted-foreground sm:text-sm"
+        >
+          <div className="flex items-center md:hidden">
             <Link
-              href="/productos"
-              className="rounded-sm outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              href={`/categoria/${mobileBackCategory.slug}`}
+              className="inline-flex min-h-11 max-w-full items-center gap-1.5 truncate rounded-sm font-medium text-foreground outline-hidden hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
             >
-              Catálogo
+              <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">{mobileBackCategory.name}</span>
             </Link>
-          </li>
-          {product.categoryBreadcrumbs.map((crumb, index) => {
-            const isLast = index === product.categoryBreadcrumbs.length - 1;
-            return (
-              <li
-                key={crumb.slug}
-                className={`flex items-center gap-1.5 ${isLast ? "min-w-0" : "shrink-0"}`}
-              >
-                <span aria-hidden="true">/</span>
-                <Link
-                  href={`/categoria/${crumb.slug}`}
-                  className={`rounded-sm outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring ${
-                    isLast ? "truncate font-medium text-foreground" : ""
-                  }`}
-                >
-                  {crumb.name}
-                </Link>
-              </li>
-            );
-          })}
-        </ol>
-      </nav>
-
-      <ProductShowcase
-        productSlug={product.slug}
-        productName={product.name}
-        media={product.media}
-        mediaOrigin={mediaOrigin}
-        defaultVariantId={product.defaultVariantId}
-        variants={product.variants}
-        shippingConfig={shippingConfig}
-        showWholesaleTiers={storeConfig.modules.wholesale}
-        microTrustLine={microTrustLine}
-        header={
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Link
-                href={`/marca/${product.brand.slug}`}
-                className="inline-flex min-h-7 items-center rounded-sm text-xs font-semibold tracking-wider text-primary uppercase outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {product.brand.name}
-              </Link>
-              {reviewSummary ? (
-                <a
-                  href="#resenas"
-                  data-testid="pdp-rating-anchor"
-                  className="inline-flex items-center gap-1.5 rounded-sm text-xs font-medium text-foreground outline-hidden transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <span
-                    className="inline-flex items-center gap-0.5 text-warning"
-                    aria-hidden="true"
-                  >
-                    {[1, 2, 3, 4, 5].map((index) => (
-                      <Star
-                        key={index}
-                        className={`size-3.5 ${index <= Math.round(reviewSummary.averageRating) ? "fill-current" : "text-border"}`}
-                        strokeWidth={1.8}
-                      />
-                    ))}
-                  </span>
-                  <span className="font-mono font-semibold tabular-nums">
-                    {reviewSummary.averageRating.toFixed(1)}
-                  </span>
-                  <span className="text-muted-foreground tabular-nums">
-                    ({reviewSummary.count})
-                  </span>
-                </a>
-              ) : null}
-            </div>
-            <h1 className="text-2xl leading-tight font-bold tracking-tight sm:text-3xl">
-              {product.name}
-            </h1>
-            {keySpecLine ? (
-              <p
-                data-testid="pdp-key-specs"
-                className="truncate text-xs text-muted-foreground sm:text-sm"
-              >
-                {keySpecLine}
-              </p>
-            ) : null}
           </div>
-        }
-        descriptionContent={descriptionContent}
-        specsContent={specsContent}
-        shippingPolicyContent={shippingPolicyContent}
-      />
+          <ol className="hidden flex-nowrap items-center gap-1.5 overflow-hidden whitespace-nowrap md:flex">
+            <li className="shrink-0">
+              <Link
+                href="/productos"
+                className="rounded-sm outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Catálogo
+              </Link>
+            </li>
+            {product.categoryBreadcrumbs.map((crumb, index) => {
+              const isLast = index === product.categoryBreadcrumbs.length - 1;
+              return (
+                <li
+                  key={crumb.slug}
+                  className={`flex items-center gap-1.5 ${isLast ? "min-w-0" : "shrink-0"}`}
+                >
+                  <span aria-hidden="true">/</span>
+                  <Link
+                    href={`/categoria/${crumb.slug}`}
+                    className={`rounded-sm outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring ${
+                      isLast ? "truncate font-medium text-foreground" : ""
+                    }`}
+                  >
+                    {crumb.name}
+                  </Link>
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+
+        <ProductShowcase
+          productSlug={product.slug}
+          productName={product.name}
+          media={product.media}
+          mediaOrigin={mediaOrigin}
+          defaultVariantId={product.defaultVariantId}
+          variants={product.variants}
+          productColor={productColor}
+          paymentMethods={storefrontSettings.paymentMethods}
+          codEnabled={storefrontSettings.codEnabled}
+          shippingConfig={shippingConfig}
+          showWholesaleTiers={storeConfig.modules.wholesale}
+          header={
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Link
+                  href={`/marca/${product.brand.slug}`}
+                  className="inline-flex min-h-7 items-center rounded-sm text-xs font-semibold tracking-wider text-primary uppercase outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {product.brand.name}
+                </Link>
+                {reviewSummary ? (
+                  <a
+                    href="#resenas"
+                    data-testid="pdp-rating-anchor"
+                    className="inline-flex items-center gap-1.5 rounded-sm text-xs font-medium text-foreground outline-hidden transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span
+                      className="inline-flex items-center gap-0.5 text-warning"
+                      aria-hidden="true"
+                    >
+                      {[1, 2, 3, 4, 5].map((index) => (
+                        <Star
+                          key={index}
+                          className={`size-3.5 ${index <= Math.round(reviewSummary.averageRating) ? "fill-current" : "text-border"}`}
+                          strokeWidth={1.8}
+                        />
+                      ))}
+                    </span>
+                    <span className="font-mono font-semibold tabular-nums">
+                      {reviewSummary.averageRating.toFixed(1)}
+                    </span>
+                    <span className="text-muted-foreground tabular-nums">
+                      ({reviewSummary.count})
+                    </span>
+                  </a>
+                ) : null}
+              </div>
+              <h1 className="text-2xl leading-tight font-bold tracking-tight sm:text-3xl">
+                {product.name}
+              </h1>
+            </div>
+          }
+          descriptionContent={descriptionContent}
+          specAttributes={specAttributes}
+          compatibility={product.compatibility}
+          shippingPolicyContent={shippingPolicyContent}
+        />
+      </div>
 
       {product.bundles.length ? (
         <section aria-labelledby="bundles-title" className="space-y-4">
@@ -527,14 +426,11 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
             role="region"
             aria-label={relatedHeading}
             tabIndex={0}
-            className="flex w-full max-w-full min-w-0 snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-2 outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:grid lg:grid-cols-3 lg:gap-5 lg:overflow-visible lg:pb-0 xl:grid-cols-4"
+            className="flex w-full max-w-full min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:grid lg:grid-cols-3 lg:gap-5 lg:overflow-visible lg:pb-0 xl:grid-cols-4"
           >
             {related.items.map((item) => (
-              <div
-                key={item.id}
-                className="w-[78%] max-w-[290px] shrink-0 snap-start sm:w-[46%] sm:max-w-[320px] lg:w-auto lg:max-w-none"
-              >
-                <ProductCard product={item} mediaOrigin={mediaOrigin} headingLevel={3} />
+              <div key={item.id} className="w-[180px] shrink-0 snap-start sm:w-[190px] lg:w-auto">
+                <ProductCompactCard product={item} mediaOrigin={mediaOrigin} headingLevel={3} />
               </div>
             ))}
           </div>

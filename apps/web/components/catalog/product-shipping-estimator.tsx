@@ -9,9 +9,9 @@ import { estimateShippingForMunicipality, getGlobalFreeShippingHint } from "@/li
 import type { PublicDaneMunicipalityOption, PublicShippingEstimateConfig } from "@/lib/storefront";
 
 let cachedMunicipalities: readonly PublicDaneMunicipalityOption[] | null = null;
-let inflightMunicipalities: Promise<readonly PublicDaneMunicipalityOption[]> | null = null;
+let inflightMunicipalities: Promise<readonly PublicDaneMunicipalityOption[] | null> | null = null;
 
-function loadDaneMunicipalities(): Promise<readonly PublicDaneMunicipalityOption[]> {
+function loadCityDirectory(): Promise<readonly PublicDaneMunicipalityOption[] | null> {
   if (cachedMunicipalities) return Promise.resolve(cachedMunicipalities);
   if (inflightMunicipalities) return inflightMunicipalities;
   inflightMunicipalities = fetch("/api/catalog/dane-municipalities", {
@@ -20,11 +20,11 @@ function loadDaneMunicipalities(): Promise<readonly PublicDaneMunicipalityOption
     headers: { Accept: "application/json" },
   })
     .then(async (response) => {
-      if (!response.ok) return [];
+      if (!response.ok) return null;
       const payload = (await response.json().catch(() => null)) as {
         municipalities?: unknown;
       } | null;
-      if (!Array.isArray(payload?.municipalities)) return [];
+      if (!Array.isArray(payload?.municipalities)) return null;
       const parsed = payload.municipalities.filter(
         (entry): entry is PublicDaneMunicipalityOption =>
           typeof entry === "object" &&
@@ -34,10 +34,11 @@ function loadDaneMunicipalities(): Promise<readonly PublicDaneMunicipalityOption
           typeof (entry as Record<string, unknown>).departmentCode === "string" &&
           typeof (entry as Record<string, unknown>).departmentName === "string",
       );
-      if (parsed.length > 0) cachedMunicipalities = parsed;
+      if (parsed.length === 0) return null;
+      cachedMunicipalities = parsed;
       return parsed;
     })
-    .catch(() => [])
+    .catch(() => null)
     .finally(() => {
       inflightMunicipalities = null;
     });
@@ -48,11 +49,13 @@ export function ProductShippingEstimator({
   config,
   itemPriceCents,
   initialMunicipalities,
+  initialLoadFailed = false,
   embedded = false,
 }: {
   readonly config: PublicShippingEstimateConfig;
   readonly itemPriceCents: string;
   readonly initialMunicipalities?: readonly PublicDaneMunicipalityOption[];
+  readonly initialLoadFailed?: boolean;
   readonly embedded?: boolean;
 }) {
   const inputId = useId();
@@ -60,16 +63,24 @@ export function ProductShippingEstimator({
   const [municipalities, setMunicipalities] = useState<readonly PublicDaneMunicipalityOption[]>(
     () => initialMunicipalities ?? cachedMunicipalities ?? [],
   );
-  const [loadingDirectory, setLoadingDirectory] = useState(false);
+  const [loadStatus, setLoadStatus] = useState<"idle" | "loading" | "ready" | "error">(() => {
+    if (initialLoadFailed) return "error";
+    const initial = initialMunicipalities ?? cachedMunicipalities ?? [];
+    return initial.length > 0 ? "ready" : "idle";
+  });
 
   const ensureMunicipalitiesLoaded = useCallback(() => {
-    if (municipalities.length > 0 || loadingDirectory) return;
-    setLoadingDirectory(true);
-    void loadDaneMunicipalities().then((loaded) => {
-      if (loaded.length > 0) setMunicipalities(loaded);
-      setLoadingDirectory(false);
+    if (municipalities.length > 0 || loadStatus !== "idle") return;
+    setLoadStatus("loading");
+    void loadCityDirectory().then((loaded) => {
+      if (loaded && loaded.length > 0) {
+        setMunicipalities(loaded);
+        setLoadStatus("ready");
+      } else {
+        setLoadStatus("error");
+      }
     });
-  }, [loadingDirectory, municipalities.length]);
+  }, [loadStatus, municipalities.length]);
 
   const freeShippingHint = useMemo(
     () => getGlobalFreeShippingHint(config, itemPriceCents),
@@ -80,6 +91,12 @@ export function ProductShippingEstimator({
     () => estimateShippingForMunicipality(config, municipalityCode, itemPriceCents),
     [config, municipalityCode, itemPriceCents],
   );
+
+  const loadingDirectory = loadStatus === "loading";
+  const directoryError =
+    loadStatus === "error"
+      ? "No pudimos cargar las ciudades. Recarga para intentar de nuevo."
+      : null;
 
   return (
     <div
@@ -126,7 +143,8 @@ export function ProductShippingEstimator({
             ? "Cargando listado de ciudades…"
             : "No encontramos ciudades con esa búsqueda."
         }
-        description="Consulta el valor estimado y el plazo de entrega antes de ir al carrito."
+        catalogUnavailableMessage={directoryError}
+        noMatchesHint="Revisa la escritura e intenta con el nombre de tu ciudad o municipio."
       />
 
       <div aria-live="polite" aria-atomic="true">
