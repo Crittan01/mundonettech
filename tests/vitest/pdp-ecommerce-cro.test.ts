@@ -158,6 +158,8 @@ function makeImageMedia(id: string, suffix: string, width = 1280, height = 960):
     altText: `Foto ${suffix}`,
     width,
     height,
+    displayFit: "CONTAIN",
+    displayScale: 100,
     focalX: null,
     focalY: null,
     frames: [],

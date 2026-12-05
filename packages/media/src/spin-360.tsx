@@ -30,14 +30,28 @@ function isValidFrame(frame: SpinFrame): boolean {
   return true;
 }
 
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
 export function Spin360({
   frames,
   alt,
   className = "",
+  embedded = false,
+  displayFit = "CONTAIN",
+  displayScale = 100,
+  focalX = null,
+  focalY = null,
 }: {
   frames: readonly SpinFrame[];
   alt: string;
   className?: string;
+  embedded?: boolean;
+  displayFit?: "CONTAIN" | "COVER";
+  displayScale?: number;
+  focalX?: number | null;
+  focalY?: number | null;
 }) {
   const framesKey = useMemo(() => frames.map((entry) => entry.src).join("\0"), [frames]);
   const [syncedFramesKey, setSyncedFramesKey] = useState(framesKey);
@@ -46,6 +60,7 @@ export function Spin360({
   const [showLoadingStatus, setShowLoadingStatus] = useState(false);
   const [error, setError] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
+  const [interacted, setInteracted] = useState(false);
   const startX = useRef<number | null>(null);
   const lastStep = useRef(0);
   const imageRef = useRef<HTMLImageElement | null>(null);
@@ -58,6 +73,7 @@ export function Spin360({
     setShowLoadingStatus(false);
     setError(false);
     setRetryCount(0);
+    setInteracted(false);
   }
 
   useEffect(() => {
@@ -101,10 +117,10 @@ export function Spin360({
   if (!validFrames || !frame) {
     return (
       <div
-        className={`rounded-xl border border-border bg-background p-5 text-center text-foreground ${className}`.trim()}
+        className={`flex h-full w-full items-center justify-center rounded-xl border border-border bg-background p-5 text-center text-sm text-foreground ${className}`.trim()}
         role="alert"
       >
-        La secuencia 360° no está disponible.
+        La vista 360° no está disponible.
       </div>
     );
   }
@@ -112,6 +128,7 @@ export function Spin360({
   function selectFrame(nextIndex: number): void {
     const normalized = ((nextIndex % frames.length) + frames.length) % frames.length;
     if (normalized === safeIndex) return;
+    setInteracted(true);
     setCurrent(normalized);
     setLoaded(false);
     setShowLoadingStatus(false);
@@ -163,7 +180,7 @@ export function Spin360({
 
   function pointerMove(event: PointerEvent<HTMLDivElement>): void {
     if (startX.current === null) return;
-    const step = Math.trunc((event.clientX - startX.current) / 24);
+    const step = Math.trunc((event.clientX - startX.current) / 20);
     const difference = step - lastStep.current;
     if (difference !== 0) {
       move(-difference);
@@ -175,146 +192,211 @@ export function Spin360({
   const pageStep = Math.max(1, Math.round(frames.length / 8));
   const frameSrc =
     retryCount === 0 ? frame.src : `${frame.src.replace(/#.*$/, "")}#spin-retry=${retryCount}`;
+  const angleDegrees = Math.round((safeIndex / frames.length) * 360);
+  const scaleFactor = clampNumber(displayScale, 70, 150) / 100;
+  const fx = Math.round(clampNumber(focalX ?? 0.5, 0, 1) * 100);
+  const fy = Math.round(clampNumber(focalY ?? 0.5, 0, 1) * 100);
+  const isCover = displayFit === "COVER";
+  const containShiftX = !isCover && fx !== 50 ? (50 - fx) * 0.3 : 0;
+  const containShiftY = !isCover && fy !== 50 ? (50 - fy) * 0.3 : 0;
+  const transforms: string[] = [];
+  if (containShiftX !== 0 || containShiftY !== 0) {
+    transforms.push(`translate(${containShiftX.toFixed(2)}%, ${containShiftY.toFixed(2)}%)`);
+  }
+  if (scaleFactor !== 1) {
+    transforms.push(`scale(${scaleFactor})`);
+  }
+  const imageStyle = {
+    objectPosition: `${fx}% ${fy}%`,
+    ...(transforms.length > 0
+      ? { transform: transforms.join(" "), transformOrigin: `${fx}% ${fy}%` }
+      : {}),
+  };
+
+  const sliderStage = (
+    <div
+      role="slider"
+      tabIndex={0}
+      aria-label={`${alt} — vista 360°`}
+      aria-valuemin={0}
+      aria-valuemax={359}
+      aria-valuenow={angleDegrees}
+      aria-valuetext={`Ángulo ${angleDegrees}°`}
+      className={`relative h-full w-full cursor-grab touch-pan-y select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset active:cursor-grabbing ${
+        isCover ? "" : "p-5 sm:p-8 short-landscape:p-3"
+      }`}
+      onPointerDown={pointerDown}
+      onPointerMove={pointerMove}
+      onPointerUp={() => {
+        startX.current = null;
+        prefetchAdjacent(1);
+      }}
+      onPointerCancel={() => {
+        startX.current = null;
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
+          event.preventDefault();
+          move(-1);
+          prefetchAdjacent(-1);
+        } else if (event.key === "ArrowRight" || event.key === "ArrowUp") {
+          event.preventDefault();
+          move(1);
+          prefetchAdjacent(1);
+        } else if (event.key === "PageDown") {
+          event.preventDefault();
+          move(-pageStep);
+          prefetchAdjacent(-1);
+        } else if (event.key === "PageUp") {
+          event.preventDefault();
+          move(pageStep);
+          prefetchAdjacent(1);
+        } else if (event.key === "Home") {
+          event.preventDefault();
+          selectFrame(0);
+          prefetchAdjacent(1);
+        } else if (event.key === "End") {
+          event.preventDefault();
+          selectFrame(frames.length - 1);
+          prefetchAdjacent(-1);
+        }
+      }}
+    >
+      <picture key={retryCount} className="relative block h-full w-full overflow-hidden rounded-xl">
+        {frame.sources?.map((source) => (
+          <source
+            key={`${source.type ?? "default"}-${source.srcSet}`}
+            srcSet={source.srcSet}
+            {...(source.type ? { type: source.type } : {})}
+            {...((source.sizes ?? frame.sizes) ? { sizes: source.sizes ?? frame.sizes } : {})}
+          />
+        ))}
+        {!frame.sources && frame.srcSet ? (
+          <source srcSet={frame.srcSet} {...(frame.sizes ? { sizes: frame.sizes } : {})} />
+        ) : null}
+        <Image
+          ref={imageRef}
+          src={frameSrc}
+          alt={alt}
+          fill
+          sizes={frame.sizes ?? "(min-width: 1024px) 45vw, 100vw"}
+          unoptimized
+          loading="eager"
+          decoding="async"
+          draggable={false}
+          style={imageStyle}
+          onLoad={() => {
+            setLoaded(true);
+            setShowLoadingStatus(false);
+            setError(false);
+          }}
+          onError={() => {
+            setError(true);
+            setLoaded(false);
+            setShowLoadingStatus(false);
+          }}
+          className={`pointer-events-none h-full w-full select-none ${
+            isCover ? "object-cover" : "object-contain"
+          }`}
+        />
+      </picture>
+    </div>
+  );
+
+  const rotateControls = (
+    <div
+      data-testid="spin-360-controls"
+      className="absolute bottom-3.5 left-3.5 z-10 inline-flex items-center gap-1 rounded-full border border-border/90 bg-card/85 p-1 text-xs font-medium text-foreground shadow-sm backdrop-blur-md"
+    >
+      <button
+        type="button"
+        onClick={() => {
+          move(-1);
+          prefetchAdjacent(-1);
+        }}
+        className="inline-flex size-9 items-center justify-center rounded-full text-foreground outline-hidden transition-colors hover:bg-secondary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:size-8"
+        aria-label="Vista anterior"
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          className="size-4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="m15 18-6-6 6-6" />
+        </svg>
+      </button>
+      <span className="px-1.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground select-none">
+        {interacted ? "Giro 360°" : "Arrastra para girar"}
+      </span>
+      <button
+        type="button"
+        onClick={() => {
+          move(1);
+          prefetchAdjacent(1);
+        }}
+        className="inline-flex size-9 items-center justify-center rounded-full text-foreground outline-hidden transition-colors hover:bg-secondary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:size-8"
+        aria-label="Vista siguiente"
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          className="size-4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="m9 18 6-6-6-6" />
+        </svg>
+      </button>
+    </div>
+  );
 
   return (
-    <figure className={className}>
-      <div className="relative overflow-hidden rounded-xl border border-border bg-secondary focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background">
-        <div
-          role="slider"
-          tabIndex={0}
-          aria-label={alt}
-          aria-valuemin={1}
-          aria-valuemax={frames.length}
-          aria-valuenow={safeIndex + 1}
-          aria-valuetext={`Vista ${safeIndex + 1} de ${frames.length}`}
-          className="cursor-grab touch-pan-y focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset active:cursor-grabbing"
-          onPointerDown={pointerDown}
-          onPointerMove={pointerMove}
-          onPointerUp={() => {
-            startX.current = null;
-            prefetchAdjacent(1);
-          }}
-          onPointerCancel={() => {
-            startX.current = null;
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
-              event.preventDefault();
-              move(-1);
-              prefetchAdjacent(-1);
-            } else if (event.key === "ArrowRight" || event.key === "ArrowUp") {
-              event.preventDefault();
-              move(1);
-              prefetchAdjacent(1);
-            } else if (event.key === "PageDown") {
-              event.preventDefault();
-              move(-pageStep);
-              prefetchAdjacent(-1);
-            } else if (event.key === "PageUp") {
-              event.preventDefault();
-              move(pageStep);
-              prefetchAdjacent(1);
-            } else if (event.key === "Home") {
-              event.preventDefault();
-              selectFrame(0);
-              prefetchAdjacent(1);
-            } else if (event.key === "End") {
-              event.preventDefault();
-              selectFrame(frames.length - 1);
-              prefetchAdjacent(-1);
-            }
-          }}
-        >
-          <picture key={retryCount}>
-            {frame.sources?.map((source) => (
-              <source
-                key={`${source.type ?? "default"}-${source.srcSet}`}
-                srcSet={source.srcSet}
-                {...(source.type ? { type: source.type } : {})}
-                {...((source.sizes ?? frame.sizes) ? { sizes: source.sizes ?? frame.sizes } : {})}
-              />
-            ))}
-            {!frame.sources && frame.srcSet ? (
-              <source srcSet={frame.srcSet} {...(frame.sizes ? { sizes: frame.sizes } : {})} />
-            ) : null}
-            <Image
-              ref={imageRef}
-              src={frameSrc}
-              alt={`${alt}, vista ${safeIndex + 1}`}
-              width={frame.width}
-              height={frame.height}
-              unoptimized
-              loading="lazy"
-              decoding="async"
-              draggable={false}
-              onLoad={() => {
-                setLoaded(true);
-                setShowLoadingStatus(false);
-                setError(false);
-              }}
-              onError={() => {
-                setError(true);
-                setLoaded(false);
-                setShowLoadingStatus(false);
-              }}
-              className="h-auto w-full select-none"
-            />
-          </picture>
-        </div>
+    <figure className={embedded ? `relative h-full w-full ${className}`.trim() : className}>
+      <div
+        className={
+          embedded
+            ? "relative h-full w-full overflow-hidden"
+            : "relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-border bg-secondary focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background"
+        }
+      >
+        {sliderStage}
         <p
           role="status"
           aria-live="polite"
           className={
             !loaded && !error && showLoadingStatus
-              ? "pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 p-2 text-center text-sm text-foreground"
+              ? "pointer-events-none absolute top-14 left-1/2 z-10 -translate-x-1/2 rounded-full border border-border/80 bg-card/90 px-3 py-1 text-xs font-medium text-foreground shadow-xs"
               : "sr-only"
           }
         >
-          {!loaded && !error && showLoadingStatus ? "Cargando vista…" : ""}
+          {!loaded && !error && showLoadingStatus ? "Actualizando vista 360°…" : ""}
         </p>
+        {rotateControls}
         {error ? (
           <div
-            className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background p-4 text-center text-foreground"
+            className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background/95 p-4 text-center text-sm text-foreground"
             role="alert"
           >
-            <p>No pudimos cargar esta vista.</p>
+            <p>No pudimos cargar este ángulo.</p>
             <button
               type="button"
               onClick={retryFrame}
-              className="min-h-11 rounded-md border border-input bg-background px-4 py-2 text-sm text-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-hidden"
+              className="min-h-11 rounded-full border border-input bg-card px-4 py-2 text-sm font-medium text-foreground hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             >
               Reintentar
             </button>
           </div>
         ) : null}
       </div>
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={() => {
-            move(-1);
-            prefetchAdjacent(-1);
-          }}
-          className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-hidden"
-          aria-label="Vista anterior"
-        >
-          Anterior
-        </button>
-        <figcaption className="text-center text-sm text-muted-foreground">
-          Arrastra o usa las flechas · {safeIndex + 1}/{frames.length}
-        </figcaption>
-        <button
-          type="button"
-          onClick={() => {
-            move(1);
-            prefetchAdjacent(1);
-          }}
-          className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-hidden"
-          aria-label="Vista siguiente"
-        >
-          Siguiente
-        </button>
-      </div>
+      {!embedded ? <figcaption className="sr-only">Arrastra para girar 360°</figcaption> : null}
     </figure>
   );
 }

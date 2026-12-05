@@ -1,10 +1,9 @@
 import type { CatalogMedia } from "@mundonettech/db";
 
 import {
-  CatalogMediaEditForm,
+  CatalogMediaPreviewCard,
   CatalogMediaUploadForm,
 } from "@/components/admin/catalog-media-forms";
-import { ProductMediaGallery } from "@/components/catalog/product-media-gallery";
 
 type AdminProductMedia = CatalogMedia & {
   readonly status: "PENDING" | "PROCESSING" | "READY" | "FAILED";
@@ -110,21 +109,15 @@ export function ProductMediaAdmin({
                     {item.mimeType}
                   </span>
                 </div>
-                <ProductMediaGallery
-                  media={[item]}
+                <CatalogMediaPreviewCard
+                  productId={productId}
+                  productName={productName}
+                  item={item}
                   origin={origin}
-                  productName={`${productName}: ${item.altText}`}
-                  priorityFirstImage={false}
+                  canWrite={canWrite}
+                  archived={archived}
+                  maxPosition={maxPosition}
                 />
-                {canWrite && !archived ? (
-                  <CatalogMediaEditForm
-                    productId={productId}
-                    mediaId={item.id}
-                    altText={item.altText}
-                    position={item.position}
-                    maxPosition={maxPosition}
-                  />
-                ) : null}
               </li>
             );
           })}

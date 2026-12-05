@@ -1,5 +1,6 @@
 "use client";
 
+import type { CatalogMedia, CatalogMediaDisplayFit } from "@mundonettech/db";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
@@ -13,6 +14,7 @@ import {
 
 import { AdminConfirmDialog } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
+import { ProductMediaGallery } from "@/components/catalog/product-media-gallery";
 import { StrictIntegerInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -622,24 +624,125 @@ export function CatalogMediaUploadForm({
   );
 }
 
-export function CatalogMediaEditForm({
+interface MediaFramingDraft {
+  readonly displayFit: CatalogMediaDisplayFit;
+  readonly displayScale: number;
+  readonly focalXPercent: number;
+  readonly focalYPercent: number;
+}
+
+function clampInt(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+export function CatalogMediaPreviewCard({
+  productId,
+  productName,
+  item,
+  origin,
+  canWrite,
+  archived,
+  maxPosition,
+}: {
+  readonly productId: string;
+  readonly productName: string;
+  readonly item: CatalogMedia & { readonly position: number };
+  readonly origin: string | null;
+  readonly canWrite: boolean;
+  readonly archived: boolean;
+  readonly maxPosition: number;
+}) {
+  const initialFraming: MediaFramingDraft = {
+    displayFit: item.displayFit ?? "CONTAIN",
+    displayScale: clampInt(item.displayScale ?? 100, 70, 150),
+    focalXPercent: clampInt((item.focalX ?? 0.5) * 100, 0, 100),
+    focalYPercent: clampInt((item.focalY ?? 0.5) * 100, 0, 100),
+  };
+  const [framingDraft, setFramingDraft] = useState<MediaFramingDraft>(initialFraming);
+  const framingSyncKey = `${item.id}:${item.displayFit}:${item.displayScale}:${item.focalX ?? ""}:${item.focalY ?? ""}`;
+  const [syncedKey, setSyncedKey] = useState(framingSyncKey);
+
+  if (syncedKey !== framingSyncKey) {
+    setSyncedKey(framingSyncKey);
+    setFramingDraft(initialFraming);
+  }
+
+  const previewMedia: CatalogMedia = {
+    ...item,
+    displayFit: framingDraft.displayFit,
+    displayScale: framingDraft.displayScale,
+    focalX: framingDraft.focalXPercent / 100,
+    focalY: framingDraft.focalYPercent / 100,
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="mx-auto max-w-2xl">
+        <ProductMediaGallery
+          media={[previewMedia]}
+          origin={origin}
+          productName={`${productName}: ${item.altText}`}
+          priorityFirstImage={false}
+        />
+      </div>
+      {canWrite && !archived ? (
+        <CatalogMediaEditForm
+          productId={productId}
+          mediaId={item.id}
+          mediaType={item.mediaType}
+          altText={item.altText}
+          position={item.position}
+          maxPosition={maxPosition}
+          framing={framingDraft}
+          onFramingChange={setFramingDraft}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function CatalogMediaEditForm({
   productId,
   mediaId,
+  mediaType = "IMAGE",
   altText,
   position,
   maxPosition,
+  framing,
+  onFramingChange,
 }: {
   productId: string;
   mediaId: string;
+  mediaType?: CatalogMedia["mediaType"];
   altText: string;
   position: number;
   maxPosition: number;
+  framing?: MediaFramingDraft;
+  onFramingChange?: (next: MediaFramingDraft) => void;
 }) {
   const [state, action, pending] = useActionState(updateCatalogMediaAction, initialActionState);
   const hydrated = useHydrated();
+  const [internalFraming, setInternalFraming] = useState<MediaFramingDraft>(
+    framing ?? {
+      displayFit: "CONTAIN",
+      displayScale: 100,
+      focalXPercent: 50,
+      focalYPercent: 50,
+    },
+  );
+  const activeFraming = framing ?? internalFraming;
+  const setFraming = onFramingChange ?? setInternalFraming;
+
   const values = state.status === "error" ? state.values : undefined;
   const currentAlt = values?.altText ?? altText;
   const currentPosition = values?.position ?? String(position);
+  const is3d = mediaType === "MODEL_3D";
+  const isDefaultFraming =
+    activeFraming.displayFit === "CONTAIN" &&
+    activeFraming.displayScale === 100 &&
+    activeFraming.focalXPercent === 50 &&
+    activeFraming.focalYPercent === 50;
+
   return (
     <div className="space-y-3">
       <form
@@ -651,10 +754,15 @@ export function CatalogMediaEditForm({
           startTransition(() => action(formData));
         }}
         aria-busy={pending}
-        className="space-y-3"
+        className="space-y-4"
       >
         <input type="hidden" name="productId" value={productId} />
         <input type="hidden" name="mediaId" value={mediaId} />
+        <input
+          type="hidden"
+          name="displayFit"
+          value={is3d ? "CONTAIN" : activeFraming.displayFit}
+        />
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem]">
           <div className="space-y-2">
             <Label htmlFor={`media-alt-${mediaId}`}>Texto alternativo</Label>
@@ -680,8 +788,152 @@ export function CatalogMediaEditForm({
             max={maxPosition}
           />
         </div>
+
+        <fieldset
+          disabled={pending}
+          className="space-y-3 rounded-xl border border-border/80 bg-secondary/30 p-3.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <legend className="text-xs font-semibold text-foreground">
+              Encuadre en galería 4:3 (vista previa en vivo)
+            </legend>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={!hydrated || pending || isDefaultFraming}
+              onClick={() =>
+                setFraming({
+                  displayFit: "CONTAIN",
+                  displayScale: 100,
+                  focalXPercent: 50,
+                  focalYPercent: 50,
+                })
+              }
+            >
+              Restablecer encuadre
+            </Button>
+          </div>
+
+          {!is3d ? (
+            <div
+              className="flex flex-wrap items-center gap-2"
+              role="group"
+              aria-label="Modo de ajuste en marco"
+            >
+              <Button
+                type="button"
+                size="sm"
+                variant={activeFraming.displayFit === "CONTAIN" ? "default" : "outline"}
+                aria-pressed={activeFraming.displayFit === "CONTAIN"}
+                disabled={!hydrated || pending}
+                onClick={() => setFraming({ ...activeFraming, displayFit: "CONTAIN" })}
+              >
+                Ajustar completo
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={activeFraming.displayFit === "COVER" ? "default" : "outline"}
+                aria-pressed={activeFraming.displayFit === "COVER"}
+                disabled={!hydrated || pending}
+                onClick={() => setFraming({ ...activeFraming, displayFit: "COVER" })}
+              >
+                Llenar marco
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                {activeFraming.displayFit === "CONTAIN"
+                  ? "Muestra el producto completo sin recortes."
+                  : "Rellena todo el marco 4:3 usando el punto focal."}
+              </span>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              El modelo 3D siempre se muestra completo; ajusta la escala y el encuadre para definir
+              la distancia y posición inicial de cámara.
+            </p>
+          )}
+
+          <div className="grid gap-3 md:grid-cols-3">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <Label htmlFor={`media-scale-${mediaId}`} className="text-xs">
+                  Escala / aire
+                </Label>
+                <span className="font-mono font-semibold text-foreground tabular-nums">
+                  {activeFraming.displayScale}%
+                </span>
+              </div>
+              <input
+                id={`media-scale-${mediaId}`}
+                name="displayScale"
+                type="range"
+                min={70}
+                max={150}
+                step={5}
+                value={activeFraming.displayScale}
+                onChange={(event) =>
+                  setFraming({ ...activeFraming, displayScale: Number(event.target.value) })
+                }
+                disabled={!hydrated || pending}
+                className="w-full accent-primary"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <Label htmlFor={`media-focal-x-${mediaId}`} className="text-xs">
+                  Posición horizontal
+                </Label>
+                <span className="font-mono font-semibold text-foreground tabular-nums">
+                  {activeFraming.focalXPercent}%
+                </span>
+              </div>
+              <input
+                id={`media-focal-x-${mediaId}`}
+                name="focalXPercent"
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={activeFraming.focalXPercent}
+                onChange={(event) =>
+                  setFraming({ ...activeFraming, focalXPercent: Number(event.target.value) })
+                }
+                disabled={!hydrated || pending}
+                className="w-full accent-primary"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <Label htmlFor={`media-focal-y-${mediaId}`} className="text-xs">
+                  Posición vertical
+                </Label>
+                <span className="font-mono font-semibold text-foreground tabular-nums">
+                  {activeFraming.focalYPercent}%
+                </span>
+              </div>
+              <input
+                id={`media-focal-y-${mediaId}`}
+                name="focalYPercent"
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={activeFraming.focalYPercent}
+                onChange={(event) =>
+                  setFraming({ ...activeFraming, focalYPercent: Number(event.target.value) })
+                }
+                disabled={!hydrated || pending}
+                className="w-full accent-primary"
+              />
+            </div>
+          </div>
+        </fieldset>
+
         <Button type="submit" variant="outline" size="sm" disabled={!hydrated || pending}>
-          {pending ? "Guardando…" : "Guardar texto y orden"}
+          {pending ? "Guardando…" : "Guardar cambios y encuadre"}
           <span className="sr-only"> ({altText})</span>
         </Button>
         <FormMessage state={state} />

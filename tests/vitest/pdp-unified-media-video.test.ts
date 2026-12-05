@@ -42,6 +42,8 @@ function makeMedia(overrides: Partial<CatalogMedia> = {}): CatalogMedia {
     altText: "Vista frontal",
     width: 1200,
     height: 900,
+    displayFit: "CONTAIN",
+    displayScale: 100,
     focalX: null,
     focalY: null,
     frames: [],
@@ -199,5 +201,35 @@ describe("Unified modular ProductMediaGallery", () => {
     expect(html).not.toContain('data-testid="pdp-media-thumb-model_3d"');
     expect(html).not.toContain("Vista 360°");
     expect(html).not.toContain("Vista 3D / AR");
+  });
+
+  it("enforces uniform 4:3 stage, hidden scrollbars, hover-only desktop arrows, dual zoom +/- and framing controls", () => {
+    const html = renderToStaticMarkup(
+      createElement(ProductMediaGallery, {
+        media: [
+          makeMedia({
+            id: "img-1",
+            altText: "Frontal encuadrada",
+            displayFit: "COVER",
+            displayScale: 120,
+            focalX: 0.25,
+            focalY: 0.75,
+          }),
+          makeMedia({ id: "img-2", altText: "Lateral" }),
+        ],
+        origin,
+        productName: "Audífonos Studio",
+      }),
+    );
+
+    expect(html).toContain("aspect-[4/3]");
+    expect(html).toContain("mnt-scrollbar-none");
+    expect(html).toContain('data-testid="pdp-zoom-out"');
+    expect(html).toContain('data-testid="pdp-zoom-in"');
+    expect(html).toContain('data-testid="pdp-gallery-prev"');
+    expect(html).toContain("hover-fine:group-hover/stage:opacity-100");
+    expect(html).toContain("object-cover");
+    expect(html).toContain("object-position:25% 75%");
+    expect(html).toContain("scale(1.2)");
   });
 });

@@ -148,6 +148,8 @@ type CatalogMediaRecord = Pick<
   | "altText"
   | "width"
   | "height"
+  | "displayFit"
+  | "displayScale"
   | "focalX"
   | "focalY"
   | "frames"
@@ -912,6 +914,8 @@ export function toCatalogMedia(media: CatalogMediaRecord): CatalogMedia {
     altText: media.altText,
     width: media.width,
     height: media.height,
+    displayFit: media.displayFit,
+    displayScale: media.displayScale,
     focalX: media.focalX,
     focalY: media.focalY,
     frames: mediaFrames(media),
@@ -2107,6 +2111,8 @@ export class CatalogService {
               altText: true,
               width: true,
               height: true,
+              displayFit: true,
+              displayScale: true,
               focalX: true,
               focalY: true,
               frames: true,

@@ -42,6 +42,11 @@ enum MediaStatus {
   FAILED
 }
 
+enum MediaDisplayFit {
+  CONTAIN
+  COVER
+}
+
 enum OptionDisplayType {
   SELECT
   SWATCH
@@ -313,10 +318,12 @@ model ProductMedia {
   storageKey String          @db.VarChar(500)
   mimeType   String          @db.VarChar(100)
   altText    String          @db.VarChar(250)
-  width      Int?
-  height     Int?
-  focalX     Float?
-  focalY     Float?
+  width        Int?
+  height       Int?
+  displayFit   MediaDisplayFit @default(CONTAIN)
+  displayScale Int             @default(100)
+  focalX       Float?
+  focalY       Float?
   frameCount Int?
   frames     Json?           @db.JsonB
   posterKey  String?         @db.VarChar(500)

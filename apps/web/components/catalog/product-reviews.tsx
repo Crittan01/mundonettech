@@ -216,7 +216,7 @@ export function ProductReviews({
           data-testid="pdp-reviews-track"
           tabIndex={0}
           aria-label="Reseñas de clientes verificados"
-          className="flex w-full max-w-full min-w-0 snap-x snap-mandatory gap-3.5 overflow-x-auto overscroll-x-contain pb-2 outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:grid lg:grid-cols-2 lg:gap-4 lg:overflow-visible lg:pb-0"
+          className="mnt-scrollbar-none flex w-full max-w-full min-w-0 snap-x snap-mandatory gap-3.5 overflow-x-auto overscroll-x-contain pb-2 outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:grid lg:grid-cols-2 lg:gap-4 lg:overflow-visible lg:pb-0"
         >
           {reviews.items.map((review) => (
             <li

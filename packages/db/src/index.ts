@@ -170,6 +170,7 @@ export type {
   CatalogFeedVariant,
   CatalogMedia,
   CatalogMediaDerivative,
+  CatalogMediaDisplayFit,
   CatalogMediaFrame,
   CatalogMutationAudit,
   CatalogProductAttributeInput,

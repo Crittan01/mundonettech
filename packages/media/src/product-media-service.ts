@@ -35,6 +35,8 @@ export const productMediaLimits = {
   spinMaxFrames: 120,
   glbBytes: 50 * 1024 * 1024,
   usdzBytes: 25 * 1024 * 1024,
+  displayScaleMin: 70,
+  displayScaleMax: 150,
 } as const;
 
 export interface ProductMediaAudit {
@@ -71,6 +73,10 @@ export interface ProductModelUploadInput extends ProductMediaTargetInput {
 export interface ProductMediaUpdateInput {
   readonly altText: string;
   readonly position: number;
+  readonly displayFit?: "CONTAIN" | "COVER";
+  readonly displayScale?: number;
+  readonly focalX?: number | null;
+  readonly focalY?: number | null;
 }
 
 export interface ProductMediaMutationResult {
@@ -157,6 +163,35 @@ function validateAltText(value: string): string {
     );
   }
   return value;
+}
+
+function validateDisplayFit(value: unknown): "CONTAIN" | "COVER" {
+  if (value !== "CONTAIN" && value !== "COVER") {
+    throw new ProductMediaValidationError("Display fit must be CONTAIN or COVER.");
+  }
+  return value;
+}
+
+function validateDisplayScale(value: unknown): number {
+  if (
+    typeof value !== "number" ||
+    !Number.isSafeInteger(value) ||
+    value < productMediaLimits.displayScaleMin ||
+    value > productMediaLimits.displayScaleMax
+  ) {
+    throw new ProductMediaValidationError(
+      `Display scale must be an integer between ${productMediaLimits.displayScaleMin} and ${productMediaLimits.displayScaleMax}.`,
+    );
+  }
+  return value;
+}
+
+function validateFocalCoordinate(value: unknown, field: "focalX" | "focalY"): number | null {
+  if (value === null) return null;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) {
+    throw new ProductMediaValidationError(`${field} must be null or a number between 0 and 1.`);
+  }
+  return Math.round(value * 1000) / 1000;
 }
 
 function normalizeTarget(input: ProductMediaTargetInput): NormalizedTarget {
@@ -824,6 +859,14 @@ export class ProductMediaService {
     ) {
       throw new ProductMediaValidationError("Invalid product media position.");
     }
+    const nextDisplayFit =
+      input.displayFit !== undefined ? validateDisplayFit(input.displayFit) : undefined;
+    const nextDisplayScale =
+      input.displayScale !== undefined ? validateDisplayScale(input.displayScale) : undefined;
+    const nextFocalX =
+      input.focalX !== undefined ? validateFocalCoordinate(input.focalX, "focalX") : undefined;
+    const nextFocalY =
+      input.focalY !== undefined ? validateFocalCoordinate(input.focalY, "focalY") : undefined;
     return this.db.$transaction(async (tx) => {
       await assertAdminActorInTransaction(tx, audit.actorAdminUserId, "catalog:write");
       const product = await this.lockTarget(tx, { productId, variantId: null });
@@ -866,7 +909,14 @@ export class ProductMediaService {
       }
       const media = await tx.productMedia.update({
         where: { id: mediaId },
-        data: { altText, position: input.position },
+        data: {
+          altText,
+          position: input.position,
+          ...(nextDisplayFit !== undefined ? { displayFit: nextDisplayFit } : {}),
+          ...(nextDisplayScale !== undefined ? { displayScale: nextDisplayScale } : {}),
+          ...(nextFocalX !== undefined ? { focalX: nextFocalX } : {}),
+          ...(nextFocalY !== undefined ? { focalY: nextFocalY } : {}),
+        },
       });
       await this.writeAudit(tx, audit, "CATALOG_MEDIA_UPDATED", mediaId, {
         before: {
@@ -876,6 +926,10 @@ export class ProductMediaService {
           mediaType: existing.mediaType,
           status: existing.status,
           position: existing.position,
+          displayFit: existing.displayFit,
+          displayScale: existing.displayScale,
+          focalX: existing.focalX,
+          focalY: existing.focalY,
           frameCount: existing.frameCount,
           hasUsdz: existing.usdzKey !== null,
           deleted: existing.deletedAt !== null,
@@ -887,6 +941,10 @@ export class ProductMediaService {
           mediaType: media.mediaType,
           status: media.status,
           position: media.position,
+          displayFit: media.displayFit,
+          displayScale: media.displayScale,
+          focalX: media.focalX,
+          focalY: media.focalY,
           frameCount: media.frameCount,
           hasUsdz: media.usdzKey !== null,
           deleted: media.deletedAt !== null,

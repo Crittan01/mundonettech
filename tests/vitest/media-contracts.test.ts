@@ -131,6 +131,8 @@ describe("F1.2 — client viewer subpath isolation and responsive URL contracts"
       altText: "Vista frontal",
       width: 1280,
       height: 960,
+      displayFit: "CONTAIN",
+      displayScale: 100,
       focalX: null,
       focalY: null,
       frames: [],

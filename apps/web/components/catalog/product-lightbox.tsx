@@ -9,6 +9,7 @@ const focusableSelector =
   'a[href], button:not([disabled]):not([tabindex="-1"]), input:not([type="hidden"]):not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), video[controls], summary, [tabindex]:not([tabindex="-1"])';
 
 const interactiveArrowTags = new Set(["MODEL-VIEWER", "VIDEO", "INPUT", "TEXTAREA", "SELECT"]);
+const LIGHTBOX_ZOOM_LEVELS = [1, 1.5, 2, 2.5] as const;
 
 export default function ProductLightbox({
   items,
@@ -25,24 +26,27 @@ export default function ProductLightbox({
   readonly onClose: () => void;
   readonly renderMedia: (
     media: CatalogMedia,
-    options: { readonly zoomed: boolean; readonly onToggleZoom: () => void },
+    options: { readonly zoomLevel: number; readonly onToggleZoom: () => void },
   ) => ReactNode;
 }) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const [zoomed, setZoomed] = useState(false);
+  const [zoomIndex, setZoomIndex] = useState(0);
   const [syncedIndex, setSyncedIndex] = useState(activeIndex);
 
   if (syncedIndex !== activeIndex) {
     setSyncedIndex(activeIndex);
-    setZoomed(false);
+    setZoomIndex(0);
   }
 
   const safeIndex = Math.max(0, Math.min(activeIndex, items.length - 1));
   const current = items[safeIndex];
   const hasMultiple = items.length > 1;
   const isImage = current?.mediaType === "IMAGE";
+  const zoomLevel = LIGHTBOX_ZOOM_LEVELS[zoomIndex] ?? 1;
+  const canZoomIn = zoomIndex < LIGHTBOX_ZOOM_LEVELS.length - 1;
+  const canZoomOut = zoomIndex > 0;
 
   useEffect(() => {
     const previouslyFocused =
@@ -77,11 +81,11 @@ export default function ProductLightbox({
       if (activeRole === "slider" || interactiveArrowTags.has(activeTag)) return;
       if (event.key === "ArrowRight") {
         event.preventDefault();
-        setZoomed(false);
+        setZoomIndex(0);
         onChangeIndex((safeIndex + 1) % items.length);
       } else if (event.key === "ArrowLeft") {
         event.preventDefault();
-        setZoomed(false);
+        setZoomIndex(0);
         onChangeIndex((safeIndex - 1 + items.length) % items.length);
       }
     }
@@ -139,20 +143,35 @@ export default function ProductLightbox({
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {isImage ? (
-            <button
-              type="button"
-              onClick={() => setZoomed((prev) => !prev)}
-              aria-pressed={zoomed}
-              aria-label={zoomed ? "Restablecer zoom" : "Acercar imagen"}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-brand-surface-border bg-brand-surface-elevated px-3 text-xs font-semibold text-brand-surface-foreground outline-hidden hover:border-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan lg:min-h-10"
+            <div
+              role="group"
+              aria-label="Controles de zoom"
+              className="inline-flex items-center rounded-xl border border-brand-surface-border bg-brand-surface-elevated p-0.5"
             >
-              {zoomed ? (
+              <button
+                type="button"
+                onClick={() => setZoomIndex((prev) => Math.max(0, prev - 1))}
+                disabled={!canZoomOut}
+                aria-label="Alejar imagen"
+                className="inline-flex size-10 items-center justify-center rounded-lg text-brand-surface-foreground outline-hidden hover:text-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan disabled:pointer-events-none disabled:opacity-35 lg:size-9"
+              >
                 <ZoomOut className="size-4" aria-hidden="true" />
-              ) : (
+              </button>
+              <span className="min-w-11 px-1 text-center font-mono text-xs font-semibold text-brand-surface-foreground tabular-nums">
+                {Math.round(zoomLevel * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setZoomIndex((prev) => Math.min(LIGHTBOX_ZOOM_LEVELS.length - 1, prev + 1))
+                }
+                disabled={!canZoomIn}
+                aria-label="Acercar imagen"
+                className="inline-flex size-10 items-center justify-center rounded-lg text-brand-surface-foreground outline-hidden hover:text-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan disabled:pointer-events-none disabled:opacity-35 lg:size-9"
+              >
                 <ZoomIn className="size-4" aria-hidden="true" />
-              )}
-              <span className="hidden sm:inline">{zoomed ? "Alejar" : "Zoom"}</span>
-            </button>
+              </button>
+            </div>
           ) : null}
           <button
             ref={closeButtonRef}
@@ -172,7 +191,7 @@ export default function ProductLightbox({
           <button
             type="button"
             onClick={() => {
-              setZoomed(false);
+              setZoomIndex(0);
               onChangeIndex((safeIndex - 1 + items.length) % items.length);
             }}
             aria-label="Elemento anterior"
@@ -183,10 +202,10 @@ export default function ProductLightbox({
           </button>
         ) : null}
 
-        <div className="max-h-full w-full max-w-4xl overflow-auto rounded-2xl border border-brand-surface-border bg-background p-4 text-foreground shadow-2xl">
+        <div className="mnt-scrollbar-none max-h-full w-full max-w-4xl overflow-auto rounded-2xl border border-brand-surface-border bg-background p-4 text-foreground shadow-2xl">
           {renderMedia(current, {
-            zoomed,
-            onToggleZoom: () => setZoomed((prev) => !prev),
+            zoomLevel,
+            onToggleZoom: () => setZoomIndex((prev) => (prev > 0 ? 0 : 1)),
           })}
         </div>
 
@@ -194,7 +213,7 @@ export default function ProductLightbox({
           <button
             type="button"
             onClick={() => {
-              setZoomed(false);
+              setZoomIndex(0);
               onChangeIndex((safeIndex + 1) % items.length);
             }}
             aria-label="Siguiente elemento"
@@ -207,7 +226,7 @@ export default function ProductLightbox({
       </div>
 
       {hasMultiple ? (
-        <div className="flex items-center justify-center gap-2 overflow-x-auto border-t border-brand-surface-border px-4 py-3">
+        <div className="mnt-scrollbar-none flex items-center justify-center gap-2 overflow-x-auto border-t border-brand-surface-border px-4 py-3">
           {items.map((item, index) => {
             const active = index === safeIndex;
             const kindLabel =
@@ -225,7 +244,7 @@ export default function ProductLightbox({
                 key={item.id}
                 type="button"
                 onClick={() => {
-                  setZoomed(false);
+                  setZoomIndex(0);
                   onChangeIndex(index);
                 }}
                 aria-current={active ? "true" : undefined}

@@ -251,6 +251,8 @@ describe("A4 — Merchant variant media selection", () => {
     altText: "Audífonos rojos",
     width: 800,
     height: 600,
+    displayFit: "CONTAIN",
+    displayScale: 100,
     focalX: null,
     focalY: null,
     frames: [],
