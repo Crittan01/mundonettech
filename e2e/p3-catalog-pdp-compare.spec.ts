@@ -484,13 +484,17 @@ test("PDP flagship supports zoom, lightbox keyboard + 360/3D, back-in-stock, Col
   const jsonLdScripts = await page.locator('script[type="application/ld+json"]').allTextContents();
   expect(jsonLdScripts.some((text) => text.includes('"AggregateRating"'))).toBe(true);
 
-  // Inline zoom toggle
-  const zoomToggle = page.getByTestId("pdp-zoom-toggle");
-  await expect(zoomToggle).toHaveAttribute("aria-pressed", "false");
-  await zoomToggle.click();
-  await expect(zoomToggle).toHaveAttribute("aria-pressed", "true");
-  await zoomToggle.click();
-  await expect(zoomToggle).toHaveAttribute("aria-pressed", "false");
+  // Inline dual zoom controls (- / +)
+  const zoomIn = page.getByTestId("pdp-zoom-in");
+  const zoomOut = page.getByTestId("pdp-zoom-out");
+  await expect(zoomOut).toBeDisabled();
+  await expect(zoomIn).toBeEnabled();
+  await zoomIn.click();
+  await expect(page.getByTestId("pdp-zoom-level")).toHaveText("175%");
+  await expect(zoomOut).toBeEnabled();
+  await zoomOut.click();
+  await expect(zoomOut).toBeDisabled();
+  await expect(page.getByTestId("pdp-zoom-level")).toHaveCount(0);
 
   // Lightbox keyboard navigation, 360°/3D items, & Escape focus restore
   const openLightbox = page.getByTestId("pdp-open-lightbox");

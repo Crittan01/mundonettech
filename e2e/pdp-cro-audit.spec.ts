@@ -475,12 +475,15 @@ test("PDP CRO audit: compact top spacing, gallery actions, color swatch, clean B
   await expect(galleryTrack).toHaveCSS("scroll-snap-type", "x mandatory");
   await expect(galleryTrack).toHaveCSS("overscroll-behavior-x", "contain");
   const mobileHeartBox = await wishlistHeart.boundingBox();
-  const zoomBox = await page.getByTestId("pdp-zoom-toggle").boundingBox();
+  const zoomInBox = await page.getByTestId("pdp-zoom-in").boundingBox();
+  const zoomOutBox = await page.getByTestId("pdp-zoom-out").boundingBox();
   const lightboxBox = await page.getByTestId("pdp-open-lightbox").boundingBox();
   expect(mobileHeartBox?.width ?? 0).toBeGreaterThanOrEqual(44);
   expect(mobileHeartBox?.height ?? 0).toBeGreaterThanOrEqual(44);
-  expect(zoomBox?.width ?? 0).toBeGreaterThanOrEqual(44);
-  expect(zoomBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(zoomInBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+  expect(zoomInBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(zoomOutBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+  expect(zoomOutBox?.height ?? 0).toBeGreaterThanOrEqual(44);
   expect(lightboxBox?.width ?? 0).toBeGreaterThanOrEqual(44);
   expect(lightboxBox?.height ?? 0).toBeGreaterThanOrEqual(44);
   await expect(page.getByTestId("pdp-gallery-position")).toHaveText("1/2");

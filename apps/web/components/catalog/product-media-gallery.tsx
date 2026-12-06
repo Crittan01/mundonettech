@@ -537,7 +537,7 @@ export function ProductMediaGallery({
                         disabled={!canZoomOut}
                         aria-label="Alejar imagen"
                         data-testid="pdp-zoom-out"
-                        className="inline-flex size-10 items-center justify-center rounded-full text-foreground outline-hidden transition-colors hover:bg-secondary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35 lg:size-9"
+                        className="inline-flex size-11 items-center justify-center rounded-full text-foreground outline-hidden transition-colors hover:bg-secondary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35 lg:size-9"
                       >
                         <ZoomOut className="size-4" aria-hidden="true" />
                       </button>
@@ -558,7 +558,7 @@ export function ProductMediaGallery({
                         disabled={!canZoomIn}
                         aria-label="Acercar imagen"
                         data-testid="pdp-zoom-in"
-                        className="inline-flex size-10 items-center justify-center rounded-full text-foreground outline-hidden transition-colors hover:bg-secondary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35 lg:size-9"
+                        className="inline-flex size-11 items-center justify-center rounded-full text-foreground outline-hidden transition-colors hover:bg-secondary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35 lg:size-9"
                       >
                         <ZoomIn className="size-4" aria-hidden="true" />
                       </button>
