@@ -40,6 +40,7 @@ export function Spin360StudioPanel({
   prepared,
   onModeChange,
   onPreparedChange,
+  onManualFilesChange,
   onBusyChange,
 }: {
   idPrefix: string;
@@ -49,6 +50,7 @@ export function Spin360StudioPanel({
   prepared: PreparedSpinPayload | null;
   onModeChange: (mode: SpinInputMode) => void;
   onPreparedChange: (next: PreparedSpinPayload | null) => void;
+  onManualFilesChange: (files: readonly File[]) => void;
   onBusyChange: (busy: boolean) => void;
 }) {
   const abortRef = useRef<AbortController | null>(null);
@@ -69,8 +71,12 @@ export function Spin360StudioPanel({
   const [removeWhiteBg, setRemoveWhiteBg] = useState(false);
   const [reverseOrder, setReverseOrder] = useState(false);
 
-  // Mode 1: manual photo sequence selection
-  const [manualFiles, setManualFiles] = useState<File[]>([]);
+  // Mode 1: manual photo sequence selection (supports multi-select, drag-drop, and incremental batches)
+  const [manualEntries, setManualEntries] = useState<Array<{ file: File; thumbUrl: string }>>([]);
+  const [manualTargetCount, setManualTargetCount] = useState<number>(24);
+  const [dropActive, setDropActive] = useState(false);
+  const manualAddInputRef = useRef<HTMLInputElement | null>(null);
+  const latestManualThumbsRef = useRef<string[]>([]);
 
   // Mode 2: turntable video + trim range
   const [videoFile, setVideoFile] = useState<File | null>(null);
@@ -114,6 +120,23 @@ export function Spin360StudioPanel({
   }, [sheetPreviewUrl]);
 
   useEffect(() => {
+    return () => {
+      for (const url of latestManualThumbsRef.current) URL.revokeObjectURL(url);
+      latestManualThumbsRef.current = [];
+    };
+  }, []);
+
+  function commitManualEntries(next: Array<{ file: File; thumbUrl: string }>): void {
+    const keepSet = new Set(next.map((entry) => entry.thumbUrl));
+    for (const url of latestManualThumbsRef.current) {
+      if (!keepSet.has(url)) URL.revokeObjectURL(url);
+    }
+    latestManualThumbsRef.current = next.map((entry) => entry.thumbUrl);
+    setManualEntries(next);
+    onManualFilesChange(next.map((entry) => entry.file));
+  }
+
+  useEffect(() => {
     if (!autoPlayPreview || !prepared || prepared.previewUrls.length < 2) return;
     const total = prepared.previewUrls.length;
     const intervalMs = Math.max(70, Math.round(2400 / total));
@@ -140,6 +163,41 @@ export function Spin360StudioPanel({
       addStudioShadow: removeWhiteBg,
       reverseOrder,
     };
+  }
+
+  function applyManualFiles(incoming: File[], append: boolean): void {
+    const valid = incoming.filter(
+      (file) =>
+        file.type.startsWith("image/") || /\.(jpe?g|png|webp|heic|heif|avif)$/i.test(file.name),
+    );
+    if (valid.length === 0) return;
+    resetPrepared();
+    const added = valid.map((file) => ({ file, thumbUrl: URL.createObjectURL(file) }));
+    const merged = append ? [...manualEntries, ...added] : added;
+    merged.sort((a, b) =>
+      a.file.name.localeCompare(b.file.name, "es", { numeric: true, sensitivity: "base" }),
+    );
+    const capped = merged.slice(0, 120);
+    for (const overflow of merged.slice(120)) URL.revokeObjectURL(overflow.thumbUrl);
+    commitManualEntries(capped);
+  }
+
+  function moveManualFile(index: number, delta: -1 | 1): void {
+    const target = index + delta;
+    if (target < 0 || target >= manualEntries.length) return;
+    resetPrepared();
+    const copy = [...manualEntries];
+    const item = copy[index];
+    const neighbor = copy[target];
+    if (!item || !neighbor) return;
+    copy[index] = neighbor;
+    copy[target] = item;
+    commitManualEntries(copy);
+  }
+
+  function removeManualFile(index: number): void {
+    resetPrepared();
+    commitManualEntries(manualEntries.filter((_, idx) => idx !== index));
   }
 
   function handleSelectMode(nextMode: SpinInputMode): void {
@@ -204,20 +262,20 @@ export function Spin360StudioPanel({
   }
 
   async function handleProcessManualFiles(): Promise<void> {
-    if (manualFiles.length < 2 || busy) return;
+    if (manualEntries.length < 2 || busy) return;
     resetPrepared();
     const controller = new AbortController();
     abortRef.current = controller;
-    setProcessing({ label: "Normalizando cuadro", done: 0, total: manualFiles.length });
+    setProcessing({ label: "Normalizando cuadro", done: 0, total: manualEntries.length });
     try {
-      const sorted = [...manualFiles].sort((a, b) =>
-        a.name.localeCompare(b.name, "es", { numeric: true, sensitivity: "base" }),
+      const result = await processSpinFilesWithStudio(
+        manualEntries.map((entry) => entry.file),
+        {
+          ...studioOptions(),
+          onProgress: (done, total) => setProcessing({ label: "Normalizando cuadro", done, total }),
+          signal: controller.signal,
+        },
       );
-      const result = await processSpinFilesWithStudio(sorted, {
-        ...studioOptions(),
-        onProgress: (done, total) => setProcessing({ label: "Normalizando cuadro", done, total }),
-        signal: controller.signal,
-      });
       onPreparedChange(result);
       setPreviewFrameIndex(0);
     } catch (err) {
@@ -415,7 +473,7 @@ export function Spin360StudioPanel({
       </div>
 
       {mode === "manual" ? (
-        <div className="space-y-3">
+        <div className="space-y-4">
           <div className="rounded-lg border border-border/70 bg-card p-3 text-xs leading-5 text-muted-foreground">
             <p className="font-semibold text-foreground">
               Cómo lograr un 360° nítido con fotos reales:
@@ -426,54 +484,217 @@ export function Spin360StudioPanel({
                 % de aire alrededor del producto.
               </li>
               <li>
-                Toma 12, 24 o 36 fotos girando en pasos iguales (30°, 15° o 10°) y nómbralas en
-                orden ascendente (<span className="font-mono">01.jpg</span>,{" "}
-                <span className="font-mono">02.jpg</span>…).
+                Toma 12, 24 o 36 fotos girando en pasos iguales (30°, 15° o 10°). Puedes seleccionar
+                todas de una vez (<span className="font-mono">Ctrl + A</span>) o agregarlas por
+                partes.
               </li>
             </ul>
           </div>
-          <div className="space-y-2">
-            <Label htmlFor={`${idPrefix}-frames`}>Fotogramas ordenados de la secuencia</Label>
-            <Input
-              id={`${idPrefix}-frames`}
-              name="frames"
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif"
-              multiple
-              required={!prepared}
-              disabled={busy}
-              onChange={(event) => {
-                resetPrepared();
-                setManualFiles(Array.from(event.target.files ?? []));
+
+          <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_15rem]">
+            <div
+              onDragOver={(event) => {
+                event.preventDefault();
+                if (!busy) setDropActive(true);
               }}
-              aria-describedby={`${idPrefix}-frames-help`}
-            />
-            <p id={`${idPrefix}-frames-help`} className="text-sm text-muted-foreground">
-              Selecciona entre 2 y 120 imágenes en orden de giro. Máximo 20 MiB por imagen y 100 MiB
-              en total.
-            </p>
-          </div>
-          {manualFiles.length >= 2 ? (
-            <div className="space-y-3">
-              {studioCheckboxes}
-              <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={!hydrated || busy}
-                  onClick={() => void handleProcessManualFiles()}
-                  data-testid="admin-spin-manual-process-button"
+              onDragLeave={() => setDropActive(false)}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDropActive(false);
+                if (busy) return;
+                const dropped = Array.from(event.dataTransfer.files ?? []);
+                applyManualFiles(dropped, manualEntries.length > 0);
+              }}
+              className={`space-y-2 rounded-xl border-2 border-dashed p-4 transition-colors ${
+                dropActive
+                  ? "border-primary bg-primary/5"
+                  : "border-border bg-card/80 hover:border-primary/50"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor={`${idPrefix}-frames`} className="font-semibold text-foreground">
+                  Fotogramas ordenados de la secuencia
+                </Label>
+                <span
+                  data-testid="admin-spin-manual-counter"
+                  className={`rounded-full px-2.5 py-0.5 font-mono text-xs font-medium tabular-nums ${
+                    manualEntries.length >= 2 &&
+                    (manualTargetCount === 0 || manualEntries.length >= manualTargetCount)
+                      ? "bg-success/15 text-success"
+                      : "bg-secondary text-muted-foreground"
+                  }`}
                 >
-                  {processing
-                    ? `${processing.label} ${processing.done} de ${processing.total}…`
-                    : `Aplicar estudio y previsualizar (${manualFiles.length} fotos)`}
-                </Button>
-                <span className="text-xs text-muted-foreground">
-                  Opcional: también puedes subir las fotos originales directamente sin preprocesar.
+                  {manualTargetCount > 0
+                    ? `${manualEntries.length} / ${manualTargetCount} fotos cargadas`
+                    : `${manualEntries.length} fotos cargadas`}
                 </span>
               </div>
+              <Input
+                id={`${idPrefix}-frames`}
+                name="frames"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif"
+                multiple
+                required={!prepared && manualEntries.length === 0}
+                disabled={busy}
+                onChange={(event) => {
+                  const picked = Array.from(event.target.files ?? []);
+                  applyManualFiles(picked, false);
+                }}
+                aria-describedby={`${idPrefix}-frames-help`}
+              />
+              <input
+                ref={manualAddInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif"
+                multiple
+                disabled={busy}
+                className="sr-only"
+                aria-label="Agregar más fotos a la secuencia 360°"
+                onChange={(event) => {
+                  const picked = Array.from(event.target.files ?? []);
+                  applyManualFiles(picked, true);
+                  event.target.value = "";
+                }}
+              />
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!hydrated || busy}
+                  onClick={() => manualAddInputRef.current?.click()}
+                >
+                  + Agregar más fotos
+                </Button>
+                {manualEntries.length > 0 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => {
+                      resetPrepared();
+                      commitManualEntries([]);
+                    }}
+                  >
+                    Vaciar lista
+                  </Button>
+                ) : null}
+              </div>
+              <p id={`${idPrefix}-frames-help`} className="text-xs text-muted-foreground">
+                Arrastra aquí tus imágenes o selecciónalas (entre 2 y 120 fotos en orden de giro).
+                Máximo 20 MiB por foto y 100 MiB en total.
+              </p>
+            </div>
+
+            <div className="space-y-2 rounded-xl border border-border/70 bg-card p-3.5">
+              <Label htmlFor={`${idPrefix}-manual-target`} className="text-xs font-semibold">
+                Cantidad objetivo de fotos
+              </Label>
+              <Select
+                id={`${idPrefix}-manual-target`}
+                value={String(manualTargetCount)}
+                disabled={busy}
+                onChange={(event) => setManualTargetCount(Number(event.target.value))}
+              >
+                <option value="12">12 fotos (cada 30° · ligero)</option>
+                <option value="24">24 fotos (cada 15° · recomendado)</option>
+                <option value="36">36 fotos (cada 10° · ultra fluido)</option>
+                <option value="0">Personalizado (2–120 fotos)</option>
+              </Select>
+              <p className="text-xs leading-4 text-muted-foreground">
+                Guía de captura para verificar que completaste la vuelta entera antes de publicar.
+              </p>
+            </div>
+          </div>
+
+          {manualEntries.length > 0 ? (
+            <div className="space-y-2 rounded-xl border border-border/70 bg-card p-3">
+              <p className="text-xs font-medium text-muted-foreground">
+                Orden de giro ({manualEntries.length} fotos — usa ← / → para reordenar o × para
+                quitar):
+              </p>
+              <ol className="grid grid-cols-3 gap-2 sm:grid-cols-6 md:grid-cols-8">
+                {manualEntries.map((entry, idx) => (
+                  <li
+                    key={entry.thumbUrl}
+                    className="space-y-1 rounded-lg border border-border/70 bg-secondary/25 p-1.5"
+                  >
+                    <div className="relative aspect-[4/3] w-full overflow-hidden rounded bg-studio-canvas">
+                      <Image
+                        src={entry.thumbUrl}
+                        alt={`Cuadro ${idx + 1}: ${entry.file.name}`}
+                        fill
+                        sizes="96px"
+                        unoptimized
+                        className="object-contain p-0.5"
+                      />
+                      <span className="absolute top-0.5 left-0.5 rounded bg-card/90 px-1 font-mono text-[10px] font-semibold text-foreground">
+                        {idx + 1}
+                      </span>
+                    </div>
+                    <p
+                      className="truncate font-mono text-[10px] text-muted-foreground"
+                      title={entry.file.name}
+                    >
+                      {entry.file.name}
+                    </p>
+                    <div className="flex items-center justify-between gap-0.5">
+                      <button
+                        type="button"
+                        disabled={busy || idx === 0}
+                        onClick={() => moveManualFile(idx, -1)}
+                        aria-label={`Mover cuadro ${idx + 1} antes`}
+                        className="rounded px-1 text-[11px] text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-30"
+                      >
+                        ←
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || idx === manualEntries.length - 1}
+                        onClick={() => moveManualFile(idx, 1)}
+                        aria-label={`Mover cuadro ${idx + 1} después`}
+                        className="rounded px-1 text-[11px] text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-30"
+                      >
+                        →
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => removeManualFile(idx)}
+                        aria-label={`Quitar cuadro ${idx + 1}`}
+                        className="rounded px-1 text-[11px] text-destructive hover:bg-destructive/10 disabled:opacity-30"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ol>
             </div>
           ) : null}
+
+          {studioCheckboxes}
+
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!hydrated || busy || manualEntries.length < 2}
+              onClick={() => void handleProcessManualFiles()}
+              data-testid="admin-spin-manual-process-button"
+            >
+              {processing
+                ? `${processing.label} ${processing.done} de ${processing.total}…`
+                : manualEntries.length >= 2
+                  ? `Aplicar estudio y previsualizar (${manualEntries.length} fotos)`
+                  : "Aplicar estudio y previsualizar giro"}
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              Opcional: también puedes publicar las fotos originales directamente sin preprocesar.
+            </span>
+          </div>
         </div>
       ) : null}
 

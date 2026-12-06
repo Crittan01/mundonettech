@@ -37,6 +37,17 @@ import { extractVideoPosterFrame } from "@/lib/video-spin-extractor";
 
 type MediaKind = "IMAGE" | "VIDEO" | "SPIN_360" | "MODEL_3D";
 
+const SELECT_UPLOAD_KIND_EVENT = "mnt:admin-select-media-upload-kind";
+
+function requestMediaUploadKind(kind: MediaKind): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent<MediaKind>(SELECT_UPLOAD_KIND_EVENT, { detail: kind }));
+  document.getElementById("admin-media-uploader")?.scrollIntoView({
+    behavior: "smooth",
+    block: "start",
+  });
+}
+
 export function CatalogMediaUploadForm({
   productId,
   variants,
@@ -52,6 +63,7 @@ export function CatalogMediaUploadForm({
   const [spinMode, setSpinMode] = useState<SpinInputMode>("manual");
   const [spinBusy, setSpinBusy] = useState(false);
   const [preparedSpin, setPreparedSpin] = useState<PreparedSpinPayload | null>(null);
+  const [manualSpinFiles, setManualSpinFiles] = useState<readonly File[]>([]);
 
   const [status, setStatus] = useState<{
     phase: "idle" | "uploading" | "success" | "error";
@@ -80,6 +92,25 @@ export function CatalogMediaUploadForm({
       for (const url of latestPreparedUrlsRef.current) URL.revokeObjectURL(url);
       latestPreparedUrlsRef.current = [];
     };
+  }, []);
+
+  useEffect(() => {
+    function onRequestKind(event: Event) {
+      const custom = event as CustomEvent<MediaKind>;
+      if (
+        custom.detail === "IMAGE" ||
+        custom.detail === "VIDEO" ||
+        custom.detail === "SPIN_360" ||
+        custom.detail === "MODEL_3D"
+      ) {
+        setMediaType(custom.detail);
+        replacePreparedSpin(null);
+        setManualSpinFiles([]);
+        setStatus({ phase: "idle", message: "", code: "", progress: null });
+      }
+    }
+    window.addEventListener(SELECT_UPLOAD_KIND_EVENT, onRequestKind);
+    return () => window.removeEventListener(SELECT_UPLOAD_KIND_EVENT, onRequestKind);
   }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -115,6 +146,12 @@ export function CatalogMediaUploadForm({
           for (const frame of preparedSpin.frames) {
             formData.append("frames", frame);
           }
+        } else if (manualSpinFiles.length > 0) {
+          // Operator added/reordered/dropped photos via the incremental manual sequence builder.
+          formData.delete("frames");
+          for (const frame of manualSpinFiles) {
+            formData.append("frames", frame);
+          }
         }
       }
 
@@ -142,6 +179,7 @@ export function CatalogMediaUploadForm({
       });
       form.reset();
       replacePreparedSpin(null);
+      setManualSpinFiles([]);
       setMediaType("IMAGE");
       setStatus({
         phase: "success",
@@ -167,12 +205,20 @@ export function CatalogMediaUploadForm({
 
   return (
     <form
+      id="admin-media-uploader"
       method="post"
       onSubmit={submit}
       aria-label="Añadir medio del producto"
       aria-busy={busy}
       className="space-y-5 rounded-xl border border-border bg-card p-5"
     >
+      <div className="space-y-1">
+        <h3 className="text-base font-semibold text-foreground">Cargar nuevo medio</h3>
+        <p className="text-xs text-muted-foreground">
+          Elige el tipo de medio abajo (foto, video, vista 360° o modelo 3D/AR) para desplegar su
+          cargador y opciones de estudio.
+        </p>
+      </div>
       <input type="hidden" name="productId" value={productId} />
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">
@@ -185,6 +231,7 @@ export function CatalogMediaUploadForm({
               const next = event.target.value as MediaKind;
               setMediaType(next);
               replacePreparedSpin(null);
+              setManualSpinFiles([]);
               setStatus({ phase: "idle", message: "", code: "", progress: null });
             }}
             disabled={!hydrated || busy}
@@ -290,6 +337,7 @@ export function CatalogMediaUploadForm({
           prepared={preparedSpin}
           onModeChange={setSpinMode}
           onPreparedChange={replacePreparedSpin}
+          onManualFilesChange={setManualSpinFiles}
           onBusyChange={setSpinBusy}
         />
       ) : null}
@@ -447,6 +495,22 @@ export function CatalogMediaPreviewCard({
           priorityFirstImage={false}
         />
       </div>
+      {canWrite && !archived && item.mediaType === "SPIN_360" ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-secondary/25 px-3.5 py-2.5 text-xs">
+          <span className="text-muted-foreground">
+            Esta tarjeta edita el encuadre de la secuencia ya publicada. Para cargar nuevos cuadros
+            (fotos, video o grilla):
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => requestMediaUploadKind("SPIN_360")}
+          >
+            Cargar nueva secuencia 360°
+          </Button>
+        </div>
+      ) : null}
       {canWrite && !archived ? (
         <CatalogMediaEditForm
           productId={productId}
