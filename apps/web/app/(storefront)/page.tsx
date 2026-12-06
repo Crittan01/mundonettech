@@ -246,19 +246,19 @@ export default async function HomePage() {
               </div>
 
               <dl className="grid max-w-lg grid-cols-3 gap-x-3 gap-y-2 border-t border-studio-frame-border/90 pt-4 text-[11px] sm:flex sm:flex-wrap sm:gap-x-8 sm:gap-y-4 sm:pt-6 sm:text-xs">
-                <div>
+                <div className="flex flex-col justify-between">
                   <dt className="text-brand-surface-muted">Catálogo activo</dt>
                   <dd className="mt-0.5 font-mono text-xs font-semibold text-brand-surface-foreground tabular-nums sm:mt-1 sm:text-sm">
                     {latest.total} {latest.total === 1 ? "referencia" : "referencias"}
                   </dd>
                 </div>
-                <div>
+                <div className="flex flex-col justify-between">
                   <dt className="text-brand-surface-muted">Moneda local</dt>
                   <dd className="mt-0.5 font-mono text-xs font-semibold text-brand-cyan tabular-nums sm:mt-1 sm:text-sm">
                     Pesos ({storeConfig.currency})
                   </dd>
                 </div>
-                <div>
+                <div className="flex flex-col justify-between">
                   <dt className="text-brand-surface-muted">Despacho nacional</dt>
                   <dd className="mt-0.5 font-mono text-xs font-semibold text-brand-surface-foreground sm:mt-1 sm:text-sm">
                     Toda Colombia
@@ -267,8 +267,8 @@ export default async function HomePage() {
               </dl>
             </div>
 
-            <div className="relative mx-auto w-full max-w-xl short-landscape:hidden">
-              <div className="relative aspect-[16/10] max-h-48 w-full overflow-hidden rounded-[18px] border border-studio-frame-border bg-studio-frame-elevated shadow-2xl sm:max-h-none sm:rounded-[22px]">
+            <div className="relative mx-auto hidden w-full max-w-xl sm:block short-landscape:hidden">
+              <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[22px] border border-studio-frame-border bg-studio-frame-elevated shadow-2xl">
                 <Image
                   src="/brand/hero-hardware.webp"
                   alt={`Selección de tecnología ${storeConfig.name}: audífonos inalámbricos ANC, cargador GaN de alta potencia y reloj inteligente de titanio`}
@@ -280,7 +280,7 @@ export default async function HomePage() {
                   className="h-full w-full object-cover"
                 />
               </div>
-              <div className="mt-2.5 hidden flex-wrap items-center justify-between gap-2 px-1 text-[11px] font-medium text-brand-surface-muted sm:flex">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] font-medium text-brand-surface-muted">
                 <span>Hardware seleccionado · Garantía verificada por serial</span>
                 <span className="font-mono text-brand-cyan">Stock sincronizado</span>
               </div>

@@ -14,7 +14,8 @@ export default async function StorefrontLayout({ children }: Readonly<{ children
   "use cache";
 
   cacheLife({ stale: 300, revalidate: 60, expire: 3600 });
-  cacheTag("storefront:layout", "storefront:settings");
+  cacheTag("storefront:layout");
+  cacheTag("storefront:settings");
 
   const settings = await getStorefrontPublicSettings();
 
