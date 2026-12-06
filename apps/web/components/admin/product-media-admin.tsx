@@ -79,7 +79,7 @@ export function ProductMediaAdmin({
         </div>
       ) : (
         <ul className="space-y-5" aria-label={`Medios de ${productName}`}>
-          {media.map((item) => {
+          {media.map((item, index) => {
             const variant = variants.find((candidate) => candidate.id === item.variantId);
             const archived = item.deletedAt !== null;
             return (
@@ -117,6 +117,7 @@ export function ProductMediaAdmin({
                   canWrite={canWrite}
                   archived={archived}
                   maxPosition={maxPosition}
+                  priority={index === 0}
                 />
               </li>
             );

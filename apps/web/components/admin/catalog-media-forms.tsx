@@ -453,6 +453,7 @@ export function CatalogMediaPreviewCard({
   canWrite,
   archived,
   maxPosition,
+  priority = false,
 }: {
   readonly productId: string;
   readonly productName: string;
@@ -461,6 +462,7 @@ export function CatalogMediaPreviewCard({
   readonly canWrite: boolean;
   readonly archived: boolean;
   readonly maxPosition: number;
+  readonly priority?: boolean;
 }) {
   const initialFraming: MediaFramingDraft = {
     displayFit: item.displayFit ?? "CONTAIN",
@@ -492,7 +494,7 @@ export function CatalogMediaPreviewCard({
           media={[previewMedia]}
           origin={origin}
           productName={`${productName}: ${item.altText}`}
-          priorityFirstImage={false}
+          priorityFirstImage={priority}
         />
       </div>
       {canWrite && !archived && item.mediaType === "SPIN_360" ? (
