@@ -34,6 +34,19 @@ function clampNumber(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+function computeDragPixelsPerFrame(stageWidth: number, frameCount: number): number {
+  if (!Number.isFinite(stageWidth) || stageWidth <= 0 || frameCount < 2) {
+    return 20;
+  }
+  // Dragging across ~85% of the stage width completes one full 360° turn.
+  return clampNumber((stageWidth * 0.85) / frameCount, 6, 36);
+}
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 export function Spin360({
   frames,
   alt,
@@ -63,6 +76,12 @@ export function Spin360({
   const [interacted, setInteracted] = useState(false);
   const startX = useRef<number | null>(null);
   const lastStep = useRef(0);
+  const dragPixelsPerFrameRef = useRef(20);
+  const dragSamplesRef = useRef<Array<{ x: number; t: number }>>([]);
+  const inertiaRafRef = useRef<number | null>(null);
+  const fullPreloadTimersRef = useRef<number[]>([]);
+  const fullPreloadStartedRef = useRef(false);
+  const currentIndexRef = useRef(0);
   const imageRef = useRef<HTMLImageElement | null>(null);
   const prefetchedUrls = useRef<Set<string>>(new Set());
 
@@ -76,8 +95,30 @@ export function Spin360({
     setInteracted(false);
   }
 
+  function stopInertia(): void {
+    if (inertiaRafRef.current !== null && typeof window !== "undefined") {
+      window.cancelAnimationFrame(inertiaRafRef.current);
+      inertiaRafRef.current = null;
+    }
+  }
+
+  function clearFullPreloadTimers(): void {
+    if (typeof window === "undefined") return;
+    for (const timer of fullPreloadTimersRef.current) {
+      window.clearTimeout(timer);
+    }
+    fullPreloadTimersRef.current = [];
+  }
+
   useEffect(() => {
     prefetchedUrls.current.clear();
+    fullPreloadStartedRef.current = false;
+    stopInertia();
+    clearFullPreloadTimers();
+    return () => {
+      stopInertia();
+      clearFullPreloadTimers();
+    };
   }, [framesKey]);
 
   const validFrames = useMemo(
@@ -87,6 +128,10 @@ export function Spin360({
 
   const safeIndex = validFrames ? current % frames.length : 0;
   const frame = validFrames ? frames[safeIndex]! : null;
+
+  useEffect(() => {
+    currentIndexRef.current = safeIndex;
+  }, [safeIndex]);
 
   useEffect(() => {
     const img = imageRef.current;
@@ -127,7 +172,8 @@ export function Spin360({
 
   function selectFrame(nextIndex: number): void {
     const normalized = ((nextIndex % frames.length) + frames.length) % frames.length;
-    if (normalized === safeIndex) return;
+    if (normalized === currentIndexRef.current) return;
+    currentIndexRef.current = normalized;
     setInteracted(true);
     setCurrent(normalized);
     setLoaded(false);
@@ -136,20 +182,20 @@ export function Spin360({
   }
 
   function move(direction: number): void {
-    selectFrame(safeIndex + direction);
+    selectFrame(currentIndexRef.current + direction);
   }
 
   function retryFrame(): void {
+    stopInertia();
     setError(false);
     setLoaded(false);
     setShowLoadingStatus(false);
     setRetryCount((value) => value + 1);
   }
 
-  function prefetchNeighbor(offset: number): void {
+  function prefetchFrameAt(index: number): void {
     if (typeof window === "undefined") return;
-    const candidate =
-      frames[(((safeIndex + offset) % frames.length) + frames.length) % frames.length];
+    const candidate = frames[((index % frames.length) + frames.length) % frames.length];
     if (!candidate || prefetchedUrls.current.has(candidate.src)) return;
     prefetchedUrls.current.add(candidate.src);
     const preload = new window.Image();
@@ -161,14 +207,91 @@ export function Spin360({
     preload.src = candidate.src;
   }
 
+  function prefetchNeighbor(offset: number): void {
+    prefetchFrameAt(currentIndexRef.current + offset);
+  }
+
   function prefetchAdjacent(primaryDirection: number): void {
     prefetchNeighbor(primaryDirection);
     prefetchNeighbor(-primaryDirection);
   }
 
+  function preloadFullSequence(): void {
+    if (typeof window === "undefined" || fullPreloadStartedRef.current || frames.length < 4) {
+      return;
+    }
+    fullPreloadStartedRef.current = true;
+    const originIndex = currentIndexRef.current;
+    const orderedOffsets: number[] = [];
+    const half = Math.ceil(frames.length / 2);
+    for (let distance = 1; distance <= half; distance += 1) {
+      orderedOffsets.push(distance);
+      if (distance * 2 < frames.length) {
+        orderedOffsets.push(-distance);
+      }
+    }
+    // Load in gentle staggered batches of 4 so the active frame stays responsive.
+    const batchSize = 4;
+    for (let batchStart = 0; batchStart < orderedOffsets.length; batchStart += batchSize) {
+      const batch = orderedOffsets.slice(batchStart, batchStart + batchSize);
+      const delayMs = Math.floor(batchStart / batchSize) * 45;
+      const timer = window.setTimeout(() => {
+        for (const offset of batch) {
+          prefetchFrameAt(originIndex + offset);
+        }
+      }, delayMs);
+      fullPreloadTimersRef.current.push(timer);
+    }
+  }
+
+  function startMomentumCoast(initialVelocityPxPerMs: number): void {
+    if (
+      typeof window === "undefined" ||
+      typeof window.requestAnimationFrame !== "function" ||
+      prefersReducedMotion() ||
+      frames.length < 6
+    ) {
+      return;
+    }
+    const clampedVelocity = clampNumber(initialVelocityPxPerMs, -2.8, 2.8);
+    if (Math.abs(clampedVelocity) < 0.25) return;
+
+    const pxPerFrame = dragPixelsPerFrameRef.current;
+    let velocity = clampedVelocity;
+    let residualPx = 0;
+    let lastTimestamp = performance.now();
+
+    const tick = (now: number): void => {
+      const dt = Math.min(48, Math.max(4, now - lastTimestamp));
+      lastTimestamp = now;
+      residualPx += velocity * dt;
+      const steps = Math.trunc(residualPx / pxPerFrame);
+      if (steps !== 0) {
+        residualPx -= steps * pxPerFrame;
+        move(-steps);
+        prefetchNeighbor(-Math.sign(steps));
+      }
+      velocity *= Math.pow(0.91, dt / 16);
+      if (Math.abs(velocity) < 0.04) {
+        inertiaRafRef.current = null;
+        return;
+      }
+      inertiaRafRef.current = window.requestAnimationFrame(tick);
+    };
+
+    inertiaRafRef.current = window.requestAnimationFrame(tick);
+  }
+
   function pointerDown(event: PointerEvent<HTMLDivElement>): void {
+    stopInertia();
+    preloadFullSequence();
     startX.current = event.clientX;
     lastStep.current = 0;
+    dragPixelsPerFrameRef.current = computeDragPixelsPerFrame(
+      event.currentTarget.clientWidth,
+      frames.length,
+    );
+    dragSamplesRef.current = [{ x: event.clientX, t: performance.now() }];
     if (typeof event.currentTarget.setPointerCapture === "function") {
       try {
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -180,13 +303,36 @@ export function Spin360({
 
   function pointerMove(event: PointerEvent<HTMLDivElement>): void {
     if (startX.current === null) return;
-    const step = Math.trunc((event.clientX - startX.current) / 20);
+    const now = performance.now();
+    const samples = dragSamplesRef.current;
+    samples.push({ x: event.clientX, t: now });
+    while (samples.length > 6 || (samples.length > 2 && now - samples[0]!.t > 110)) {
+      samples.shift();
+    }
+
+    const step = Math.trunc((event.clientX - startX.current) / dragPixelsPerFrameRef.current);
     const difference = step - lastStep.current;
     if (difference !== 0) {
       move(-difference);
       prefetchNeighbor(-Math.sign(difference));
       lastStep.current = step;
     }
+  }
+
+  function pointerEnd(): void {
+    if (startX.current === null) return;
+    startX.current = null;
+    const samples = dragSamplesRef.current;
+    dragSamplesRef.current = [];
+    if (samples.length >= 2) {
+      const oldest = samples[0]!;
+      const newest = samples[samples.length - 1]!;
+      const elapsed = newest.t - oldest.t;
+      if (elapsed > 8 && elapsed <= 160) {
+        startMomentumCoast((newest.x - oldest.x) / elapsed);
+      }
+    }
+    prefetchAdjacent(1);
   }
 
   const pageStep = Math.max(1, Math.round(frames.length / 8));
@@ -225,38 +371,46 @@ export function Spin360({
       className={`relative h-full w-full cursor-grab touch-pan-y select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset active:cursor-grabbing ${
         isCover ? "" : "p-5 sm:p-8 short-landscape:p-3"
       }`}
+      onPointerEnter={() => {
+        preloadFullSequence();
+      }}
       onPointerDown={pointerDown}
       onPointerMove={pointerMove}
-      onPointerUp={() => {
-        startX.current = null;
-        prefetchAdjacent(1);
-      }}
+      onPointerUp={pointerEnd}
       onPointerCancel={() => {
         startX.current = null;
+        dragSamplesRef.current = [];
+        stopInertia();
       }}
       onKeyDown={(event) => {
         if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
           event.preventDefault();
+          stopInertia();
           move(-1);
           prefetchAdjacent(-1);
         } else if (event.key === "ArrowRight" || event.key === "ArrowUp") {
           event.preventDefault();
+          stopInertia();
           move(1);
           prefetchAdjacent(1);
         } else if (event.key === "PageDown") {
           event.preventDefault();
+          stopInertia();
           move(-pageStep);
           prefetchAdjacent(-1);
         } else if (event.key === "PageUp") {
           event.preventDefault();
+          stopInertia();
           move(pageStep);
           prefetchAdjacent(1);
         } else if (event.key === "Home") {
           event.preventDefault();
+          stopInertia();
           selectFrame(0);
           prefetchAdjacent(1);
         } else if (event.key === "End") {
           event.preventDefault();
+          stopInertia();
           selectFrame(frames.length - 1);
           prefetchAdjacent(-1);
         }
@@ -311,6 +465,7 @@ export function Spin360({
       <button
         type="button"
         onClick={() => {
+          stopInertia();
           move(-1);
           prefetchAdjacent(-1);
         }}
@@ -336,6 +491,7 @@ export function Spin360({
       <button
         type="button"
         onClick={() => {
+          stopInertia();
           move(1);
           prefetchAdjacent(1);
         }}
