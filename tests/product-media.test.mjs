@@ -958,4 +958,32 @@ describe("A2 — ProductMedia audit redaction and transactional rollback", () =>
       );
     }
   });
+
+  it("uploads MODEL_3D with auto-generated multi-layer USDZ and optional 4:3 poster derivatives", async () => {
+    const multiLayerUsdz = createUsdz([
+      { name: "model.usda", data: Buffer.from("#usda 1.0\n(\n)\n") },
+      { name: "geometries/Geometry_0.usda", data: Buffer.from('#usda 1.0\ndef Mesh "M" {}\n') },
+    ]);
+    const distinctGlb = createGlb({
+      extras: { test: "model-3d-poster-multilayer-usdz" },
+    });
+    const uploaded = await service.uploadModel3d(
+      {
+        productId: fixture.productId,
+        glb: distinctGlb,
+        usdz: multiLayerUsdz,
+        poster: createPng(120, 90),
+        altText: "Modelo 3D con póster y USDZ multicapa",
+      },
+      audit,
+    );
+    assert.equal(uploaded.media.mediaType, "MODEL_3D");
+    assert.ok(uploaded.media.usdzKey?.endsWith("/model.usdz"));
+    assert.ok(uploaded.media.posterKey?.includes("model-poster"));
+    assert.equal(uploaded.media.width, 120);
+    assert.equal(uploaded.media.height, 90);
+    assert.equal(objects.has(uploaded.media.storageKey), true);
+    assert.equal(objects.has(uploaded.media.usdzKey), true);
+    assert.equal(objects.has(uploaded.media.posterKey), true);
+  });
 });

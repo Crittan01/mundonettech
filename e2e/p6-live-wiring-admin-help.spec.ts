@@ -322,6 +322,9 @@ test("P6 /admin/ayuda, Bloque B role-based training, contextual ? drawer, PG rel
   const stepButtons = day1Guide.locator('ol[aria-label="Selector de pasos"] button');
   await stepButtons.last().click();
   await day1Guide.getByTestId("interactive-guide-complete-onboarding-cms-editor").click();
+  await expect(day1Guide).toContainText(
+    "Guía marcada como completada en tu historial de capacitación.",
+  );
   await expect(day1Guide).toContainText("Completado");
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.getByTestId("interactive-guide-onboarding-cms-editor")).toContainText(

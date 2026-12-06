@@ -273,7 +273,25 @@ describe("F1.2 — GLB and USDZ binary safety", () => {
     const avifResult = await validateUsdz(validUsdaWithLargeAvif);
     assert.equal(avifResult.kind, "usdz");
 
+    // Standard multi-layer USDZ exported by Three.js USDZExporter / Reality Composer
+    const multiLayerUsdz = createUsdz([
+      { name: "model.usda", data: Buffer.from("#usda 1.0\n(\n)\n") },
+      { name: "geometries/Geometry_0.usda", data: Buffer.from('#usda 1.0\ndef Mesh "M" {}\n') },
+      { name: "textures/albedo.png", data: createPng(16, 16) },
+    ]);
+    const multiLayerResult = await validateUsdz(multiLayerUsdz);
+    assert.equal(multiLayerResult.kind, "usdz");
+    assert.equal(multiLayerResult.entryCount, 3);
+
     for (const invalidArchive of [
+      createUsdz([
+        { name: "model.usda", data: Buffer.from("#usda 1.0\n()\n") },
+        { name: "second-root.usda", data: Buffer.from("#usda 1.0\n()\n") },
+      ]),
+      createUsdz([
+        { name: "model.usda", data: Buffer.from("#usda 1.0\n()\n") },
+        { name: "geometries/spoofed.usda", data: Buffer.from("not-valid-usda") },
+      ]),
       createUsdz([{ name: "../escape.png", data: createPng(16, 16) }]),
       createUsdz([{ name: "C:model.usdc", data: Buffer.from("PXR-USDC-data") }]),
       createUsdz([{ name: ".hidden.usdc", data: Buffer.from("PXR-USDC-data") }]),

@@ -376,7 +376,7 @@ export async function validateUsdz(input: Uint8Array): Promise<ModelSafetyResult
   let total = 0;
   let count = 0;
   let fileCount = 0;
-  let modelCount = 0;
+  let rootModelCount = 0;
   try {
     while (true) {
       const entry = await nextEntry(zip);
@@ -416,7 +416,12 @@ export async function validateUsdz(input: Uint8Array): Promise<ModelSafetyResult
           throw new Error("USDZ root entry must be a top-level .usdc or .usda stage.");
         }
         if (isUsdModel) {
-          modelCount += 1;
+          if (!entry.fileName.includes("/")) {
+            rootModelCount += 1;
+            if (rootModelCount > 1) {
+              throw new Error("USDZ allows only one top-level root USD stage.");
+            }
+          }
           if (entry.uncompressedSize < 5) {
             throw new Error("USDZ model payload is empty or truncated.");
           }
@@ -473,6 +478,6 @@ export async function validateUsdz(input: Uint8Array): Promise<ModelSafetyResult
   } finally {
     zip.close();
   }
-  if (modelCount !== 1) throw new Error("USDZ requires exactly one USD model payload.");
+  if (rootModelCount !== 1) throw new Error("USDZ requires exactly one root USD model payload.");
   return { kind: "usdz", byteSize: buffer.length, entryCount: count, uncompressedBytes: total };
 }

@@ -33,6 +33,8 @@ type ModelViewerProps = DetailedHTMLProps<HTMLAttributes<HTMLElement>, HTMLEleme
   "interaction-prompt"?: "auto" | "none";
   "interpolation-decay"?: string;
   "shadow-intensity"?: string;
+  "shadow-softness"?: string;
+  exposure?: string;
   loading?: "eager" | "lazy";
 };
 const ModelViewer = "model-viewer" as unknown as ComponentType<ModelViewerProps>;
@@ -59,6 +61,10 @@ function getReducedMotionSnapshot(): boolean {
 
 function getReducedMotionServerSnapshot(): boolean {
   return false;
+}
+
+export async function loadModelViewerElement(): Promise<void> {
+  await import("@google/model-viewer");
 }
 
 export function Model3d({
@@ -217,6 +223,23 @@ export function Model3d({
   const yawDeg = Math.round((fx - 0.5) * 90);
   const pitchDeg = Math.round(75 + (fy - 0.5) * 40);
   const cameraOrbit = `${yawDeg}deg ${pitchDeg}deg 105%`;
+  const fieldOfView = `${fieldOfViewDeg}deg`;
+
+  function resetCameraView(): void {
+    const element = viewer.current as
+      | (HTMLElement & {
+          cameraOrbit?: string;
+          fieldOfView?: string;
+          resetTurntableRotation?: (theta?: number) => void;
+          jumpCameraToGoal?: () => void;
+        })
+      | null;
+    if (!element) return;
+    element.cameraOrbit = cameraOrbit;
+    element.fieldOfView = fieldOfView;
+    element.resetTurntableRotation?.(0);
+    element.jumpCameraToGoal?.();
+  }
 
   if (embedded && autoLoad) {
     return (
@@ -236,10 +259,12 @@ export function Model3d({
             ar-modes={usdzSrc ? "webxr scene-viewer quick-look" : "webxr scene-viewer"}
             camera-controls
             camera-orbit={cameraOrbit}
-            field-of-view={`${fieldOfViewDeg}deg`}
+            field-of-view={fieldOfView}
             interaction-prompt="none"
             {...(prefersReducedMotion ? { "interpolation-decay": "0" } : {})}
             shadow-intensity="0.85"
+            shadow-softness="0.85"
+            exposure="1.05"
             loading="eager"
             tabIndex={0}
             aria-label={alt}
@@ -276,12 +301,20 @@ export function Model3d({
             <span>Cargando vista 3D…</span>
           </p>
         ) : status === "ready" ? (
-          <p
-            data-testid="model-3d-hint"
-            className="pointer-events-none absolute bottom-3.5 left-3.5 z-10 rounded-full border border-border/90 bg-card/85 px-3 py-1.5 text-[11px] font-medium text-muted-foreground shadow-sm backdrop-blur-md"
-          >
-            Arrastra para girar · Rueda para zoom
-          </p>
+          <div className="absolute bottom-3.5 left-3.5 z-10 flex items-center gap-1.5 rounded-full border border-border/90 bg-card/85 py-1 pr-1.5 pl-3 text-[11px] font-medium text-muted-foreground shadow-sm backdrop-blur-md">
+            <span data-testid="model-3d-hint" className="select-none">
+              Arrastra para girar · Rueda para zoom
+            </span>
+            <button
+              type="button"
+              onClick={resetCameraView}
+              data-testid="model-3d-reset-camera"
+              aria-label="Restablecer vista 3D"
+              className="inline-flex min-h-7 items-center rounded-full border border-border/70 bg-secondary/70 px-2.5 text-[11px] font-medium text-foreground outline-hidden transition-colors hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Centrar
+            </button>
+          </div>
         ) : null}
 
         {status === "error" ? (

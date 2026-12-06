@@ -9,6 +9,7 @@ import {
   Image as ImageIcon,
   Maximize2,
   Play,
+  QrCode,
   Rotate3d,
   ZoomIn,
   ZoomOut,
@@ -19,6 +20,10 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 
 import { resolveCatalogMediaUrl, resolveResponsiveImageSources } from "./media-url";
 
+const ArQrDialog = dynamic(
+  () => import("@/components/catalog/ar-qr-dialog").then(({ default: Dialog }) => Dialog),
+  { ssr: false },
+);
 const ProductLightbox = dynamic(
   () => import("@/components/catalog/product-lightbox").then(({ default: Lightbox }) => Lightbox),
   { ssr: false },
@@ -372,7 +377,10 @@ export function ProductMediaGallery({
   const [zoomIndex, setZoomIndex] = useState(0);
   const [zoomOrigin, setZoomOrigin] = useState("50% 50%");
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [arQrOpen, setArQrOpen] = useState(false);
   const galleryTrackRef = useRef<HTMLDivElement | null>(null);
+  const arQrTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const initialQueryAppliedRef = useRef(false);
 
   if (syncedVariantId !== selectedVariantId) {
     setSyncedVariantId(selectedVariantId);
@@ -394,6 +402,8 @@ export function ProductMediaGallery({
   const activeItem = galleryItems[safeIndex];
   const isActiveImage = activeItem?.mediaType === "IMAGE";
   const isActiveVideo = activeItem?.mediaType === "VIDEO";
+  const isActiveModel3d = activeItem?.mediaType === "MODEL_3D";
+  const model3dIndex = galleryItems.findIndex((item) => item.mediaType === "MODEL_3D");
   const safeImageIndex = isActiveImage
     ? Math.max(0, Math.min(safeIndex, imageItems.length - 1))
     : 0;
@@ -403,6 +413,15 @@ export function ProductMediaGallery({
   const isZoomed = zoomIndex > 0;
   const canZoomIn = zoomIndex < ZOOM_LEVELS.length - 1;
   const canZoomOut = zoomIndex > 0;
+
+  useEffect(() => {
+    if (initialQueryAppliedRef.current || model3dIndex < 0 || typeof window === "undefined") return;
+    initialQueryAppliedRef.current = true;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("vista") === "3d") {
+      queueMicrotask(() => setSelectedIndex(model3dIndex));
+    }
+  }, [model3dIndex]);
 
   useEffect(() => {
     const track = galleryTrackRef.current;
@@ -563,6 +582,19 @@ export function ProductMediaGallery({
                         <ZoomIn className="size-4" aria-hidden="true" />
                       </button>
                     </div>
+                  ) : null}
+                  {isActiveModel3d ? (
+                    <button
+                      ref={arQrTriggerRef}
+                      type="button"
+                      onClick={() => setArQrOpen(true)}
+                      aria-haspopup="dialog"
+                      data-testid="pdp-ar-qr-trigger"
+                      className="mnt-store-glass-bar hidden min-h-10 items-center gap-1.5 rounded-full border border-border/90 px-3 text-xs font-medium text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:inline-flex"
+                    >
+                      <QrCode className="size-3.5 text-primary" aria-hidden="true" />
+                      <span>Ver en AR</span>
+                    </button>
                   ) : null}
                   <button
                     type="button"
@@ -822,6 +854,16 @@ export function ProductMediaGallery({
               </div>
             ) : null}
           </div>
+
+          {arQrOpen ? (
+            <ArQrDialog
+              productName={productName}
+              onClose={() => {
+                setArQrOpen(false);
+                arQrTriggerRef.current?.focus();
+              }}
+            />
+          ) : null}
 
           {lightboxIndex !== null ? (
             <ProductLightbox

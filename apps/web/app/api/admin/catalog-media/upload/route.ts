@@ -180,22 +180,35 @@ export async function POST(request: Request): Promise<Response> {
       const frames = await Promise.all(files.map(uploadFileBytes));
       operation = (service) => service.uploadSpin360({ ...target, frames }, audit);
     } else {
-      if (!hasOnlyFileFields(form, ["glb", "usdz"]) && !hasOnlyFileFields(form, ["glb"])) {
+      if (
+        !hasOnlyFileFields(form, ["glb", "usdz", "poster"]) &&
+        !hasOnlyFileFields(form, ["glb", "usdz"]) &&
+        !hasOnlyFileFields(form, ["glb", "poster"]) &&
+        !hasOnlyFileFields(form, ["glb"])
+      ) {
         return adminUploadError(400, "invalid_upload");
       }
       if (
         fileExceeds(form, "glb", productMediaLimits.glbBytes) ||
-        fileExceeds(form, "usdz", productMediaLimits.usdzBytes)
+        fileExceeds(form, "usdz", productMediaLimits.usdzBytes) ||
+        fileExceeds(form, "poster", productMediaLimits.posterBytes)
       ) {
         return adminUploadError(413, "payload_too_large");
       }
       const glbFile = requiredAdminUploadFile(form, "glb", productMediaLimits.glbBytes);
       const usdzFile = optionalAdminUploadFile(form, "usdz", productMediaLimits.usdzBytes);
-      if (!glbFile || usdzFile === null) return adminUploadError(400, "invalid_upload");
+      const posterFile = optionalAdminUploadFile(form, "poster", productMediaLimits.posterBytes);
+      if (!glbFile || usdzFile === null || posterFile === null) {
+        return adminUploadError(400, "invalid_upload");
+      }
       const glb = await uploadFileBytes(glbFile);
       const usdz = usdzFile ? await uploadFileBytes(usdzFile) : undefined;
+      const poster = posterFile ? await uploadFileBytes(posterFile) : undefined;
       operation = (service) =>
-        service.uploadModel3d({ ...target, glb, ...(usdz ? { usdz } : {}) }, audit);
+        service.uploadModel3d(
+          { ...target, glb, ...(usdz ? { usdz } : {}), ...(poster ? { poster } : {}) },
+          audit,
+        );
     }
 
     storage = createMediaStorage();
