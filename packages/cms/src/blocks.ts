@@ -185,12 +185,96 @@ export function parseCmsBlock<Type extends CmsBlockType>(
   return parsed;
 }
 
+const renderSafetyMaxLength = 40_000;
+
+function isSafeLinkHref(value: string): boolean {
+  if (/[\s\\\u0000-\u001f\u007f]/.test(value) || htmlTagOrCommentPattern.test(value)) {
+    return false;
+  }
+  if (value.startsWith("/")) {
+    return !value.startsWith("//");
+  }
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
+function assertSafeRenderedBlock(type: CmsBlockType, value: unknown): void {
+  const checkText = (text: unknown, multiline = false) => {
+    if (typeof text !== "string") throw new Error("Invalid interpolated CMS text.");
+    const trimmed = text.trim();
+    const controlPattern = multiline ? multiLineControlPattern : singleLineControlPattern;
+    if (
+      trimmed.length === 0 ||
+      trimmed.length > renderSafetyMaxLength ||
+      controlPattern.test(trimmed) ||
+      htmlTagOrCommentPattern.test(trimmed)
+    ) {
+      throw new Error("Unsafe interpolated CMS text.");
+    }
+  };
+  const checkLink = (link: unknown) => {
+    if (typeof link !== "object" || link === null) throw new Error("Invalid CMS link.");
+    const record = link as { label?: unknown; href?: unknown };
+    checkText(record.label, false);
+    if (
+      typeof record.href !== "string" ||
+      record.href.trim().length === 0 ||
+      record.href.trim().length > 2048 ||
+      !isSafeLinkHref(record.href.trim())
+    ) {
+      throw new Error(
+        "Only safe local paths or HTTPS links without embedded credentials are allowed.",
+      );
+    }
+  };
+  const record = value as Record<string, unknown>;
+  switch (type) {
+    case "HERO":
+      checkText(record.heading, false);
+      if (record.subheading !== undefined) checkText(record.subheading, true);
+      if (record.primaryCta !== undefined) checkLink(record.primaryCta);
+      break;
+    case "RICH_TEXT":
+      if (record.heading !== undefined) checkText(record.heading, false);
+      checkText(record.body, true);
+      break;
+    case "IMAGE":
+      if (record.caption !== undefined) checkText(record.caption, true);
+      break;
+    case "CTA":
+      checkText(record.title, false);
+      if (record.body !== undefined) checkText(record.body, true);
+      checkLink(record.primaryCta);
+      if (record.secondaryCta !== undefined) checkLink(record.secondaryCta);
+      break;
+    case "PRODUCT_GRID":
+      if (record.heading !== undefined) checkText(record.heading, false);
+      break;
+    case "FAQ":
+      if (record.heading !== undefined) checkText(record.heading, false);
+      for (const item of record.items as Array<{ question: unknown; answer: unknown }>) {
+        checkText(item.question, false);
+        checkText(item.answer, true);
+      }
+      break;
+  }
+}
+
 export function renderCmsBlock<Type extends CmsBlockType>(
   type: Type,
   input: unknown,
   tokens: CmsTokens,
+  options?: { readonly allowExpandedLength?: boolean },
 ): CmsContentFor<Type> {
   const parsed = parseCmsBlock(type, input);
-  const interpolated = visitStrings(parsed, (value) => interpolateCmsText(value, tokens));
+  const interpolated = visitStrings(parsed, (value) => interpolateCmsText(value, tokens).trim());
+  if (options?.allowExpandedLength) {
+    assertSafeRenderedBlock(type, interpolated);
+    return interpolated as CmsContentFor<Type>;
+  }
   return cmsBlockSchemas[type].parse(interpolated) as CmsContentFor<Type>;
 }

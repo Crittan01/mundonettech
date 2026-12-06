@@ -124,6 +124,7 @@ function pricingSnapshot(formData: FormData): Record<string, string> {
 function invalidate(): void {
   updateTag("catalog");
   updateTag("storefront:catalog");
+  updateTag("storefront:home");
   updateTag("catalog:search");
   updateTag("catalog:compare");
   updateTag("catalog:cms-grid");

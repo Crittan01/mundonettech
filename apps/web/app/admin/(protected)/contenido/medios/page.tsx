@@ -11,7 +11,7 @@ export default async function LegacyMediaRedirectPage({
   await requireAdminPage("content:read");
   const raw = await searchParams;
   const params = new URLSearchParams();
-  for (const key of ["q", "page", "archived"] as const) {
+  for (const key of ["q", "cursor", "archived"] as const) {
     const value = single(raw[key])?.trim();
     if (value) params.set(key, value);
   }

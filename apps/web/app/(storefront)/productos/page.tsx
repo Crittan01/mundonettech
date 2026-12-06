@@ -1,7 +1,12 @@
+import { storeConfig } from "@mundonettech/config/store";
+import { buildBreadcrumbJsonLd, buildCollectionPageJsonLd } from "@mundonettech/core";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 
 import { CatalogBrowser } from "@/components/catalog/catalog-browser";
+import { resolvePrimaryCatalogImage } from "@/components/catalog/media-url";
+import { JsonLd } from "@/components/seo/json-ld";
 import { defaultSocialImage } from "@/lib/brand-seo";
 import { searchCatalog } from "@/lib/catalog";
 import { parseCatalogParams } from "@/lib/catalog-params";
@@ -9,27 +14,31 @@ import { getPublicMediaOrigin } from "@/lib/env";
 
 export const metadata: Metadata = {
   title: "Catálogo de tecnología",
-  description: "Explora computadores, audio, energía y accesorios con disponibilidad real.",
+  description:
+    "Explora computadores, audio, energía y accesorios con garantía verificada y disponibilidad real en Colombia.",
   alternates: { canonical: "/productos" },
   openGraph: {
     type: "website",
     locale: "es_CO",
+    siteName: storeConfig.name,
     url: "/productos",
     title: "Catálogo de tecnología",
-    description: "Explora computadores, audio, energía y accesorios con disponibilidad real.",
+    description:
+      "Explora computadores, audio, energía y accesorios con garantía verificada y disponibilidad real en Colombia.",
     images: [defaultSocialImage],
   },
   twitter: {
     card: "summary_large_image",
     title: "Catálogo de tecnología",
-    description: "Explora computadores, audio, energía y accesorios con disponibilidad real.",
+    description:
+      "Explora computadores, audio, energía y accesorios con garantía verificada y disponibilidad real en Colombia.",
     images: [defaultSocialImage.url],
   },
 };
 
 const title = "Catálogo de tecnología";
 const description =
-  "Filtra por atributos técnicos, precio y disponibilidad. Los valores se consultan del catálogo activo.";
+  "Filtra por categoría, marca, precio, especificaciones y disponibilidad en tiempo real.";
 
 async function CatalogResults({
   searchParams,
@@ -37,55 +46,112 @@ async function CatalogResults({
   searchParams: PageProps<"/productos">["searchParams"];
 }) {
   const parsed = parseCatalogParams(await searchParams);
-  const result = await searchCatalog(parsed.filters);
+  const result = parsed.error
+    ? await searchCatalog({ pageSize: 1 })
+    : await searchCatalog(parsed.filters);
   const visibleResult = parsed.error
     ? { ...result, items: [], total: 0, page: 1, totalPages: 1 }
     : result;
+  const mediaOrigin = getPublicMediaOrigin();
+  const isUnfilteredFirstPage =
+    !parsed.error &&
+    Object.keys(parsed.params).filter((key) => key !== "page").length === 0 &&
+    visibleResult.page === 1;
+  const collectionJsonLd = isUnfilteredFirstPage
+    ? buildCollectionPageJsonLd({
+        name: title,
+        description,
+        url: new URL("/productos", storeConfig.url).toString(),
+        totalItems: visibleResult.total,
+        items: visibleResult.items.map((product) => {
+          const primary = resolvePrimaryCatalogImage(product.media, product.name, mediaOrigin);
+          const isPublicHttpsImage = primary?.src.startsWith("https://") ?? false;
+          return {
+            name: product.name,
+            url: new URL(`/producto/${product.slug}`, storeConfig.url).toString(),
+            ...(isPublicHttpsImage && primary ? { imageUrl: primary.src } : {}),
+          };
+        }),
+      })
+    : null;
   return (
-    <CatalogBrowser
-      result={visibleResult}
-      params={parsed.params}
-      basePath="/productos"
-      mediaOrigin={getPublicMediaOrigin()}
-      compareSlugs={parsed.compareSlugs}
-      {...(parsed.error ? { error: parsed.error } : {})}
-    />
+    <>
+      {collectionJsonLd ? <JsonLd data={collectionJsonLd} /> : null}
+      <CatalogBrowser
+        result={visibleResult}
+        params={parsed.params}
+        basePath="/productos"
+        mediaOrigin={mediaOrigin}
+        compareSlugs={parsed.compareSlugs}
+        {...(parsed.error ? { error: parsed.error } : {})}
+      />
+    </>
   );
 }
 
 export default function ProductsPage({ searchParams }: PageProps<"/productos">) {
+  const breadcrumbs = buildBreadcrumbJsonLd([
+    { name: "Inicio", url: storeConfig.url },
+    { name: "Catálogo", url: new URL("/productos", storeConfig.url).toString() },
+  ]);
   return (
-    <div className="space-y-8">
-      <header className="mnt-store-hero rounded-[26px] border border-studio-frame-border p-6 text-brand-surface-foreground sm:p-8 lg:p-10">
-        <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-widest text-brand-cyan uppercase">
+    <div className="space-y-4 sm:space-y-6">
+      <JsonLd data={breadcrumbs} />
+      <nav aria-label="Migas de pan" className="text-xs text-muted-foreground sm:text-sm">
+        <ol className="flex items-center gap-1.5 overflow-hidden whitespace-nowrap sm:gap-2">
+          <li className="shrink-0">
+            <Link
+              href="/"
+              className="rounded-sm outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Inicio
+            </Link>
+          </li>
+          <li className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+            <span aria-hidden="true">/</span>
+            <span aria-current="page" className="truncate font-medium text-foreground">
+              Catálogo
+            </span>
+          </li>
+        </ol>
+      </nav>
+      <header className="mnt-store-hero rounded-[20px] border border-studio-frame-border px-4 py-3.5 text-brand-surface-foreground sm:rounded-[26px] sm:p-7 lg:p-9 short-landscape:py-3">
+        <p className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-widest text-brand-cyan uppercase sm:text-xs">
           <span className="size-1.5 rounded-full bg-brand-cyan" aria-hidden="true" />
           Inventario en vivo
         </p>
-        <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
-        <p className="mt-3 max-w-3xl leading-7 text-brand-surface-muted">{description}</p>
+        <h1 className="mt-1 text-2xl font-bold tracking-tight sm:mt-2 sm:text-4xl short-landscape:text-2xl">
+          {title}
+        </h1>
+        <p className="mt-1.5 line-clamp-2 max-w-3xl text-xs leading-5 text-brand-surface-muted sm:mt-2.5 sm:line-clamp-none sm:text-base sm:leading-7 short-landscape:hidden">
+          {description}
+        </p>
       </header>
       <Suspense
         fallback={
           <div
             role="status"
             aria-live="polite"
-            className="min-h-[80vh] space-y-6 rounded-[24px] border border-border/80 bg-card p-6"
+            className="grid min-h-[70vh] items-start gap-8 lg:grid-cols-[292px_minmax(0,1fr)]"
           >
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {[0, 1, 2, 3, 4, 5].map((index) => (
-                <div
-                  key={index}
-                  className="mnt-shimmer rounded-[22px] border border-border/70 bg-studio-canvas p-4"
-                >
-                  <div className="aspect-[4/3] rounded-xl bg-card" />
-                  <div className="mt-4 h-3 w-20 rounded-full bg-secondary" />
-                  <div className="mt-2 h-5 w-4/5 rounded-lg bg-secondary" />
-                </div>
-              ))}
+            <div className="mnt-shimmer hidden h-[520px] rounded-[24px] border border-border/80 bg-card p-5 lg:block" />
+            <div className="space-y-6 rounded-[24px] border border-border/80 bg-card p-6">
+              <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
+                {[0, 1, 2, 3, 4, 5].map((index) => (
+                  <div
+                    key={index}
+                    className="mnt-shimmer rounded-[22px] border border-border/70 bg-studio-canvas p-4"
+                  >
+                    <div className="aspect-[4/3] rounded-xl bg-card" />
+                    <div className="mt-4 h-3 w-20 rounded-full bg-secondary" />
+                    <div className="mt-2 h-5 w-4/5 rounded-lg bg-secondary" />
+                  </div>
+                ))}
+              </div>
+              <p className="text-center text-sm text-muted-foreground">
+                Cargando catálogo y disponibilidad…
+              </p>
             </div>
-            <p className="text-center text-sm text-muted-foreground">
-              Cargando catálogo y disponibilidad…
-            </p>
           </div>
         }
       >

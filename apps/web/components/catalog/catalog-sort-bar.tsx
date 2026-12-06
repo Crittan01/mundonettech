@@ -17,8 +17,11 @@ export function CatalogSortBar({
   const currentSort = params.orden ?? "";
 
   return (
-    <div className="flex max-w-full min-w-0 items-center gap-2">
-      <Label htmlFor="catalog-sort" className="shrink-0 text-sm text-muted-foreground">
+    <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial">
+      <Label
+        htmlFor="catalog-sort"
+        className="sr-only shrink-0 text-sm text-muted-foreground sm:not-sr-only"
+      >
         Ordenar por
       </Label>
       <Select
@@ -28,7 +31,7 @@ export function CatalogSortBar({
           const nextSort = event.target.value;
           router.push(buildCatalogHref(basePath, params, { orden: nextSort || null }));
         }}
-        className="w-full max-w-full min-w-36 sm:w-auto sm:min-w-44"
+        className="w-full max-w-full min-w-0 sm:w-auto sm:min-w-44"
       >
         <option value="">Automático</option>
         <option value="newest">Más recientes</option>

@@ -169,6 +169,26 @@ type StoreSettingsRecord = Prisma.StoreSettingsGetPayload<{
   include: { updatedBy: { select: { id: true; displayName: true; email: true } } };
 }>;
 
+function summarizeStorefrontConfigForAudit(raw: Prisma.JsonValue): Prisma.JsonValue {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
+  const copy: Prisma.JsonObject = { ...raw };
+  const identity = copy.legalIdentity;
+  if (typeof identity === "object" && identity !== null && !Array.isArray(identity)) {
+    const idRecord = identity as Record<string, unknown>;
+    copy.legalIdentity = {
+      entityType: typeof idRecord.entityType === "string" ? idRecord.entityType : null,
+      holderNameConfigured:
+        typeof idRecord.holderName === "string" && idRecord.holderName.trim().length > 0,
+      taxIdConfigured: typeof idRecord.taxId === "string" && idRecord.taxId.trim().length > 0,
+      notificationAddressConfigured:
+        typeof idRecord.notificationAddress === "string" &&
+        idRecord.notificationAddress.trim().length > 0,
+      city: typeof idRecord.city === "string" ? idRecord.city : null,
+    };
+  }
+  return copy;
+}
+
 function settingsAuditState(settings: StoreSettings): Prisma.JsonObject {
   return {
     id: settings.id,
@@ -188,7 +208,7 @@ function settingsAuditState(settings: StoreSettings): Prisma.JsonObject {
     codEnabled: settings.codEnabled,
     whatsappConfigured: settings.whatsappE164 !== null,
     privacyPolicyVersion: settings.privacyPolicyVersion,
-    storefrontConfig: settings.storefrontConfig,
+    storefrontConfig: summarizeStorefrontConfigForAudit(settings.storefrontConfig),
   };
 }
 

@@ -244,7 +244,7 @@ export function WishlistButton({
     : `Guardar ${productName} en favoritos`;
 
   if (variant === "icon") {
-    const iconButtonSize = size === "lg" ? "size-11" : "size-9";
+    const iconButtonSize = size === "lg" ? "size-11" : "size-11 sm:size-9";
     const iconGlyphSize = size === "lg" ? "size-5" : "size-4";
     return (
       <div className="relative inline-flex shrink-0 flex-col items-end">

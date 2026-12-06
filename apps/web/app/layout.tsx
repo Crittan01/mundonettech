@@ -49,11 +49,17 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   const structuredData = [
-    buildOrganizationJsonLd({ name: storeConfig.name, url: storeConfig.url }),
+    buildOrganizationJsonLd({
+      name: storeConfig.name,
+      url: storeConfig.url,
+      email: storeConfig.storefront.footer.supportEmail,
+      logo: new URL("/opengraph-image.png", storeConfig.url).toString(),
+    }),
     buildWebSiteJsonLd({
       name: storeConfig.name,
       url: storeConfig.url,
       locale: storeConfig.locale,
+      searchUrlTemplate: `${storeConfig.url.replace(/\/$/, "")}/productos?q={search_term_string}`,
     }),
   ];
   return (

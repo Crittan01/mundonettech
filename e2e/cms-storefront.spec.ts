@@ -765,6 +765,7 @@ test("CMS editor enforces RBAC, step-up MFA, reserved-route guards, immediate re
     await updatedArticle.getByText("Editar", { exact: true }).click();
   }
   await archiveButton.click();
+  await page.getByRole("button", { name: "Confirmar archivo", exact: true }).click();
   await expect(page.locator("article").filter({ hasText: source })).toHaveCount(0);
 
   expect(
@@ -795,6 +796,7 @@ test("archiving a public CMS page removes the rendered page and sitemap but pres
   await expect(page.getByRole("heading", { level: 1, name: renewedHeading })).toBeVisible();
   await page.goto(`/admin/paginas/${pageId}`);
   await page.getByRole("button", { name: "Archivar página", exact: true }).click();
+  await page.getByRole("button", { name: "Confirmar archivo", exact: true }).click();
   await expect(page.getByText(/· Archivada ·/)).toBeVisible();
   expect((await db.cmsPage.findUniqueOrThrow({ where: { id: pageId } })).status).toBe("ARCHIVED");
 

@@ -398,11 +398,14 @@ async function invalidateCatalog(options: {
 }): Promise<void> {
   updateTag("catalog");
   updateTag("storefront:catalog");
+  updateTag("storefront:header");
+  updateTag("storefront:footer");
   updateTag("catalog:search");
   updateTag("catalog:compare");
   updateTag("catalog:cms-grid");
   updateTag("merchant-feed");
   updateTag("meta-catalog-feed");
+  updateTag("seo");
   updateTag("sitemap");
   if (options.slug) {
     updateTag(`catalog:product:${options.slug}`);

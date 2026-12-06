@@ -29,7 +29,18 @@ function normalizeCacheSlug(raw: string): string | null {
   return normalized;
 }
 
-export async function searchCatalog(filters: CatalogSearchFilters): Promise<CatalogSearchResult> {
+function isCanonicalCacheableSearch(filters: CatalogSearchFilters): boolean {
+  if (filters.q && filters.q.trim().length > 0) return false;
+  if (filters.minPriceCents !== undefined && filters.minPriceCents.trim() !== "") return false;
+  if (filters.maxPriceCents !== undefined && filters.maxPriceCents.trim() !== "") return false;
+  if (filters.attributes && Object.keys(filters.attributes).length > 0) return false;
+  if (filters.page !== undefined && filters.page > 5) return false;
+  return true;
+}
+
+async function readCachedCatalogSearch(
+  filters: CatalogSearchFilters,
+): Promise<CatalogSearchResult> {
   "use cache";
   cacheLife(catalogLife);
   cacheTag(
@@ -40,6 +51,13 @@ export async function searchCatalog(filters: CatalogSearchFilters): Promise<Cata
     "reviews",
     "storefront:reviews",
   );
+  return catalogService().search(filters);
+}
+
+export async function searchCatalog(filters: CatalogSearchFilters): Promise<CatalogSearchResult> {
+  if (isCanonicalCacheableSearch(filters)) {
+    return readCachedCatalogSearch(filters);
+  }
   return catalogService().search(filters);
 }
 
@@ -131,7 +149,7 @@ export async function getCatalogProductsBySlugs(slugs: readonly string[]) {
   return readCachedProductList([...new Set(normalized as string[])]);
 }
 
-async function readComparedProducts(slugs: readonly string[]) {
+async function readComparedProducts(slugs: readonly string[], allowMissing: boolean) {
   "use cache";
   cacheLife(catalogLife);
   cacheTag(
@@ -144,11 +162,14 @@ async function readComparedProducts(slugs: readonly string[]) {
     ...slugs.map((slug) => `catalog:product:${slug}`),
     ...slugs.map((slug) => `product:${slug}`),
   );
-  return catalogService().compare(slugs);
+  return catalogService().compare(slugs, { allowMissing });
 }
 
-export async function compareCatalogProducts(slugs: readonly string[]) {
-  const normalized = [
+export async function compareCatalogProducts(
+  slugs: readonly string[],
+  options?: { readonly allowMissing?: boolean },
+) {
+  const ordered = [
     ...new Set(
       slugs
         .map((slug) => slug.trim())
@@ -161,9 +182,25 @@ export async function compareCatalogProducts(slugs: readonly string[]) {
           return normalizedSlug;
         }),
     ),
-  ].sort();
-  if (normalized.length > 4) {
+  ];
+  if (ordered.length > 4) {
     throw new CatalogQueryError("Comparison accepts at most four products.");
   }
-  return readComparedProducts(normalized);
+  if (ordered.length === 0) {
+    return { products: [], rows: [], missingCount: 0 };
+  }
+  const cacheKey = [...ordered].sort();
+  const result = await readComparedProducts(cacheKey, Boolean(options?.allowMissing));
+  const indexBySlug = new Map(result.products.map((product, index) => [product.slug, index]));
+  const orderedIndices = ordered
+    .map((slug) => indexBySlug.get(slug))
+    .filter((index): index is number => index !== undefined);
+  return {
+    products: orderedIndices.map((index) => result.products[index]!),
+    rows: result.rows.map((row) => ({
+      ...row,
+      values: orderedIndices.map((index) => row.values[index] ?? null),
+    })),
+    missingCount: ordered.length - orderedIndices.length,
+  };
 }

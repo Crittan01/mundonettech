@@ -86,6 +86,9 @@ export interface CmsPageView {
   readonly title: string;
   readonly seoTitle: string | null;
   readonly seoDescription: string | null;
+  readonly sourceTitle?: string;
+  readonly sourceSeoTitle?: string | null;
+  readonly sourceSeoDescription?: string | null;
   readonly status: "DRAFT" | "SCHEDULED" | "PUBLISHED" | "ARCHIVED";
   readonly publishedAt: string | null;
   readonly blocks: CmsBlockView[];
@@ -1272,7 +1275,9 @@ export class CmsService {
         {
           id: block.id,
           type: blockType,
-          content: renderCmsBlock(blockType, sourceContent, this.tokens),
+          content: renderCmsBlock(blockType, sourceContent, this.tokens, {
+            allowExpandedLength: true,
+          }),
           sourceContent,
           position: block.position,
           isVisible: block.isVisible,
@@ -1289,6 +1294,9 @@ export class CmsService {
       title: interpolateOptionalCmsText(page.title, this.tokens) ?? page.title,
       seoTitle: interpolateOptionalCmsText(page.seoTitle, this.tokens),
       seoDescription: interpolateOptionalCmsText(page.seoDescription, this.tokens),
+      sourceTitle: page.title,
+      sourceSeoTitle: page.seoTitle,
+      sourceSeoDescription: page.seoDescription,
       status: page.status,
       publishedAt: page.publishedAt?.toISOString() ?? null,
       blocks,
@@ -1324,7 +1332,9 @@ export class CmsService {
         {
           id: block.id,
           type: blockType,
-          content: renderCmsBlock(blockType, version.content, this.tokens),
+          content: renderCmsBlock(blockType, version.content, this.tokens, {
+            allowExpandedLength: true,
+          }),
           position: block.position,
           isVisible: block.isVisible,
           versionId: version.id,
@@ -1340,6 +1350,9 @@ export class CmsService {
       title: interpolateOptionalCmsText(page.title, this.tokens) ?? page.title,
       seoTitle: interpolateOptionalCmsText(page.seoTitle, this.tokens),
       seoDescription: interpolateOptionalCmsText(page.seoDescription, this.tokens),
+      sourceTitle: page.title,
+      sourceSeoTitle: page.seoTitle,
+      sourceSeoDescription: page.seoDescription,
       status: page.status,
       publishedAt: page.publishedAt?.toISOString() ?? null,
       blocks,

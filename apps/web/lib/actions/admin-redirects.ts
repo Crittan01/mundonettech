@@ -103,7 +103,10 @@ function errorState(error: unknown, values: Record<string, string>): ActionState
     return actionError("La redirección ya no existe o fue archivada. Recarga la página.", values);
   }
   if (error instanceof UrlRedirectConflictError) {
-    return actionError("Ya existe una redirección activa para esa ruta de origen.", values);
+    return actionError(
+      "Ya existe una redirección (activa o inactiva) para esa ruta de origen.",
+      values,
+    );
   }
   if (error instanceof UrlRedirectValidationError || error instanceof z.ZodError) {
     return actionError(

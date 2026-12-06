@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-import { resolveCatalogMediaUrl } from "@/components/catalog/media-url";
+import {
+  resolveCatalogCardImages,
+  resolveCatalogThumbnailUrl,
+} from "@/components/catalog/media-url";
 import { searchCatalog } from "@/lib/catalog";
 import { getPublicMediaOrigin } from "@/lib/env";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
@@ -96,9 +99,7 @@ export async function GET(request: Request) {
     const result = await searchCatalog({ q: normalizedQuery, pageSize: 6, sort: "relevance" });
     const mediaOrigin = getPublicMediaOrigin();
     const items = result.items.map((product) => {
-      const primaryImage =
-        product.media.find((entry) => entry.mediaType === "IMAGE") ?? product.media[0] ?? null;
-      const key = primaryImage?.posterKey ?? primaryImage?.storageKey ?? null;
+      const { primary } = resolveCatalogCardImages(product.media, product.name, mediaOrigin);
       return {
         id: product.id,
         slug: product.slug,
@@ -106,9 +107,14 @@ export async function GET(request: Request) {
         brandName: product.brand.name,
         categoryName: product.category.name,
         minPriceCents: product.priceCents,
+        maxPriceCents: product.maxPriceCents,
         inStock: product.available > 0,
-        thumbnailUrl: key ? resolveCatalogMediaUrl(key, mediaOrigin) : null,
-        thumbnailAlt: primaryImage?.altText ?? product.name,
+        thumbnailUrl: primary ? resolveCatalogThumbnailUrl(primary, mediaOrigin) : null,
+        thumbnailAlt: primary?.alt || product.name,
+        displayFit: primary?.media.displayFit ?? "CONTAIN",
+        displayScale: primary?.media.displayScale ?? 100,
+        focalX: primary?.media.focalX ?? 0.5,
+        focalY: primary?.media.focalY ?? 0.5,
       };
     });
     return Response.json({ items, total: result.total }, { status: 200, headers });

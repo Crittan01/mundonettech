@@ -155,7 +155,12 @@ export function CatalogViewSwitcher({
     () =>
       products.map((product) => {
         const health = stockHealthMeta(product.totalAvailableStock, product.defaultSafetyStock);
-        const visibilityChip = <StorefrontVisibilityChip state={product.visibilityState} />;
+        const visibilityChip = (
+          <StorefrontVisibilityChip
+            state={product.visibilityState}
+            publicHref={`/producto/${product.slug}`}
+          />
+        );
         return {
           id: product.id,
           sortValues: {
@@ -233,7 +238,9 @@ export function CatalogViewSwitcher({
               </div>
             ),
             updatedAt: (
-              <span className="text-xs text-muted-foreground">{product.updatedLabel}</span>
+              <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                {product.updatedLabel}
+              </span>
             ),
           },
         };
@@ -310,7 +317,10 @@ export function CatalogViewSwitcher({
                       <span aria-hidden="true">·</span>
                       <span className="text-muted-foreground">{product.category}</span>
                     </span>
-                    <StorefrontVisibilityChip state={product.visibilityState} />
+                    <StorefrontVisibilityChip
+                      state={product.visibilityState}
+                      publicHref={`/producto/${product.slug}`}
+                    />
                   </div>
 
                   <div>

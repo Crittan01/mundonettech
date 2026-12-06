@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { buildFramedVisualStyle, resolveMediaFraming } from "@/components/catalog/media-url";
 import type { StorefrontNavCategory } from "@/lib/storefront";
 
 interface QuickSearchItem {
@@ -17,9 +18,14 @@ interface QuickSearchItem {
   readonly brandName: string;
   readonly categoryName: string;
   readonly minPriceCents: string;
+  readonly maxPriceCents?: string;
   readonly inStock: boolean;
   readonly thumbnailUrl: string | null;
   readonly thumbnailAlt: string;
+  readonly displayFit?: "CONTAIN" | "COVER";
+  readonly displayScale?: number;
+  readonly focalX?: number;
+  readonly focalY?: number;
 }
 
 interface QuickSearchResponse {
@@ -49,7 +55,7 @@ export default function StoreQuickSearchDialog({
     readonly total: number;
     readonly error: string | null;
   }>({ query: "", attempt: 0, items: [], total: 0, error: null });
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeIndex, setActiveIndex] = useState(-1);
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -94,7 +100,7 @@ export default function StoreQuickSearchDialog({
               total: data.total ?? 0,
               error: null,
             });
-            setActiveIndex(0);
+            setActiveIndex(-1);
           }
         })
         .catch((error: unknown) => {
@@ -115,8 +121,13 @@ export default function StoreQuickSearchDialog({
     };
   }, [trimmedQuery, retryTick]);
 
-  const clampedIndex = items.length > 0 ? Math.min(activeIndex, items.length - 1) : 0;
-  const activeOptionId = items.length > 0 ? `${listboxId}-opt-${clampedIndex}` : undefined;
+  const clampedIndex =
+    activeIndex >= 0 && items.length > 0 ? Math.min(activeIndex, items.length - 1) : -1;
+  const activeOptionId = clampedIndex >= 0 ? `${listboxId}-opt-${clampedIndex}` : undefined;
+  const populatedCategories = categories.filter((category) => category.productCount > 0);
+  const shortcutCategories = (
+    populatedCategories.length > 0 ? populatedCategories : categories
+  ).slice(0, 8);
 
   useEffect(() => {
     if (!activeOptionId) return;
@@ -190,13 +201,17 @@ export default function StoreQuickSearchDialog({
             onKeyDown={(event) => {
               if (event.key === "ArrowDown" && items.length > 0) {
                 event.preventDefault();
-                setActiveIndex((clampedIndex + 1) % items.length);
+                setActiveIndex(clampedIndex < 0 ? 0 : (clampedIndex + 1) % items.length);
               } else if (event.key === "ArrowUp" && items.length > 0) {
                 event.preventDefault();
-                setActiveIndex((clampedIndex - 1 + items.length) % items.length);
+                setActiveIndex(
+                  clampedIndex < 0
+                    ? items.length - 1
+                    : (clampedIndex - 1 + items.length) % items.length,
+                );
               } else if (event.key === "Enter") {
                 event.preventDefault();
-                const selected = items[clampedIndex];
+                const selected = clampedIndex >= 0 ? items[clampedIndex] : undefined;
                 if (selected) {
                   navigateTo(`/producto/${selected.slug}`);
                 } else if (query.trim()) {
@@ -204,8 +219,8 @@ export default function StoreQuickSearchDialog({
                 }
               }
             }}
-            placeholder="Busca audífonos, cargadores GaN, marca o SKU…"
-            className="w-full bg-transparent text-base text-brand-surface-foreground outline-hidden placeholder:text-brand-surface-muted sm:text-sm"
+            placeholder="Busca audífonos, cargadores, marca o referencia…"
+            className="w-full bg-transparent text-base text-brand-surface-foreground outline-hidden placeholder:text-brand-surface-muted sm:text-sm [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
           />
           {loading ? (
             <Loader2 className="size-4 shrink-0 animate-spin text-brand-cyan" aria-hidden="true" />
@@ -214,7 +229,7 @@ export default function StoreQuickSearchDialog({
             type="button"
             onClick={onClose}
             aria-label="Cerrar búsqueda rápida"
-            className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-full border border-studio-frame-border bg-studio-frame-elevated text-brand-surface-muted outline-hidden transition-colors hover:border-brand-cyan/60 hover:text-brand-surface-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-studio-frame-border bg-studio-frame-elevated text-brand-surface-muted outline-hidden transition-colors hover:border-brand-cyan/60 hover:text-brand-surface-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan sm:min-h-9 sm:min-w-9"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -238,7 +253,7 @@ export default function StoreQuickSearchDialog({
                 Explora por categoría
               </p>
               <div className="flex flex-wrap gap-2">
-                {categories.slice(0, 8).map((category) => (
+                {shortcutCategories.map((category) => (
                   <Link
                     key={category.id}
                     href={`/categoria/${category.slug}`}
@@ -282,6 +297,11 @@ export default function StoreQuickSearchDialog({
             </div>
           ) : (
             <div className="space-y-2">
+              <p className="sr-only" role="status" aria-live="polite">
+                {total === 1
+                  ? `1 resultado encontrado para ${query.trim()}.`
+                  : `${total} resultados encontrados para ${query.trim()}.`}
+              </p>
               <div
                 id={listboxId}
                 role="listbox"
@@ -290,6 +310,12 @@ export default function StoreQuickSearchDialog({
               >
                 {items.map((item, index) => {
                   const selected = index === clampedIndex;
+                  const framing = resolveMediaFraming(item);
+                  const framedStyle = buildFramedVisualStyle(framing);
+                  const fitClass =
+                    framing.displayFit === "COVER" ? "object-cover" : "object-contain p-1";
+                  const hasPriceRange =
+                    item.maxPriceCents !== undefined && item.maxPriceCents !== item.minPriceCents;
                   return (
                     <button
                       key={item.id}
@@ -306,15 +332,16 @@ export default function StoreQuickSearchDialog({
                           : "text-foreground hover:bg-studio-canvas"
                       }`}
                     >
-                      <div className="mnt-store-stage relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/80">
+                      <div className="mnt-store-stage relative flex aspect-[4/3] w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/80">
                         {item.thumbnailUrl ? (
                           <Image
                             src={item.thumbnailUrl}
                             alt={item.thumbnailAlt}
-                            width={56}
-                            height={56}
+                            fill
+                            sizes="64px"
                             unoptimized
-                            className="h-full w-full object-contain p-1"
+                            style={framedStyle}
+                            className={fitClass}
                           />
                         ) : (
                           <Package className="size-5 text-muted-foreground" aria-hidden="true" />
@@ -328,7 +355,9 @@ export default function StoreQuickSearchDialog({
                       </div>
                       <div className="shrink-0 text-right">
                         <p className="font-mono text-sm font-bold tabular-nums">
-                          {formatCopCents(item.minPriceCents)}
+                          {hasPriceRange
+                            ? `Desde ${formatCopCents(item.minPriceCents)}`
+                            : formatCopCents(item.minPriceCents)}
                         </p>
                         <p
                           className={`mt-0.5 text-[11px] font-semibold ${
@@ -342,16 +371,18 @@ export default function StoreQuickSearchDialog({
                   );
                 })}
               </div>
-              {total > items.length ? (
+              {total > 0 ? (
                 <div className="border-t border-border pt-2">
                   <Link
                     href={`/productos?q=${encodeURIComponent(query.trim())}`}
                     prefetch={false}
                     onClick={onClose}
-                    className="flex min-h-10 items-center justify-between rounded-xl px-3 text-xs font-semibold text-primary outline-hidden hover:bg-studio-canvas focus-visible:ring-2 focus-visible:ring-ring"
+                    className="flex min-h-11 items-center justify-between rounded-xl px-3 text-xs font-semibold text-primary outline-hidden hover:bg-studio-canvas focus-visible:ring-2 focus-visible:ring-ring sm:min-h-10"
                   >
                     <span>
-                      Ver los {total} resultados para «{query.trim()}»
+                      {total === 1
+                        ? `Ver 1 resultado en el catálogo`
+                        : `Ver los ${total} resultados en el catálogo`}
                     </span>
                     <ArrowRight className="size-3.5" aria-hidden="true" />
                   </Link>

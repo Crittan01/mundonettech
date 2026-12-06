@@ -16,9 +16,14 @@ import {
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { resolveCatalogMediaUrl, resolveResponsiveImageSources } from "./media-url";
+import {
+  buildFramedVisualStyle,
+  resolveCatalogMediaUrl,
+  resolveMediaFraming,
+  resolveResponsiveImageSources,
+} from "./media-url";
 
 const ArQrDialog = dynamic(
   () => import("@/components/catalog/ar-qr-dialog").then(({ default: Dialog }) => Dialog),
@@ -32,53 +37,6 @@ const Spin360 = dynamic(() => import("@mundonettech/media/viewers").then((mod) =
 const Model3d = dynamic(() => import("@mundonettech/media/viewers").then((mod) => mod.Model3d));
 
 const ZOOM_LEVELS = [1, 1.5, 2, 2.5] as const;
-
-function clampNumber(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
-
-function resolveMediaFraming(media: CatalogMedia) {
-  const displayFit = media.displayFit ?? "CONTAIN";
-  const displayScale = Math.round(clampNumber(media.displayScale ?? 100, 70, 150));
-  const scaleFactor = displayScale / 100;
-  const focalX = clampNumber(media.focalX ?? 0.5, 0, 1);
-  const focalY = clampNumber(media.focalY ?? 0.5, 0, 1);
-  const focalXPercent = Math.round(focalX * 100);
-  const focalYPercent = Math.round(focalY * 100);
-  return { displayFit, displayScale, scaleFactor, focalX, focalY, focalXPercent, focalYPercent };
-}
-
-function buildFramedVisualStyle(
-  framing: ReturnType<typeof resolveMediaFraming>,
-  interactiveZoom = 1,
-  zoomOrigin = "50% 50%",
-): CSSProperties {
-  const isCover = framing.displayFit === "COVER";
-  const containShiftX =
-    !isCover && framing.focalXPercent !== 50 ? (50 - framing.focalXPercent) * 0.3 : 0;
-  const containShiftY =
-    !isCover && framing.focalYPercent !== 50 ? (50 - framing.focalYPercent) * 0.3 : 0;
-  const combinedScale = Number((framing.scaleFactor * interactiveZoom).toFixed(3));
-  const transforms: string[] = [];
-  if (containShiftX !== 0 || containShiftY !== 0) {
-    transforms.push(`translate(${containShiftX.toFixed(2)}%, ${containShiftY.toFixed(2)}%)`);
-  }
-  if (combinedScale !== 1) {
-    transforms.push(`scale(${combinedScale})`);
-  }
-  return {
-    objectPosition: `${framing.focalXPercent}% ${framing.focalYPercent}%`,
-    ...(transforms.length > 0
-      ? {
-          transform: transforms.join(" "),
-          transformOrigin:
-            interactiveZoom > 1
-              ? zoomOrigin
-              : `${framing.focalXPercent}% ${framing.focalYPercent}%`,
-        }
-      : {}),
-  };
-}
 
 function resolveSpin360Frames(
   media: CatalogMedia,

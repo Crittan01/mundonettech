@@ -422,6 +422,26 @@ export async function proxy(request: NextRequest) {
   if (isPrivateNoStorePath(pathname) || isLiveEditRequest || hasGuestOrderTrackingSession) {
     response.headers.set("Cache-Control", "private, no-store, max-age=0");
     response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+  } else {
+    const isPlpPath =
+      pathname === "/productos" ||
+      pathname.startsWith("/categoria/") ||
+      pathname.startsWith("/marca/");
+    const isComparePath = pathname === "/comparar";
+    if (isComparePath) {
+      response.headers.set("X-Robots-Tag", "noindex, follow");
+    } else if (isPlpPath && request.nextUrl.searchParams.size > 0) {
+      const keys = [...new Set(request.nextUrl.searchParams.keys())];
+      const pageValues = request.nextUrl.searchParams.getAll("page");
+      const isCleanPaginated =
+        keys.length === 1 &&
+        keys[0] === "page" &&
+        pageValues.length === 1 &&
+        /^[2-9][0-9]*$|^1[0-9]+$/.test(pageValues[0] ?? "");
+      if (!isCleanPaginated) {
+        response.headers.set("X-Robots-Tag", "noindex, follow");
+      }
+    }
   }
   if (
     isCapabilityTokenPath(pathname) ||

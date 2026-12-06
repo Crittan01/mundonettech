@@ -9,10 +9,18 @@ import { ProductCard } from "@/components/catalog/product-card";
 import { Button } from "@/components/ui/button";
 import { buildActiveFilterChips, countActiveCatalogFilters } from "@/lib/catalog-ui-helpers";
 
+const plpCardImageSizes =
+  "(min-width: 1280px) 26vw, (min-width: 1024px) 34vw, (min-width: 640px) 48vw, 100vw";
+
 function pageHref(basePath: string, params: Record<string, string>, page: number): string {
   const query = new URLSearchParams(params);
-  query.set("page", String(page));
-  return `${basePath}?${query.toString()}`;
+  if (page <= 1) {
+    query.delete("page");
+  } else {
+    query.set("page", String(page));
+  }
+  const serialized = query.toString();
+  return serialized ? `${basePath}?${serialized}` : basePath;
 }
 
 export function CatalogBrowser({
@@ -47,7 +55,7 @@ export function CatalogBrowser({
   const activeFilterCount = countActiveCatalogFilters(params, fixedFilter);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {compareSlugs.length > 0 ? (
         <div
           role="status"
@@ -72,14 +80,17 @@ export function CatalogBrowser({
         </div>
       ) : null}
 
-      <div className="mnt-store-surface flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-border/80 px-5 py-3.5">
-        <p role="status" className="text-sm font-medium text-muted-foreground tabular-nums">
+      <div className="mnt-store-surface flex flex-col gap-2.5 rounded-[18px] border border-border/80 px-3.5 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:rounded-[20px] sm:px-5 sm:py-3.5">
+        <p
+          role="status"
+          className="text-xs font-medium text-muted-foreground tabular-nums sm:text-sm"
+        >
           {error
             ? "Ajusta los filtros para consultar el catálogo"
             : `${result.total} ${result.total === 1 ? "producto encontrado" : "productos encontrados"}`}
         </p>
 
-        <div className="flex max-w-full min-w-0 flex-wrap items-center gap-3">
+        <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end sm:gap-3">
           <CatalogMobileSheet
             basePath={basePath}
             params={params}
@@ -105,7 +116,7 @@ export function CatalogBrowser({
             <Link
               key={chip.key}
               href={chip.removeHref}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-primary/35 bg-accent/70 px-3.5 py-1 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-primary/35 bg-accent/70 px-3.5 py-1 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9"
             >
               <span>{chip.label}</span>
               <X className="size-3.5 text-muted-foreground" aria-hidden="true" />
@@ -114,7 +125,7 @@ export function CatalogBrowser({
           ))}
           <Link
             href={clearHref}
-            className="inline-flex min-h-9 items-center rounded-full px-2.5 text-xs font-semibold text-primary underline-offset-4 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex min-h-11 items-center rounded-full px-3 text-xs font-semibold text-primary underline-offset-4 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9 sm:px-2.5"
           >
             Limpiar filtros
           </Link>
@@ -167,7 +178,9 @@ export function CatalogBrowser({
                   product={product}
                   mediaOrigin={mediaOrigin}
                   compareSlugs={compareSlugs}
-                  priority={index < 3}
+                  priority={index === 0}
+                  eager={index < 3}
+                  imageSizes={plpCardImageSizes}
                 />
               ))}
             </section>
@@ -195,12 +208,12 @@ export function CatalogBrowser({
               </span>
               <div className="flex gap-2">
                 {result.page > 1 ? (
-                  <Button asChild variant="outline" size="sm">
+                  <Button asChild variant="outline" size="sm" className="min-h-11 sm:min-h-9">
                     <Link href={pageHref(basePath, params, result.page - 1)}>Anterior</Link>
                   </Button>
                 ) : null}
                 {result.page < result.totalPages ? (
-                  <Button asChild variant="outline" size="sm">
+                  <Button asChild variant="outline" size="sm" className="min-h-11 sm:min-h-9">
                     <Link href={pageHref(basePath, params, result.page + 1)}>Siguiente</Link>
                   </Button>
                 ) : null}
