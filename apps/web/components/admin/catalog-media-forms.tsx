@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import type { CatalogMedia, CatalogMediaDisplayFit } from "@mundonettech/db";
 import { useRouter } from "next/navigation";
 import {
   type FormEvent,
@@ -12,7 +12,13 @@ import {
 } from "react";
 
 import { AdminConfirmDialog } from "@/components/admin/ui";
+import {
+  Spin360StudioPanel,
+  type PreparedSpinPayload,
+  type SpinInputMode,
+} from "@/components/admin/spin-360-studio-panel";
 import { FormMessage } from "@/components/auth/form-message";
+import { ProductMediaGallery } from "@/components/catalog/product-media-gallery";
 import { StrictIntegerInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,14 +33,20 @@ import {
   uploadAdminMedia,
 } from "@/lib/media-upload-client";
 import { useHydrated } from "@/lib/use-hydrated";
-import {
-  extractSpinFramesFromVideo,
-  extractVideoPosterFrame,
-  type ExtractedSpinFrames,
-} from "@/lib/video-spin-extractor";
+import { extractVideoPosterFrame } from "@/lib/video-spin-extractor";
 
 type MediaKind = "IMAGE" | "VIDEO" | "SPIN_360" | "MODEL_3D";
-type SpinInputMode = "video" | "manual";
+
+const SELECT_UPLOAD_KIND_EVENT = "mnt:admin-select-media-upload-kind";
+
+function requestMediaUploadKind(kind: MediaKind): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent<MediaKind>(SELECT_UPLOAD_KIND_EVENT, { detail: kind }));
+  document.getElementById("admin-media-uploader")?.scrollIntoView({
+    behavior: "smooth",
+    block: "start",
+  });
+}
 
 export function CatalogMediaUploadForm({
   productId,
@@ -46,17 +58,12 @@ export function CatalogMediaUploadForm({
   const router = useRouter();
   const hydrated = useHydrated();
   const submitting = useRef(false);
-  const extractAbortRef = useRef<AbortController | null>(null);
-  const previewDragRef = useRef<{ startX: number; startFrame: number } | null>(null);
 
   const [mediaType, setMediaType] = useState<MediaKind>("IMAGE");
   const [spinMode, setSpinMode] = useState<SpinInputMode>("manual");
-  const [spinFrameCount, setSpinFrameCount] = useState<number>(24);
-  const [spinSourceVideo, setSpinSourceVideo] = useState<File | null>(null);
-  const [extracting, setExtracting] = useState<{ done: number; total: number } | null>(null);
-  const [extractError, setExtractError] = useState<string | null>(null);
-  const [extractedSpin, setExtractedSpin] = useState<ExtractedSpinFrames | null>(null);
-  const [previewFrameIndex, setPreviewFrameIndex] = useState(0);
+  const [spinBusy, setSpinBusy] = useState(false);
+  const [preparedSpin, setPreparedSpin] = useState<PreparedSpinPayload | null>(null);
+  const [manualSpinFiles, setManualSpinFiles] = useState<readonly File[]>([]);
 
   const [status, setStatus] = useState<{
     phase: "idle" | "uploading" | "success" | "error";
@@ -66,87 +73,85 @@ export function CatalogMediaUploadForm({
   }>({ phase: "idle", message: "", code: "", progress: null });
   const id = `catalog-media-${productId}`;
   const pending = status.phase === "uploading";
-  const busy = pending || extracting !== null;
+  const busy = pending || spinBusy;
 
-  function clearExtractedSpin() {
-    extractAbortRef.current?.abort();
-    extractAbortRef.current = null;
-    setExtractedSpin((current) => {
-      if (current) {
-        for (const url of current.previewUrls) URL.revokeObjectURL(url);
-      }
-      return null;
-    });
-    setPreviewFrameIndex(0);
-    setExtractError(null);
-    setExtracting(null);
+  const latestPreparedUrlsRef = useRef<readonly string[]>([]);
+
+  function replacePreparedSpin(next: PreparedSpinPayload | null) {
+    const nextUrls = next?.previewUrls ?? [];
+    const nextSet = new Set(nextUrls);
+    for (const url of latestPreparedUrlsRef.current) {
+      if (!nextSet.has(url)) URL.revokeObjectURL(url);
+    }
+    latestPreparedUrlsRef.current = nextUrls;
+    setPreparedSpin(next);
   }
 
   useEffect(() => {
     return () => {
-      extractAbortRef.current?.abort();
+      for (const url of latestPreparedUrlsRef.current) URL.revokeObjectURL(url);
+      latestPreparedUrlsRef.current = [];
     };
   }, []);
 
   useEffect(() => {
-    const urls = extractedSpin?.previewUrls;
-    return () => {
-      if (!urls) return;
-      for (const url of urls) URL.revokeObjectURL(url);
-    };
-  }, [extractedSpin]);
-
-  async function handleExtractSpinFromVideo() {
-    if (!spinSourceVideo || busy) return;
-    clearExtractedSpin();
-    const controller = new AbortController();
-    extractAbortRef.current = controller;
-    setExtracting({ done: 0, total: spinFrameCount });
-    setExtractError(null);
-    try {
-      const result = await extractSpinFramesFromVideo(spinSourceVideo, {
-        frameCount: spinFrameCount,
-        onProgress: (done, total) => setExtracting({ done, total }),
-        signal: controller.signal,
-      });
-      setExtractedSpin(result);
-      setPreviewFrameIndex(0);
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") return;
-      setExtractError(
-        error instanceof Error
-          ? error.message
-          : "No pudimos extraer los fotogramas del video. Verifica que sea un MP4 o WebM válido.",
-      );
-    } finally {
-      setExtracting(null);
-      if (extractAbortRef.current === controller) extractAbortRef.current = null;
+    function onRequestKind(event: Event) {
+      const custom = event as CustomEvent<MediaKind>;
+      if (
+        custom.detail === "IMAGE" ||
+        custom.detail === "VIDEO" ||
+        custom.detail === "SPIN_360" ||
+        custom.detail === "MODEL_3D"
+      ) {
+        setMediaType(custom.detail);
+        replacePreparedSpin(null);
+        setManualSpinFiles([]);
+        setStatus({ phase: "idle", message: "", code: "", progress: null });
+      }
     }
-  }
+    window.addEventListener(SELECT_UPLOAD_KIND_EVENT, onRequestKind);
+    return () => window.removeEventListener(SELECT_UPLOAD_KIND_EVENT, onRequestKind);
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current || extracting !== null) return;
+    if (submitting.current || spinBusy) return;
     submitting.current = true;
     const form = event.currentTarget;
 
     try {
       const formData = new FormData(form);
 
-      if (mediaType === "SPIN_360" && spinMode === "video") {
-        if (!extractedSpin || extractedSpin.frames.length < 2) {
-          setStatus({
-            phase: "error",
-            message:
-              "Primero extrae los fotogramas del video giratorio para previsualizar el recorrido 360° antes de publicar.",
-            code: "invalid_upload",
-            progress: null,
-          });
-          return;
-        }
-        formData.delete("frames");
-        for (const frame of extractedSpin.frames) {
-          formData.append("frames", frame);
+      if (mediaType === "SPIN_360") {
+        if (spinMode === "video" || spinMode === "sheet") {
+          if (!preparedSpin || preparedSpin.frames.length < 2) {
+            setStatus({
+              phase: "error",
+              message:
+                spinMode === "video"
+                  ? "Primero extrae los fotogramas del video giratorio para previsualizar el recorrido 360° antes de publicar."
+                  : "Primero recorta la hoja en grilla para previsualizar los cuadros 360° antes de publicar.",
+              code: "invalid_upload",
+              progress: null,
+            });
+            return;
+          }
+          formData.delete("frames");
+          for (const frame of preparedSpin.frames) {
+            formData.append("frames", frame);
+          }
+        } else if (preparedSpin && preparedSpin.frames.length >= 2) {
+          // Operator ran the optional Studio 360° normalization on manual photos.
+          formData.delete("frames");
+          for (const frame of preparedSpin.frames) {
+            formData.append("frames", frame);
+          }
+        } else if (manualSpinFiles.length > 0) {
+          // Operator added/reordered/dropped photos via the incremental manual sequence builder.
+          formData.delete("frames");
+          for (const frame of manualSpinFiles) {
+            formData.append("frames", frame);
+          }
         }
       }
 
@@ -173,8 +178,8 @@ export function CatalogMediaUploadForm({
           ),
       });
       form.reset();
-      clearExtractedSpin();
-      setSpinSourceVideo(null);
+      replacePreparedSpin(null);
+      setManualSpinFiles([]);
       setMediaType("IMAGE");
       setStatus({
         phase: "success",
@@ -198,16 +203,22 @@ export function CatalogMediaUploadForm({
     }
   }
 
-  const activePreviewUrl = extractedSpin?.previewUrls[previewFrameIndex] ?? null;
-
   return (
     <form
+      id="admin-media-uploader"
       method="post"
       onSubmit={submit}
       aria-label="Añadir medio del producto"
       aria-busy={busy}
       className="space-y-5 rounded-xl border border-border bg-card p-5"
     >
+      <div className="space-y-1">
+        <h3 className="text-base font-semibold text-foreground">Cargar nuevo medio</h3>
+        <p className="text-xs text-muted-foreground">
+          Elige el tipo de medio abajo (foto, video, vista 360° o modelo 3D/AR) para desplegar su
+          cargador y opciones de estudio.
+        </p>
+      </div>
       <input type="hidden" name="productId" value={productId} />
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">
@@ -219,15 +230,15 @@ export function CatalogMediaUploadForm({
             onChange={(event) => {
               const next = event.target.value as MediaKind;
               setMediaType(next);
-              clearExtractedSpin();
-              setSpinSourceVideo(null);
+              replacePreparedSpin(null);
+              setManualSpinFiles([]);
               setStatus({ phase: "idle", message: "", code: "", progress: null });
             }}
             disabled={!hydrated || busy}
           >
             <option value="IMAGE">Imagen con derivados AVIF/WebP</option>
             <option value="VIDEO">Video de producto (MP4 / WebM)</option>
-            <option value="SPIN_360">Vista 360° (desde video o fotogramas)</option>
+            <option value="SPIN_360">Vista 360° (fotos, video o grilla)</option>
             <option value="MODEL_3D">Modelo 3D / AR (GLB / USDZ)</option>
           </Select>
         </div>
@@ -318,216 +329,17 @@ export function CatalogMediaUploadForm({
         </div>
       ) : null}
       {mediaType === "SPIN_360" ? (
-        <div className="space-y-4 rounded-xl border border-border/80 bg-secondary/35 p-4">
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Origen 360°">
-            <Button
-              type="button"
-              size="sm"
-              variant={spinMode === "manual" ? "default" : "outline"}
-              aria-pressed={spinMode === "manual"}
-              disabled={busy}
-              onClick={() => {
-                setSpinMode("manual");
-                clearExtractedSpin();
-              }}
-            >
-              Secuencia de fotos (recomendado)
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={spinMode === "video" ? "default" : "outline"}
-              aria-pressed={spinMode === "video"}
-              disabled={busy}
-              onClick={() => {
-                setSpinMode("video");
-                setExtractError(null);
-              }}
-            >
-              Generar desde video giratorio
-            </Button>
-          </div>
-
-          {spinMode === "video" ? (
-            <div className="space-y-4">
-              <div className="rounded-lg border border-border/70 bg-card p-3 text-xs leading-5 text-muted-foreground">
-                <p className="font-semibold text-foreground">
-                  Cómo lograr un 360° nítido desde video:
-                </p>
-                <ul className="mt-1 list-disc space-y-0.5 pl-4">
-                  <li>
-                    Usa trípode fijo, luz uniforme y base giratoria a velocidad constante (evita
-                    grabar a pulso para prevenir desenfoque o saltos).
-                  </li>
-                  <li>
-                    Graba 1 vuelta completa en 6–10 s sobre fondo limpio; extrae 12, 24 o 36 cuadros
-                    y revisa la vista previa giratoria antes de publicar.
-                  </li>
-                </ul>
-              </div>
-              <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_14rem]">
-                <div className="space-y-2">
-                  <Label htmlFor={`${id}-spin-video`}>Video corto girando el producto</Label>
-                  <Input
-                    id={`${id}-spin-video`}
-                    type="file"
-                    accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
-                    disabled={busy}
-                    onChange={(event) => {
-                      clearExtractedSpin();
-                      setSpinSourceVideo(event.target.files?.[0] ?? null);
-                    }}
-                    aria-describedby={`${id}-spin-video-help`}
-                  />
-                  <p id={`${id}-spin-video-help`} className="text-xs text-muted-foreground">
-                    Graba 6–10 s dando una vuelta completa. Tu navegador extrae los cuadros sin
-                    costos externos y los envía al pipeline AVIF/WebP en R2.
-                  </p>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor={`${id}-spin-count`}>Cantidad de cuadros</Label>
-                  <Select
-                    id={`${id}-spin-count`}
-                    value={String(spinFrameCount)}
-                    onChange={(event) => {
-                      clearExtractedSpin();
-                      setSpinFrameCount(Number(event.target.value));
-                    }}
-                    disabled={busy}
-                  >
-                    <option value="12">12 cuadros (ligero)</option>
-                    <option value="24">24 cuadros (recomendado)</option>
-                    <option value="36">36 cuadros (ultra fluido)</option>
-                  </Select>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={!hydrated || busy || !spinSourceVideo}
-                  onClick={() => void handleExtractSpinFromVideo()}
-                  data-testid="admin-spin-extract-button"
-                >
-                  {extracting
-                    ? `Extrayendo cuadro ${extracting.done} de ${extracting.total}…`
-                    : "Extraer fotogramas del video"}
-                </Button>
-                {extractedSpin ? (
-                  <p role="status" className="text-xs font-medium text-success">
-                    {extractedSpin.frames.length} cuadros listos ({extractedSpin.width}×
-                    {extractedSpin.height}px · {extractedSpin.durationSec.toFixed(1)} s). Gira la
-                    vista previa para verificar antes de publicar.
-                  </p>
-                ) : null}
-              </div>
-
-              {extractError ? (
-                <p role="alert" className="text-sm text-destructive">
-                  {extractError}
-                </p>
-              ) : null}
-
-              {extractedSpin && activePreviewUrl ? (
-                <div
-                  data-testid="admin-spin-preview"
-                  className="space-y-3 rounded-xl border border-border bg-card p-4"
-                >
-                  <div
-                    className="relative mx-auto aspect-[4/3] w-full max-w-md cursor-grab overflow-hidden rounded-lg bg-studio-canvas select-none active:cursor-grabbing"
-                    onPointerDown={(event) => {
-                      previewDragRef.current = {
-                        startX: event.clientX,
-                        startFrame: previewFrameIndex,
-                      };
-                      event.currentTarget.setPointerCapture(event.pointerId);
-                    }}
-                    onPointerMove={(event) => {
-                      if (!previewDragRef.current) return;
-                      const delta = Math.round(
-                        (event.clientX - previewDragRef.current.startX) / 14,
-                      );
-                      const total = extractedSpin.previewUrls.length;
-                      const next =
-                        (((previewDragRef.current.startFrame + delta) % total) + total) % total;
-                      setPreviewFrameIndex(next);
-                    }}
-                    onPointerUp={() => {
-                      previewDragRef.current = null;
-                    }}
-                    onPointerCancel={() => {
-                      previewDragRef.current = null;
-                    }}
-                  >
-                    <Image
-                      src={activePreviewUrl}
-                      alt={`Vista previa 360° cuadro ${previewFrameIndex + 1} de ${extractedSpin.previewUrls.length}`}
-                      fill
-                      sizes="448px"
-                      className="pointer-events-none object-contain"
-                      unoptimized
-                    />
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <label
-                      htmlFor={`${id}-spin-preview-slider`}
-                      className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
-                    >
-                      Cuadro {previewFrameIndex + 1}/{extractedSpin.previewUrls.length}
-                    </label>
-                    <input
-                      id={`${id}-spin-preview-slider`}
-                      type="range"
-                      min={0}
-                      max={extractedSpin.previewUrls.length - 1}
-                      value={previewFrameIndex}
-                      onChange={(event) => setPreviewFrameIndex(Number(event.target.value))}
-                      className="w-full accent-primary"
-                    />
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <div className="rounded-lg border border-border/70 bg-card p-3 text-xs leading-5 text-muted-foreground">
-                <p className="font-semibold text-foreground">
-                  Cómo preparar la secuencia de fotos 360°:
-                </p>
-                <ul className="mt-1 list-disc space-y-0.5 pl-4">
-                  <li>
-                    Usa fondo neutro, luz uniforme y cámara fija en trípode manteniendo el producto
-                    centrado y con la misma orientación en todas las tomas.
-                  </li>
-                  <li>
-                    Toma 8, 12, 24 o 36 fotos girando el producto en pasos iguales (cada 45°, 30° o
-                    15°) y nómbralas en orden ascendente (ej.{" "}
-                    <span className="font-mono">01.jpg</span>,{" "}
-                    <span className="font-mono">02.jpg</span>…).
-                  </li>
-                </ul>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor={`${id}-frames`}>Fotogramas ordenados de la secuencia</Label>
-                <Input
-                  id={`${id}-frames`}
-                  name="frames"
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif"
-                  multiple
-                  required
-                  disabled={busy}
-                  aria-describedby={`${id}-frames-help`}
-                />
-                <p id={`${id}-frames-help`} className="text-sm text-muted-foreground">
-                  Selecciona entre 2 y 120 imágenes en orden de giro. Máximo 20 MiB por imagen y 100
-                  MiB en total.
-                </p>
-              </div>
-            </div>
-          )}
-        </div>
+        <Spin360StudioPanel
+          idPrefix={id}
+          hydrated={hydrated}
+          disabled={pending}
+          mode={spinMode}
+          prepared={preparedSpin}
+          onModeChange={setSpinMode}
+          onPreparedChange={replacePreparedSpin}
+          onManualFilesChange={setManualSpinFiles}
+          onBusyChange={setSpinBusy}
+        />
       ) : null}
       {mediaType === "MODEL_3D" ? (
         <div className="space-y-4 rounded-xl border border-border/80 bg-secondary/35 p-4">
@@ -622,24 +434,143 @@ export function CatalogMediaUploadForm({
   );
 }
 
-export function CatalogMediaEditForm({
+interface MediaFramingDraft {
+  readonly displayFit: CatalogMediaDisplayFit;
+  readonly displayScale: number;
+  readonly focalXPercent: number;
+  readonly focalYPercent: number;
+}
+
+function clampInt(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+export function CatalogMediaPreviewCard({
+  productId,
+  productName,
+  item,
+  origin,
+  canWrite,
+  archived,
+  maxPosition,
+  priority = false,
+}: {
+  readonly productId: string;
+  readonly productName: string;
+  readonly item: CatalogMedia & { readonly position: number };
+  readonly origin: string | null;
+  readonly canWrite: boolean;
+  readonly archived: boolean;
+  readonly maxPosition: number;
+  readonly priority?: boolean;
+}) {
+  const initialFraming: MediaFramingDraft = {
+    displayFit: item.displayFit ?? "CONTAIN",
+    displayScale: clampInt(item.displayScale ?? 100, 70, 150),
+    focalXPercent: clampInt((item.focalX ?? 0.5) * 100, 0, 100),
+    focalYPercent: clampInt((item.focalY ?? 0.5) * 100, 0, 100),
+  };
+  const [framingDraft, setFramingDraft] = useState<MediaFramingDraft>(initialFraming);
+  const framingSyncKey = `${item.id}:${item.displayFit}:${item.displayScale}:${item.focalX ?? ""}:${item.focalY ?? ""}`;
+  const [syncedKey, setSyncedKey] = useState(framingSyncKey);
+
+  if (syncedKey !== framingSyncKey) {
+    setSyncedKey(framingSyncKey);
+    setFramingDraft(initialFraming);
+  }
+
+  const previewMedia: CatalogMedia = {
+    ...item,
+    displayFit: framingDraft.displayFit,
+    displayScale: framingDraft.displayScale,
+    focalX: framingDraft.focalXPercent / 100,
+    focalY: framingDraft.focalYPercent / 100,
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="mx-auto max-w-2xl">
+        <ProductMediaGallery
+          media={[previewMedia]}
+          origin={origin}
+          productName={`${productName}: ${item.altText}`}
+          priorityFirstImage={priority}
+        />
+      </div>
+      {canWrite && !archived && item.mediaType === "SPIN_360" ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-secondary/25 px-3.5 py-2.5 text-xs">
+          <span className="text-muted-foreground">
+            Esta tarjeta edita el encuadre de la secuencia ya publicada. Para cargar nuevos cuadros
+            (fotos, video o grilla):
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => requestMediaUploadKind("SPIN_360")}
+          >
+            Cargar nueva secuencia 360°
+          </Button>
+        </div>
+      ) : null}
+      {canWrite && !archived ? (
+        <CatalogMediaEditForm
+          productId={productId}
+          mediaId={item.id}
+          mediaType={item.mediaType}
+          altText={item.altText}
+          position={item.position}
+          maxPosition={maxPosition}
+          framing={framingDraft}
+          onFramingChange={setFramingDraft}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function CatalogMediaEditForm({
   productId,
   mediaId,
+  mediaType = "IMAGE",
   altText,
   position,
   maxPosition,
+  framing,
+  onFramingChange,
 }: {
   productId: string;
   mediaId: string;
+  mediaType?: CatalogMedia["mediaType"];
   altText: string;
   position: number;
   maxPosition: number;
+  framing?: MediaFramingDraft;
+  onFramingChange?: (next: MediaFramingDraft) => void;
 }) {
   const [state, action, pending] = useActionState(updateCatalogMediaAction, initialActionState);
   const hydrated = useHydrated();
+  const [internalFraming, setInternalFraming] = useState<MediaFramingDraft>(
+    framing ?? {
+      displayFit: "CONTAIN",
+      displayScale: 100,
+      focalXPercent: 50,
+      focalYPercent: 50,
+    },
+  );
+  const activeFraming = framing ?? internalFraming;
+  const setFraming = onFramingChange ?? setInternalFraming;
+
   const values = state.status === "error" ? state.values : undefined;
   const currentAlt = values?.altText ?? altText;
   const currentPosition = values?.position ?? String(position);
+  const is3d = mediaType === "MODEL_3D";
+  const isDefaultFraming =
+    activeFraming.displayFit === "CONTAIN" &&
+    activeFraming.displayScale === 100 &&
+    activeFraming.focalXPercent === 50 &&
+    activeFraming.focalYPercent === 50;
+
   return (
     <div className="space-y-3">
       <form
@@ -651,10 +582,15 @@ export function CatalogMediaEditForm({
           startTransition(() => action(formData));
         }}
         aria-busy={pending}
-        className="space-y-3"
+        className="space-y-4"
       >
         <input type="hidden" name="productId" value={productId} />
         <input type="hidden" name="mediaId" value={mediaId} />
+        <input
+          type="hidden"
+          name="displayFit"
+          value={is3d ? "CONTAIN" : activeFraming.displayFit}
+        />
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem]">
           <div className="space-y-2">
             <Label htmlFor={`media-alt-${mediaId}`}>Texto alternativo</Label>
@@ -680,8 +616,152 @@ export function CatalogMediaEditForm({
             max={maxPosition}
           />
         </div>
+
+        <fieldset
+          disabled={pending}
+          className="space-y-3 rounded-xl border border-border/80 bg-secondary/30 p-3.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <legend className="text-xs font-semibold text-foreground">
+              Encuadre en galería 4:3 (vista previa en vivo)
+            </legend>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={!hydrated || pending || isDefaultFraming}
+              onClick={() =>
+                setFraming({
+                  displayFit: "CONTAIN",
+                  displayScale: 100,
+                  focalXPercent: 50,
+                  focalYPercent: 50,
+                })
+              }
+            >
+              Restablecer encuadre
+            </Button>
+          </div>
+
+          {!is3d ? (
+            <div
+              className="flex flex-wrap items-center gap-2"
+              role="group"
+              aria-label="Modo de ajuste en marco"
+            >
+              <Button
+                type="button"
+                size="sm"
+                variant={activeFraming.displayFit === "CONTAIN" ? "default" : "outline"}
+                aria-pressed={activeFraming.displayFit === "CONTAIN"}
+                disabled={!hydrated || pending}
+                onClick={() => setFraming({ ...activeFraming, displayFit: "CONTAIN" })}
+              >
+                Ajustar completo
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={activeFraming.displayFit === "COVER" ? "default" : "outline"}
+                aria-pressed={activeFraming.displayFit === "COVER"}
+                disabled={!hydrated || pending}
+                onClick={() => setFraming({ ...activeFraming, displayFit: "COVER" })}
+              >
+                Llenar marco
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                {activeFraming.displayFit === "CONTAIN"
+                  ? "Muestra el producto completo sin recortes."
+                  : "Rellena todo el marco 4:3 usando el punto focal."}
+              </span>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              El modelo 3D siempre se muestra completo; ajusta la escala y el encuadre para definir
+              la distancia y posición inicial de cámara.
+            </p>
+          )}
+
+          <div className="grid gap-3 md:grid-cols-3">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <Label htmlFor={`media-scale-${mediaId}`} className="text-xs">
+                  Escala / aire
+                </Label>
+                <span className="font-mono font-semibold text-foreground tabular-nums">
+                  {activeFraming.displayScale}%
+                </span>
+              </div>
+              <input
+                id={`media-scale-${mediaId}`}
+                name="displayScale"
+                type="range"
+                min={70}
+                max={150}
+                step={5}
+                value={activeFraming.displayScale}
+                onChange={(event) =>
+                  setFraming({ ...activeFraming, displayScale: Number(event.target.value) })
+                }
+                disabled={!hydrated || pending}
+                className="w-full accent-primary"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <Label htmlFor={`media-focal-x-${mediaId}`} className="text-xs">
+                  Posición horizontal
+                </Label>
+                <span className="font-mono font-semibold text-foreground tabular-nums">
+                  {activeFraming.focalXPercent}%
+                </span>
+              </div>
+              <input
+                id={`media-focal-x-${mediaId}`}
+                name="focalXPercent"
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={activeFraming.focalXPercent}
+                onChange={(event) =>
+                  setFraming({ ...activeFraming, focalXPercent: Number(event.target.value) })
+                }
+                disabled={!hydrated || pending}
+                className="w-full accent-primary"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <Label htmlFor={`media-focal-y-${mediaId}`} className="text-xs">
+                  Posición vertical
+                </Label>
+                <span className="font-mono font-semibold text-foreground tabular-nums">
+                  {activeFraming.focalYPercent}%
+                </span>
+              </div>
+              <input
+                id={`media-focal-y-${mediaId}`}
+                name="focalYPercent"
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={activeFraming.focalYPercent}
+                onChange={(event) =>
+                  setFraming({ ...activeFraming, focalYPercent: Number(event.target.value) })
+                }
+                disabled={!hydrated || pending}
+                className="w-full accent-primary"
+              />
+            </div>
+          </div>
+        </fieldset>
+
         <Button type="submit" variant="outline" size="sm" disabled={!hydrated || pending}>
-          {pending ? "Guardando…" : "Guardar texto y orden"}
+          {pending ? "Guardando…" : "Guardar cambios y encuadre"}
           <span className="sr-only"> ({altText})</span>
         </Button>
         <FormMessage state={state} />

@@ -256,17 +256,17 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     await expect(spin).toBeVisible();
     await spin.focus();
     await spin.press("End");
-    await expect(spin).toHaveAttribute("aria-valuenow", "2");
-    await expect(spin).toHaveAttribute("aria-valuetext", "Vista 2 de 2");
-    await expect(page.getByRole("img", { name: `${spinAlt}, vista 2` })).toBeVisible();
+    await expect(spin).toHaveAttribute("aria-valuenow", "180");
+    await expect(spin).toHaveAttribute("aria-valuetext", "Ángulo 180°");
+    await expect(page.getByRole("img", { name: spinAlt })).toBeVisible();
     await spin.press("Home");
-    await expect(spin).toHaveAttribute("aria-valuenow", "1");
+    await expect(spin).toHaveAttribute("aria-valuenow", "0");
     await spin.press("ArrowLeft");
-    await expect(spin).toHaveAttribute("aria-valuenow", "2");
+    await expect(spin).toHaveAttribute("aria-valuenow", "180");
     await page.getByRole("button", { name: "Vista anterior" }).click();
-    await expect(spin).toHaveAttribute("aria-valuenow", "1");
+    await expect(spin).toHaveAttribute("aria-valuenow", "0");
     await page.getByRole("button", { name: "Vista siguiente" }).click();
-    await expect(spin).toHaveAttribute("aria-valuenow", "2");
+    await expect(spin).toHaveAttribute("aria-valuenow", "180");
 
     await page.goto(`/admin/catalogo/${product.id}`);
     await page.getByRole("tab", { name: /^Medios/ }).click();
@@ -290,9 +290,6 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     const modelRequests: string[] = [];
     page.on("request", (request) => modelRequests.push(request.url()));
     await page.goto(`/producto/${product.slug}`);
-    await page.getByTestId("pdp-media-thumb-model_3d").click();
-    const modelStart = page.getByRole("button", { name: "Explorar en 3D / AR" });
-    await expect(modelStart).toBeVisible();
     await expect(page.locator("model-viewer")).toHaveCount(0);
     expect(modelRequests.some((url) => url.includes(storedModel.storageKey))).toBe(false);
     let releaseModelRequest!: () => void;
@@ -304,8 +301,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
       await modelRequestGate;
       await route.continue().catch(() => undefined);
     });
-    await modelStart.focus();
-    await modelStart.press("Enter");
+    await page.getByTestId("pdp-media-thumb-model_3d").click();
     const modelViewer = page.locator("model-viewer");
     await expect(modelViewer).toBeVisible();
     await expect
@@ -313,9 +309,6 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
       .toBe(true);
     await expect(modelViewer).toHaveAttribute("ios-src", new RegExp(storedModel.usdzKey!));
     await expect(modelViewer).toHaveAttribute("ar-modes", /quick-look/);
-    await page.getByRole("button", { name: "Volver a vista fija" }).click();
-    await expect(page.locator("model-viewer")).toHaveCount(0);
-    await expect(modelStart).toBeVisible();
     releaseModelRequest();
     await page.unroute(modelRoute);
 
@@ -323,9 +316,9 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     await page.getByRole("tab", { name: /^Medios/ }).click();
     const imageCard = page.getByRole("listitem").filter({ hasText: imageAlt });
     await imageCard.getByLabel("Texto alternativo").fill(updatedAlt);
-    await imageCard.getByLabel(/^Posición/).fill("2");
-    await imageCard.getByRole("button", { name: "Guardar texto y orden" }).click();
-    await expect(page.getByText(/Texto alternativo y orden actualizados/)).toBeVisible();
+    await imageCard.getByLabel(/^Posición(?:\s*\*)?$/).fill("2");
+    await imageCard.getByRole("button", { name: "Guardar cambios y encuadre" }).click();
+    await expect(page.getByText(/Texto alternativo, orden y encuadre actualizados/)).toBeVisible();
     const activePositions = await db.productMedia.findMany({
       where: { productId: product.id, deletedAt: null, altText: { contains: runSuffix } },
       select: { altText: true, position: true },
@@ -352,7 +345,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     await expect(page.getByRole("img", { name: updatedAlt, exact: true })).toHaveCount(0);
     await expect(page.getByRole("slider", { name: spinAlt })).toBeVisible();
     await page.getByTestId("pdp-media-thumb-model_3d").click();
-    await expect(page.getByRole("button", { name: "Explorar en 3D / AR" })).toBeVisible();
+    await expect(page.locator("model-viewer")).toBeVisible();
     expect((await page.request.get(imageUrl!)).status()).toBe(200);
     const [merchantAfterArchive, metaAfterArchive] = await Promise.all([
       page.request.get("/api/feeds/google-merchant"),
@@ -386,9 +379,9 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     await expect(page.getByText(/Puedes consultar y previsualizar los medios/)).toBeVisible();
     await expect(page.getByText("Archivado", { exact: false }).first()).toBeVisible();
     await expect(page.getByRole("slider").first()).toBeVisible();
-    await expect(page.getByRole("button", { name: "Explorar en 3D / AR" })).toBeVisible();
+    await expect(page.locator("model-viewer").first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Procesar y publicar medio" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Guardar texto y orden" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Guardar cambios y encuadre" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Archivar medio" })).toHaveCount(0);
     const accessibility = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
@@ -425,7 +418,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     const spinCard = page.getByRole("listitem", { name: new RegExp(sharedSpinAlt) });
     const spinAlt = await spinCard.getByLabel("Texto alternativo").inputValue();
     await spinCard.getByLabel("Texto alternativo").fill(`${spinAlt} bloqueado`);
-    await spinCard.getByRole("button", { name: "Guardar texto y orden" }).click();
+    await spinCard.getByRole("button", { name: "Guardar cambios y encuadre" }).click();
     await expect(page.getByText(/Confirma tu autenticador antes de modificar/)).toBeVisible();
     const spin = await db.productMedia.findFirstOrThrow({
       where: { productId: product.id, altText: spinAlt },

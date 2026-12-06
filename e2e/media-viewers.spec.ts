@@ -228,8 +228,8 @@ test("Spin360 and Model3d viewer shells pass WCAG 2/2.1 A/AA in Chromium across 
   );
 
   await expect(
-    page.getByRole("slider", { name: "Router empresarial vista 360 grados" }),
-  ).toHaveAttribute("aria-valuenow", "1");
+    page.getByRole("slider", { name: "Router empresarial vista 360 grados — vista 360°" }),
+  ).toHaveAttribute("aria-valuenow", "0");
   await expect(page.getByRole("button", { name: "Explorar en 3D / AR" })).toBeVisible();
   await expect(page.locator("model-viewer")).toHaveCount(0);
 
@@ -280,41 +280,35 @@ test("real PDP hydrates lazy viewers, supports keyboard, loading, failure and re
   });
 
   await page.goto(`/producto/${product.slug}`);
-  const slider = page.getByRole("slider", { name: spinAlt, exact: true });
+  const slider = page.getByRole("slider", { name: `${spinAlt} — vista 360°`, exact: true });
   await expect(slider).toBeVisible();
-  await expect(slider).toHaveAttribute("aria-valuenow", "1");
-  await expect(page.getByRole("status").filter({ hasText: "Cargando vista…" })).toHaveCount(0);
+  await expect(slider).toHaveAttribute("aria-valuenow", "0");
+  await expect(
+    page.getByRole("status").filter({ hasText: "Actualizando vista 360°…" }),
+  ).toHaveCount(0);
   await slider.focus();
   failNextFrame = true;
   await slider.press("ArrowUp");
   await expect(
-    page.getByRole("alert").filter({ hasText: "No pudimos cargar esta vista." }),
+    page.getByRole("alert").filter({ hasText: "No pudimos cargar este ángulo." }),
   ).toBeVisible();
   await slider.press("Home");
   await expect(
-    page.getByRole("alert").filter({ hasText: "No pudimos cargar esta vista." }),
+    page.getByRole("alert").filter({ hasText: "No pudimos cargar este ángulo." }),
   ).toHaveCount(0);
 
   await slider.press("ArrowRight");
-  await expect(slider).toHaveAttribute("aria-valuenow", "2");
+  await expect(slider).toHaveAttribute("aria-valuenow", "180");
   await slider.press("ArrowDown");
-  await expect(slider).toHaveAttribute("aria-valuenow", "1");
+  await expect(slider).toHaveAttribute("aria-valuenow", "0");
   await slider.press("End");
-  await expect(slider).toHaveAttribute("aria-valuenow", "2");
+  await expect(slider).toHaveAttribute("aria-valuenow", "180");
   await slider.press("Home");
-  await expect(slider).toHaveAttribute("aria-valuenow", "1");
+  await expect(slider).toHaveAttribute("aria-valuenow", "0");
 
+  failNextModel = true;
   await page.getByTestId("pdp-media-thumb-model_3d").click();
   const modelSection = page.locator(`section[aria-label="${modelAlt}"]`);
-  const modelButton = modelSection.getByRole("button", { name: "Explorar en 3D / AR" });
-  await expect(modelSection.locator("model-viewer")).toHaveCount(0);
-  expect(requests.some((url) => url.includes(`${mediaPrefix}/model.glb`))).toBe(false);
-  failNextModel = true;
-  await modelButton.focus();
-  await modelButton.press("Enter");
-  await expect(
-    modelSection.getByRole("status").filter({ hasText: "Cargando modelo 3D…" }),
-  ).toBeVisible();
   await expect(modelSection.getByRole("alert")).toContainText("No pudimos cargar el modelo 3D", {
     timeout: 30_000,
   });
@@ -327,9 +321,6 @@ test("real PDP hydrates lazy viewers, supports keyboard, loading, failure and re
     "ios-src",
     new RegExp(`${mediaPrefix}/model\\.usdz`),
   );
-  await modelSection.getByRole("button", { name: "Volver a vista fija" }).click();
-  await expect(modelSection.locator("model-viewer")).toHaveCount(0);
-  await expect(modelSection.getByRole("button", { name: "Explorar en 3D / AR" })).toBeVisible();
   releaseSuccessfulModel();
 
   const accessibility = await new AxeBuilder({ page })

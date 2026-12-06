@@ -8020,6 +8020,17 @@ export const securityPostureManifest = {
     },
     {
       table: "ProductMedia",
+      name: "ProductMedia_display_scale_valid",
+      kind: "c",
+      columns: ["displayScale"],
+      referencedTable: null,
+      referencedColumns: [],
+      deleteAction: null,
+      validated: true,
+      definition: 'CHECK ("displayScale" >= 70 AND "displayScale" <= 150)',
+    },
+    {
+      table: "ProductMedia",
       name: "ProductMedia_focal_valid",
       kind: "c",
       columns: ["focalX", "focalY"],
@@ -23054,6 +23065,7 @@ export const securityPostureManifest = {
     "20261130020000_p6_admin_release_notes_hardening",
     "20261201000000_u5_customer_profile_documents",
     "20261203010000_admin_help_training_program",
+    "20261205180000_pdp_media_framing",
   ],
   signedColumns: [
     {

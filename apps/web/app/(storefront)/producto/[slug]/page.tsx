@@ -450,7 +450,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
             role="region"
             aria-label={relatedHeading}
             tabIndex={0}
-            className="flex w-full max-w-full min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:grid lg:grid-cols-3 lg:gap-5 lg:overflow-visible lg:pb-0 xl:grid-cols-4"
+            className="mnt-scrollbar-none flex w-full max-w-full min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:grid lg:grid-cols-3 lg:gap-5 lg:overflow-visible lg:pb-0 xl:grid-cols-4"
           >
             {related.items.map((item) => (
               <div key={item.id} className="w-[180px] shrink-0 snap-start sm:w-[190px] lg:w-auto">

@@ -28,6 +28,8 @@ type ModelViewerProps = DetailedHTMLProps<HTMLAttributes<HTMLElement>, HTMLEleme
   ar?: boolean;
   "ar-modes"?: string;
   "camera-controls"?: boolean;
+  "camera-orbit"?: string;
+  "field-of-view"?: string;
   "interaction-prompt"?: "auto" | "none";
   "interpolation-decay"?: string;
   "shadow-intensity"?: string;
@@ -36,6 +38,10 @@ type ModelViewerProps = DetailedHTMLProps<HTMLAttributes<HTMLElement>, HTMLEleme
 const ModelViewer = "model-viewer" as unknown as ComponentType<ModelViewerProps>;
 
 const loadTimeoutMs = 20_000;
+
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
 
 function subscribeReducedMotion(onStoreChange: () => void): () => void {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -63,6 +69,11 @@ export function Model3d({
   posterHeight = 600,
   alt,
   className = "",
+  autoLoad = false,
+  embedded = false,
+  displayScale = 100,
+  focalX = null,
+  focalY = null,
 }: {
   glbSrc: string;
   usdzSrc?: string;
@@ -71,10 +82,20 @@ export function Model3d({
   posterHeight?: number;
   alt: string;
   className?: string;
+  autoLoad?: boolean;
+  embedded?: boolean;
+  displayScale?: number;
+  focalX?: number | null;
+  focalY?: number | null;
 }) {
-  const sourceKey = `${glbSrc}\0${usdzSrc ?? ""}`;
+  const safeSources =
+    isSafeMediaUrl(glbSrc) &&
+    (usdzSrc === undefined || isSafeMediaUrl(usdzSrc)) &&
+    (posterSrc === undefined || isSafeMediaUrl(posterSrc));
+  const initialStatus: ViewerStatus = autoLoad && safeSources ? "loading" : "idle";
+  const sourceKey = `${glbSrc}\0${usdzSrc ?? ""}\0${autoLoad ? "1" : "0"}`;
   const [syncedSourceKey, setSyncedSourceKey] = useState(sourceKey);
-  const [status, setStatus] = useState<ViewerStatus>("idle");
+  const [status, setStatus] = useState<ViewerStatus>(initialStatus);
   const [elementReady, setElementReady] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [failedAttempts, setFailedAttempts] = useState(0);
@@ -91,16 +112,12 @@ export function Model3d({
 
   if (syncedSourceKey !== sourceKey) {
     setSyncedSourceKey(sourceKey);
-    setStatus("idle");
+    setStatus(initialStatus);
     setElementReady(false);
     setAttempt(0);
     setFailedAttempts(0);
   }
 
-  const safeSources =
-    isSafeMediaUrl(glbSrc) &&
-    (usdzSrc === undefined || isSafeMediaUrl(usdzSrc)) &&
-    (posterSrc === undefined || isSafeMediaUrl(posterSrc));
   const modelSrc =
     failedAttempts === 0 ? glbSrc : `${glbSrc.replace(/#.*$/, "")}#model-retry=${failedAttempts}`;
 
@@ -157,9 +174,12 @@ export function Model3d({
 
   if (!safeSources) {
     return (
-      <section className={className} aria-label={alt}>
+      <section
+        className={embedded ? `h-full w-full ${className}`.trim() : className}
+        aria-label={alt}
+      >
         <div
-          className="rounded-xl border border-border bg-background p-5 text-center text-foreground"
+          className="flex h-full w-full items-center justify-center rounded-xl border border-border bg-background p-5 text-center text-sm text-foreground"
           role="alert"
         >
           El modelo 3D no está disponible.
@@ -182,10 +202,106 @@ export function Model3d({
   }
 
   function handleViewerKeyDown(event: KeyboardEvent<HTMLElement>): void {
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && !autoLoad) {
       event.preventDefault();
       resetToPoster();
     }
+  }
+
+  // Map admin framing controls cleanly onto 3D camera distance and angle:
+  // displayScale 70..150 -> field-of-view 43deg (more breathing room) .. 20deg (closer).
+  const clampedScale = clampNumber(displayScale, 70, 150);
+  const fieldOfViewDeg = Math.round(30 * (100 / clampedScale));
+  const fx = clampNumber(focalX ?? 0.5, 0, 1);
+  const fy = clampNumber(focalY ?? 0.5, 0, 1);
+  const yawDeg = Math.round((fx - 0.5) * 90);
+  const pitchDeg = Math.round(75 + (fy - 0.5) * 40);
+  const cameraOrbit = `${yawDeg}deg ${pitchDeg}deg 105%`;
+
+  if (embedded && autoLoad) {
+    return (
+      <section
+        className={`relative h-full w-full overflow-hidden ${className}`.trim()}
+        aria-label={alt}
+        onKeyDown={handleViewerKeyDown}
+      >
+        {elementReady && (status === "loading" || status === "ready") ? (
+          <ModelViewer
+            key={attempt}
+            ref={viewer}
+            src={modelSrc}
+            {...(usdzSrc ? { "ios-src": usdzSrc } : {})}
+            {...(posterSrc ? { poster: posterSrc } : {})}
+            ar
+            ar-modes={usdzSrc ? "webxr scene-viewer quick-look" : "webxr scene-viewer"}
+            camera-controls
+            camera-orbit={cameraOrbit}
+            field-of-view={`${fieldOfViewDeg}deg`}
+            interaction-prompt="none"
+            {...(prefersReducedMotion ? { "interpolation-decay": "0" } : {})}
+            shadow-intensity="0.85"
+            loading="eager"
+            tabIndex={0}
+            aria-label={alt}
+            style={{ backgroundColor: "transparent" }}
+            className="block h-full w-full outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          />
+        ) : posterSrc && status !== "error" ? (
+          <div className="relative h-full w-full p-5 sm:p-8 short-landscape:p-3">
+            <Image
+              src={posterSrc}
+              alt={alt}
+              fill
+              sizes="(min-width: 1024px) 45vw, 100vw"
+              unoptimized
+              loading="eager"
+              decoding="async"
+              className="object-contain opacity-85"
+            />
+          </div>
+        ) : (
+          <div className="h-full w-full" />
+        )}
+
+        {status === "idle" || status === "loading" ? (
+          <p
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none absolute bottom-3.5 left-3.5 z-10 inline-flex items-center gap-2 rounded-full border border-border/90 bg-card/85 px-3 py-1.5 text-xs font-medium text-foreground shadow-sm backdrop-blur-md"
+          >
+            <span
+              aria-hidden="true"
+              className="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
+            />
+            <span>Cargando vista 3D…</span>
+          </p>
+        ) : status === "ready" ? (
+          <p
+            data-testid="model-3d-hint"
+            className="pointer-events-none absolute bottom-3.5 left-3.5 z-10 rounded-full border border-border/90 bg-card/85 px-3 py-1.5 text-[11px] font-medium text-muted-foreground shadow-sm backdrop-blur-md"
+          >
+            Arrastra para girar · Rueda para zoom
+          </p>
+        ) : null}
+
+        {status === "error" ? (
+          <div
+            className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background/95 p-5 text-center text-sm text-foreground"
+            role="alert"
+          >
+            <p>No pudimos cargar el modelo 3D. Revisa tu conexión.</p>
+            <button
+              ref={retryButtonRef}
+              type="button"
+              onClick={start}
+              className="min-h-11 rounded-full border border-input bg-card px-4 py-2 text-sm font-medium text-foreground hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+            >
+              Reintentar
+            </button>
+          </div>
+        ) : null}
+      </section>
+    );
   }
 
   return (
@@ -201,7 +317,7 @@ export function Model3d({
               unoptimized
               loading="lazy"
               decoding="async"
-              className="mx-auto max-h-80 w-auto"
+              className="mx-auto max-h-80 w-auto object-contain"
             />
           ) : null}
           <p className="text-sm text-muted-foreground">
@@ -221,7 +337,7 @@ export function Model3d({
       {status === "loading" || status === "ready" ? (
         <div
           onKeyDown={handleViewerKeyDown}
-          className="min-h-80 overflow-hidden rounded-xl border border-border bg-secondary focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background"
+          className="aspect-[4/3] overflow-hidden rounded-xl border border-border bg-secondary focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background"
         >
           {elementReady ? (
             <ModelViewer
@@ -233,16 +349,19 @@ export function Model3d({
               ar
               ar-modes={usdzSrc ? "webxr scene-viewer quick-look" : "webxr scene-viewer"}
               camera-controls
+              camera-orbit={cameraOrbit}
+              field-of-view={`${fieldOfViewDeg}deg`}
               interaction-prompt="none"
               {...(prefersReducedMotion ? { "interpolation-decay": "0" } : {})}
-              shadow-intensity="1"
+              shadow-intensity="0.85"
               loading="eager"
               tabIndex={0}
               aria-label={alt}
-              className="block min-h-80 w-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset"
+              style={{ backgroundColor: "transparent" }}
+              className="block h-full w-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset"
             />
           ) : posterSrc ? (
-            <div className="flex min-h-80 items-center justify-center p-6">
+            <div className="flex h-full items-center justify-center p-6">
               <Image
                 src={posterSrc}
                 alt={alt}
@@ -251,11 +370,11 @@ export function Model3d({
                 unoptimized
                 loading="eager"
                 decoding="async"
-                className="mx-auto max-h-72 w-auto opacity-80"
+                className="mx-auto max-h-72 w-auto object-contain opacity-80"
               />
             </div>
           ) : (
-            <div className="min-h-80" />
+            <div className="h-full" />
           )}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background px-4 py-2">
             {status === "loading" ? (

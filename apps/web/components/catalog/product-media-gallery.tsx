@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { resolveCatalogMediaUrl, resolveResponsiveImageSources } from "./media-url";
 
@@ -25,6 +25,55 @@ const ProductLightbox = dynamic(
 );
 const Spin360 = dynamic(() => import("@mundonettech/media/viewers").then((mod) => mod.Spin360));
 const Model3d = dynamic(() => import("@mundonettech/media/viewers").then((mod) => mod.Model3d));
+
+const ZOOM_LEVELS = [1, 1.5, 2, 2.5] as const;
+
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function resolveMediaFraming(media: CatalogMedia) {
+  const displayFit = media.displayFit ?? "CONTAIN";
+  const displayScale = Math.round(clampNumber(media.displayScale ?? 100, 70, 150));
+  const scaleFactor = displayScale / 100;
+  const focalX = clampNumber(media.focalX ?? 0.5, 0, 1);
+  const focalY = clampNumber(media.focalY ?? 0.5, 0, 1);
+  const focalXPercent = Math.round(focalX * 100);
+  const focalYPercent = Math.round(focalY * 100);
+  return { displayFit, displayScale, scaleFactor, focalX, focalY, focalXPercent, focalYPercent };
+}
+
+function buildFramedVisualStyle(
+  framing: ReturnType<typeof resolveMediaFraming>,
+  interactiveZoom = 1,
+  zoomOrigin = "50% 50%",
+): CSSProperties {
+  const isCover = framing.displayFit === "COVER";
+  const containShiftX =
+    !isCover && framing.focalXPercent !== 50 ? (50 - framing.focalXPercent) * 0.3 : 0;
+  const containShiftY =
+    !isCover && framing.focalYPercent !== 50 ? (50 - framing.focalYPercent) * 0.3 : 0;
+  const combinedScale = Number((framing.scaleFactor * interactiveZoom).toFixed(3));
+  const transforms: string[] = [];
+  if (containShiftX !== 0 || containShiftY !== 0) {
+    transforms.push(`translate(${containShiftX.toFixed(2)}%, ${containShiftY.toFixed(2)}%)`);
+  }
+  if (combinedScale !== 1) {
+    transforms.push(`scale(${combinedScale})`);
+  }
+  return {
+    objectPosition: `${framing.focalXPercent}% ${framing.focalYPercent}%`,
+    ...(transforms.length > 0
+      ? {
+          transform: transforms.join(" "),
+          transformOrigin:
+            interactiveZoom > 1
+              ? zoomOrigin
+              : `${framing.focalXPercent}% ${framing.focalYPercent}%`,
+        }
+      : {}),
+  };
+}
 
 function resolveSpin360Frames(
   media: CatalogMedia,
@@ -89,7 +138,7 @@ function MediaItem({
   media,
   origin,
   priority,
-  zoomed = false,
+  zoomLevel = 1,
   zoomOrigin = "50% 50%",
   inLightbox = false,
   onToggleZoom,
@@ -97,7 +146,7 @@ function MediaItem({
   readonly media: CatalogMedia;
   readonly origin: string;
   readonly priority: boolean;
-  readonly zoomed?: boolean;
+  readonly zoomLevel?: number;
   readonly zoomOrigin?: string;
   readonly inLightbox?: boolean;
   readonly onToggleZoom?: () => void;
@@ -105,29 +154,37 @@ function MediaItem({
   const src = resolveCatalogMediaUrl(media.storageKey, origin);
   if (!src) {
     return (
-      <p
-        role="alert"
-        className="rounded-xl border border-destructive bg-card p-4 text-sm text-destructive"
-      >
-        No pudimos cargar este recurso multimedia.
-      </p>
+      <div className="flex h-full w-full items-center justify-center p-6">
+        <p
+          role="alert"
+          className="rounded-xl border border-destructive bg-card p-4 text-sm text-destructive"
+        >
+          No pudimos cargar este recurso multimedia.
+        </p>
+      </div>
     );
   }
   const width = media.width ?? 960;
   const height = media.height ?? 720;
+  const framing = resolveMediaFraming(media);
+  const isCover = framing.displayFit === "COVER";
+  const zoomed = zoomLevel > 1;
+
   if (media.mediaType === "IMAGE") {
     const picture = resolveResponsiveImageSources(media, origin, galleryImageSizes);
     if (inLightbox) {
-      const pictureClass = zoomed
-        ? "block w-[150%] max-w-none rounded-xl"
-        : "block overflow-hidden rounded-xl";
+      const lightboxWidthPct = Math.round(zoomLevel * 100);
       const imageClass = zoomed
         ? "h-auto w-full rounded-xl object-contain cursor-zoom-out"
         : `h-auto w-full rounded-xl object-contain transition-transform duration-200 ${
             onToggleZoom ? "cursor-zoom-in" : ""
           }`;
       return (
-        <picture className={pictureClass} onClick={onToggleZoom}>
+        <picture
+          className="block rounded-xl"
+          style={zoomed ? { width: `${lightboxWidthPct}%`, maxWidth: "none" } : undefined}
+          onClick={onToggleZoom}
+        >
           {picture?.sources.map((source) => (
             <source
               key={source.type}
@@ -151,84 +208,140 @@ function MediaItem({
       );
     }
 
-    const stageImageClass = `h-full w-full rounded-xl object-contain transition-transform duration-200 motion-reduce:transition-none ${
-      zoomed ? "scale-150 cursor-zoom-out" : onToggleZoom ? "cursor-zoom-in" : ""
-    }`;
+    const visualStyle = buildFramedVisualStyle(framing, zoomLevel, zoomOrigin);
+    const stageImageClass = `h-full w-full transition-transform duration-200 motion-reduce:transition-none ${
+      isCover ? "object-cover" : "object-contain"
+    } ${zoomed ? "cursor-zoom-out" : onToggleZoom ? "cursor-zoom-in" : ""}`;
 
     return (
-      <picture
-        className="relative block aspect-[4/3] w-full overflow-hidden rounded-xl short-landscape:mx-auto short-landscape:h-[70svh] short-landscape:max-h-[70svh] short-landscape:w-[93.333333svh] short-landscape:max-w-full"
+      <div
+        className={`relative h-full w-full overflow-hidden ${
+          isCover || zoomed ? "" : "p-6 sm:p-10 short-landscape:p-3"
+        }`}
         onClick={onToggleZoom}
       >
-        {picture?.sources.map((source) => (
-          <source
-            key={source.type}
-            type={source.type}
-            srcSet={source.srcSet}
-            {...(source.sizes ? { sizes: source.sizes } : {})}
+        <picture className="relative block h-full w-full overflow-hidden rounded-xl">
+          {picture?.sources.map((source) => (
+            <source
+              key={source.type}
+              type={source.type}
+              srcSet={source.srcSet}
+              {...(source.sizes ? { sizes: source.sizes } : {})}
+            />
+          ))}
+          <Image
+            src={src}
+            alt={media.altText}
+            fill
+            sizes={galleryImageSizes}
+            preload={priority && !picture}
+            loading={priority ? "eager" : "lazy"}
+            fetchPriority={priority ? "high" : "auto"}
+            style={visualStyle}
+            className={stageImageClass}
+            unoptimized
           />
-        ))}
-        <Image
-          src={src}
-          alt={media.altText}
-          fill
-          sizes={galleryImageSizes}
-          preload={priority && !picture}
-          loading={priority ? "eager" : "lazy"}
-          fetchPriority={priority ? "high" : "auto"}
-          style={zoomed ? { transformOrigin: zoomOrigin } : undefined}
-          className={stageImageClass}
-          unoptimized
-        />
-      </picture>
+        </picture>
+      </div>
     );
   }
+
   if (media.mediaType === "VIDEO") {
     const poster = media.posterKey ? resolveCatalogMediaUrl(media.posterKey, origin) : null;
+    const videoStyle = buildFramedVisualStyle(framing, 1);
     return (
-      <video
-        controls
-        playsInline
-        preload="none"
-        {...(poster ? { poster } : {})}
-        className="aspect-[4/3] w-full rounded-xl bg-brand-surface object-contain"
-        aria-label={media.altText}
+      <div
+        className={`relative flex w-full items-center justify-center overflow-hidden bg-brand-surface ${
+          inLightbox ? "aspect-[4/3] rounded-xl" : "h-full"
+        }`}
       >
-        <source src={src} />
-        Tu navegador no puede reproducir este video.
-      </video>
+        <video
+          controls
+          playsInline
+          preload="metadata"
+          {...(poster ? { poster } : {})}
+          style={videoStyle}
+          className={`h-full w-full ${isCover ? "object-cover" : "object-contain"}`}
+          aria-label={media.altText}
+        >
+          <source src={src} />
+          Tu navegador no puede reproducir este video.
+        </video>
+      </div>
     );
   }
+
   if (media.mediaType === "SPIN_360") {
     const frames = resolveSpin360Frames(media, origin, width, height);
-    return <Spin360 frames={frames} alt={media.altText} />;
+    const spinNode = (
+      <Spin360
+        frames={frames}
+        alt={media.altText}
+        embedded
+        displayFit={framing.displayFit}
+        displayScale={framing.displayScale}
+        focalX={framing.focalX}
+        focalY={framing.focalY}
+      />
+    );
+    return inLightbox ? (
+      <div className="mnt-store-stage relative aspect-[4/3] w-full overflow-hidden rounded-xl">
+        {spinNode}
+      </div>
+    ) : (
+      spinNode
+    );
   }
+
   if (media.mediaType === "MODEL_3D") {
     const posterSrc = media.posterKey ? resolveCatalogMediaUrl(media.posterKey, origin) : null;
     const usdzSrc = media.usdzKey ? resolveCatalogMediaUrl(media.usdzKey, origin) : null;
-    return (
+    const modelNode = (
       <Model3d
         glbSrc={src}
         {...(posterSrc ? { posterSrc, posterWidth: width, posterHeight: height } : {})}
         {...(usdzSrc ? { usdzSrc } : {})}
         alt={media.altText}
+        autoLoad
+        embedded
+        displayScale={framing.displayScale}
+        focalX={framing.focalX}
+        focalY={framing.focalY}
       />
     );
+    return inLightbox ? (
+      <div className="mnt-store-stage relative aspect-[4/3] w-full overflow-hidden rounded-xl">
+        {modelNode}
+      </div>
+    ) : (
+      modelNode
+    );
   }
+
   const poster = media.posterKey ? resolveCatalogMediaUrl(media.posterKey, origin) : null;
+  const posterStyle = buildFramedVisualStyle(framing, 1);
   return poster ? (
-    <Image
-      src={poster}
-      alt={media.altText}
-      width={width}
-      height={height}
-      className="h-auto w-full rounded-xl object-contain"
-      unoptimized
-    />
+    <div
+      className={`relative w-full overflow-hidden ${
+        inLightbox ? "aspect-[4/3] rounded-xl" : "h-full"
+      } ${isCover ? "" : "p-6 sm:p-10"}`}
+    >
+      <Image
+        src={poster}
+        alt={media.altText}
+        fill
+        sizes={galleryImageSizes}
+        style={posterStyle}
+        className={isCover ? "object-cover" : "object-contain"}
+        unoptimized
+      />
+    </div>
   ) : (
-    <p className="text-sm text-muted-foreground">
-      Vista volumétrica no disponible en este navegador.
-    </p>
+    <div className="flex h-full w-full items-center justify-center p-6">
+      <p className="text-sm text-muted-foreground">
+        Vista volumétrica no disponible en este navegador.
+      </p>
+    </div>
   );
 }
 
@@ -256,7 +369,7 @@ export function ProductMediaGallery({
 
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [syncedVariantId, setSyncedVariantId] = useState<string | null>(selectedVariantId);
-  const [zoomed, setZoomed] = useState(false);
+  const [zoomIndex, setZoomIndex] = useState(0);
   const [zoomOrigin, setZoomOrigin] = useState("50% 50%");
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const galleryTrackRef = useRef<HTMLDivElement | null>(null);
@@ -272,7 +385,7 @@ export function ProductMediaGallery({
     setSelectedIndex(
       variantImageIndex >= 0 ? variantImageIndex : variantAnyIndex >= 0 ? variantAnyIndex : 0,
     );
-    setZoomed(false);
+    setZoomIndex(0);
     setZoomOrigin("50% 50%");
   }
 
@@ -280,11 +393,16 @@ export function ProductMediaGallery({
     galleryItems.length > 0 ? Math.max(0, Math.min(selectedIndex, galleryItems.length - 1)) : 0;
   const activeItem = galleryItems[safeIndex];
   const isActiveImage = activeItem?.mediaType === "IMAGE";
+  const isActiveVideo = activeItem?.mediaType === "VIDEO";
   const safeImageIndex = isActiveImage
     ? Math.max(0, Math.min(safeIndex, imageItems.length - 1))
     : 0;
   const activeImageId = isActiveImage ? activeItem.id : undefined;
   const firstImageId = imageItems[0]?.id;
+  const zoomLevel = ZOOM_LEVELS[zoomIndex] ?? 1;
+  const isZoomed = zoomIndex > 0;
+  const canZoomIn = zoomIndex < ZOOM_LEVELS.length - 1;
+  const canZoomOut = zoomIndex > 0;
 
   useEffect(() => {
     const track = galleryTrackRef.current;
@@ -295,9 +413,33 @@ export function ProductMediaGallery({
     }
   }, [activeImageId, safeImageIndex]);
 
-  function selectItem(index: number) {
-    setZoomed(false);
+  function resetZoom() {
+    setZoomIndex(0);
     setZoomOrigin("50% 50%");
+  }
+
+  function zoomIn() {
+    setZoomIndex((prev) => Math.min(ZOOM_LEVELS.length - 1, prev + 1));
+  }
+
+  function zoomOut() {
+    setZoomIndex((prev) => {
+      const next = Math.max(0, prev - 1);
+      if (next === 0) setZoomOrigin("50% 50%");
+      return next;
+    });
+  }
+
+  function toggleQuickZoom() {
+    if (isZoomed) {
+      resetZoom();
+    } else {
+      setZoomIndex(1);
+    }
+  }
+
+  function selectItem(index: number) {
+    resetZoom();
     setSelectedIndex(index);
   }
 
@@ -308,14 +450,14 @@ export function ProductMediaGallery({
   return (
     <section aria-label={`Galería de ${productName}`} className="w-full min-w-0 space-y-3">
       {galleryItems.length === 0 ? (
-        <div className="relative flex aspect-[4/3] items-center justify-center rounded-2xl border border-border bg-secondary p-8 text-center text-muted-foreground">
+        <div className="relative flex aspect-[4/3] items-center justify-center rounded-[24px] border border-border bg-secondary p-8 text-center text-muted-foreground">
           {topRightAction ? (
             <div className="absolute top-3.5 right-3.5 z-10">{topRightAction}</div>
           ) : null}
           Aún no hay imágenes publicadas para este producto.
         </div>
       ) : !origin ? (
-        <div className="relative rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
+        <div className="relative flex aspect-[4/3] items-center justify-center rounded-[24px] border border-border bg-card p-5 text-sm text-muted-foreground">
           {topRightAction ? (
             <div className="absolute top-3.5 right-3.5 z-10">{topRightAction}</div>
           ) : null}
@@ -326,9 +468,9 @@ export function ProductMediaGallery({
           <div className="space-y-2.5 lg:flex lg:items-start lg:gap-4 lg:space-y-0">
             <div
               data-testid="pdp-media-stage"
-              className="mnt-store-stage relative min-w-0 overflow-hidden rounded-[24px] border border-border/80 p-4 shadow-xs sm:p-6 lg:order-2 lg:flex-1 short-landscape:p-3"
+              className="group/stage mnt-store-stage relative aspect-[4/3] w-full min-w-0 overflow-hidden rounded-[24px] border border-border/80 shadow-xs lg:order-2 lg:flex-1 short-landscape:mx-auto short-landscape:h-[70svh] short-landscape:max-h-[70svh] short-landscape:w-[93.333333svh] short-landscape:max-w-full"
               onMouseMove={(event) => {
-                if (!zoomed || !isActiveImage) return;
+                if (!isZoomed || !isActiveImage) return;
                 const rect = event.currentTarget.getBoundingClientRect();
                 if (rect.width <= 0 || rect.height <= 0) return;
                 const x = Math.max(
@@ -347,7 +489,7 @@ export function ProductMediaGallery({
                   data-testid="pdp-gallery-position"
                   aria-live="polite"
                   aria-atomic="true"
-                  className="mnt-store-glass-bar absolute top-3.5 left-3.5 z-10 rounded-full border border-border/90 px-2.5 py-1 font-mono text-xs font-semibold text-foreground tabular-nums sm:hidden short-landscape:inline-flex"
+                  className="mnt-store-glass-bar absolute top-3.5 left-3.5 z-20 rounded-full border border-border/90 px-2.5 py-1 font-mono text-xs font-semibold text-foreground tabular-nums sm:hidden short-landscape:inline-flex"
                 >
                   {safeImageIndex + 1}/{imageItems.length}
                 </span>
@@ -356,7 +498,7 @@ export function ProductMediaGallery({
               {!isActiveImage ? (
                 <span
                   data-testid="pdp-active-media-badge"
-                  className="mnt-store-glass-bar absolute top-3.5 left-3.5 z-10 inline-flex items-center gap-1.5 rounded-full border border-border/90 px-3 py-1 text-xs font-semibold text-foreground"
+                  className="mnt-store-glass-bar absolute top-3.5 left-3.5 z-20 inline-flex items-center gap-1.5 rounded-full border border-border/90 px-3 py-1 text-xs font-semibold text-foreground"
                 >
                   <InteractiveIcon
                     mediaType={activeItem.mediaType}
@@ -366,39 +508,75 @@ export function ProductMediaGallery({
                 </span>
               ) : null}
 
-              {topRightAction ? (
-                <div className="absolute top-3.5 right-3.5 z-10">{topRightAction}</div>
-              ) : null}
-
-              <div className="absolute right-3.5 bottom-3.5 z-10 flex items-center gap-2">
-                {isActiveImage ? (
+              <div className="absolute top-3.5 right-3.5 z-20 flex items-center gap-2">
+                {isActiveVideo ? (
                   <button
                     type="button"
-                    onClick={() => setZoomed((prev) => !prev)}
-                    aria-pressed={zoomed}
-                    aria-label={zoomed ? "Desactivar zoom" : "Activar zoom en imagen"}
-                    data-testid="pdp-zoom-toggle"
+                    onClick={() => openLightboxAt(safeIndex)}
+                    aria-label="Abrir galería en pantalla completa"
+                    data-testid="pdp-open-lightbox"
                     className="mnt-store-glass-bar inline-flex size-11 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:size-10"
                   >
-                    {zoomed ? (
-                      <ZoomOut className="size-4" aria-hidden="true" />
-                    ) : (
-                      <ZoomIn className="size-4" aria-hidden="true" />
-                    )}
+                    <Maximize2 className="size-4" aria-hidden="true" />
                   </button>
                 ) : null}
-                <button
-                  type="button"
-                  onClick={() => openLightboxAt(safeIndex)}
-                  aria-label="Abrir galería en pantalla completa"
-                  data-testid="pdp-open-lightbox"
-                  className="mnt-store-glass-bar inline-flex size-11 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:size-10"
-                >
-                  <Maximize2 className="size-4" aria-hidden="true" />
-                </button>
+                {topRightAction ?? null}
               </div>
 
-              {isActiveImage && galleryItems.length > 1 ? (
+              {!isActiveVideo ? (
+                <div className="absolute right-3.5 bottom-3.5 z-20 flex items-center gap-2">
+                  {isActiveImage ? (
+                    <div
+                      role="group"
+                      aria-label="Controles de zoom"
+                      className="mnt-store-glass-bar inline-flex items-center rounded-full border border-border/90 p-0.5"
+                    >
+                      <button
+                        type="button"
+                        onClick={zoomOut}
+                        disabled={!canZoomOut}
+                        aria-label="Alejar imagen"
+                        data-testid="pdp-zoom-out"
+                        className="inline-flex size-11 items-center justify-center rounded-full text-foreground outline-hidden transition-colors hover:bg-secondary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35 lg:size-9"
+                      >
+                        <ZoomOut className="size-4" aria-hidden="true" />
+                      </button>
+                      {isZoomed ? (
+                        <button
+                          type="button"
+                          onClick={resetZoom}
+                          aria-label={`Restablecer zoom (${Math.round(zoomLevel * 100)}%)`}
+                          data-testid="pdp-zoom-level"
+                          className="px-1.5 font-mono text-[11px] font-semibold text-foreground tabular-nums outline-hidden hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          {Math.round(zoomLevel * 100)}%
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={zoomIn}
+                        disabled={!canZoomIn}
+                        aria-label="Acercar imagen"
+                        data-testid="pdp-zoom-in"
+                        className="inline-flex size-11 items-center justify-center rounded-full text-foreground outline-hidden transition-colors hover:bg-secondary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35 lg:size-9"
+                      >
+                        <ZoomIn className="size-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => openLightboxAt(safeIndex)}
+                    aria-label="Abrir galería en pantalla completa"
+                    data-testid="pdp-open-lightbox"
+                    className="mnt-store-glass-bar inline-flex size-11 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:size-10"
+                  >
+                    <Maximize2 className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : null}
+
+              {isActiveImage && galleryItems.length > 1 && !isZoomed ? (
                 <>
                   <button
                     type="button"
@@ -406,7 +584,8 @@ export function ProductMediaGallery({
                       selectItem((safeIndex - 1 + galleryItems.length) % galleryItems.length)
                     }
                     aria-label="Vista anterior"
-                    className="mnt-store-glass-bar absolute top-1/2 left-3.5 z-10 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:size-10"
+                    data-testid="pdp-gallery-prev"
+                    className="mnt-store-glass-bar absolute top-1/2 left-3 z-20 hidden size-10 -translate-y-1/2 items-center justify-center rounded-full border border-border/90 text-foreground opacity-0 outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring hover-fine:inline-flex hover-fine:group-focus-within/stage:opacity-100 hover-fine:group-hover/stage:opacity-100"
                   >
                     <ChevronLeft className="size-4" aria-hidden="true" />
                   </button>
@@ -414,7 +593,8 @@ export function ProductMediaGallery({
                     type="button"
                     onClick={() => selectItem((safeIndex + 1) % galleryItems.length)}
                     aria-label="Siguiente vista"
-                    className="mnt-store-glass-bar absolute top-1/2 right-3.5 z-10 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-full border border-border/90 text-foreground outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:size-10"
+                    data-testid="pdp-gallery-next"
+                    className="mnt-store-glass-bar absolute top-1/2 right-3 z-20 hidden size-10 -translate-y-1/2 items-center justify-center rounded-full border border-border/90 text-foreground opacity-0 outline-hidden transition-all duration-150 hover:border-primary/60 hover:text-primary focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring hover-fine:inline-flex hover-fine:group-focus-within/stage:opacity-100 hover-fine:group-hover/stage:opacity-100"
                   >
                     <ChevronRight className="size-4" aria-hidden="true" />
                   </button>
@@ -428,7 +608,7 @@ export function ProductMediaGallery({
                   role="group"
                   aria-label="Vistas del producto"
                   tabIndex={0}
-                  className="flex w-full max-w-full min-w-0 snap-x snap-mandatory overflow-x-auto overscroll-x-contain outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  className="mnt-scrollbar-none flex h-full w-full max-w-full min-w-0 snap-x snap-mandatory overflow-x-auto overscroll-x-contain outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                   onScroll={(event) => {
                     const width = event.currentTarget.clientWidth;
                     if (width <= 0) return;
@@ -447,15 +627,15 @@ export function ProductMediaGallery({
                       key={`${selectedVariantId ?? "all"}-${item.id}`}
                       role="group"
                       aria-label={`Imagen ${index + 1} de ${imageItems.length}`}
-                      className="w-full shrink-0 snap-center"
+                      className="h-full w-full shrink-0 snap-center"
                     >
                       <MediaItem
                         media={item}
                         origin={origin}
                         priority={priorityFirstImage && item.id === firstImageId}
-                        zoomed={zoomed && index === safeImageIndex}
+                        zoomLevel={index === safeImageIndex ? zoomLevel : 1}
                         zoomOrigin={zoomOrigin}
-                        onToggleZoom={() => setZoomed((prev) => !prev)}
+                        onToggleZoom={toggleQuickZoom}
                       />
                     </div>
                   ))}
@@ -465,7 +645,7 @@ export function ProductMediaGallery({
                   key={`${selectedVariantId ?? "all"}-${activeItem.id}`}
                   data-testid="pdp-active-interactive-media"
                   data-media-type={activeItem.mediaType}
-                  className="flex min-h-[260px] w-full flex-col justify-center pt-9 pb-12 sm:min-h-[340px]"
+                  className="h-full w-full"
                 >
                   <MediaItem media={activeItem} origin={origin} priority={false} />
                 </div>
@@ -503,7 +683,7 @@ export function ProductMediaGallery({
             {interactiveItems.length > 0 && galleryItems.length > 1 ? (
               <div
                 data-testid="pdp-media-mode-rail"
-                className="flex items-center gap-2 overflow-x-auto pb-1 sm:hidden"
+                className="mnt-scrollbar-none flex items-center gap-2 overflow-x-auto pb-1 sm:hidden"
               >
                 {imageItems.length > 0 ? (
                   <button
@@ -549,7 +729,7 @@ export function ProductMediaGallery({
             {galleryItems.length > 1 ? (
               <div
                 data-testid="pdp-thumbnail-rail"
-                className="hidden flex-wrap items-center gap-2.5 sm:flex lg:order-1 lg:max-h-[70svh] lg:w-20 lg:shrink-0 lg:flex-col lg:flex-nowrap lg:overflow-y-auto short-landscape:hidden"
+                className="mnt-scrollbar-none hidden flex-wrap items-center gap-2.5 sm:flex lg:order-1 lg:max-h-[70svh] lg:w-20 lg:shrink-0 lg:flex-col lg:flex-nowrap lg:overflow-y-auto short-landscape:hidden"
               >
                 {imageItems.map((item, index) => {
                   const thumbSrc = resolveCatalogMediaUrl(item.storageKey, origin);
@@ -562,7 +742,7 @@ export function ProductMediaGallery({
                       onClick={() => selectItem(index)}
                       aria-current={isSelected ? "true" : undefined}
                       aria-label={`Ver imagen ${index + 1} de ${imageItems.length}`}
-                      className={`mnt-store-stage relative size-16 overflow-hidden rounded-2xl border p-1 outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring ${
+                      className={`mnt-store-stage relative size-16 shrink-0 overflow-hidden rounded-2xl border p-1 outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring ${
                         isSelected
                           ? "border-primary ring-2 ring-primary/30"
                           : "border-border/80 hover:border-primary/60"
@@ -610,7 +790,7 @@ export function ProductMediaGallery({
                       aria-current={isSelected ? "true" : undefined}
                       aria-label={`Ver ${label.toLowerCase()}: ${item.altText || productName}`}
                       data-testid={`pdp-media-thumb-${item.mediaType.toLowerCase()}`}
-                      className={`relative inline-flex h-16 items-center justify-center gap-1.5 overflow-hidden rounded-2xl border px-3 text-xs font-semibold outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring lg:w-full lg:flex-col lg:gap-1 lg:px-1.5 lg:text-center ${
+                      className={`relative inline-flex h-16 shrink-0 items-center justify-center gap-1.5 overflow-hidden rounded-2xl border px-3 text-xs font-semibold outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring lg:w-full lg:flex-col lg:gap-1 lg:px-1.5 lg:text-center ${
                         isSelected
                           ? "border-primary bg-primary/10 text-primary ring-2 ring-primary/30"
                           : "border-border bg-studio-canvas text-foreground hover:border-primary/60 hover:bg-card"
@@ -650,12 +830,12 @@ export function ProductMediaGallery({
               productName={productName}
               onChangeIndex={setLightboxIndex}
               onClose={() => setLightboxIndex(null)}
-              renderMedia={(item, { zoomed: lightboxZoomed, onToggleZoom }) => (
+              renderMedia={(item, { zoomLevel: lightboxZoomLevel, onToggleZoom }) => (
                 <MediaItem
                   media={item}
                   origin={origin}
                   priority
-                  zoomed={lightboxZoomed}
+                  zoomLevel={lightboxZoomLevel}
                   inLightbox
                   onToggleZoom={onToggleZoom}
                 />

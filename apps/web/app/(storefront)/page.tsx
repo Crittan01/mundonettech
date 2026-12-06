@@ -595,12 +595,13 @@ export default async function HomePage() {
           </div>
           {latest.items.length ? (
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-              {latest.items.map((product) => (
+              {latest.items.map((product, index) => (
                 <ProductCard
                   key={product.id}
                   product={product}
                   mediaOrigin={mediaOrigin}
                   headingLevel={3}
+                  priority={index < 2}
                 />
               ))}
             </div>

@@ -1,8 +1,16 @@
+import { processSpinFilesWithStudio, type StudioProcessOptions } from "./spin-studio-processor";
+
 export interface SpinSampleOptions {
   readonly durationSec: number;
   readonly startSec?: number;
   readonly endSec?: number;
   readonly frameCount: number;
+}
+
+export interface VideoMetadataSummary {
+  readonly durationSec: number;
+  readonly width: number;
+  readonly height: number;
 }
 
 export interface FitDimensions {
@@ -182,6 +190,22 @@ async function loadVideoElement(
   }
 }
 
+export async function readVideoMetadata(
+  file: File,
+  signal?: AbortSignal,
+): Promise<VideoMetadataSummary> {
+  const { video, revoke } = await loadVideoElement(file, signal);
+  try {
+    return {
+      durationSec: video.duration,
+      width: video.videoWidth,
+      height: video.videoHeight,
+    };
+  } finally {
+    revoke();
+  }
+}
+
 export async function extractSpinFramesFromVideo(
   file: File,
   options: {
@@ -189,12 +213,19 @@ export async function extractSpinFramesFromVideo(
     readonly startSec?: number;
     readonly endSec?: number;
     readonly maxDimension?: number;
+    readonly studio?: StudioProcessOptions;
     readonly onProgress?: (done: number, total: number) => void;
     readonly signal?: AbortSignal;
   },
 ): Promise<ExtractedSpinFrames> {
   const { video, revoke } = await loadVideoElement(file, options.signal);
   const previewUrls: string[] = [];
+  const wantsStudio = Boolean(
+    options.studio &&
+    (options.studio.autoCenter ||
+      options.studio.removeWhiteBackground ||
+      options.studio.reverseOrder),
+  );
   try {
     const dimensions = computeFitDimensions(
       video.videoWidth,
@@ -217,6 +248,7 @@ export async function extractSpinFramesFromVideo(
     }
 
     const frames: File[] = [];
+    const totalSteps = wantsStudio ? timestamps.length * 2 : timestamps.length;
     for (let index = 0; index < timestamps.length; index += 1) {
       if (options.signal?.aborted) {
         throw new DOMException("Aborted", "AbortError");
@@ -232,8 +264,26 @@ export async function extractSpinFramesFromVideo(
         { type: encoded.mimeType },
       );
       frames.push(frameFile);
-      previewUrls.push(URL.createObjectURL(encoded.blob));
-      options.onProgress?.(index + 1, timestamps.length);
+      if (!wantsStudio) {
+        previewUrls.push(URL.createObjectURL(encoded.blob));
+      }
+      options.onProgress?.(index + 1, totalSteps);
+    }
+
+    if (wantsStudio && options.studio) {
+      const processed = await processSpinFilesWithStudio(frames, {
+        ...options.studio,
+        ...(options.maxDimension !== undefined ? { maxDimension: options.maxDimension } : {}),
+        ...(options.signal ? { signal: options.signal } : {}),
+        onProgress: (done) => options.onProgress?.(timestamps.length + done, totalSteps),
+      });
+      return {
+        frames: processed.frames,
+        previewUrls: processed.previewUrls,
+        durationSec: video.duration,
+        width: processed.width,
+        height: processed.height,
+      };
     }
 
     return {

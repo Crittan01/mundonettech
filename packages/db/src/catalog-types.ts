@@ -28,6 +28,8 @@ export interface CatalogMediaFrame {
   readonly derivatives: CatalogMediaDerivative[];
 }
 
+export type CatalogMediaDisplayFit = "CONTAIN" | "COVER";
+
 export interface CatalogMedia {
   readonly id: string;
   readonly variantId: string | null;
@@ -36,6 +38,8 @@ export interface CatalogMedia {
   readonly altText: string;
   readonly width: number | null;
   readonly height: number | null;
+  readonly displayFit: CatalogMediaDisplayFit;
+  readonly displayScale: number;
   readonly focalX: number | null;
   readonly focalY: number | null;
   readonly frames: CatalogMediaFrame[];

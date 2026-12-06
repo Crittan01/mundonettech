@@ -890,4 +890,72 @@ describe("A2 — ProductMedia audit redaction and transactional rollback", () =>
     );
     assert.equal(objects.size, objectCountBeforeReject);
   });
+
+  it("persists displayFit, displayScale, and focalX/focalY in PostgreSQL with audit trail and rejects invalid framing bounds", async () => {
+    const created = await service.uploadImage(
+      {
+        productId: fixture.productId,
+        bytes: createPng(96, 72),
+        altText: "Encuadre inicial",
+      },
+      audit,
+    );
+    assert.equal(created.media.displayFit, "CONTAIN");
+    assert.equal(created.media.displayScale, 100);
+    assert.equal(created.media.focalX, null);
+    assert.equal(created.media.focalY, null);
+
+    const updated = await service.update(
+      fixture.productId,
+      created.media.id,
+      {
+        altText: "Encuadre ajustado",
+        position: created.media.position,
+        displayFit: "COVER",
+        displayScale: 125,
+        focalX: 0.35,
+        focalY: 0.65,
+      },
+      audit,
+    );
+    assert.equal(updated.media.displayFit, "COVER");
+    assert.equal(updated.media.displayScale, 125);
+    assert.equal(updated.media.focalX, 0.35);
+    assert.equal(updated.media.focalY, 0.65);
+
+    const detail = await publicProduct();
+    const dto = detail?.media.find((item) => item.id === created.media.id);
+    assert.equal(dto?.displayFit, "COVER");
+    assert.equal(dto?.displayScale, 125);
+    assert.equal(dto?.focalX, 0.35);
+    assert.equal(dto?.focalY, 0.65);
+
+    const adminDetail = await catalog.getAdminProduct(fixture.productId);
+    const adminDto = adminDetail?.media.find((item) => item.id === created.media.id);
+    assert.equal(adminDto?.displayFit, "COVER");
+    assert.equal(adminDto?.displayScale, 125);
+    assert.equal(adminDto?.focalX, 0.35);
+    assert.equal(adminDto?.focalY, 0.65);
+
+    for (const invalid of [
+      { displayScale: 65 },
+      { displayScale: 155 },
+      { focalX: -0.1 },
+      { focalY: 1.1 },
+    ]) {
+      await assert.rejects(
+        service.update(
+          fixture.productId,
+          created.media.id,
+          {
+            altText: "Encuadre inválido",
+            position: created.media.position,
+            ...invalid,
+          },
+          audit,
+        ),
+        ProductMediaValidationError,
+      );
+    }
+  });
 });

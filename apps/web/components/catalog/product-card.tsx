@@ -37,12 +37,14 @@ export function ProductCard({
   compareSlugs = [],
   compareExtraParams,
   headingLevel = 2,
+  priority = false,
 }: {
   product: CatalogProductSummary;
   mediaOrigin: string | null;
   compareSlugs?: readonly string[];
   compareExtraParams?: Readonly<Record<string, string>>;
   headingLevel?: 2 | 3 | 4;
+  priority?: boolean;
 }) {
   const { primary: image, secondary: secondaryImage } = resolveCatalogCardImages(
     product.media,
@@ -98,6 +100,8 @@ export function ProductCard({
                     alt={image.alt}
                     fill
                     sizes={cardImageSizes}
+                    loading={priority ? "eager" : "lazy"}
+                    fetchPriority={priority ? "high" : "auto"}
                     className={`object-contain p-5 transition-transform duration-300 group-hover:scale-[1.04] motion-reduce:transition-none ${inStock ? "" : "opacity-65 grayscale"}`}
                     unoptimized
                   />
@@ -108,6 +112,8 @@ export function ProductCard({
                   alt={image.alt}
                   fill
                   sizes={cardImageSizes}
+                  loading={priority ? "eager" : "lazy"}
+                  fetchPriority={priority ? "high" : "auto"}
                   className={`object-contain p-5 transition-all duration-300 group-hover:scale-[1.04] motion-reduce:transition-none ${
                     secondaryImage
                       ? "hover-fine:group-focus-within:opacity-0 hover-fine:group-hover:opacity-0"

@@ -161,12 +161,13 @@ export function CatalogBrowser({
               aria-label="Resultados del catálogo"
               className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3"
             >
-              {result.items.map((product) => (
+              {result.items.map((product, index) => (
                 <ProductCard
                   key={product.id}
                   product={product}
                   mediaOrigin={mediaOrigin}
                   compareSlugs={compareSlugs}
+                  priority={index < 3}
                 />
               ))}
             </section>

@@ -271,6 +271,10 @@ const catalogSnapshotFields = new Set([
   "altText",
   "mediaId",
   "position",
+  "displayFit",
+  "displayScale",
+  "focalXPercent",
+  "focalYPercent",
   "locationId",
   "onHand",
   "safetyStock",
@@ -778,7 +782,13 @@ function mediaMutationError(error: unknown, values: Record<string, string>): Act
         values,
       );
     }
-    return actionError("Revisa el texto alternativo y la posición del medio.", values);
+    if (error instanceof Error && /display|scale|focal/i.test(error.message)) {
+      return actionError(
+        "Revisa el ajuste de encuadre: escala entre 70 % y 150 % y posición X/Y entre 0 % y 100 %.",
+        values,
+      );
+    }
+    return actionError("Revisa el texto alternativo, el orden y el encuadre del medio.", values);
   }
   return actionError(
     "No pudimos actualizar el medio. Recarga la página e inténtalo de nuevo.",
@@ -793,7 +803,16 @@ export async function updateCatalogMediaAction(
   const values = catalogSnapshot(formData);
   try {
     const { session, request } = await authorizeMediaMutation();
-    const raw = closedFormObject(formData, ["productId", "mediaId", "altText", "position"]);
+    const raw = closedFormObject(formData, [
+      "productId",
+      "mediaId",
+      "altText",
+      "position",
+      "displayFit",
+      "displayScale",
+      "focalXPercent",
+      "focalYPercent",
+    ]);
     if (!raw) {
       throw new ProductMediaValidationError("Invalid form payload.");
     }
@@ -807,17 +826,61 @@ export async function updateCatalogMediaAction(
     if (!Number.isSafeInteger(parsedPosition) || parsedPosition > 2_147_483_647) {
       throw new ProductMediaValidationError("Invalid position.");
     }
+
+    let displayFit: "CONTAIN" | "COVER" | undefined;
+    if (raw.displayFit !== undefined) {
+      if (raw.displayFit !== "CONTAIN" && raw.displayFit !== "COVER") {
+        throw new ProductMediaValidationError("Invalid display fit.");
+      }
+      displayFit = raw.displayFit;
+    }
+
+    let displayScale: number | undefined;
+    if (raw.displayScale !== undefined) {
+      if (!/^[0-9]{2,3}$/.test(raw.displayScale)) {
+        throw new ProductMediaValidationError("Invalid display scale.");
+      }
+      const parsedScale = Number(raw.displayScale);
+      if (!Number.isSafeInteger(parsedScale) || parsedScale < 70 || parsedScale > 150) {
+        throw new ProductMediaValidationError("Invalid display scale.");
+      }
+      displayScale = parsedScale;
+    }
+
+    const parseFocalPercent = (
+      rawValue: string | undefined,
+      label: "focalX" | "focalY",
+    ): number | null | undefined => {
+      if (rawValue === undefined) return undefined;
+      if (rawValue === "") return null;
+      if (!/^[0-9]{1,3}$/.test(rawValue)) {
+        throw new ProductMediaValidationError(`Invalid ${label}.`);
+      }
+      const parsedPercent = Number(rawValue);
+      if (!Number.isSafeInteger(parsedPercent) || parsedPercent < 0 || parsedPercent > 100) {
+        throw new ProductMediaValidationError(`Invalid ${label}.`);
+      }
+      return Math.round((parsedPercent / 100) * 1000) / 1000;
+    };
+
+    const focalX = parseFocalPercent(raw.focalXPercent, "focalX");
+    const focalY = parseFocalPercent(raw.focalYPercent, "focalY");
+
     const result = await new ProductMediaService(getDatabase(), null).update(
       z.string().uuid().parse(productId),
       z.string().uuid().parse(mediaId),
       {
         altText: (raw.altText ?? "").trim(),
         position: parsedPosition,
+        ...(displayFit !== undefined ? { displayFit } : {}),
+        ...(displayScale !== undefined ? { displayScale } : {}),
+        ...(focalX !== undefined ? { focalX } : {}),
+        ...(focalY !== undefined ? { focalY } : {}),
       },
       mediaAudit(session, request),
     );
     await invalidateCatalog({ productId, slug: result.slug });
-    return actionSuccess("Texto alternativo y orden actualizados en el catálogo.");
+    return actionSuccess("Texto alternativo, orden y encuadre actualizados en el catálogo.");
   } catch (error) {
     return mediaMutationError(error, values);
   }
