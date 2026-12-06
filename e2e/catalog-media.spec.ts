@@ -345,7 +345,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     await expect(page.getByRole("img", { name: updatedAlt, exact: true })).toHaveCount(0);
     await expect(page.getByRole("slider", { name: spinAlt })).toBeVisible();
     await page.getByTestId("pdp-media-thumb-model_3d").click();
-    await expect(page.locator("model-viewer")).toBeVisible();
+    await expect(page.locator(`section[aria-label="${modelAlt}"]`)).toBeVisible();
     expect((await page.request.get(imageUrl!)).status()).toBe(200);
     const [merchantAfterArchive, metaAfterArchive] = await Promise.all([
       page.request.get("/api/feeds/google-merchant"),
@@ -379,7 +379,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     await expect(page.getByText(/Puedes consultar y previsualizar los medios/)).toBeVisible();
     await expect(page.getByText("Archivado", { exact: false }).first()).toBeVisible();
     await expect(page.getByRole("slider").first()).toBeVisible();
-    await expect(page.locator("model-viewer").first()).toBeVisible();
+    await expect(page.getByRole("listitem", { name: /^Modelo 3D:/ }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Procesar y publicar medio" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Guardar cambios y encuadre" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Archivar medio" })).toHaveCount(0);
