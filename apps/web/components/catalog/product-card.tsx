@@ -5,7 +5,9 @@ import Image from "next/image";
 import Link from "next/link";
 
 import {
+  buildFramedVisualStyle,
   resolveCatalogCardImages,
+  resolveMediaFraming,
   resolveResponsiveImageSources,
 } from "@/components/catalog/media-url";
 import { WishlistButton } from "@/components/catalog/wishlist-button";
@@ -29,7 +31,7 @@ function buildCompareHref(
   return parts.length > 0 ? `/comparar?${parts.join("&")}` : "/comparar";
 }
 
-const cardImageSizes = "(min-width: 1024px) 25vw, (min-width: 640px) 45vw, 100vw";
+const defaultCardImageSizes = "(min-width: 1280px) 25vw, (min-width: 640px) 48vw, 100vw";
 
 export function ProductCard({
   product,
@@ -38,6 +40,8 @@ export function ProductCard({
   compareExtraParams,
   headingLevel = 2,
   priority = false,
+  eager = false,
+  imageSizes = defaultCardImageSizes,
 }: {
   product: CatalogProductSummary;
   mediaOrigin: string | null;
@@ -45,6 +49,8 @@ export function ProductCard({
   compareExtraParams?: Readonly<Record<string, string>>;
   headingLevel?: 2 | 3 | 4;
   priority?: boolean;
+  eager?: boolean;
+  imageSizes?: string;
 }) {
   const { primary: image, secondary: secondaryImage } = resolveCatalogCardImages(
     product.media,
@@ -52,11 +58,20 @@ export function ProductCard({
     mediaOrigin,
   );
   const primaryPicture = image
-    ? resolveResponsiveImageSources(image.media, mediaOrigin, cardImageSizes)
+    ? resolveResponsiveImageSources(image.media, mediaOrigin, imageSizes)
     : null;
   const secondaryPicture = secondaryImage
-    ? resolveResponsiveImageSources(secondaryImage.media, mediaOrigin, cardImageSizes)
+    ? resolveResponsiveImageSources(secondaryImage.media, mediaOrigin, imageSizes)
     : null;
+  const primaryFraming = image ? resolveMediaFraming(image.media) : null;
+  const primaryStyle = primaryFraming ? buildFramedVisualStyle(primaryFraming) : undefined;
+  const primaryFitClass =
+    primaryFraming?.displayFit === "COVER" ? "object-cover" : "object-contain p-4";
+  const secondaryFraming = secondaryImage ? resolveMediaFraming(secondaryImage.media) : null;
+  const secondaryStyle = secondaryFraming ? buildFramedVisualStyle(secondaryFraming) : undefined;
+  const secondaryFitClass =
+    secondaryFraming?.displayFit === "COVER" ? "object-cover" : "object-contain p-4";
+  const shouldLoadEager = priority || eager;
   const Heading = headingLevel === 4 ? "h4" : headingLevel === 3 ? "h3" : "h2";
   const compared = compareSlugs.includes(product.slug);
   const nextSlugs = compared
@@ -69,7 +84,11 @@ export function ProductCard({
   const inStock = product.available > 0;
 
   return (
-    <article className="mnt-store-surface group flex h-full flex-col overflow-hidden rounded-[22px] border border-border/80 text-card-foreground [contain-intrinsic-size:auto_420px] [content-visibility:auto] hover:-translate-y-0.5">
+    <article
+      className={`mnt-store-surface group flex h-full flex-col overflow-hidden rounded-[22px] border border-border/80 text-card-foreground hover-fine:hover:-translate-y-0.5 ${
+        shouldLoadEager ? "" : "[contain-intrinsic-size:auto_420px] [content-visibility:auto]"
+      }`}
+    >
       <div className="mnt-store-stage relative aspect-[4/3] overflow-hidden border-b border-border/60">
         <Link
           href={`/producto/${product.slug}`}
@@ -79,57 +98,57 @@ export function ProductCard({
         >
           {image ? (
             <>
-              {primaryPicture ? (
-                <picture
-                  className={`absolute inset-0 block transition-opacity duration-300 motion-reduce:transition-none ${
-                    secondaryImage
-                      ? "hover-fine:group-focus-within:opacity-0 hover-fine:group-hover:opacity-0"
-                      : ""
-                  }`}
-                >
-                  {primaryPicture.sources.map((source) => (
-                    <source
-                      key={source.type}
-                      type={source.type}
-                      srcSet={source.srcSet}
-                      {...(source.sizes ? { sizes: source.sizes } : {})}
+              <span
+                className={`absolute inset-0 block transition-[opacity,transform] duration-300 motion-reduce:transition-none hover-fine:group-hover:scale-[1.03] ${
+                  secondaryImage
+                    ? "hover-fine:group-focus-within:opacity-0 hover-fine:group-hover:opacity-0"
+                    : ""
+                }`}
+              >
+                {primaryPicture ? (
+                  <picture className="relative block h-full w-full">
+                    {primaryPicture.sources.map((source) => (
+                      <source
+                        key={source.type}
+                        type={source.type}
+                        srcSet={source.srcSet}
+                        {...(source.sizes ? { sizes: source.sizes } : {})}
+                      />
+                    ))}
+                    <Image
+                      src={image.src}
+                      alt={image.alt}
+                      fill
+                      sizes={imageSizes}
+                      loading={shouldLoadEager ? "eager" : "lazy"}
+                      fetchPriority={priority ? "high" : "auto"}
+                      style={primaryStyle}
+                      className={`${primaryFitClass} ${inStock ? "" : "opacity-65 grayscale"}`}
+                      unoptimized
                     />
-                  ))}
+                  </picture>
+                ) : (
                   <Image
                     src={image.src}
                     alt={image.alt}
                     fill
-                    sizes={cardImageSizes}
-                    loading={priority ? "eager" : "lazy"}
+                    sizes={imageSizes}
+                    loading={shouldLoadEager ? "eager" : "lazy"}
                     fetchPriority={priority ? "high" : "auto"}
-                    className={`object-contain p-5 transition-transform duration-300 group-hover:scale-[1.04] motion-reduce:transition-none ${inStock ? "" : "opacity-65 grayscale"}`}
+                    style={primaryStyle}
+                    className={`${primaryFitClass} ${inStock ? "" : "opacity-65 grayscale"}`}
                     unoptimized
                   />
-                </picture>
-              ) : (
-                <Image
-                  src={image.src}
-                  alt={image.alt}
-                  fill
-                  sizes={cardImageSizes}
-                  loading={priority ? "eager" : "lazy"}
-                  fetchPriority={priority ? "high" : "auto"}
-                  className={`object-contain p-5 transition-all duration-300 group-hover:scale-[1.04] motion-reduce:transition-none ${
-                    secondaryImage
-                      ? "hover-fine:group-focus-within:opacity-0 hover-fine:group-hover:opacity-0"
-                      : ""
-                  } ${inStock ? "" : "opacity-65 grayscale"}`}
-                  unoptimized
-                />
-              )}
+                )}
+              </span>
               {secondaryImage ? (
                 <span
                   aria-hidden="true"
                   data-testid="product-card-secondary-image"
-                  className="pointer-events-none absolute inset-0 hidden opacity-0 transition-opacity duration-300 motion-reduce:transition-none hover-fine:block hover-fine:group-focus-within:opacity-100 hover-fine:group-hover:opacity-100"
+                  className="pointer-events-none absolute inset-0 hidden opacity-0 transition-[opacity,transform] duration-300 motion-reduce:transition-none hover-fine:block hover-fine:group-focus-within:opacity-100 hover-fine:group-hover:scale-[1.03] hover-fine:group-hover:opacity-100"
                 >
                   {secondaryPicture ? (
-                    <picture className="block h-full w-full">
+                    <picture className="relative block h-full w-full">
                       {secondaryPicture.sources.map((source) => (
                         <source
                           key={source.type}
@@ -142,9 +161,11 @@ export function ProductCard({
                         src={secondaryImage.src}
                         alt=""
                         fill
-                        sizes={cardImageSizes}
+                        sizes={imageSizes}
                         loading="lazy"
-                        className={`object-contain p-5 transition-transform duration-300 group-hover:scale-[1.04] motion-reduce:transition-none ${inStock ? "" : "opacity-65 grayscale"}`}
+                        decoding="async"
+                        style={secondaryStyle}
+                        className={`${secondaryFitClass} ${inStock ? "" : "opacity-65 grayscale"}`}
                         unoptimized
                       />
                     </picture>
@@ -153,9 +174,11 @@ export function ProductCard({
                       src={secondaryImage.src}
                       alt=""
                       fill
-                      sizes={cardImageSizes}
+                      sizes={imageSizes}
                       loading="lazy"
-                      className={`object-contain p-5 transition-transform duration-300 group-hover:scale-[1.04] motion-reduce:transition-none ${inStock ? "" : "opacity-65 grayscale"}`}
+                      decoding="async"
+                      style={secondaryStyle}
+                      className={`${secondaryFitClass} ${inStock ? "" : "opacity-65 grayscale"}`}
                       unoptimized
                     />
                   )}
@@ -193,18 +216,18 @@ export function ProductCard({
         ) : null}
       </div>
 
-      <div className="flex flex-1 flex-col gap-3 p-5">
+      <div className="flex flex-1 flex-col gap-3 p-4 sm:p-5">
         <div>
           <div className="flex items-center justify-between gap-2">
             <Link
               href={`/marca/${product.brand.slug}`}
               prefetch={false}
-              className="inline-flex min-h-7 items-center rounded-sm py-1 text-[11px] font-semibold tracking-widest text-primary uppercase outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-10 items-center rounded-sm py-1 text-[11px] font-semibold tracking-widest text-primary uppercase outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring sm:min-h-7"
             >
               {product.brand.name}
             </Link>
             <ArrowUpRight
-              className="size-4 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary"
+              className="size-4 text-muted-foreground transition-transform duration-200 hover-fine:group-hover:translate-x-0.5 hover-fine:group-hover:-translate-y-0.5 hover-fine:group-hover:text-primary"
               aria-hidden="true"
             />
           </div>
@@ -286,7 +309,7 @@ export function ProductCard({
                 <Link
                   href={compareHref}
                   prefetch={false}
-                  className="inline-flex min-h-9 items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-primary outline-hidden transition-colors hover:bg-studio-canvas focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-full px-3 text-xs font-semibold text-primary outline-hidden transition-colors hover:bg-studio-canvas focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9 sm:px-2.5"
                 >
                   <GitCompareArrows className="size-3.5 shrink-0" aria-hidden="true" />
                   <span>{compared ? "Quitar del comparador" : "Añadir al comparador"}</span>

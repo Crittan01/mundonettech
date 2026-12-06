@@ -13,8 +13,8 @@ import { getStorefrontPublicSettings } from "@/lib/storefront";
 export default async function StorefrontLayout({ children }: Readonly<{ children: ReactNode }>) {
   "use cache";
 
-  cacheLife("max");
-  cacheTag("storefront:layout");
+  cacheLife({ stale: 300, revalidate: 60, expire: 3600 });
+  cacheTag("storefront:layout", "storefront:settings");
 
   const settings = await getStorefrontPublicSettings();
 
@@ -30,7 +30,7 @@ export default async function StorefrontLayout({ children }: Readonly<{ children
       <main
         id="contenido-principal"
         tabIndex={-1}
-        className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-8 outline-hidden sm:px-6 lg:px-8 lg:py-10"
+        className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-4 outline-hidden sm:px-6 sm:py-7 lg:px-8 lg:py-9"
       >
         {children}
       </main>

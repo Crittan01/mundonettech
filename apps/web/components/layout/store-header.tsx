@@ -15,7 +15,7 @@ import { getStorefrontNavigationData, getStorefrontPublicSettings } from "@/lib/
 export async function StoreHeader() {
   "use cache";
 
-  cacheLife("max");
+  cacheLife({ stale: 300, revalidate: 60, expire: 3600 });
   cacheTag("storefront:header");
   cacheTag("storefront:settings");
   cacheTag("catalog");

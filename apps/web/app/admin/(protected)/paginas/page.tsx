@@ -57,7 +57,13 @@ function contentHref(q: string, status: string | undefined, page: number): strin
 export default async function AdminContentPage({ searchParams }: PageProps<"/admin/paginas">) {
   const session = await requireAdminPage("content:read");
   const raw = await searchParams;
-  const q = typeof raw.q === "string" ? raw.q.trim().slice(0, 100) : "";
+  const q =
+    typeof raw.q === "string"
+      ? raw.q
+          .replace(/[\u0000-\u001f\u007f]/g, "")
+          .trim()
+          .slice(0, 100)
+      : "";
   const status = ["DRAFT", "SCHEDULED", "PUBLISHED", "ARCHIVED"].includes(String(raw.status))
     ? (raw.status as "DRAFT" | "SCHEDULED" | "PUBLISHED" | "ARCHIVED")
     : undefined;

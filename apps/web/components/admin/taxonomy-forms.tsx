@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus, Save, Trash2 } from "lucide-react";
-import { startTransition, useActionState, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
 import { AdminConfirmDialog } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
@@ -24,6 +24,7 @@ export interface CategoryOption {
   readonly id: string;
   readonly name: string;
   readonly depth: number;
+  readonly materializedPath: string;
 }
 
 export interface EditableCategory {
@@ -32,6 +33,7 @@ export interface EditableCategory {
   readonly name: string;
   readonly slug: string;
   readonly description: string | null;
+  readonly materializedPath: string;
   readonly position: number;
   readonly productCount: number;
   readonly childCount: number;
@@ -68,9 +70,35 @@ export function CreateCategoryForm({
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
+  const [resetTick, setResetTick] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
+  const handledSuccess = useRef(state);
+
+  useEffect(() => {
+    if (state.status === "success" && handledSuccess.current !== state) {
+      handledSuccess.current = state;
+      formRef.current?.reset();
+      setName("");
+      setSlug("");
+      setSlugEdited(false);
+      setResetTick((tick) => tick + 1);
+    }
+  }, [state]);
 
   return (
-    <form action={action} aria-busy={pending} className="space-y-4">
+    <form
+      ref={formRef}
+      key={resetTick}
+      method="post"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (pending) return;
+        const formData = new FormData(event.currentTarget);
+        startTransition(() => action(formData));
+      }}
+      aria-busy={pending}
+      className="space-y-4"
+    >
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="new-category-name">Nombre de la categoría</Label>
@@ -168,10 +196,24 @@ export function EditCategoryForm({
   readonly parentOptions: readonly CategoryOption[];
 }) {
   const [state, action, pending] = useActionState(updateCategoryAction, initialActionState);
-  const availableParents = parentOptions.filter((option) => option.id !== category.id);
+  const availableParents = parentOptions.filter(
+    (option) =>
+      option.id !== category.id && !option.materializedPath.startsWith(category.materializedPath),
+  );
+  const parentLocked = category.childCount > 0;
 
   return (
-    <form action={action} aria-busy={pending} className="space-y-3">
+    <form
+      method="post"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (pending) return;
+        const formData = new FormData(event.currentTarget);
+        startTransition(() => action(formData));
+      }}
+      aria-busy={pending}
+      className="space-y-3"
+    >
       <input type="hidden" name="categoryId" value={category.id} />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-1">
@@ -200,10 +242,14 @@ export function EditCategoryForm({
         </div>
         <div className="space-y-1">
           <Label htmlFor={`cat-parent-${category.id}`}>Categoría padre</Label>
+          {parentLocked ? (
+            <input type="hidden" name="parentId" value={category.parentId ?? ""} />
+          ) : null}
           <Select
             id={`cat-parent-${category.id}`}
-            name="parentId"
+            name={parentLocked ? undefined : "parentId"}
             defaultValue={category.parentId ?? ""}
+            disabled={parentLocked}
           >
             <option value="">Categoría raíz</option>
             {availableParents.map((option) => (
@@ -213,6 +259,11 @@ export function EditCategoryForm({
               </option>
             ))}
           </Select>
+          {parentLocked ? (
+            <p className="text-[11px] text-muted-foreground">
+              Mueve primero sus subcategorías antes de cambiar el nivel.
+            </p>
+          ) : null}
         </div>
         <StrictIntegerInput
           id={`cat-pos-${category.id}`}
@@ -294,9 +345,32 @@ export function CreateBrandForm() {
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const handledSuccess = useRef(state);
+
+  useEffect(() => {
+    if (state.status === "success" && handledSuccess.current !== state) {
+      handledSuccess.current = state;
+      formRef.current?.reset();
+      setName("");
+      setSlug("");
+      setSlugEdited(false);
+    }
+  }, [state]);
 
   return (
-    <form action={action} aria-busy={pending} className="space-y-4">
+    <form
+      ref={formRef}
+      method="post"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (pending) return;
+        const formData = new FormData(event.currentTarget);
+        startTransition(() => action(formData));
+      }}
+      aria-busy={pending}
+      className="space-y-4"
+    >
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="new-brand-name">Nombre de la marca</Label>
@@ -366,7 +440,17 @@ export function EditBrandForm({ brand }: { readonly brand: EditableBrand }) {
   const [state, action, pending] = useActionState(updateBrandAction, initialActionState);
 
   return (
-    <form action={action} aria-busy={pending} className="space-y-3">
+    <form
+      method="post"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (pending) return;
+        const formData = new FormData(event.currentTarget);
+        startTransition(() => action(formData));
+      }}
+      aria-busy={pending}
+      className="space-y-3"
+    >
       <input type="hidden" name="brandId" value={brand.id} />
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-1">

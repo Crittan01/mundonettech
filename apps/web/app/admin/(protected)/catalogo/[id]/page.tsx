@@ -194,10 +194,10 @@ export default async function AdminCatalogProductPage({
                 [
                   "general",
                   "variantes",
-                  "resumen",
                   "medios",
-                  "atributos",
+                  "ficha-tecnica",
                   "compatibilidad",
+                  "inventario",
                 ].includes(query.tab)
               ? query.tab
               : "general"

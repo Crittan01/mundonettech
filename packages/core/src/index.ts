@@ -172,9 +172,15 @@ export {
   buildProductJsonLd,
   buildWebSiteJsonLd,
   centsToDecimalString,
+  buildCollectionPageJsonLd,
   serializeJsonLd,
 } from "./structured-data.js";
-export type { JsonLdBreadcrumbItem, JsonLdOffer, JsonLdProduct } from "./structured-data.js";
+export type {
+  JsonLdBreadcrumbItem,
+  JsonLdCollectionItem,
+  JsonLdOffer,
+  JsonLdProduct,
+} from "./structured-data.js";
 export { buildGoogleMerchantXml } from "./merchant-feed.js";
 export type { MerchantFeedItem } from "./merchant-feed.js";
 export { buildMetaCatalogCsv } from "./meta-catalog.js";

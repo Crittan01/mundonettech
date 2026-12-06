@@ -288,6 +288,7 @@ export async function moderateReviewAction(
     updateTag("catalog");
     updateTag("storefront:catalog");
     updateTag("catalog:search");
+    updateTag("catalog:compare");
     updateTag("catalog:cms-grid");
     updateTag(`catalog:product:${result.productSlug}`);
     updateTag(`product:${result.productSlug}`);

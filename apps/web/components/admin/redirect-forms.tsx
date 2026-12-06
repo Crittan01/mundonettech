@@ -3,6 +3,7 @@
 import type { UrlRedirect } from "@mundonettech/db";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
+import { AdminConfirmDialog } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -324,6 +325,55 @@ export function CreateRedirectForm({ edges = [] }: { edges?: readonly RedirectCo
   );
 }
 
+function ArchiveRedirectForm({ redirect }: { readonly redirect: RedirectRecord }) {
+  const [state, run, pending] = useActionState(archiveUrlRedirectAction, initialActionState);
+  const [open, setOpen] = useState(false);
+  const hydrated = useHydrated();
+  const formRef = useRef<HTMLFormElement>(null);
+
+  return (
+    <div className="space-y-2">
+      <form
+        ref={formRef}
+        method="post"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!hydrated || pending) return;
+          const formData = new FormData(event.currentTarget);
+          startTransition(() => run(formData));
+        }}
+        aria-busy={pending}
+      >
+        <input type="hidden" name="redirectId" value={redirect.id} />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={!hydrated || pending}
+          onClick={() => setOpen(true)}
+        >
+          {pending ? "Archivando…" : "Archivar"}
+        </Button>
+      </form>
+      <AdminConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={`Archivar redirección ${redirect.fromPath}`}
+        description={`La ruta ${redirect.fromPath} dejará de redirigir a ${redirect.toPath} en la tienda. El registro se conservará en auditoría.`}
+        confirmLabel="Confirmar archivo"
+        busy={pending}
+        onConfirm={() => {
+          setOpen(false);
+          startTransition(() => {
+            formRef.current?.requestSubmit();
+          });
+        }}
+      />
+      <FormMessage state={state} />
+    </div>
+  );
+}
+
 export function EditRedirectForm({
   redirect,
   edges = [],
@@ -347,9 +397,7 @@ export function EditRedirectForm({
           <input type="hidden" name="redirectId" value={redirect.id} />
           <input type="hidden" name="active" value={String(!redirect.active)} />
         </StatefulForm>
-        <StatefulForm action={archiveUrlRedirectAction} submitLabel="Archivar">
-          <input type="hidden" name="redirectId" value={redirect.id} />
-        </StatefulForm>
+        <ArchiveRedirectForm redirect={redirect} />
       </div>
     </div>
   );

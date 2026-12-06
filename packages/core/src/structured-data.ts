@@ -66,8 +66,17 @@ function gtinProperty(gtin?: string | null, ean?: string | null): Record<string,
   return { [property]: candidate };
 }
 
-export function buildOrganizationJsonLd(input: { name: string; url: string; email?: string }) {
+export function buildOrganizationJsonLd(input: {
+  name: string;
+  url: string;
+  email?: string;
+  logo?: string;
+  sameAs?: readonly string[];
+}) {
   const url = absolutePublicUrl(input.url, "organization.url");
+  const safeSameAs = input.sameAs?.length
+    ? input.sameAs.map((entry, index) => absolutePublicUrl(entry, `organization.sameAs[${index}]`))
+    : undefined;
   return {
     "@context": "https://schema.org",
     "@type": "Organization",
@@ -75,11 +84,32 @@ export function buildOrganizationJsonLd(input: { name: string; url: string; emai
     name: plainText(input.name, "organization.name", 200),
     url,
     ...(input.email ? { email: plainText(input.email, "organization.email", 320) } : {}),
+    ...(input.logo ? { logo: absolutePublicUrl(input.logo, "organization.logo") } : {}),
+    ...(safeSameAs ? { sameAs: safeSameAs } : {}),
   };
 }
 
-export function buildWebSiteJsonLd(input: { name: string; url: string; locale: string }) {
+export function buildWebSiteJsonLd(input: {
+  name: string;
+  url: string;
+  locale: string;
+  searchUrlTemplate?: string;
+}) {
   const url = absolutePublicUrl(input.url, "website.url");
+  const searchTarget = input.searchUrlTemplate
+    ? (() => {
+        const placeholder = "SEARCH_TERM_PLACEHOLDER";
+        const template = input.searchUrlTemplate.trim();
+        if (!template.includes("{search_term_string}")) {
+          throw new TypeError("website.searchUrlTemplate must include {search_term_string}.");
+        }
+        const validated = absolutePublicUrl(
+          template.replace("{search_term_string}", placeholder),
+          "website.searchUrlTemplate",
+        );
+        return validated.replace(placeholder, "{search_term_string}");
+      })()
+    : undefined;
   return {
     "@context": "https://schema.org",
     "@type": "WebSite",
@@ -88,6 +118,58 @@ export function buildWebSiteJsonLd(input: { name: string; url: string; locale: s
     url,
     inLanguage: plainText(input.locale, "website.locale", 20),
     publisher: { "@id": `${url}#organization` },
+    ...(searchTarget
+      ? {
+          potentialAction: {
+            "@type": "SearchAction",
+            target: {
+              "@type": "EntryPoint",
+              urlTemplate: searchTarget,
+            },
+            "query-input": "required name=search_term_string",
+          },
+        }
+      : {}),
+  };
+}
+
+export interface JsonLdCollectionItem {
+  readonly name: string;
+  readonly url: string;
+  readonly imageUrl?: string | null;
+}
+
+export function buildCollectionPageJsonLd(input: {
+  readonly name: string;
+  readonly description: string;
+  readonly url: string;
+  readonly items: readonly JsonLdCollectionItem[];
+  readonly totalItems?: number;
+}) {
+  if (input.items.length > 100) {
+    throw new TypeError("CollectionPage item count exceeds bound.");
+  }
+  const url = absolutePublicUrl(input.url, "collection.url");
+  return {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    "@id": `${url}#collection`,
+    name: plainText(input.name, "collection.name", 300),
+    description: plainText(input.description, "collection.description", 2000),
+    url,
+    mainEntity: {
+      "@type": "ItemList",
+      numberOfItems: input.totalItems ?? input.items.length,
+      itemListElement: input.items.map((item, index) => ({
+        "@type": "ListItem",
+        position: index + 1,
+        url: absolutePublicUrl(item.url, `collection.items[${index}].url`),
+        name: plainText(item.name, `collection.items[${index}].name`, 300),
+        ...(item.imageUrl
+          ? { image: absolutePublicUrl(item.imageUrl, `collection.items[${index}].imageUrl`) }
+          : {}),
+      })),
+    },
   };
 }
 

@@ -3,8 +3,87 @@ import {
   buildPictureSources,
   type ResponsiveDerivativeDescriptor,
 } from "@mundonettech/media/viewers";
+import type { CSSProperties } from "react";
 
 const responsiveImageWidths = [480, 768, 1280, 1920] as const;
+
+export interface MediaFramingInput {
+  readonly displayFit?: "CONTAIN" | "COVER" | null;
+  readonly displayScale?: number | null;
+  readonly focalX?: number | null;
+  readonly focalY?: number | null;
+}
+
+export interface ResolvedMediaFraming {
+  readonly displayFit: "CONTAIN" | "COVER";
+  readonly displayScale: number;
+  readonly scaleFactor: number;
+  readonly focalX: number;
+  readonly focalY: number;
+  readonly focalXPercent: number;
+  readonly focalYPercent: number;
+}
+
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+export function resolveMediaFraming(media: MediaFramingInput): ResolvedMediaFraming {
+  const displayFit = media.displayFit === "COVER" ? "COVER" : "CONTAIN";
+  const displayScale = Math.round(clampNumber(media.displayScale ?? 100, 70, 150));
+  const scaleFactor = displayScale / 100;
+  const focalX = clampNumber(media.focalX ?? 0.5, 0, 1);
+  const focalY = clampNumber(media.focalY ?? 0.5, 0, 1);
+  const focalXPercent = Math.round(focalX * 100);
+  const focalYPercent = Math.round(focalY * 100);
+  return { displayFit, displayScale, scaleFactor, focalX, focalY, focalXPercent, focalYPercent };
+}
+
+export function buildFramedVisualStyle(
+  framing: ResolvedMediaFraming,
+  interactiveZoom = 1,
+  zoomOrigin = "50% 50%",
+): CSSProperties {
+  const isCover = framing.displayFit === "COVER";
+  const containShiftX =
+    !isCover && framing.focalXPercent !== 50 ? (50 - framing.focalXPercent) * 0.3 : 0;
+  const containShiftY =
+    !isCover && framing.focalYPercent !== 50 ? (50 - framing.focalYPercent) * 0.3 : 0;
+  const combinedScale = Number((framing.scaleFactor * interactiveZoom).toFixed(3));
+  const transforms: string[] = [];
+  if (containShiftX !== 0 || containShiftY !== 0) {
+    transforms.push(`translate(${containShiftX.toFixed(2)}%, ${containShiftY.toFixed(2)}%)`);
+  }
+  if (combinedScale !== 1) {
+    transforms.push(`scale(${combinedScale})`);
+  }
+  return {
+    objectPosition: `${framing.focalXPercent}% ${framing.focalYPercent}%`,
+    ...(transforms.length > 0
+      ? {
+          transform: transforms.join(" "),
+          transformOrigin:
+            interactiveZoom > 1
+              ? zoomOrigin
+              : `${framing.focalXPercent}% ${framing.focalYPercent}%`,
+        }
+      : {}),
+  };
+}
+
+export function resolveCatalogThumbnailUrl(
+  resolved: ResolvedCatalogImage,
+  origin: string | null,
+): string {
+  if (!origin || resolved.media.mediaType !== "IMAGE") return resolved.src;
+  const match = /^(.+\/[0-9a-f]{64}\/)([1-9][0-9]*)\.webp$/.exec(resolved.media.storageKey);
+  const prefix = match?.[1];
+  const width = resolved.media.width;
+  if (!prefix || width === null || Number(match[2]) !== width) return resolved.src;
+  const smallest = responsiveImageWidths[0];
+  if (width <= smallest) return resolved.src;
+  return resolveCatalogMediaUrl(`${prefix}${smallest}.webp`, origin) ?? resolved.src;
+}
 
 export function resolveCatalogMediaUrl(key: string, origin: string | null): string | null {
   if (

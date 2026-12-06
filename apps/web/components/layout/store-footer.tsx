@@ -24,7 +24,7 @@ const socialLabels: ReadonlyArray<{
 export async function StoreFooter() {
   "use cache";
 
-  cacheLife("max");
+  cacheLife({ stale: 300, revalidate: 60, expire: 3600 });
   cacheTag("storefront:footer");
   cacheTag("storefront:settings");
   cacheTag("catalog");

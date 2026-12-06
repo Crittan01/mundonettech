@@ -248,13 +248,12 @@ const promoBannerSchema = z
     if (
       value.enabled &&
       !(value.cmsPageSlug && value.cmsPageSlug.length > 0) &&
-      value.title.length === 0 &&
-      value.body.length === 0
+      value.title.length === 0
     ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["title"],
-        message: "Enabled promo banner requires a CMS page slug, title, or body.",
+        message: "Enabled promo banner requires a CMS page slug or title.",
       });
     }
   });

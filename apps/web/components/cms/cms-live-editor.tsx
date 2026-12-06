@@ -130,9 +130,12 @@ export async function CmsLiveEditor({
         page={{
           id: page.id,
           slug: page.slug,
-          title: page.title,
-          seoTitle: page.seoTitle,
-          seoDescription: page.seoDescription,
+          title: page.sourceTitle ?? page.title,
+          seoTitle: page.sourceSeoTitle !== undefined ? page.sourceSeoTitle : page.seoTitle,
+          seoDescription:
+            page.sourceSeoDescription !== undefined
+              ? page.sourceSeoDescription
+              : page.seoDescription,
         }}
         openGraphImage={image}
         liveEdit

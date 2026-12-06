@@ -5,7 +5,9 @@ import Image from "next/image";
 import Link from "next/link";
 
 import {
+  buildFramedVisualStyle,
   resolveCatalogCardImages,
+  resolveMediaFraming,
   resolveResponsiveImageSources,
 } from "@/components/catalog/media-url";
 import { QuickAddToCartButton } from "@/components/catalog/quick-add-button";
@@ -25,6 +27,9 @@ export function ProductCompactCard({
   const primaryPicture = image
     ? resolveResponsiveImageSources(image.media, mediaOrigin, compactCardImageSizes)
     : null;
+  const framing = image ? resolveMediaFraming(image.media) : null;
+  const framedStyle = framing ? buildFramedVisualStyle(framing) : undefined;
+  const fitClass = framing?.displayFit === "COVER" ? "object-cover" : "object-contain p-3";
   const Heading = headingLevel === 4 ? "h4" : headingLevel === 3 ? "h3" : "h2";
   const inStock = product.available > 0;
 
@@ -41,37 +46,41 @@ export function ProductCompactCard({
           aria-label={`${image ? "" : "Imagen no disponible. "}Ver ${product.name}`}
         >
           {image ? (
-            primaryPicture ? (
-              <picture className="absolute inset-0 block">
-                {primaryPicture.sources.map((source) => (
-                  <source
-                    key={source.type}
-                    type={source.type}
-                    srcSet={source.srcSet}
-                    {...(source.sizes ? { sizes: source.sizes } : {})}
+            <span className="absolute inset-0 block transition-transform duration-300 motion-reduce:transition-none hover-fine:group-hover:scale-[1.03]">
+              {primaryPicture ? (
+                <picture className="relative block h-full w-full">
+                  {primaryPicture.sources.map((source) => (
+                    <source
+                      key={source.type}
+                      type={source.type}
+                      srcSet={source.srcSet}
+                      {...(source.sizes ? { sizes: source.sizes } : {})}
+                    />
+                  ))}
+                  <Image
+                    src={image.src}
+                    alt={image.alt}
+                    fill
+                    sizes={compactCardImageSizes}
+                    loading="lazy"
+                    style={framedStyle}
+                    className={`${fitClass} ${inStock ? "" : "opacity-65 grayscale"}`}
+                    unoptimized
                   />
-                ))}
+                </picture>
+              ) : (
                 <Image
                   src={image.src}
                   alt={image.alt}
                   fill
                   sizes={compactCardImageSizes}
                   loading="lazy"
-                  className={`object-contain p-3 transition-transform duration-300 group-hover:scale-[1.03] motion-reduce:transition-none ${inStock ? "" : "opacity-65 grayscale"}`}
+                  style={framedStyle}
+                  className={`${fitClass} ${inStock ? "" : "opacity-65 grayscale"}`}
                   unoptimized
                 />
-              </picture>
-            ) : (
-              <Image
-                src={image.src}
-                alt={image.alt}
-                fill
-                sizes={compactCardImageSizes}
-                loading="lazy"
-                className={`object-contain p-3 transition-transform duration-300 group-hover:scale-[1.03] motion-reduce:transition-none ${inStock ? "" : "opacity-65 grayscale"}`}
-                unoptimized
-              />
-            )
+              )}
+            </span>
           ) : (
             <span
               aria-hidden="true"

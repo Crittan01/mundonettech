@@ -88,13 +88,13 @@ export function VerifiedReviewsSection({ data }: { readonly data: VerifiedHomeRe
       </div>
 
       {data.items.length > 0 ? (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mnt-scrollbar-none -mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3">
           {data.items.map((review) => (
             <article
               key={review.id}
               data-testid="home-review-card"
               data-review-featured={review.featured ? "1" : "0"}
-              className="mnt-store-surface flex h-full flex-col justify-between rounded-[24px] border border-border/80 p-6 text-card-foreground hover:-translate-y-0.5"
+              className="mnt-store-surface flex h-full w-[84vw] max-w-[320px] shrink-0 snap-start flex-col justify-between rounded-[24px] border border-border/80 p-5 text-card-foreground sm:w-auto sm:max-w-none sm:p-6 hover-fine:hover:-translate-y-0.5"
             >
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">

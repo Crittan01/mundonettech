@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { buildCanonicalStoreTokens } from "../../packages/cms/dist/index.js";
 
+vi.mock("@/components/admin/ui", () => ({ AdminConfirmDialog: () => null }));
 vi.mock("@/components/auth/form-message", () => ({ FormMessage: () => null }));
 vi.mock("@/lib/action-state", async () => import("../../apps/web/lib/action-state"));
 vi.mock("@/lib/use-hydrated", () => ({ useHydrated: () => true }));

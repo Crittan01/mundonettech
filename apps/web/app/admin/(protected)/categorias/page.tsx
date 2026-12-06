@@ -27,8 +27,11 @@ export const metadata = { title: "Categorías y marcas" };
 
 const numberFormatter = new Intl.NumberFormat("es-CO");
 
-export default async function AdminCategoriesAndBrandsPage() {
-  const session = await requireAdminPage("catalog:read");
+export default async function AdminCategoriesAndBrandsPage({
+  searchParams,
+}: PageProps<"/admin/categorias">) {
+  const [session, query] = await Promise.all([requireAdminPage("catalog:read"), searchParams]);
+  const defaultTabId = query.tab === "marcas" ? "marcas" : "categorias";
   const canWrite = hasAdminPermission(session.profile.role, "catalog:write");
   const { categories, brands } = await new CatalogService(getDatabase()).adminListTaxonomy();
 
@@ -41,6 +44,7 @@ export default async function AdminCategoriesAndBrandsPage() {
     id: category.id,
     name: category.name,
     depth: category.depth,
+    materializedPath: category.materializedPath,
   }));
 
   return (
@@ -103,7 +107,7 @@ export default async function AdminCategoriesAndBrandsPage() {
 
       <AdminTabs
         ariaLabel="Secciones de taxonomía del catálogo"
-        defaultTabId="categorias"
+        defaultTabId={defaultTabId}
         tabs={[
           {
             id: "categorias",

@@ -305,7 +305,7 @@ export async function getHomePromoBanner(): Promise<ResolvedHomePromoBanner | nu
         slug: promo.cmsPageSlug,
         status: "PUBLISHED",
         deletedAt: null,
-        OR: [{ publishedAt: null }, { publishedAt: { lte: now } }],
+        publishedAt: { lte: now },
       },
       select: {
         slug: true,
@@ -318,7 +318,7 @@ export async function getHomePromoBanner(): Promise<ResolvedHomePromoBanner | nu
             versions: {
               where: {
                 status: "PUBLISHED",
-                OR: [{ effectiveAt: null }, { effectiveAt: { lte: now } }],
+                effectiveAt: { lte: now },
               },
               orderBy: [{ effectiveAt: "desc" }, { version: "desc" }],
               take: 1,
@@ -337,7 +337,9 @@ export async function getHomePromoBanner(): Promise<ResolvedHomePromoBanner | nu
         if (!latestVersion) continue;
         try {
           if (block.blockType === "CTA") {
-            const rendered = renderCmsBlock("CTA", latestVersion.content, tokens);
+            const rendered = renderCmsBlock("CTA", latestVersion.content, tokens, {
+              allowExpandedLength: true,
+            });
             return {
               campaignId: `cms:${cmsPage.slug}:${latestVersion.id}`,
               badge: promo.badge ?? resolvedPageTitle,
@@ -349,7 +351,9 @@ export async function getHomePromoBanner(): Promise<ResolvedHomePromoBanner | nu
             };
           }
           if (block.blockType === "HERO") {
-            const rendered = renderCmsBlock("HERO", latestVersion.content, tokens);
+            const rendered = renderCmsBlock("HERO", latestVersion.content, tokens, {
+              allowExpandedLength: true,
+            });
             return {
               campaignId: `cms:${cmsPage.slug}:${latestVersion.id}`,
               badge: promo.badge ?? resolvedPageTitle,
@@ -367,7 +371,7 @@ export async function getHomePromoBanner(): Promise<ResolvedHomePromoBanner | nu
     }
   }
 
-  if (!promo.title.trim() || !promo.body.trim()) return null;
+  if (!promo.title.trim()) return null;
 
   return {
     campaignId: `cfg:${promo.id}`,
@@ -405,7 +409,7 @@ export async function getStorefrontNavigationData(): Promise<StorefrontNavigatio
         position: true,
         _count: { select: { products: { where: activeProductWhere } } },
       },
-      orderBy: [{ position: "asc" }, { name: "asc" }],
+      orderBy: [{ depth: "asc" }, { position: "asc" }, { name: "asc" }],
       take: 80,
     }),
     db.brand.findMany({
@@ -452,28 +456,24 @@ export async function getStorefrontNavigationData(): Promise<StorefrontNavigatio
     computeSubtreeCount(category.id, category._count.products, new Set());
   }
 
-  const roots = byParent.get(null) ?? [];
-  const structuredCategories: StorefrontNavCategory[] = roots
-    .map((root) => {
-      const children = (byParent.get(root.id) ?? []).map((child) => ({
-        id: child.id,
-        slug: child.slug,
-        name: child.name,
-        productCount: subtreeCounts.get(child.id) ?? child._count.products,
-      }));
-      return {
-        id: root.id,
-        slug: root.slug,
-        name: root.name,
-        productCount: subtreeCounts.get(root.id) ?? root._count.products,
-        children,
-      };
-    })
-    .sort(
-      (left, right) =>
-        right.productCount - left.productCount || left.name.localeCompare(right.name, "es-CO"),
-    )
-    .slice(0, 12);
+  const roots = [...(byParent.get(null) ?? [])].sort(
+    (left, right) => left.position - right.position || left.name.localeCompare(right.name, "es-CO"),
+  );
+  const structuredCategories: StorefrontNavCategory[] = roots.slice(0, 12).map((root) => {
+    const children = (byParent.get(root.id) ?? []).map((child) => ({
+      id: child.id,
+      slug: child.slug,
+      name: child.name,
+      productCount: subtreeCounts.get(child.id) ?? child._count.products,
+    }));
+    return {
+      id: root.id,
+      slug: root.slug,
+      name: root.name,
+      productCount: subtreeCounts.get(root.id) ?? root._count.products,
+      children,
+    };
+  });
 
   const structuredBrands: StorefrontNavBrand[] = brands
     .map((brand) => ({

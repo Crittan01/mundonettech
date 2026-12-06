@@ -656,7 +656,14 @@ function normalizeMoney(value: string | undefined, field: string): bigint | null
       "INVALID_MONEY",
     );
   }
-  const parsed = BigInt(normalized);
+  if (normalized.length > 24) {
+    throw new CatalogQueryError(`${field} exceeds BIGINT bounds.`, "INVALID_MONEY");
+  }
+  const significant = normalized.replace(/^0+/, "") || "0";
+  if (significant.length > 19) {
+    throw new CatalogQueryError(`${field} exceeds BIGINT bounds.`, "INVALID_MONEY");
+  }
+  const parsed = BigInt(significant);
   if (parsed > maxSignedBigInt) {
     throw new CatalogQueryError(`${field} exceeds BIGINT bounds.`, "INVALID_MONEY");
   }
@@ -1153,12 +1160,18 @@ export class CatalogService {
         GROUP BY brand."id", brand."slug", brand."name"
         ORDER BY lower(brand."name"), brand."slug"
       `),
-      this.db.$queryRaw<Array<{ slug: string; name: string; count: number }>>(Prisma.sql`
-        SELECT category."slug", category."name", count(*)::int AS count
-        ${categoryScope.from} ${categoryScope.where}
-        GROUP BY category."id", category."slug", category."name"
-        ORDER BY lower(category."name"), category."slug"
-      `),
+      this.db.$queryRaw<Array<{ slug: string; name: string; position: number; count: number }>>(
+        Prisma.sql`
+        SELECT ancestor."slug", ancestor."name", ancestor."position", count(DISTINCT p."id")::int AS count
+        ${categoryScope.from}
+        JOIN "Category" ancestor
+          ON ancestor."deletedAt" IS NULL
+         AND starts_with(category."materializedPath", ancestor."materializedPath")
+        ${categoryScope.where}
+        GROUP BY ancestor."id", ancestor."slug", ancestor."name", ancestor."position"
+        ORDER BY ancestor."position" ASC, lower(ancestor."name"), ancestor."slug"
+      `,
+      ),
       this.db.$queryRaw<
         Array<{
           id: string;
@@ -1249,18 +1262,22 @@ export class CatalogService {
     ) {
       const selected = await this.db.category.findFirst({
         where: { slug: filters.categorySlug, deletedAt: null },
-        select: { slug: true, name: true },
+        select: { slug: true, name: true, position: true },
       });
       if (selected) categories.push({ ...selected, count: 0 });
     }
     brands.sort((left, right) => compareStrings(left.name.toLowerCase(), right.name.toLowerCase()));
-    categories.sort((left, right) =>
-      compareStrings(left.name.toLowerCase(), right.name.toLowerCase()),
+    categories.sort(
+      (left, right) =>
+        left.position - right.position ||
+        compareStrings(left.name.toLowerCase(), right.name.toLowerCase()) ||
+        compareStrings(left.slug, right.slug),
     );
+    const orderedCategories = categories.map(({ slug, name, count }) => ({ slug, name, count }));
     const orderedAttributes = [...attributeMap.values()].sort((left, right) =>
       compareStrings(left.name.toLowerCase(), right.name.toLowerCase()),
     );
-    return { brands, categories, attributes: orderedAttributes };
+    return { brands, categories: orderedCategories, attributes: orderedAttributes };
   }
 
   async search(input: CatalogSearchFilters = {}): Promise<CatalogSearchResult> {
@@ -1312,25 +1329,38 @@ export class CatalogService {
   }
 
   async getSeoEntries(): Promise<CatalogSeoEntries> {
+    const activeProductWhere = {
+      status: "ACTIVE" as const,
+      deletedAt: null,
+      brand: { deletedAt: null },
+      category: { deletedAt: null },
+      variants: { some: { status: "ACTIVE" as const, deletedAt: null } },
+    };
     const [products, categories, brands] = await Promise.all([
       this.db.product.findMany({
-        where: {
-          status: "ACTIVE",
-          deletedAt: null,
-          brand: { deletedAt: null },
-          category: { deletedAt: null },
-          variants: { some: { status: "ACTIVE", deletedAt: null } },
-        },
+        where: activeProductWhere,
         select: { slug: true, updatedAt: true },
         orderBy: [{ slug: "asc" }, { id: "asc" }],
       }),
-      this.db.category.findMany({
-        where: { deletedAt: null },
-        select: { slug: true, updatedAt: true },
-        orderBy: [{ slug: "asc" }, { id: "asc" }],
-      }),
+      this.db.$queryRaw<Array<{ slug: string; updatedAt: Date }>>(Prisma.sql`
+        SELECT DISTINCT ancestor."slug", ancestor."updatedAt"
+        FROM "Category" ancestor
+        JOIN "Category" leaf
+          ON leaf."deletedAt" IS NULL
+         AND starts_with(leaf."materializedPath", ancestor."materializedPath")
+        JOIN "Product" p ON p."categoryId" = leaf."id"
+        JOIN "Brand" b ON b."id" = p."brandId" AND b."deletedAt" IS NULL
+        WHERE ancestor."deletedAt" IS NULL
+          AND p."status" = 'ACTIVE'
+          AND p."deletedAt" IS NULL
+          AND EXISTS (
+            SELECT 1 FROM "ProductVariant" v
+            WHERE v."productId" = p."id" AND v."status" = 'ACTIVE' AND v."deletedAt" IS NULL
+          )
+        ORDER BY ancestor."slug" ASC
+      `),
       this.db.brand.findMany({
-        where: { deletedAt: null },
+        where: { deletedAt: null, products: { some: activeProductWhere } },
         select: { slug: true, updatedAt: true },
         orderBy: [{ slug: "asc" }, { id: "asc" }],
       }),
@@ -1848,7 +1878,10 @@ export class CatalogService {
     });
   }
 
-  async compare(slugValues: readonly string[]): Promise<CatalogComparison> {
+  async compare(
+    slugValues: readonly string[],
+    options?: { readonly allowMissing?: boolean },
+  ): Promise<CatalogComparison> {
     if (!Array.isArray(slugValues) || slugValues.length > 4) {
       throw new CatalogQueryError("Comparison accepts at most four products.");
     }
@@ -1856,7 +1889,7 @@ export class CatalogService {
       Boolean,
     );
     const products = await Promise.all(slugs.map((slug) => this.getProductBySlug(slug)));
-    if (products.some((product) => product === null)) {
+    if (!options?.allowMissing && products.some((product) => product === null)) {
       throw new CatalogNotFoundError("A compared product is no longer available.");
     }
     const present = products.filter((product): product is CatalogProductDetail => product !== null);
@@ -3027,6 +3060,7 @@ export class CatalogService {
         slug: category.slug,
         name: category.name,
         description: category.description,
+        materializedPath: category.materializedPath,
         depth: category.depth,
         position: category.position,
         productCount: category._count.products,

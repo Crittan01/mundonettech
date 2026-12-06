@@ -71,6 +71,9 @@ function normalizeInput(input: UrlRedirectInput) {
   } catch (error) {
     throw new UrlRedirectValidationError(error instanceof Error ? error.message : "Invalid path.");
   }
+  if (fromPath === toPath) {
+    throw new UrlRedirectValidationError("Source and target redirect paths must be different.");
+  }
   if (isReservedRedirectSource(fromPath)) {
     throw new UrlRedirectValidationError(
       "Root, authentication, legal, crawler, and transactional routes cannot be redirect sources.",
@@ -171,9 +174,22 @@ async function audit(
 function translateWriteError(error: unknown): never {
   if (typeof error === "object" && error !== null && "code" in error) {
     if (error.code === "P2002") {
-      throw new UrlRedirectConflictError("An active redirect already exists for this source path.");
+      throw new UrlRedirectConflictError(
+        "A non-archived redirect (active or inactive) already exists for this source path.",
+      );
     }
-    if (error.code === "23514") {
+    const metaCode =
+      "meta" in error &&
+      typeof error.meta === "object" &&
+      error.meta !== null &&
+      "code" in error.meta
+        ? String(error.meta.code)
+        : null;
+    if (
+      error.code === "23514" ||
+      metaCode === "23514" ||
+      (error.code === "P2010" && error instanceof Error && error.message.includes("23514"))
+    ) {
       throw new UrlRedirectValidationError(
         error instanceof Error ? error.message : "The redirect violates a database invariant.",
       );
@@ -211,7 +227,14 @@ export class UrlRedirectService {
     const where: Prisma.UrlRedirectWhereInput = {
       deletedAt: null,
       ...(options.active === undefined ? {} : { active: options.active }),
-      ...(q ? { OR: [{ fromPath: { contains: q } }, { toPath: { contains: q } }] } : {}),
+      ...(q
+        ? {
+            OR: [
+              { fromPath: { contains: q, mode: "insensitive" } },
+              { toPath: { contains: q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
     };
     const total = await this.db.urlRedirect.count({ where });
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -467,14 +490,21 @@ export class CachedUrlRedirectResolver {
     let current = normalized;
     let edge: CachedRedirectEdge | undefined = first;
     let hops = 0;
+    let effectiveStatusCode = first.statusCode;
     while (edge) {
       if (visited.has(edge.toPath)) return null;
       visited.add(edge.toPath);
+      if (edge.statusCode === 302 || edge.statusCode === 307) {
+        effectiveStatusCode =
+          effectiveStatusCode === 308 || effectiveStatusCode === 307 || edge.statusCode === 307
+            ? 307
+            : 302;
+      }
       current = edge.toPath;
       hops += 1;
       if (hops > 100) return null;
       edge = edges.get(current);
     }
-    return { toPath: current, statusCode: first.statusCode, hops };
+    return { toPath: current, statusCode: effectiveStatusCode, hops };
   }
 }

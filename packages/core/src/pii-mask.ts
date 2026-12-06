@@ -1,5 +1,5 @@
 export function maskEmail(value: string | null | undefined): string {
-  if (!value) return "No disponible";
+  if (!value || value === "No disponible") return "No disponible";
   const at = value.lastIndexOf("@");
   if (at < 1 || at === value.length - 1) return "•••";
   const local = value.slice(0, at);
@@ -17,7 +17,7 @@ export function maskPhone(value: string | null | undefined): string {
 
 export function maskName(value: string | null | undefined): string {
   const normalized = value?.trim();
-  if (!normalized) return "No disponible";
+  if (!normalized || normalized === "No disponible") return "No disponible";
   return `${normalized.slice(0, 1)}•••`;
 }
 
@@ -95,6 +95,10 @@ const sensitiveAuditKeyWords = new Set([
   "fullname",
   "givenname",
   "familyname",
+  "holdername",
+  "holdernames",
+  "displayname",
+  "displaynames",
   "signer",
   "signers",
   "accesstoken",

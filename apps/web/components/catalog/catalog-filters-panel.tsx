@@ -4,6 +4,7 @@ import type { CatalogSearchResult } from "@mundonettech/db";
 import { parseWholeCopToCents } from "@mundonettech/core";
 import { ChevronDown, Search } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { CopCurrencyInput } from "@/components/forms";
@@ -91,6 +92,7 @@ export function CatalogFiltersPanel({
   readonly onNavigate?: () => void;
   readonly onFormChange?: () => void;
 }) {
+  const router = useRouter();
   const showCategorySection = !fixedFilter || fixedFilter.kind !== "categoria";
   const showBrandSection = !fixedFilter || fixedFilter.kind !== "marca";
   const paramsKey = new URLSearchParams(params).toString();
@@ -127,7 +129,20 @@ export function CatalogFiltersPanel({
         if (priceErrors.min || priceErrors.max) {
           event.preventDefault();
           document.getElementById(priceErrors.min ? `${idPrefix}min` : `${idPrefix}max`)?.focus();
+          return;
         }
+        event.preventDefault();
+        const formData = new FormData(event.currentTarget);
+        const query = new URLSearchParams();
+        for (const [key, rawValue] of formData.entries()) {
+          if (typeof rawValue !== "string") continue;
+          const trimmed = rawValue.trim();
+          if (!key || !trimmed) continue;
+          query.append(key, trimmed);
+        }
+        const serialized = query.toString();
+        onNavigate?.();
+        router.push(serialized ? `${basePath}?${serialized}` : basePath);
       }}
       {...(onFormChange ? { onChange: onFormChange, onInput: onFormChange } : {})}
       className="space-y-5"
@@ -149,7 +164,7 @@ export function CatalogFiltersPanel({
             name="q"
             defaultValue={params.q ?? ""}
             maxLength={100}
-            placeholder="Nombre, marca, SKU o MPN"
+            placeholder="Nombre, marca o referencia"
             className="pl-9"
           />
         </div>
@@ -168,7 +183,7 @@ export function CatalogFiltersPanel({
 
       {showCategorySection ? (
         <details open className="group border-t border-border pt-4">
-          <summary className="flex list-none items-center justify-between rounded-sm text-sm font-semibold text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+          <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between rounded-sm text-sm font-semibold text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0 [&::-webkit-details-marker]:hidden">
             <span>Categoría</span>
             <ChevronDown
               className="size-4 text-muted-foreground transition-transform group-open:rotate-180"
@@ -204,7 +219,7 @@ export function CatalogFiltersPanel({
                       prefetch={false}
                       aria-current={selected ? "true" : undefined}
                       {...(onNavigate ? { onClick: onNavigate } : {})}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                      className={`inline-flex min-h-9 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring sm:min-h-7 ${
                         selected
                           ? "border-primary bg-primary text-primary-foreground"
                           : "border-input bg-secondary/60 text-foreground hover:border-primary hover:bg-accent"
@@ -227,7 +242,7 @@ export function CatalogFiltersPanel({
 
       {showBrandSection ? (
         <details open className="group border-t border-border pt-4">
-          <summary className="flex list-none items-center justify-between rounded-sm text-sm font-semibold text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+          <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between rounded-sm text-sm font-semibold text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0 [&::-webkit-details-marker]:hidden">
             <span>Marca</span>
             <ChevronDown
               className="size-4 text-muted-foreground transition-transform group-open:rotate-180"
@@ -259,7 +274,7 @@ export function CatalogFiltersPanel({
                       prefetch={false}
                       aria-current={selected ? "true" : undefined}
                       {...(onNavigate ? { onClick: onNavigate } : {})}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                      className={`inline-flex min-h-9 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring sm:min-h-7 ${
                         selected
                           ? "border-primary bg-primary text-primary-foreground"
                           : "border-input bg-secondary/60 text-foreground hover:border-primary hover:bg-accent"
@@ -281,7 +296,7 @@ export function CatalogFiltersPanel({
       ) : null}
 
       <details open className="group border-t border-border pt-4">
-        <summary className="flex list-none items-center justify-between rounded-sm text-sm font-semibold text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between rounded-sm text-sm font-semibold text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0 [&::-webkit-details-marker]:hidden">
           <span>Rango de precio (COP)</span>
           <ChevronDown
             className="size-4 text-muted-foreground transition-transform group-open:rotate-180"
@@ -347,7 +362,7 @@ export function CatalogFiltersPanel({
                   prefetch={false}
                   aria-current={isSelected ? "true" : undefined}
                   {...(onNavigate ? { onClick: onNavigate } : {})}
-                  className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                  className={`inline-flex min-h-9 items-center rounded-full border px-2.5 py-1 text-xs font-medium outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring sm:min-h-7 ${
                     isSelected
                       ? "border-primary bg-primary text-primary-foreground"
                       : "border-input bg-secondary/60 text-foreground hover:border-primary hover:bg-accent"
@@ -363,7 +378,7 @@ export function CatalogFiltersPanel({
 
       {facets.attributes.length > 0 ? (
         <details open className="group border-t border-border pt-4">
-          <summary className="flex list-none items-center justify-between rounded-sm text-sm font-semibold text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+          <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between rounded-sm text-sm font-semibold text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0 [&::-webkit-details-marker]:hidden">
             <span>Especificaciones técnicas</span>
             <ChevronDown
               className="size-4 text-muted-foreground transition-transform group-open:rotate-180"

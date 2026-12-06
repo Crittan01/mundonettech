@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import type { FormEvent, ReactNode } from "react";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
+import { AdminConfirmDialog } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
 import { CmsSeoPreview } from "@/components/cms/cms-seo-preview";
 import { Button } from "@/components/ui/button";
@@ -333,6 +334,7 @@ function BlockFields({
   const [draftJson, setDraftJson] = useState<string>(
     values?.content ?? blockTemplates[initialType],
   );
+  const [confirmRestoreOpen, setConfirmRestoreOpen] = useState(false);
   const [lastSyncedValues, setLastSyncedValues] = useState(values);
 
   if (values !== lastSyncedValues) {
@@ -371,19 +373,26 @@ function BlockFields({
           size="sm"
           disabled={disabled || draftJson === blockTemplates[selectedType]}
           onClick={() => {
-            if (
-              !draftJson.trim() ||
-              templateSet.has(draftJson) ||
-              window.confirm(
-                "La plantilla reemplazará el contenido actual de este bloque. ¿Quieres continuar?",
-              )
-            ) {
+            if (!draftJson.trim() || templateSet.has(draftJson)) {
               setDraftJson(blockTemplates[selectedType]);
+            } else {
+              setConfirmRestoreOpen(true);
             }
           }}
         >
           Restaurar plantilla del tipo
         </Button>
+        <AdminConfirmDialog
+          open={confirmRestoreOpen}
+          onOpenChange={setConfirmRestoreOpen}
+          title="Restaurar plantilla del bloque"
+          description="La plantilla reemplazará el contenido actual de este bloque. ¿Quieres continuar?"
+          confirmLabel="Restaurar plantilla"
+          onConfirm={() => {
+            setConfirmRestoreOpen(false);
+            setDraftJson(blockTemplates[selectedType]);
+          }}
+        />
       </div>
       <CmsContentEditor
         idPrefix={idPrefix}
@@ -668,11 +677,82 @@ export function CmsSchedulePageForm({ pageId }: { pageId: string }) {
   );
 }
 
+function ConfirmArchiveCmsForm({
+  action,
+  buttonLabel,
+  srSuffix,
+  dialogTitle,
+  dialogDescription,
+  fieldName,
+  fieldValue,
+}: {
+  readonly action: ServerAction;
+  readonly buttonLabel: string;
+  readonly srSuffix?: string | undefined;
+  readonly dialogTitle: string;
+  readonly dialogDescription: string;
+  readonly fieldName: string;
+  readonly fieldValue: string;
+}) {
+  const [state, run, pending] = useActionState(action, initialActionState);
+  const [open, setOpen] = useState(false);
+  const hydrated = useHydrated();
+  const formRef = useRef<HTMLFormElement>(null);
+
+  return (
+    <div className="space-y-2">
+      <form
+        ref={formRef}
+        method="post"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!hydrated || pending) return;
+          const formData = new FormData(event.currentTarget);
+          startTransition(() => run(formData));
+        }}
+        aria-busy={pending}
+      >
+        <input type="hidden" name={fieldName} value={fieldValue} />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={!hydrated || pending}
+          onClick={() => setOpen(true)}
+        >
+          {pending ? "Procesando…" : buttonLabel}
+          {srSuffix ? <span className="sr-only">{srSuffix}</span> : null}
+        </Button>
+      </form>
+      <AdminConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={dialogTitle}
+        description={dialogDescription}
+        confirmLabel="Confirmar archivo"
+        busy={pending}
+        onConfirm={() => {
+          setOpen(false);
+          startTransition(() => {
+            formRef.current?.requestSubmit();
+          });
+        }}
+      />
+      <FormMessage state={state} />
+    </div>
+  );
+}
+
 export function CmsArchivePageForm({ pageId }: { pageId: string }) {
   return (
-    <StatefulForm action={archiveCmsPageAction} submitLabel="Archivar página">
-      {() => <input type="hidden" name="pageId" value={pageId} />}
-    </StatefulForm>
+    <ConfirmArchiveCmsForm
+      action={archiveCmsPageAction}
+      buttonLabel="Archivar página"
+      dialogTitle="Archivar página CMS"
+      dialogDescription="Esta página se despublicará y dejará de mostrarse en la tienda y en el sitemap. El historial de versiones y la auditoría se conservarán."
+      fieldName="pageId"
+      fieldValue={pageId}
+    />
   );
 }
 
@@ -987,13 +1067,15 @@ export function CmsMediaEditForm({
           </>
         )}
       </StatefulForm>
-      <StatefulForm
+      <ConfirmArchiveCmsForm
         action={archiveCmsMediaAction}
-        submitLabel="Archivar activo"
+        buttonLabel="Archivar activo"
         srSuffix={srSuffix}
-      >
-        {() => <input type="hidden" name="mediaId" value={mediaId} />}
-      </StatefulForm>
+        dialogTitle="Archivar activo multimedia"
+        dialogDescription="Este activo dejará de estar disponible en la mediateca activa sin borrar su archivo histórico ni romper auditoría."
+        fieldName="mediaId"
+        fieldValue={mediaId}
+      />
     </div>
   );
 }

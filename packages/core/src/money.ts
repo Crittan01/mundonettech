@@ -43,10 +43,17 @@ export function formatCopCentsForInput(value: string | bigint | null): string {
 }
 
 export function parseWholeCopToCents(value: string): string {
-  if (typeof value !== "string" || !/^[0-9]+$/.test(value.trim())) {
+  if (typeof value !== "string") {
     throw new TypeError("COP amount must contain only whole pesos.");
   }
-  const cents = BigInt(value.trim()) * 100n;
+  const trimmed = value.trim();
+  if (!/^[0-9]+$/.test(trimmed)) {
+    throw new TypeError("COP amount must contain only whole pesos.");
+  }
+  if (trimmed.length > 24) throw new RangeError("COP amount exceeds BIGINT bounds.");
+  const significant = trimmed.replace(/^0+/, "") || "0";
+  if (significant.length > 17) throw new RangeError("COP amount exceeds BIGINT bounds.");
+  const cents = BigInt(significant) * 100n;
   if (cents > maxSignedBigInt) throw new RangeError("COP amount exceeds BIGINT bounds.");
   return cents.toString();
 }

@@ -551,6 +551,7 @@ test.describe.serial("Admin CMS media Route Handler → R2 → metadata lifecycl
       has: page.getByRole("img", { name: updatedAlt }),
     });
     await updatedCard.getByRole("button", { name: "Archivar activo" }).click();
+    await page.getByRole("button", { name: "Confirmar archivo", exact: true }).click();
     await expect(page.getByText(/Activo archivado sin borrar su objeto/)).toBeVisible();
     await expect
       .poll(async () => {

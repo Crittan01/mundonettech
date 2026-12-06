@@ -7,7 +7,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { useActionState, useEffect, useState } from "react";
 
-import { resolvePrimaryCatalogImage } from "@/components/catalog/media-url";
+import {
+  buildFramedVisualStyle,
+  resolveCatalogCardImages,
+  resolveCatalogThumbnailUrl,
+  resolveMediaFraming,
+} from "@/components/catalog/media-url";
 import { Button } from "@/components/ui/button";
 import { initialActionState } from "@/lib/action-state";
 import { addCartVariantAction } from "@/lib/actions/cart";
@@ -42,7 +47,7 @@ function CompareAddToCartButton({
 
   if (available < 1) {
     return (
-      <Button asChild variant="outline" size="sm" className="w-full">
+      <Button asChild variant="outline" size="sm" className="min-h-11 w-full sm:min-h-9">
         <Link href={`/producto/${slug}`}>Ver opciones</Link>
       </Button>
     );
@@ -52,7 +57,12 @@ function CompareAddToCartButton({
     <form action={action} aria-busy={pending} className="space-y-1">
       <input type="hidden" name="variantId" value={variantId} />
       <input type="hidden" name="quantity" value="1" />
-      <Button type="submit" size="sm" disabled={!hydrated || pending} className="w-full">
+      <Button
+        type="submit"
+        size="sm"
+        disabled={!hydrated || pending}
+        className="min-h-11 w-full sm:min-h-9"
+      >
         <ShoppingBag className="size-3.5 shrink-0" aria-hidden="true" />
         <span>
           {pending ? "Añadiendo…" : state.status === "success" ? "Añadido" : "Añadir al carrito"}{" "}
@@ -115,9 +125,13 @@ export function CompareMatrix({
     },
     {
       key: "price",
-      label: "Precio desde",
+      label: "Precio",
       hasDifference: highlights.builtInDifferences.price,
-      cells: products.map((product) => formatCopCents(product.priceCents)),
+      cells: products.map((product) =>
+        product.priceCents === product.maxPriceCents
+          ? formatCopCents(product.priceCents)
+          : `Desde ${formatCopCents(product.priceCents)} – ${formatCopCents(product.maxPriceCents)}`,
+      ),
     },
     {
       key: "available",
@@ -178,7 +192,7 @@ export function CompareMatrix({
           aria-checked={onlyDifferences}
           data-testid="compare-only-differences"
           onClick={() => setOnlyDifferences((prev) => !prev)}
-          className={`inline-flex min-h-10 items-center gap-2.5 rounded-full border px-4 py-1.5 text-xs font-semibold outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring ${
+          className={`inline-flex min-h-11 items-center gap-2.5 rounded-full border px-4 py-1.5 text-xs font-semibold outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring sm:min-h-10 ${
             onlyDifferences
               ? "border-studio-frame bg-studio-frame text-brand-surface-foreground"
               : "border-border bg-studio-canvas text-foreground hover:border-primary/60 hover:bg-card"
@@ -197,7 +211,7 @@ export function CompareMatrix({
       <section
         tabIndex={0}
         aria-labelledby="comparison-table-title"
-        className="mnt-store-surface max-h-[78vh] overflow-auto rounded-[24px] border border-border/80 outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        className="mnt-store-surface overflow-x-auto rounded-[24px] border border-border/80 outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         <table className="w-full min-w-[760px] border-separate border-spacing-0 text-left text-sm">
           <caption className="sr-only">Comparación de {products.length} productos</caption>
@@ -210,7 +224,16 @@ export function CompareMatrix({
                 Característica
               </th>
               {products.map((product) => {
-                const image = resolvePrimaryCatalogImage(product.media, product.name, mediaOrigin);
+                const { primary: image } = resolveCatalogCardImages(
+                  product.media,
+                  product.name,
+                  mediaOrigin,
+                );
+                const thumbSrc = image ? resolveCatalogThumbnailUrl(image, mediaOrigin) : null;
+                const framing = image ? resolveMediaFraming(image.media) : null;
+                const framedStyle = framing ? buildFramedVisualStyle(framing) : undefined;
+                const fitClass =
+                  framing?.displayFit === "COVER" ? "object-cover" : "object-contain p-1.5";
                 const isBestPrice = highlights.bestPriceProductIds.includes(product.id);
                 const isBestAvail = highlights.bestAvailabilityProductIds.includes(product.id);
                 const isLongestWarranty = highlights.longestWarrantyProductIds.includes(product.id);
@@ -218,27 +241,36 @@ export function CompareMatrix({
                   product.variants.find((variant) => variant.id === product.defaultVariantId) ??
                   product.variants[0];
                 const defaultVariantAvailable = defaultVariant?.available ?? 0;
+                const defaultVariantPriceCents = defaultVariant?.priceCents ?? product.priceCents;
+                const defaultVariantLabel =
+                  product.variants.length > 1 && defaultVariant
+                    ? defaultVariant.options.length > 0
+                      ? defaultVariant.options.map((option) => option.label).join(" · ")
+                      : defaultVariant.sku
+                    : null;
+                const hasLowerVariant = defaultVariantPriceCents !== product.priceCents;
 
                 return (
                   <th
                     key={product.id}
                     scope="col"
-                    className="sticky top-0 z-20 min-w-52 border-b border-l border-border bg-secondary/95 p-4 align-top backdrop-blur-sm"
+                    className="min-w-52 border-b border-l border-border bg-secondary/95 p-4 align-top"
                   >
                     <div className="space-y-3">
                       <div className="flex items-start justify-between gap-2">
                         <Link
                           href={`/producto/${product.slug}`}
                           aria-label={`Ver ${product.name}`}
-                          className="relative flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-card"
+                          className="mnt-store-stage relative flex aspect-[4/3] w-24 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border"
                         >
-                          {image ? (
+                          {image && thumbSrc ? (
                             <Image
-                              src={image.src}
+                              src={thumbSrc}
                               alt={image.alt}
                               fill
-                              sizes="64px"
-                              className="object-contain p-1.5"
+                              sizes="96px"
+                              style={framedStyle}
+                              className={fitClass}
                               unoptimized
                             />
                           ) : (
@@ -251,7 +283,7 @@ export function CompareMatrix({
                         <Link
                           href={removeCompareHref(products, product.slug, candidateQuery)}
                           aria-label={`Quitar ${product.name} del comparador`}
-                          className="inline-flex size-8 items-center justify-center rounded-full border border-input bg-background text-muted-foreground outline-hidden hover:border-destructive hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
+                          className="inline-flex size-11 items-center justify-center rounded-full border border-input bg-background text-muted-foreground outline-hidden hover:border-destructive hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring sm:size-8"
                         >
                           <X className="size-3.5" aria-hidden="true" />
                         </Link>
@@ -269,31 +301,42 @@ export function CompareMatrix({
                         </Link>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-base font-bold text-foreground tabular-nums">
-                          {formatCopCents(product.priceCents)}
-                        </span>
-                        {isBestPrice ? (
-                          <span
-                            data-testid={`compare-best-price-${product.slug}`}
-                            className="inline-flex items-center gap-1 rounded-full bg-success px-2 py-0.5 text-[10px] font-bold text-success-foreground"
-                          >
-                            <Sparkles className="size-3" aria-hidden="true" />
-                            Mejor precio
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-base font-bold text-foreground tabular-nums">
+                            {formatCopCents(defaultVariantPriceCents)}
                           </span>
-                        ) : null}
-                        {isBestAvail ? (
-                          <span
-                            data-testid={`compare-best-stock-${product.slug}`}
-                            className="rounded-full bg-brand-surface px-2 py-0.5 text-[10px] font-bold text-brand-cyan"
-                          >
-                            Mayor disponibilidad
-                          </span>
-                        ) : null}
-                        {isLongestWarranty ? (
-                          <span className="rounded-full border border-primary/30 bg-accent px-2 py-0.5 text-[10px] font-semibold text-foreground">
-                            Mayor garantía
-                          </span>
+                          {isBestPrice ? (
+                            <span
+                              data-testid={`compare-best-price-${product.slug}`}
+                              className="inline-flex items-center gap-1 rounded-full bg-success px-2 py-0.5 text-[10px] font-bold text-success-foreground"
+                            >
+                              <Sparkles className="size-3" aria-hidden="true" />
+                              Mejor precio
+                            </span>
+                          ) : null}
+                          {isBestAvail ? (
+                            <span
+                              data-testid={`compare-best-stock-${product.slug}`}
+                              className="rounded-full bg-brand-surface px-2 py-0.5 text-[10px] font-bold text-brand-cyan"
+                            >
+                              Mayor disponibilidad
+                            </span>
+                          ) : null}
+                          {isLongestWarranty ? (
+                            <span className="rounded-full border border-primary/30 bg-accent px-2 py-0.5 text-[10px] font-semibold text-foreground">
+                              Mayor garantía
+                            </span>
+                          ) : null}
+                        </div>
+                        {defaultVariantLabel || hasLowerVariant ? (
+                          <p className="text-[11px] font-normal text-muted-foreground tabular-nums">
+                            {defaultVariantLabel ? `Opción base: ${defaultVariantLabel}` : null}
+                            {defaultVariantLabel && hasLowerVariant ? " · " : null}
+                            {hasLowerVariant
+                              ? `Otras desde ${formatCopCents(product.priceCents)}`
+                              : null}
+                          </p>
                         ) : null}
                       </div>
 
@@ -347,7 +390,6 @@ export function CompareMatrix({
                   className="sticky left-0 z-10 border-r border-b border-border bg-card p-3 font-semibold text-foreground sm:p-4"
                 >
                   {row.name}
-                  {row.unit ? ` (${row.unit})` : ""}
                 </th>
                 {row.values.map((value, index) => (
                   <td

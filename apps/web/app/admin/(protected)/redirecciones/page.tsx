@@ -37,7 +37,13 @@ function redirectHref(q: string, active: boolean | undefined, page: number): str
 
 export default async function RedirectsPage({ searchParams }: PageProps<"/admin/redirecciones">) {
   const [session, query] = await Promise.all([requireAdminPage("content:read"), searchParams]);
-  const q = typeof query.q === "string" ? query.q.trim().slice(0, 200) : "";
+  const q =
+    typeof query.q === "string"
+      ? query.q
+          .replace(/[\u0000-\u001f\u007f]/g, "")
+          .trim()
+          .slice(0, 200)
+      : "";
   const active = query.active === "true" ? true : query.active === "false" ? false : undefined;
   const page = Math.max(1, Math.min(10_000, Number.parseInt(String(query.page ?? "1"), 10) || 1));
   const redirectService = new UrlRedirectService(getDatabase());
@@ -58,7 +64,7 @@ export default async function RedirectsPage({ searchParams }: PageProps<"/admin/
         backLabel="Volver al contenido"
         eyebrow="Rutas y SEO"
         title="Redirecciones persistentes"
-        description="Rutas locales seguras, resolución de cadenas en el proxy Node e invalidación inmediata."
+        description="Rutas locales seguras, control automático de ciclos y actualización inmediata en la tienda."
         actions={
           <Button asChild variant="outline">
             <Link href="/sitemap.xml">Ver sitemap</Link>
