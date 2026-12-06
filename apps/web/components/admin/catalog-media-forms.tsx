@@ -13,6 +13,10 @@ import {
 
 import { AdminConfirmDialog } from "@/components/admin/ui";
 import {
+  Model3dStudioPanel,
+  type Model3dStudioHandle,
+} from "@/components/admin/model-3d-studio-panel";
+import {
   Spin360StudioPanel,
   type PreparedSpinPayload,
   type SpinInputMode,
@@ -58,10 +62,12 @@ export function CatalogMediaUploadForm({
   const router = useRouter();
   const hydrated = useHydrated();
   const submitting = useRef(false);
+  const model3dStudioRef = useRef<Model3dStudioHandle | null>(null);
 
   const [mediaType, setMediaType] = useState<MediaKind>("IMAGE");
   const [spinMode, setSpinMode] = useState<SpinInputMode>("manual");
   const [spinBusy, setSpinBusy] = useState(false);
+  const [modelBusy, setModelBusy] = useState(false);
   const [preparedSpin, setPreparedSpin] = useState<PreparedSpinPayload | null>(null);
   const [manualSpinFiles, setManualSpinFiles] = useState<readonly File[]>([]);
 
@@ -73,7 +79,7 @@ export function CatalogMediaUploadForm({
   }>({ phase: "idle", message: "", code: "", progress: null });
   const id = `catalog-media-${productId}`;
   const pending = status.phase === "uploading";
-  const busy = pending || spinBusy;
+  const busy = pending || spinBusy || modelBusy;
 
   const latestPreparedUrlsRef = useRef<readonly string[]>([]);
 
@@ -115,7 +121,7 @@ export function CatalogMediaUploadForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current || spinBusy) return;
+    if (submitting.current || spinBusy || modelBusy) return;
     submitting.current = true;
     const form = event.currentTarget;
 
@@ -168,6 +174,27 @@ export function CatalogMediaUploadForm({
         }
       }
 
+      if (mediaType === "MODEL_3D") {
+        const usdzEntry = formData.get("usdz");
+        const posterEntry = formData.get("poster");
+        const hasManualUsdz = usdzEntry instanceof File && usdzEntry.size > 0;
+        const hasManualPoster = posterEntry instanceof File && posterEntry.size > 0;
+        if (!hasManualUsdz) formData.delete("usdz");
+        if (!hasManualPoster) formData.delete("poster");
+        if (model3dStudioRef.current && (!hasManualUsdz || !hasManualPoster)) {
+          const generated = await model3dStudioRef.current.prepareBeforeSubmit({
+            hasManualUsdz,
+            hasManualPoster,
+          });
+          if (!hasManualUsdz && generated.usdzFile) {
+            formData.set("usdz", generated.usdzFile);
+          }
+          if (!hasManualPoster && generated.posterFile) {
+            formData.set("poster", generated.posterFile);
+          }
+        }
+      }
+
       setStatus({ phase: "uploading", message: "", code: "", progress: 0 });
       const result = await uploadAdminMedia({
         url: "/api/admin/catalog-media/upload",
@@ -179,6 +206,7 @@ export function CatalogMediaUploadForm({
       });
       form.reset();
       replacePreparedSpin(null);
+      model3dStudioRef.current?.reset();
       setManualSpinFiles([]);
       setMediaType("IMAGE");
       setStatus({
@@ -342,46 +370,13 @@ export function CatalogMediaUploadForm({
         />
       ) : null}
       {mediaType === "MODEL_3D" ? (
-        <div className="space-y-4 rounded-xl border border-border/80 bg-secondary/35 p-4">
-          <p className="text-xs leading-5 text-muted-foreground">
-            <strong className="font-semibold text-foreground">Guía de Modelo 3D / AR:</strong> un{" "}
-            <span className="font-mono">.glb</span> bien texturizado ya ofrece rotación 360° libre
-            en todos los ejes y realidad aumentada en Android; agrega el{" "}
-            <span className="font-mono">.usdz</span> para AR nativo en iPhone. Si no cargas este
-            archivo, el cliente no verá opciones 3D/AR.
-          </p>
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor={`${id}-glb`}>Modelo GLB 2.0 autocontenido</Label>
-              <Input
-                id={`${id}-glb`}
-                name="glb"
-                type="file"
-                accept=".glb,model/gltf-binary"
-                required
-                disabled={busy}
-                aria-describedby={`${id}-glb-help`}
-              />
-              <p id={`${id}-glb-help`} className="text-sm text-muted-foreground">
-                Máximo 50 MiB, sin recursos externos ni compresión Draco/Meshopt.
-              </p>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={`${id}-usdz`}>Modelo USDZ para AR en iOS (opcional)</Label>
-              <Input
-                id={`${id}-usdz`}
-                name="usdz"
-                type="file"
-                accept=".usdz,model/vnd.usdz+zip"
-                disabled={busy}
-                aria-describedby={`${id}-usdz-help`}
-              />
-              <p id={`${id}-usdz-help`} className="text-sm text-muted-foreground">
-                Máximo 25 MiB. Se validan la etapa raíz y todas las texturas embebidas.
-              </p>
-            </div>
-          </div>
-        </div>
+        <Model3dStudioPanel
+          ref={model3dStudioRef}
+          idPrefix={id}
+          hydrated={hydrated}
+          disabled={pending}
+          onBusyChange={setModelBusy}
+        />
       ) : null}
       <Button type="submit" disabled={!hydrated || busy}>
         {pending ? "Validando, procesando y subiendo…" : "Procesar y publicar medio"}
@@ -497,19 +492,24 @@ export function CatalogMediaPreviewCard({
           priorityFirstImage={priority}
         />
       </div>
-      {canWrite && !archived && item.mediaType === "SPIN_360" ? (
+      {canWrite && !archived && (item.mediaType === "SPIN_360" || item.mediaType === "MODEL_3D") ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-secondary/25 px-3.5 py-2.5 text-xs">
           <span className="text-muted-foreground">
-            Esta tarjeta edita el encuadre de la secuencia ya publicada. Para cargar nuevos cuadros
-            (fotos, video o grilla):
+            {item.mediaType === "SPIN_360"
+              ? "Esta tarjeta edita el encuadre de la secuencia ya publicada. Para cargar nuevos cuadros (fotos, video o grilla):"
+              : "Esta tarjeta edita la escala y el ángulo inicial del modelo 3D. Para cargar un nuevo archivo GLB/USDZ:"}
           </span>
           <Button
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => requestMediaUploadKind("SPIN_360")}
+            onClick={() =>
+              requestMediaUploadKind(item.mediaType === "SPIN_360" ? "SPIN_360" : "MODEL_3D")
+            }
           >
-            Cargar nueva secuencia 360°
+            {item.mediaType === "SPIN_360"
+              ? "Cargar nueva secuencia 360°"
+              : "Cargar nuevo modelo 3D / AR"}
           </Button>
         </div>
       ) : null}

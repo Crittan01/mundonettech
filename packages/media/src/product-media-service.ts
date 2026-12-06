@@ -68,6 +68,7 @@ export interface ProductSpinUploadInput extends ProductMediaTargetInput {
 export interface ProductModelUploadInput extends ProductMediaTargetInput {
   readonly glb: Uint8Array;
   readonly usdz?: Uint8Array;
+  readonly poster?: Uint8Array;
 }
 
 export interface ProductMediaUpdateInput {
@@ -788,9 +789,12 @@ export class ProductMediaService {
     validateAudit(audit);
     validateBytes(input.glb, productMediaLimits.glbBytes, "GLB bytes");
     if (input.usdz) validateBytes(input.usdz, productMediaLimits.usdzBytes, "USDZ bytes");
+    if (input.poster)
+      validateBytes(input.poster, productMediaLimits.posterBytes, "Model poster bytes");
     try {
       validateGlb(input.glb);
       if (input.usdz) await validateUsdz(input.usdz);
+      if (input.poster) inspectImageMagic(input.poster);
     } catch (error) {
       throw new ProductMediaValidationError(
         error instanceof Error ? error.message : "Invalid 3D model asset.",
@@ -799,9 +803,13 @@ export class ProductMediaService {
     await this.assertActorAndTargetBeforeUpload(target, audit);
     const storage = this.requireStorage();
     const prefix = targetPrefix(target, "model");
+    const glbDigest = createHash("sha256").update(input.glb).digest("hex").slice(0, 16);
+    const posterPrefix = `${targetPrefix(target, "model-poster")}-${glbDigest}`;
     const objectGroups: string[][] = [];
     let glb;
     let usdz;
+    let posterPrimary: StoredImageDerivative | null = null;
+    let posterDerivativeCount = 0;
     try {
       glb = await storeModel3d(storage, input.glb, "glb", prefix);
       objectGroups.push([glb.key]);
@@ -815,11 +823,27 @@ export class ProductMediaService {
       if ((usdz?.key ?? null) !== expectedUsdzKey) {
         throw new ProductMediaValidationError("Stored USDZ key does not match its content.");
       }
+      if (input.poster) {
+        const posterDerivatives = await storeImageDerivatives(
+          storage,
+          input.poster,
+          posterPrefix,
+          [640, 1280],
+          { cleanup: (keys) => this.compensate(target.productId, [...objectGroups, keys]) },
+        );
+        objectGroups.push(posterDerivatives.map((item) => item.key));
+        posterPrimary = primaryDerivative(posterDerivatives);
+        posterDerivativeCount = posterDerivatives.length;
+      }
     } catch (error) {
+      const normalized =
+        error instanceof MediaSourceValidationError
+          ? new ProductMediaValidationError(error.message)
+          : error;
       return this.failUpload(
         target.productId,
         objectGroups,
-        error,
+        normalized,
         "Model upload and R2 compensation both failed.",
       );
     }
@@ -829,13 +853,13 @@ export class ProductMediaService {
         mediaType: "MODEL_3D",
         storageKey: glb.key,
         mimeType: glb.contentType,
-        width: null,
-        height: null,
+        width: posterPrimary?.width ?? null,
+        height: posterPrimary?.height ?? null,
         frames: null,
         frameCount: null,
-        posterKey: null,
+        posterKey: posterPrimary?.key ?? null,
         usdzKey: usdz?.key ?? null,
-        derivativeCount: 0,
+        derivativeCount: posterDerivativeCount,
         objectGroups,
       },
       audit,
