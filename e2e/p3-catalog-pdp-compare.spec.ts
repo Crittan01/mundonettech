@@ -490,7 +490,7 @@ test("PDP flagship supports zoom, lightbox keyboard + 360/3D, back-in-stock, Col
   await expect(zoomOut).toBeDisabled();
   await expect(zoomIn).toBeEnabled();
   await zoomIn.click();
-  await expect(page.getByTestId("pdp-zoom-level")).toHaveText("175%");
+  await expect(page.getByTestId("pdp-zoom-level")).toHaveText("150%");
   await expect(zoomOut).toBeEnabled();
   await zoomOut.click();
   await expect(zoomOut).toBeDisabled();

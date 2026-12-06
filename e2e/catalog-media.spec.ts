@@ -316,7 +316,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     await page.getByRole("tab", { name: /^Medios/ }).click();
     const imageCard = page.getByRole("listitem").filter({ hasText: imageAlt });
     await imageCard.getByLabel("Texto alternativo").fill(updatedAlt);
-    await imageCard.getByLabel(/^Posición/).fill("2");
+    await imageCard.getByLabel(/^Posición(?:\s*\*)?$/).fill("2");
     await imageCard.getByRole("button", { name: "Guardar cambios y encuadre" }).click();
     await expect(page.getByText(/Texto alternativo, orden y encuadre actualizados/)).toBeVisible();
     const activePositions = await db.productMedia.findMany({
