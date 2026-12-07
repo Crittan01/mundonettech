@@ -154,6 +154,20 @@ function isServerActionPost(request: NextRequest): boolean {
   return !hasPathPrefix(pathname, "/api") && !isNonApiRouteHandlerPath(pathname);
 }
 
+function requiresNoReferrer(pathname: string, searchParams: URLSearchParams): boolean {
+  return (
+    isCapabilityTokenPath(pathname) ||
+    hasProtectedPathPrefix(pathname, "/admin/invitacion") ||
+    hasProtectedPathPrefix(pathname, "/verificar-correo") ||
+    hasProtectedPathPrefix(pathname, "/recuperar") ||
+    (hasProtectedPathPrefix(pathname, "/mi-cuenta/beneficios") && searchParams.has("codigo")) ||
+    ((hasProtectedPathPrefix(pathname, "/ingresar") ||
+      hasProtectedPathPrefix(pathname, "/registro") ||
+      hasProtectedPathPrefix(pathname, "/admin/login")) &&
+      searchParams.has("next"))
+  );
+}
+
 export async function proxy(request: NextRequest) {
   const isDevelopment = process.env.NODE_ENV === "development";
   const isProduction = process.env.NODE_ENV === "production";
@@ -175,7 +189,7 @@ export async function proxy(request: NextRequest) {
       csp,
       isDevelopment,
       request.nextUrl.pathname,
-      isCapabilityTokenPath(request.nextUrl.pathname)
+      requiresNoReferrer(request.nextUrl.pathname, request.nextUrl.searchParams)
         ? "no-referrer"
         : "strict-origin-when-cross-origin",
     );
@@ -529,18 +543,9 @@ export async function proxy(request: NextRequest) {
     }
   }
   if (
-    isCapabilityTokenPath(pathname) ||
+    requiresNoReferrer(pathname, request.nextUrl.searchParams) ||
     (pathname === "/_not-found" && request.headers.get("x-mnt-no-referrer") === "1") ||
-    hasGuestOrderTrackingSession ||
-    hasProtectedPathPrefix(pathname, "/admin/invitacion") ||
-    hasProtectedPathPrefix(pathname, "/verificar-correo") ||
-    hasProtectedPathPrefix(pathname, "/recuperar") ||
-    (hasProtectedPathPrefix(pathname, "/mi-cuenta/beneficios") &&
-      request.nextUrl.searchParams.has("codigo")) ||
-    ((hasProtectedPathPrefix(pathname, "/ingresar") ||
-      hasProtectedPathPrefix(pathname, "/registro") ||
-      hasProtectedPathPrefix(pathname, "/admin/login")) &&
-      request.nextUrl.searchParams.has("next"))
+    hasGuestOrderTrackingSession
   ) {
     response.headers.set("Referrer-Policy", "no-referrer");
     if (hasProtectedPathPrefix(pathname, "/api/channels/mercado-libre/oauth/callback")) {

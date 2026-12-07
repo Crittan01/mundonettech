@@ -387,7 +387,16 @@ export async function verifyWebSecurity(
     "/api/feeds/google-merchant",
     "/api/feeds/meta-catalog",
   ]) {
-    const response = await request(origin, routePath);
+    const response = await request(
+      origin,
+      routePath,
+      {},
+      routePath === "/recuperar" ||
+        routePath === "/verificar-correo" ||
+        routePath === "/admin/invitacion"
+        ? { expectedReferrerPolicy: "no-referrer" }
+        : {},
+    );
     requireCondition(response.ok, `${routePath}: unexpected ${response.status}.`);
     if (routePath.startsWith("/api/health/")) {
       verifyNoStoreNoIndexNosniff(response, routePath);
@@ -487,30 +496,44 @@ export async function verifyWebSecurity(
     "__Host-customer_activity=expired",
   ].join("; ");
   for (const path of serverActionPaths) {
+    const actionHeaderOptions =
+      path === "/recuperar" || path === "/verificar-correo" || path === "/admin/invitacion"
+        ? { expectedReferrerPolicy: "no-referrer" }
+        : {};
     for (const requestOrigin of [undefined, "https://evil.example"]) {
       const mode = requestOrigin ? "cross-site Origin" : "missing Origin";
       const label = `${mode} POST ${path}`;
-      const response = await request(origin, path, {
+      const response = await request(
+        origin,
+        path,
+        {
+          method: "POST",
+          headers: {
+            "Next-Action": syntheticActionId,
+            "Content-Type": "text/plain;charset=UTF-8",
+            Cookie: incomingSessionCookies,
+            ...(requestOrigin ? { Origin: requestOrigin } : {}),
+          },
+          body: actionBody,
+        },
+        actionHeaderOptions,
+      );
+      await verifyActionCsrfRejection(response, label, actionForbiddenValues);
+    }
+    const sameOrigin = await request(
+      origin,
+      path,
+      {
         method: "POST",
         headers: {
           "Next-Action": syntheticActionId,
           "Content-Type": "text/plain;charset=UTF-8",
-          Cookie: incomingSessionCookies,
-          ...(requestOrigin ? { Origin: requestOrigin } : {}),
+          Origin: origin,
         },
         body: actionBody,
-      });
-      await verifyActionCsrfRejection(response, label, actionForbiddenValues);
-    }
-    const sameOrigin = await request(origin, path, {
-      method: "POST",
-      headers: {
-        "Next-Action": syntheticActionId,
-        "Content-Type": "text/plain;charset=UTF-8",
-        Origin: origin,
       },
-      body: actionBody,
-    });
+      actionHeaderOptions,
+    );
     await verifySyntheticSameOriginAction(
       sameOrigin,
       `same-origin synthetic POST ${path}`,
@@ -637,7 +660,7 @@ export async function verifyWebSecurity(
     origin,
     "/referido/codigo-invalido",
     {},
-    { expectedReferrerPolicy: "no-referrer" },
+    { allowIsolatedNonePolicy: true, expectedReferrerPolicy: "no-referrer" },
   );
   requireCondition(invalidReferral.status === 404, "/referido/codigo-invalido: must return 404.");
   requireCondition(
@@ -680,8 +703,9 @@ export async function verifyWebSecurity(
     "/api/health/ready",
   ];
   for (const path of getOnlyPaths) {
-    const headerOptions =
-      path.startsWith("/api/recibos/") || path.startsWith("/referido/")
+    const headerOptions = path.startsWith("/referido/")
+      ? { allowIsolatedNonePolicy: true, expectedReferrerPolicy: "no-referrer" }
+      : path.startsWith("/api/recibos/")
         ? { expectedReferrerPolicy: "no-referrer" }
         : {};
     for (const method of ["HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
