@@ -78,7 +78,20 @@ export function parseAveonlineCredentials(
   const allowLoopback = environment === IntegrationEnvironment.LOCAL;
   try {
     const record = credentialObject(plaintext, credentialKeys);
-    const lookupUrl = credentialUrl(record, "lookupUrl", allowLoopback);
+    const rawLookupUrl = credentialText(record, "lookupUrl", 2048);
+    if (!rawLookupUrl.includes("{requestKey}")) {
+      throw new ShippingProviderError(
+        "Aveonline lookup URL requires the requestKey placeholder.",
+        "INVALID_CREDENTIAL",
+      );
+    }
+    const placeholder = "MNT_AVEONLINE_REQUEST_KEY_TOKEN";
+    const normalizedLookup = publicHttpsUrl(
+      rawLookupUrl.replaceAll("{requestKey}", placeholder),
+      "lookupUrl",
+      { allowLoopback },
+    );
+    const lookupUrl = normalizedLookup.replaceAll(placeholder, "{requestKey}");
     if (!lookupUrl.includes("{requestKey}")) {
       throw new ShippingProviderError(
         "Aveonline lookup URL requires the requestKey placeholder.",
@@ -394,10 +407,11 @@ export class AveonlineShippingProvider implements ShippingProvider {
   async findLabel(requestKey: string): Promise<ShippingLabelResult | null> {
     assertIntegrationKey(requestKey, "requestKey");
     const token = await this.authenticate();
-    const baseUrl = this.credentials.lookupUrl.replace(
-      "{requestKey}",
-      encodeURIComponent(requestKey),
-    );
+    const encodedKey = encodeURIComponent(requestKey);
+    const baseUrl = this.credentials.lookupUrl
+      .replaceAll("{requestKey}", encodedKey)
+      .replaceAll("%7BrequestKey%7D", encodedKey)
+      .replaceAll("%7brequestKey%7d", encodedKey);
     try {
       const response = await fetchWithLimit({
         url: baseUrl,
@@ -409,7 +423,16 @@ export class AveonlineShippingProvider implements ShippingProvider {
         fetchImpl: this.options.fetchImpl ?? fetch,
         timeoutMs: this.options.timeoutMs ?? 15_000,
       });
-      if (response.status === 404) return null;
+      if (response.status === 404) {
+        const trimmed = response.body.trimStart().toLowerCase();
+        if (trimmed.startsWith("<!doctype") || trimmed.startsWith("<html")) {
+          throw new ShippingProviderError(
+            "Aveonline reconciliation returned an HTML 404 page; verify lookupUrl.",
+            "NETWORK_UNCERTAIN",
+          );
+        }
+        return null;
+      }
       if (response.status === 429 || response.status >= 500)
         throw new ShippingProviderError(
           "Aveonline reconciliation is temporarily unavailable.",

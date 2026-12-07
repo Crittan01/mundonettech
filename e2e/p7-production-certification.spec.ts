@@ -239,7 +239,7 @@ test("P7 Integral Admin ↔ Storefront: live settings, catalog stock, focused CO
     await page.getByLabel("Dirección").fill("Carrera 7 # 71-21");
 
     await page.getByRole("button", { name: "Continuar al paso 2" }).click();
-    await expect(page.getByText(/Destino DANE:/)).toBeVisible();
+    await expect(page.getByText(/Destino:/)).toBeVisible();
     await page.getByRole("button", { name: "Continuar al paso 3" }).click();
 
     const retractoNotice = page.getByTestId("checkout-retracto-notice");

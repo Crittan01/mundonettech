@@ -993,7 +993,12 @@ export class AccountService {
                       omit: { costCents: true },
                       include: {
                         stockLevels: {
-                          where: { location: { deletedAt: null, type: { not: "QUARANTINE" } } },
+                          where: {
+                            location: {
+                              deletedAt: null,
+                              type: { notIn: ["QUARANTINE", "MELI_FULL"] },
+                            },
+                          },
                           select: { onHand: true, committed: true, safetyStock: true },
                         },
                       },
@@ -1074,7 +1079,9 @@ export class AccountService {
                   },
                 },
                 stockLevels: {
-                  where: { location: { deletedAt: null, type: { not: "QUARANTINE" } } },
+                  where: {
+                    location: { deletedAt: null, type: { notIn: ["QUARANTINE", "MELI_FULL"] } },
+                  },
                   select: { onHand: true, committed: true, safetyStock: true },
                 },
               },

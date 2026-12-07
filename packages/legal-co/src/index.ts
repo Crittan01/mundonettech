@@ -16,6 +16,8 @@ export {
   habeasDataQueryBusinessDays,
   habeasDataQueryExtensionBusinessDays,
   isColombianBusinessDay,
+  isWithinLaw2300ContactWindow,
+  nextLaw2300ContactWindowStart,
   paymentReversalNoticeBusinessDays,
 } from "./colombian-sla.js";
 export type { ColombianHoliday, RetractWindow } from "./colombian-sla.js";

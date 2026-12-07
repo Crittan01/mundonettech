@@ -281,10 +281,17 @@ export async function processLabelAction(
       audit,
     );
     revalidateLogistics(await resolvePackageOrderId(packageId));
+    const packageStatusText: Record<string, string> = {
+      SEALED: "sellado (sin guía)",
+      CLAIMED: "en proceso",
+      RECONCILING: "en conciliación",
+      LABELLED: "con guía generada",
+      CANCELLED: "cancelado",
+    };
     return actionSuccess(
       result.status === "LABELLED"
         ? `Guía ${result.trackingCode} persistida.`
-        : `Resultado ${result.status}: revisa el siguiente paso antes de reintentar.`,
+        : `Estado ${packageStatusText[result.status] ?? "en revisión"}: revisa el siguiente paso antes de reintentar.`,
     );
   } catch (error) {
     return failure(error, values);
@@ -305,12 +312,17 @@ export async function reconcileLabelAction(
       audit,
     );
     revalidateLogistics(await resolvePackageOrderId(packageId));
+    const reconcileStatusText: Record<string, string> = {
+      CLAIMED: "en proceso",
+      RECONCILING: "en conciliación",
+      CANCELLED: "cancelado",
+    };
     return actionSuccess(
       result.status === "LABELLED"
         ? "Guía conciliada sin duplicar cobro."
         : result.status === "SEALED"
           ? "El proveedor confirmó que no existe la guía; el bulto puede solicitarse de nuevo."
-          : `Resultado ${result.status}: el intento cambió durante la conciliación; recarga antes de continuar.`,
+          : `Estado ${reconcileStatusText[result.status] ?? "en revisión"}: el intento cambió durante la conciliación; recarga antes de continuar.`,
     );
   } catch (error) {
     return failure(error, values);

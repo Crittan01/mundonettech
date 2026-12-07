@@ -127,6 +127,9 @@ export function b2bVersion(value: number): number {
 
 export function b2bMoney(value: string | bigint, field: string, positive = false): bigint {
   try {
+    if (typeof value === "string" && !/^[0-9]{1,20}$/.test(value)) {
+      throw new TypeError(`${field} must be a bounded base-10 integer string.`);
+    }
     const parsed = typeof value === "bigint" ? value : BigInt(value);
     assertMoney(parsed, field, positive);
     return parsed;

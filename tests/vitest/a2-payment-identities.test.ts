@@ -28,11 +28,14 @@ describe("A2 — documento COD normalizado", () => {
     expect(documentIdentityHash(" abc ")).toEqual(expected("ABC"));
     expect(documentIdentityHash("a".repeat(30))).toEqual(expected("A".repeat(30)));
     expect(documentIdentityHash("ß12")).toEqual(expected("SS12"));
+    expect(documentIdentityHash("1.012.345.678")).toEqual(expected("1012345678"));
+    expect(documentIdentityHash("800197268-4")).toEqual(expected("8001972684"));
   });
 
   it("rechaza longitudes, Unicode no ASCII y separadores no admitidos", () => {
     for (const value of [
       "ab",
+      "---",
       "a".repeat(31),
       "ábc",
       "ａｂｃ",

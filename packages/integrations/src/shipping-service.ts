@@ -1194,7 +1194,7 @@ export class ShippingService {
         error instanceof ShippingProviderError
           ? error.code
           : error instanceof ShippingValidationError
-            ? error.message
+            ? error.message.slice(0, 180)
             : "PROVIDER_FAILURE";
       return this.failLabel(
         packageId,
@@ -1257,7 +1257,7 @@ export class ShippingService {
         error instanceof ShippingProviderError
           ? error.code
           : error instanceof ShippingValidationError
-            ? error.message
+            ? error.message.slice(0, 180)
             : "PROVIDER_FAILURE";
       return this.failLabel(packageId, workerId, fence, uncertain, code, audit);
     }
@@ -1634,6 +1634,7 @@ export class ShippingService {
       const { order, fulfillment, shipment } = await lockShippingHierarchy(tx, {
         orderId: identity.orderId,
         shipmentId,
+        requireFullCodCoverage: true,
       });
       if (fulfillment.status !== (target === "SHIPPED" ? "LABELLED" : "SHIPPED"))
         throw new ShippingConflictError(`Fulfillment cannot transition to ${target}.`);

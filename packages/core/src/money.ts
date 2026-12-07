@@ -9,8 +9,20 @@ const copFormatter = new Intl.NumberFormat("es-CO", {
   maximumFractionDigits: 0,
 });
 
+const unsignedBigIntPattern = /^[0-9]{1,20}$/;
+const signedBigIntPattern = /^-?[0-9]{1,20}$/;
+
+function parseMoneyBigInt(value: string | bigint, signed: boolean): bigint {
+  if (typeof value === "bigint") return value;
+  const pattern = signed ? signedBigIntPattern : unsignedBigIntPattern;
+  if (!pattern.test(value)) {
+    throw new TypeError("COP cents string must be a bounded base-10 integer.");
+  }
+  return BigInt(value);
+}
+
 export function formatCopCents(value: string | bigint): string {
-  const cents = typeof value === "bigint" ? value : BigInt(value);
+  const cents = parseMoneyBigInt(value, false);
   if (cents < 0n || cents > maxSignedBigInt) {
     throw new RangeError("COP cents must fit a non-negative signed BIGINT.");
   }
@@ -18,7 +30,7 @@ export function formatCopCents(value: string | bigint): string {
 }
 
 export function formatSignedCopCents(value: string | bigint): string {
-  const cents = typeof value === "bigint" ? value : BigInt(value);
+  const cents = parseMoneyBigInt(value, true);
   if (cents < minSignedBigInt || cents > maxSignedBigInt) {
     throw new RangeError("COP cents must fit a signed BIGINT.");
   }
@@ -30,7 +42,7 @@ export function formatSignedCopCents(value: string | bigint): string {
 
 export function formatCopCentsForInput(value: string | bigint | null): string {
   if (value === null || value === "") return "";
-  if (typeof value === "string" && !/^-?[0-9]+$/.test(value)) {
+  if (typeof value === "string" && !signedBigIntPattern.test(value)) {
     throw new TypeError("COP cents string must contain only integer digits.");
   }
   const cents = typeof value === "bigint" ? value : BigInt(value);

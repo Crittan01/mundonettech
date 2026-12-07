@@ -24,9 +24,9 @@ export function checkoutMutationMessage(error: unknown): string {
       return "El pago contraentrega no está disponible para tus datos de contacto. Elige otro método de pago antes de confirmar.";
     }
     if (error.code === "INSUFFICIENT_CREDIT") {
-      return "Tu saldo disponible de crédito de tienda cambió. Recarga el checkout o elige otro método de pago.";
+      return "Tu saldo disponible de crédito de tienda cambió. Recarga la página o elige otro método de pago.";
     }
-    return "El método de pago seleccionado cambió de disponibilidad. Recarga el checkout y elige otra opción.";
+    return "El método de pago seleccionado cambió de disponibilidad. Recarga la página y elige otra opción.";
   }
   if (
     error instanceof PaymentNotFoundError ||
@@ -36,7 +36,7 @@ export function checkoutMutationMessage(error: unknown): string {
     return "No pudimos validar el método de pago seleccionado. Revisa tu selección o elige otro medio de pago.";
   }
   if (error instanceof CheckoutReviewRequiredError || error instanceof LocalDeliveryConflictError) {
-    return "Los precios, impuestos o condiciones de entrega cambiaron. Recarga el checkout y revisa nuevamente antes de confirmar.";
+    return "Los precios, impuestos o condiciones de entrega cambiaron. Recarga la página y revisa nuevamente antes de confirmar.";
   }
   if (error instanceof CheckoutAuthenticationRequiredError) {
     return "El correo pertenece a una cuenta registrada o no coincide con la cuenta del carrito. Inicia sesión con esa cuenta para continuar.";
@@ -53,6 +53,9 @@ export function checkoutMutationMessage(error: unknown): string {
   if (error instanceof CartNotFoundError) {
     return "El carrito ya no está disponible. Recarga la página antes de continuar.";
   }
+  if (error instanceof OrderValidationError && error.message.includes("greater than zero COP")) {
+    return "El total del pedido debe ser mayor a $ 0 COP para registrarlo e iniciar el pago. Ajusta tu carrito o el cupón aplicado.";
+  }
   if (
     error instanceof OrderValidationError ||
     error instanceof LocalDeliveryValidationError ||
@@ -61,7 +64,7 @@ export function checkoutMutationMessage(error: unknown): string {
     return "Revisa los datos de contacto, dirección, municipio, sede y aceptaciones. La orden no fue creada.";
   }
   if (error instanceof ReceiptBalanceError) {
-    return "La validación aritmética impidió emitir el comprobante. La operación quedó bloqueada para revisión y no se confirmó parcialmente.";
+    return "No pudimos validar los totales del comprobante. La operación quedó bloqueada para revisión y no se realizó ningún cobro.";
   }
-  return "No pudimos verificar el resultado de la confirmación. Recarga el checkout y reintenta con el mismo envío y sin cambiar los datos para recuperar la orden si ya quedó registrada.";
+  return "No pudimos confirmar tu pedido en este intento. Recarga la página y reintenta sin cambiar tus datos para recuperar el pedido si ya quedó registrado.";
 }

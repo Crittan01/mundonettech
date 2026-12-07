@@ -30,6 +30,14 @@ import {
   paymentStatusLabels,
 } from "@/lib/admin-presenters";
 
+const dayFormatter = new Intl.DateTimeFormat("es-CO", {
+  timeZone: "America/Bogota",
+  dateStyle: "short",
+});
+const timeFormatter = new Intl.DateTimeFormat("es-CO", {
+  timeZone: "America/Bogota",
+  timeStyle: "short",
+});
 const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   timeZone: "America/Bogota",
   dateStyle: "medium",
@@ -80,8 +88,10 @@ export function OrdersInteractiveTable({
         const orderStatusLabel = labelFor(orderStatusLabels, order.orderStatus);
         const paymentStatusLabel = labelFor(paymentStatusLabels, order.paymentStatus);
         const fulfillmentStatusLabel = labelFor(fulfillmentStatusLabels, order.fulfillmentStatus);
-        const createdTimestamp = new Date(order.createdAt).getTime();
-        const formattedCreatedAt = dateFormatter.format(new Date(order.createdAt));
+        const createdDate = new Date(order.createdAt);
+        const createdTimestamp = createdDate.getTime();
+        const formattedDay = dayFormatter.format(createdDate);
+        const formattedTime = timeFormatter.format(createdDate);
 
         return {
           id: order.id,
@@ -91,11 +101,11 @@ export function OrdersInteractiveTable({
               <div>
                 <Link
                   href={`/admin/pedidos/${order.id}`}
-                  className="font-mono font-semibold text-primary underline-offset-4 hover:underline"
+                  className="font-mono font-semibold whitespace-nowrap text-primary underline-offset-4 hover-fine:underline"
                 >
                   {order.orderNumber}
                 </Link>
-                <span className="block text-xs font-normal text-muted-foreground">
+                <span className="block text-xs font-normal whitespace-nowrap text-muted-foreground">
                   {numberFormatter.format(order.itemCount)}{" "}
                   {order.itemCount === 1 ? "línea" : "líneas"}
                   {order.municipalityName ? ` · ${order.municipalityName}` : ""}
@@ -108,7 +118,12 @@ export function OrdersInteractiveTable({
                 <span className="block text-xs text-muted-foreground">{order.email}</span>
               </div>
             ),
-            createdAt: <span className="text-xs text-muted-foreground">{formattedCreatedAt}</span>,
+            createdAt: (
+              <div className="text-xs leading-tight whitespace-nowrap text-muted-foreground tabular-nums">
+                <span className="block">{formattedDay}</span>
+                <span className="block text-[11px]">{formattedTime}</span>
+              </div>
+            ),
             orderStatus: (
               <AdminStatusBadge status={order.orderStatus} label={orderStatusLabel} dot />
             ),
@@ -122,15 +137,19 @@ export function OrdersInteractiveTable({
                 dot
               />
             ),
-            total: <span className="font-semibold">{formatCopCents(order.totalCents)}</span>,
+            total: (
+              <span className="font-semibold whitespace-nowrap tabular-nums">
+                {formatCopCents(order.totalCents)}
+              </span>
+            ),
             quickView: (
               <button
                 type="button"
                 onClick={() => setSelectedOrderId(order.id)}
                 data-testid={`order-quick-view-${order.id}`}
-                className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border/80 bg-secondary/75 px-3 text-xs font-semibold text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,color,scale] duration-150 hover:border-primary/60 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.97]"
+                className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-border/80 bg-secondary/75 px-2.5 text-xs font-semibold whitespace-nowrap text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,color,scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.97] hover-fine:border-primary/60 hover-fine:bg-accent hover-fine:text-accent-foreground"
               >
-                <Eye className="size-3.5 text-primary" aria-hidden="true" />
+                <Eye className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
                 <span>Vista rápida</span>
               </button>
             ),
@@ -160,14 +179,14 @@ export function OrdersInteractiveTable({
                 type="button"
                 onClick={() => setSelectedOrderId(order.id)}
                 data-testid={`order-quick-view-mobile-${order.id}`}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-secondary/75 px-3.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-secondary/75 px-3.5 text-xs font-semibold whitespace-nowrap text-foreground outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9 hover-fine:border-primary hover-fine:bg-accent hover-fine:text-accent-foreground"
               >
                 <Eye className="size-3.5 text-primary" aria-hidden="true" />
                 <span>Vista rápida</span>
               </button>
               <Link
                 href={`/admin/pedidos/${order.id}`}
-                className="inline-flex min-h-9 items-center gap-1 text-xs font-semibold text-primary underline-offset-4 hover:underline"
+                className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold whitespace-nowrap text-primary underline-offset-4 sm:min-h-9 hover-fine:underline"
               >
                 <span>Vista 360°</span>
                 <ArrowRight className="size-3.5" aria-hidden="true" />

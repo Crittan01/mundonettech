@@ -526,10 +526,8 @@ describe("A3 — canonical cart and coupon lock hierarchy", () => {
       const afterCommit = await lifecycle.captureAbandonedCarts({ inactivityMinutes: 60 });
       assert.deepEqual(afterCommit, { detected: 0, expired: 0, outboxEvents: 0 });
       assert.equal(await db.order.count({ where: { cartId: cart.id } }), 1);
-      assert.equal(
-        (await db.abandonedCart.findUniqueOrThrow({ where: { cartId: cart.id } })).status,
-        "RECOVERED",
-      );
+      // Normal conversion of an undetected cart must not inflate AbandonedCart with synthetic RECOVERED rows.
+      assert.equal(await db.abandonedCart.count({ where: { cartId: cart.id } }), 0);
       assert.equal(
         await db.domainOutbox.count({
           where: { aggregateType: "Cart", aggregateId: cart.id, eventType: "cart.abandoned.v1" },

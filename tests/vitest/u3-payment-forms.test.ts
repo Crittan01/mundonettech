@@ -29,6 +29,7 @@ import {
 } from "../../apps/web/components/admin/payment-operations-forms";
 import { loadActionModule } from "./a2-action-loader";
 
+vi.mock("@/components/admin/ui/admin-confirm-dialog", () => ({ AdminConfirmDialog: () => null }));
 vi.mock("@/components/auth/form-message", () => ({ FormMessage: () => null }));
 vi.mock("@/components/forms", async () => import("../../apps/web/components/forms/index"));
 vi.mock(

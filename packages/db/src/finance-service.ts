@@ -1,4 +1,4 @@
-import { serializeCsv } from "@mundonettech/core";
+import { roundDivHalfUp, serializeCsv } from "@mundonettech/core";
 
 import { Prisma, type FiscalWatchSnapshot, type PrismaClient } from "./generated/client.js";
 import { inInventoryTransaction } from "./inventory-shared.js";
@@ -122,7 +122,7 @@ function financeCte(range: FinanceRange): Prisma.Sql {
       GROUP BY refund."orderId"
     ),
     order_cost AS (
-      SELECT item."orderId", COALESCE(sum(item."unitCostWacCents" * item."quantity"), 0)::bigint AS "fullCostCents"
+      SELECT item."orderId", COALESCE(sum(item."unitCostWacCents"::numeric * item."quantity"::numeric), 0)::numeric AS "fullCostCents"
       FROM "OrderItem" item
       JOIN recognized_orders orders ON orders."id" = item."orderId"
       GROUP BY item."orderId"
@@ -141,7 +141,7 @@ function financeCte(range: FinanceRange): Prisma.Sql {
     ),
     refund_cost AS (
       SELECT refund."orderId",
-        COALESCE(sum(order_item."unitCostWacCents" * refund_item."quantity"), 0)::bigint AS "refundCostCents"
+        COALESCE(sum(order_item."unitCostWacCents"::numeric * refund_item."quantity"::numeric), 0)::bigint AS "refundCostCents"
       FROM "OrderRefund" refund
       JOIN recognized_orders orders ON orders."id" = refund."orderId"
       JOIN "OrderRefundItem" refund_item ON refund_item."refundId" = refund."id"
@@ -179,7 +179,25 @@ const PrismaSql = Prisma.sql;
 
 const maxSignedBigInt = 9_223_372_036_854_775_807n;
 
-function summary(record: FinanceSummaryRecord | undefined): FinanceSummary {
+function signedRoundDivHalfUp(numerator: bigint, denominator: bigint): bigint {
+  return numerator < 0n
+    ? -roundDivHalfUp(-numerator, denominator)
+    : roundDivHalfUp(numerator, denominator);
+}
+
+function safeBps(marginCents: bigint, netRevenueCents: bigint): number | null {
+  if (netRevenueCents <= 0n) return null;
+  const rounded = signedRoundDivHalfUp(marginCents * 10_000n, netRevenueCents);
+  const maxSafe = BigInt(Number.MAX_SAFE_INTEGER);
+  if (rounded > maxSafe) return Number.MAX_SAFE_INTEGER;
+  if (rounded < -maxSafe) return -Number.MAX_SAFE_INTEGER;
+  return Number(rounded);
+}
+
+function summary(
+  record: FinanceSummaryRecord | undefined,
+  options: { allowNegativeNet?: boolean } = {},
+): FinanceSummary {
   if (!record || BigInt(record.orderCount) === 0n) return zeroSummary;
   const parsed = {
     orderCount: BigInt(record.orderCount),
@@ -196,7 +214,8 @@ function summary(record: FinanceSummaryRecord | undefined): FinanceSummary {
     parsed.voidedCents < 0n ||
     parsed.grossCapturedCents < 0n ||
     parsed.refundedCents < 0n ||
-    parsed.netRevenueCents < 0n ||
+    (!options.allowNegativeNet && parsed.netRevenueCents < 0n) ||
+    parsed.netRevenueCents < -maxSignedBigInt ||
     parsed.wacCostCents < 0n ||
     parsed.capturedCents > maxSignedBigInt ||
     parsed.voidedCents > maxSignedBigInt ||
@@ -218,10 +237,7 @@ function summary(record: FinanceSummaryRecord | undefined): FinanceSummary {
     netRevenueCents: parsed.netRevenueCents.toString(),
     wacCostCents: parsed.wacCostCents.toString(),
     marginCents: parsed.marginCents.toString(),
-    marginBps:
-      parsed.netRevenueCents > 0n
-        ? Number((parsed.marginCents * 10_000n) / parsed.netRevenueCents)
-        : null,
+    marginBps: safeBps(parsed.marginCents, parsed.netRevenueCents),
   };
 }
 
@@ -423,7 +439,7 @@ export class FinanceService {
           COALESCE(sum("marginCents"), 0)::text AS "marginCents"
         FROM finance_rows
       `);
-      const reportSummary = summary(totals[0]);
+      const reportSummary = summary(totals[0], { allowNegativeNet: true });
       const grossCapturedCents = BigInt(reportSummary.grossCapturedCents);
       const refundedCents = BigInt(reportSummary.refundedCents);
       const net = grossCapturedCents - refundedCents;

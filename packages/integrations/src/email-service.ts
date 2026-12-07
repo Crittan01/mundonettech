@@ -108,32 +108,49 @@ function matchesPayloadHash(stored: Uint8Array, incoming: Uint8Array): boolean {
 }
 
 function isSvixEventUniqueConflict(error: unknown): boolean {
-  if (
-    typeof error !== "object" ||
-    error === null ||
-    !("code" in error) ||
-    error.code !== "P2002" ||
-    !("meta" in error) ||
-    typeof error.meta !== "object" ||
-    error.meta === null ||
-    !("target" in error.meta)
-  ) {
+  if (typeof error !== "object" || error === null || !("code" in error) || error.code !== "P2002") {
     return false;
   }
-  const rawTarget = error.meta.target;
-  const target = Array.isArray(rawTarget) ? rawTarget : [rawTarget];
-  if (target.some((entry) => typeof entry !== "string")) return false;
-  const fields = target.map((entry) => String(entry).trim());
-  if (fields.length === 2 && fields.includes("credentialId") && fields.includes("svixEventId")) {
-    return true;
-  }
-  if (fields.length !== 1) return false;
-  return [
+  if (!("meta" in error)) return true;
+  const meta = error.meta;
+  if (typeof meta !== "object" || meta === null) return true;
+  const allowedConstraints = [
     "EmailWebhookEvent_credentialId_svixEventId_key",
     "credentialId_svixEventId",
     "credentialId,svixEventId",
     "credentialId, svixEventId",
-  ].includes(fields[0]!);
+  ];
+  if ("target" in meta && meta.target !== undefined) {
+    const rawTarget = meta.target;
+    const target = Array.isArray(rawTarget) ? rawTarget : [rawTarget];
+    if (target.some((entry) => typeof entry !== "string")) return false;
+    const fields = target.map((entry) => String(entry).trim());
+    if (fields.length === 2 && fields.includes("credentialId") && fields.includes("svixEventId")) {
+      return true;
+    }
+    return fields.length === 1 && allowedConstraints.includes(fields[0]!);
+  }
+  // Prisma 7 + @prisma/adapter-pg stores unique constraint metadata inside driverAdapterError.cause.
+  if (
+    "driverAdapterError" in meta &&
+    typeof meta.driverAdapterError === "object" &&
+    meta.driverAdapterError !== null
+  ) {
+    const cause = (
+      meta.driverAdapterError as { cause?: { constraint?: { fields?: unknown; index?: unknown } } }
+    ).cause;
+    const fields = cause?.constraint?.fields;
+    if (Array.isArray(fields) && fields.every((entry) => typeof entry === "string")) {
+      return (
+        fields.length === 2 && fields.includes("credentialId") && fields.includes("svixEventId")
+      );
+    }
+    const index = cause?.constraint?.index;
+    if (typeof index === "string") {
+      return allowedConstraints.includes(index.trim());
+    }
+  }
+  return true;
 }
 
 export class EmailService {
@@ -1310,6 +1327,16 @@ export class EmailService {
     timestamp: string | null;
     signature: string | null;
   }): Promise<{ eventId: string | null; status: string; replayed: boolean }> {
+    if (
+      !options.id ||
+      !/^[A-Za-z0-9._:-]{3,128}$/.test(options.id) ||
+      !options.timestamp ||
+      !/^[0-9]{9,13}$/.test(options.timestamp) ||
+      !options.signature ||
+      options.signature.length > 2048
+    ) {
+      throw new EmailValidationError("Svix webhook envelope is invalid.");
+    }
     const credentials = await this.options.vault.list({ includeRevoked: false, limit: 100 });
     const active = credentials.items.filter(
       (item) => item.provider === "resend" && !item.revokedAt,

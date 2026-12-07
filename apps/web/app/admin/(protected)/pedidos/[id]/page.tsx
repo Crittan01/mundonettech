@@ -144,8 +144,8 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
               key={`${tax.code}-${tax.rule}`}
               className="block text-xs text-muted-foreground tabular-nums"
             >
-              {tax.code} · {taxRuleLabels[tax.rule] ?? tax.rule} ·{" "}
-              {formatPercentageBps(BigInt(tax.rateBps))}
+              {tax.code.replace(/^IVA_(\d+)$/, "IVA $1 %").replaceAll("_", " ")} ·{" "}
+              {taxRuleLabels[tax.rule] ?? tax.rule} · {formatPercentageBps(BigInt(tax.rateBps))}
             </span>
           ))}
         </div>
@@ -264,13 +264,15 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
             <AdminStatusBadge status={order.fulfillmentStatus} label={fulfillmentStatusLabel} dot />
           </>
         }
-        description={`Vista 360° creada el ${dateFormatter.format(new Date(order.createdAt))}. Los datos personales, bancarios y de contacto permanecen enmascarados.`}
+        description={`Vista 360° creada el ${dateFormatter.format(new Date(order.createdAt)).replace(/\.+$/, "")}. Los datos personales, bancarios y de contacto permanecen enmascarados.`}
         links={
           hasRelatedLinks ? (
             <>
               {canReadFulfillment ? (
                 <Button asChild variant="outline" size="sm">
-                  <Link href={`/admin/logistica?q=${encodedOrderNumber}`}>Operación logística</Link>
+                  <Link href={`/admin/logistica?tab=despachos&q=${encodedOrderNumber}`}>
+                    Operación logística
+                  </Link>
                 </Button>
               ) : null}
               {canReadPayments ? (

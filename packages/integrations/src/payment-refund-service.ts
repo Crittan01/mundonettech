@@ -456,7 +456,9 @@ export class PaymentRefundService {
           "PROVIDER_UNCERTAIN",
         );
       }
-      let allocated = existing.reduce((sum, item) => sum + item.amountCents, 0n);
+      let allocated = existing
+        .filter((item) => item.status !== "CANCELLED")
+        .reduce((sum, item) => sum + item.amountCents, 0n);
       if (allocated > refund.totalCents)
         throw new PaymentConflictError("Persisted provider refunds exceed the order refund.");
       const now = await databaseNow(tx);

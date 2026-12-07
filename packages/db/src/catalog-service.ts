@@ -799,7 +799,7 @@ function catalogScope(
           JOIN "StockLocation" variantLocation ON variantLocation."id" = variantLevel."locationId"
           WHERE variantLevel."variantId" = priceVariant."id"
             AND variantLocation."deletedAt" IS NULL
-            AND variantLocation."type" <> 'QUARANTINE'
+            AND variantLocation."type" NOT IN ('QUARANTINE', 'MELI_FULL')
           HAVING COALESCE(sum(available_stock(variantLevel."onHand", variantLevel."committed", variantLevel."safetyStock")), 0) > 0
         )
       `);
@@ -831,7 +831,7 @@ function catalogScope(
       JOIN "ProductVariant" stockVariant ON stockVariant."id" = level."variantId"
       WHERE stockVariant."productId" = p."id" AND stockVariant."status" = 'ACTIVE'
         AND stockVariant."deletedAt" IS NULL AND location."deletedAt" IS NULL
-        AND location."type" <> 'QUARANTINE'
+        AND location."type" NOT IN ('QUARANTINE', 'MELI_FULL')
     ) stock
   `;
   return { from, where: Prisma.sql`WHERE ${Prisma.join(conditions, " AND ")}` };
@@ -942,7 +942,7 @@ export async function queryCatalogAvailability(
     FROM "StockLevel" level
     JOIN "StockLocation" location ON location."id" = level."locationId"
     WHERE level."variantId" = ANY(${[...variantIds]}::uuid[])
-      AND location."deletedAt" IS NULL AND location."type" <> 'QUARANTINE'
+      AND location."deletedAt" IS NULL AND location."type" NOT IN ('QUARANTINE', 'MELI_FULL')
     GROUP BY level."variantId"
   `;
   return new Map(rows.map((row) => [row.variantId, safeAvailable(row.available)]));

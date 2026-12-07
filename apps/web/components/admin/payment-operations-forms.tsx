@@ -1,7 +1,8 @@
 "use client";
 
-import { startTransition, useActionState, useState, type FormEvent } from "react";
+import { startTransition, useActionState, useRef, useState, type FormEvent } from "react";
 
+import { AdminConfirmDialog } from "@/components/admin/ui/admin-confirm-dialog";
 import { FormMessage } from "@/components/auth/form-message";
 import { CopCurrencyInput, FieldHelpHint, ValidatedEmailInput } from "@/components/forms";
 import {
@@ -466,7 +467,7 @@ export function CodRemittanceForm({
         {expectedAmount !== null ? (
           <p className="text-xs text-muted-foreground">
             Importe esperado del pedido:{" "}
-            <strong className="text-foreground tabular-nums">
+            <strong className="whitespace-nowrap text-foreground tabular-nums">
               {formatCopCurrency(expectedAmount)}
             </strong>
           </p>
@@ -518,25 +519,49 @@ export function RefundExecutionForm({
   requiresApproval: boolean;
 }) {
   const [state, action, pending] = useActionState(executeRefundAction, initialActionState);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const hydrated = useHydrated();
+  const formRef = useRef<HTMLFormElement>(null);
+
+  function executeRefund() {
+    if (pending || !formRef.current) return;
+    const formData = new FormData(formRef.current);
+    setConfirmOpen(false);
+    startTransition(() => action(formData));
+  }
+
   return (
     <form
+      ref={formRef}
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
         if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
+        setConfirmOpen(true);
       }}
       aria-busy={pending}
       className="mt-4 space-y-3"
     >
       <input type="hidden" name="refundId" value={refundId} />
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={!hydrated || pending}>
         {pending
           ? "Ejecutando…"
           : requiresApproval
             ? "Aprobar y ejecutar reembolso"
             : "Ejecutar o reanudar reembolso"}
       </Button>
+      <AdminConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={
+          requiresApproval ? "¿Aprobar y ejecutar este reembolso?" : "¿Ejecutar este reembolso?"
+        }
+        description="Esta operación registra movimientos financieros reales contra el saldo capturado del pedido y queda auditada con tu sesión MFA."
+        confirmLabel={requiresApproval ? "Sí, aprobar y ejecutar" : "Sí, ejecutar reembolso"}
+        tone="destructive"
+        busy={pending}
+        onConfirm={executeRefund}
+      />
       <FormMessage state={state} />
     </form>
   );
@@ -622,21 +647,43 @@ export function CompensationForm({ transactionId }: { transactionId: string }) {
 
 export function VoidPaymentForm({ paymentAttemptId }: { paymentAttemptId: string }) {
   const [state, action, pending] = useActionState(voidPaymentAction, initialActionState);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const hydrated = useHydrated();
+  const formRef = useRef<HTMLFormElement>(null);
+
+  function executeVoid() {
+    if (pending || !formRef.current) return;
+    const formData = new FormData(formRef.current);
+    setConfirmOpen(false);
+    startTransition(() => action(formData));
+  }
+
   return (
     <form
+      ref={formRef}
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
         if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
+        setConfirmOpen(true);
       }}
       aria-busy={pending}
       className="mt-3 space-y-2"
     >
       <input type="hidden" name="paymentAttemptId" value={paymentAttemptId} />
-      <Button type="submit" variant="destructive" size="sm" disabled={pending}>
+      <Button type="submit" variant="destructive" size="sm" disabled={!hydrated || pending}>
         {pending ? "Solicitando…" : "Solicitar anulación"}
       </Button>
+      <AdminConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="¿Solicitar la anulación de este pago?"
+        description="La anulación revierte la captura asociada si el proveedor lo permite y no puede deshacerse automáticamente."
+        confirmLabel="Sí, solicitar anulación"
+        tone="destructive"
+        busy={pending}
+        onConfirm={executeVoid}
+      />
       <FormMessage state={state} />
     </form>
   );
@@ -776,8 +823,9 @@ export function StoreCreditAdjustmentForm({ operationKey }: { operationKey: stri
           ) : null}
         </div>
       </div>
-      <p className="min-w-0 text-xs break-all text-muted-foreground">
-        Clave idempotente de esta operación: <span className="font-mono">{currentKey}</span>
+      <p className="min-w-0 text-xs text-muted-foreground">
+        Clave idempotente de esta operación:{" "}
+        <span className="font-mono break-all">{currentKey}</span>
       </p>
       <Button
         type="submit"

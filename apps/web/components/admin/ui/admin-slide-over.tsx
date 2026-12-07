@@ -170,7 +170,12 @@ export function AdminSlideOver({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto overscroll-contain p-5 sm:p-6">{children}</div>
+        <div
+          tabIndex={0}
+          className="flex-1 overflow-y-auto overscroll-contain p-5 outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:p-6"
+        >
+          {children}
+        </div>
 
         {footer ? (
           <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border/75 bg-secondary/45 px-5 py-3.5 sm:px-6">

@@ -111,11 +111,16 @@ export default async function AbandonedCartsAdminPage({
       mobileSubtitle: dateFormatter.format(abandoned.detectedAt),
       mobileBadge: badge,
       cells: {
-        detectedAt: dateFormatter.format(abandoned.detectedAt),
+        detectedAt: (
+          <span className="whitespace-nowrap tabular-nums">
+            {dateFormatter.format(abandoned.detectedAt)}
+          </span>
+        ),
         customerEmail: abandoned.customerEmail,
         cart: (
-          <span className="tabular-nums">
-            {abandoned.itemCount} unidades · {formatCopCents(abandoned.totalCents)}
+          <span className="whitespace-nowrap tabular-nums">
+            {abandoned.itemCount} {abandoned.itemCount === 1 ? "unidad" : "unidades"} ·{" "}
+            {formatCopCents(abandoned.totalCents)}
           </span>
         ),
         status: badge,

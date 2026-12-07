@@ -43,7 +43,7 @@ function dianCredentialObject(plaintext: Uint8Array): Record<string, unknown> {
       throw new TypeError("DIAN credential must be a JSON object.");
     }
     const record = parsed as Record<string, unknown>;
-    const allowed = new Set([...keys, "signatureTrustAnchorPem"]);
+    const allowed = new Set([...keys, "signatureTrustAnchorPem", "invoiceTechnicalKey"]);
     if (
       Object.keys(record).some((key) => !allowed.has(key)) ||
       keys.some((key) => !Object.hasOwn(record, key))
@@ -242,6 +242,9 @@ export function parseDianCredentials(
       issuerPhoneE164: phoneE164(record),
       softwareId,
       softwarePin,
+      ...(record.invoiceTechnicalKey !== undefined && record.invoiceTechnicalKey !== null
+        ? { invoiceTechnicalKey: text(record, "invoiceTechnicalKey", 128, 5) }
+        : { invoiceTechnicalKey: null }),
       signatureTrustAnchorPem: signatureTrustAnchor(record, environment),
       invoicePrefix,
       invoiceResolutionNumber: text(record, "invoiceResolutionNumber", 40),
@@ -299,10 +302,12 @@ export interface FiscalHashInput {
   readonly buyerDocumentNumber: string;
   readonly buyerDocumentType: string;
   readonly softwarePin: string;
+  /** DIAN resolution technical key (ClTec) required for CUFE under Anexo Técnico 1.9. */
+  readonly technicalKey?: string | null;
   readonly production: boolean;
 }
 
-function fiscalHash(input: FiscalHashInput): string {
+function fiscalHash(input: FiscalHashInput, secretMaterial: string): string {
   const timestamp = dianTimestamp(input.issueDate);
   const lineExtensionCents = input.lineExtensionCents ?? input.subtotalCents - input.discountCents;
   const material = [
@@ -319,16 +324,16 @@ function fiscalHash(input: FiscalHashInput): string {
     centsToDecimal(input.totalCents),
     input.issuerNit,
     input.buyerDocumentNumber,
-    input.softwarePin,
+    secretMaterial,
     input.production ? "1" : "2",
   ].join("");
   return createHash("sha384").update(material, "utf8").digest("hex");
 }
 
 export function calculateCufe(input: FiscalHashInput): string {
-  return fiscalHash(input);
+  return fiscalHash(input, input.technicalKey ?? input.softwarePin);
 }
 
 export function calculateCude(input: FiscalHashInput): string {
-  return fiscalHash(input);
+  return fiscalHash(input, input.softwarePin);
 }

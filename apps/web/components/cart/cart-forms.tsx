@@ -75,6 +75,14 @@ export function CartQuantityForm({
     setDraftValue(String(quantity));
     setStepRevision((current) => current + 1);
   }
+  const [prevState, setPrevState] = useState(state);
+  if (prevState !== state) {
+    setPrevState(state);
+    if (state.status === "error") {
+      setDraftValue(String(quantity));
+      setStepRevision((current) => current + 1);
+    }
+  }
   useEffect(() => {
     if (!pending) {
       submittingRef.current = false;
@@ -127,7 +135,15 @@ export function CartQuantityForm({
   }
 
   return (
-    <form ref={formRef} action={action} className="space-y-2" aria-busy={pending}>
+    <form
+      ref={formRef}
+      action={action}
+      onInvalid={() => {
+        submittingRef.current = false;
+      }}
+      className="space-y-2"
+      aria-busy={pending}
+    >
       <input type="hidden" name="itemId" value={itemId} />
       <input type="hidden" name="bundleId" value={bundleId ?? ""} />
       <span id={contextId} className="sr-only">
@@ -146,7 +162,7 @@ export function CartQuantityForm({
           >
             <Minus className="size-3.5" aria-hidden="true" />
           </Button>
-          <div className="min-w-36 flex-1 text-left">
+          <div className="min-w-28 flex-1 text-left sm:min-w-36">
             <StrictIntegerInput
               key={stepRevision}
               id={`quantity-${id}`}
@@ -179,7 +195,7 @@ export function CartQuantityForm({
             disabled={pending}
             aria-busy={pending}
             aria-describedby={contextId}
-            className="mt-7 min-h-11 shrink-0"
+            className="min-h-11 w-full shrink-0 sm:mt-7 sm:w-auto"
           >
             {pending ? "Actualizando…" : "Actualizar"}
           </Button>
@@ -201,6 +217,13 @@ export function CartCrossSellAddButton({
 }) {
   const [state, action, pending] = useActionState(wrappedAddCartVariantAction, initialActionState);
   const hydrated = useHydrated();
+  useEffect(() => {
+    if (state.status === "success" && typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("store:cart-add", { detail: { variantId, quantity: 1 } }),
+      );
+    }
+  }, [state, variantId]);
   return (
     <form action={action} className="space-y-2" aria-busy={pending}>
       <input type="hidden" name="variantId" value={variantId} />
@@ -257,10 +280,62 @@ export function RemoveCartItemForm({
 }
 
 export function ClearCartForm() {
-  const [state, action, pending] = useActionState(wrappedClearCartAction, initialActionState);
+  const [confirming, setConfirming] = useState(false);
+  const [state, action, pending] = useActionState(
+    async (previous: ActionState, formData: FormData) => {
+      const result = await wrappedClearCartAction(previous, formData);
+      if (result.status === "success") {
+        setConfirming(false);
+      }
+      return result;
+    },
+    initialActionState,
+  );
+  const hydrated = useHydrated();
+
+  if (confirming) {
+    return (
+      <form
+        action={action}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && !pending) setConfirming(false);
+        }}
+        className="flex flex-wrap items-center gap-2"
+        aria-busy={pending}
+      >
+        <span className="text-xs font-medium text-muted-foreground">¿Vaciar todo?</span>
+        <Button
+          type="submit"
+          variant="destructive"
+          size="sm"
+          disabled={pending}
+          aria-busy={pending}
+        >
+          {pending ? "Vaciando…" : "Sí, vaciar"}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={pending}
+          onClick={() => setConfirming(false)}
+        >
+          Cancelar
+        </Button>
+        <FormMessage state={state} />
+      </form>
+    );
+  }
+
   return (
     <form action={action} className="space-y-2" aria-busy={pending}>
-      <Button type="submit" variant="outline" disabled={pending} aria-busy={pending}>
+      <Button
+        type={hydrated ? "button" : "submit"}
+        variant="outline"
+        disabled={pending}
+        aria-busy={pending}
+        onClick={hydrated ? () => setConfirming(true) : undefined}
+      >
         {pending ? "Vaciando…" : "Vaciar carrito"}
       </Button>
       <FormMessage state={state} />

@@ -49,7 +49,12 @@ export class CodReconciliationService {
           paymentAttemptId: item.paymentAttemptId,
           collectedCents: assertPaymentMoney(item.collectedCents, "collectedCents", true),
           remittedCents: assertPaymentMoney(item.remittedCents, "remittedCents", true),
-          carrierReference: paymentText(item.carrierReference, "carrierReference", 120, 3),
+          carrierReference: paymentText(
+            item.carrierReference,
+            "carrierReference",
+            120,
+            3,
+          ).toUpperCase(),
         };
       })
       .sort((left, right) => compareStrings(left.paymentAttemptId, right.paymentAttemptId));

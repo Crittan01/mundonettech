@@ -88,10 +88,10 @@ export function AdminTabs({
                   focusAndSelect(tabs.length - 1);
                 }
               }}
-              className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-4 py-2 text-sm outline-hidden transition-[color,background-color,box-shadow,scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.98] sm:rounded-full ${
+              className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 py-2 text-sm outline-hidden transition-[color,background-color,box-shadow,scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.98] sm:min-h-10 sm:rounded-full ${
                 active
                   ? "bg-card font-semibold text-foreground shadow-sm ring-1 ring-border/80"
-                  : "font-medium text-muted-foreground hover:bg-card/65 hover:text-foreground"
+                  : "font-medium text-muted-foreground hover-fine:bg-card/65 hover-fine:text-foreground"
               }`}
             >
               <span>{tab.label}</span>
@@ -137,10 +137,10 @@ export function AdminLinkTabs({
           href={item.href}
           prefetch={false}
           aria-current={item.active ? "page" : undefined}
-          className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-4 py-2 text-sm outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring sm:rounded-full ${
+          className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 py-2 text-sm outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring sm:min-h-10 sm:rounded-full ${
             item.active
               ? "bg-card font-semibold text-foreground shadow-sm ring-1 ring-border/80"
-              : "font-medium text-muted-foreground hover:bg-card/70 hover:text-foreground"
+              : "font-medium text-muted-foreground hover-fine:bg-card/70 hover-fine:text-foreground"
           }`}
         >
           <span>{item.label}</span>

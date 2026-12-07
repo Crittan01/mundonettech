@@ -1075,29 +1075,26 @@ export function GuestOrderAccessForms({
   readonly idempotencyKey: string;
 }) {
   const hydrated = useHydrated();
+  const [requestKey, setRequestKey] = useState(idempotencyKey);
+  const [code, setCode] = useState("");
   const [requestState, requestAction, requestPending] = useActionState(
-    requestGuestCodeAction,
+    async (previous: ActionState, formData: FormData) => {
+      const result = await requestGuestCodeAction(previous, formData);
+      if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+        setRequestKey(crypto.randomUUID());
+      }
+      if (result.values?.challengeId) {
+        setCode("");
+      }
+      return result;
+    },
     initialActionState,
   );
   const [verifyState, verifyAction, verifyPending] = useActionState(
     verifyGuestCodeAction,
     initialActionState,
   );
-  const [requestKey, setRequestKey] = useState(idempotencyKey);
-  const [code, setCode] = useState("");
   const requestedChallengeId = requestState.values?.challengeId ?? "";
-  const [prevRequestState, setPrevRequestState] = useState(requestState);
-  if (prevRequestState !== requestState) {
-    setPrevRequestState(requestState);
-    if (requestState.status !== "idle") {
-      if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-        setRequestKey(crypto.randomUUID());
-      }
-    }
-    if (requestedChallengeId) {
-      setCode("");
-    }
-  }
   const challengeId = requestedChallengeId || (verifyState.values?.challengeId ?? "");
   return (
     <div className="mx-auto grid w-full max-w-4xl gap-6 lg:grid-cols-2">
@@ -1108,7 +1105,7 @@ export function GuestOrderAccessForms({
       >
         <input type="hidden" name="token" value={token} />
         <input type="hidden" name="idempotencyKey" value={requestKey} />
-        <h2 className="text-xl font-semibold">1. Solicita tu segundo factor</h2>
+        <h2 className="text-xl font-semibold">1. Solicita tu código de verificación</h2>
         <p className="text-sm text-muted-foreground">
           Enviaremos un código al correo registrado en la compra. El enlace por sí solo no permite
           ver ni modificar la posventa.

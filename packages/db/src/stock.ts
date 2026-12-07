@@ -613,7 +613,9 @@ export async function getStockAvailability(
     FROM "StockLevel" level
     JOIN "StockLocation" location ON location."id" = level."locationId"
     WHERE level."variantId" = ${options.variantId}::uuid
-      AND location."deletedAt" IS NULL AND location."type" <> 'QUARANTINE'
+      AND location."deletedAt" IS NULL
+      AND location."type" <> 'QUARANTINE'
+      AND (${locationId}::uuid IS NOT NULL OR location."type" <> 'MELI_FULL')
       AND (${locationId}::uuid IS NULL OR level."locationId" = ${locationId}::uuid)
     ORDER BY level."locationId"
   `;

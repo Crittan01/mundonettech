@@ -105,6 +105,18 @@ export function ReceiptPaymentPanel({
     "WOMPI" | "COD" | "BANK_TRANSFER" | "STORE_CREDIT"
   >(defaultPaymentMethod);
   const [credentialId, setCredentialId] = useState(wompiAccounts[0]?.id ?? "");
+  const availableMethods = [
+    ...(wompiAccounts.length > 0 ? (["WOMPI"] as const) : []),
+    ...(codEnabled ? (["COD"] as const) : []),
+    ...(bankTransferInstructions ? (["BANK_TRANSFER"] as const) : []),
+    ...(storeCreditAvailableCents ? (["STORE_CREDIT"] as const) : []),
+  ];
+  const effectivePaymentMethod = availableMethods.includes(paymentMethod)
+    ? paymentMethod
+    : (availableMethods[0] ?? defaultPaymentMethod);
+  const effectiveCredentialId = wompiAccounts.some((account) => account.id === credentialId)
+    ? credentialId
+    : (wompiAccounts[0]?.id ?? "");
   const [transactionId, setTransactionId] = useState(() => normalizeWompiTransactionId(externalId));
   const [transactionIdError, setTransactionIdError] = useState<string[]>();
   const hasWompi = attempts.some((attempt) => attempt.provider === "WOMPI");
@@ -122,8 +134,7 @@ export function ReceiptPaymentPanel({
           Pagos del pedido
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Historial financiero persistente. Un intento pendiente o fallido nunca equivale a un
-          cobro.
+          Registro actualizado de pagos. Un intento pendiente o fallido nunca equivale a un cobro.
         </p>
       </div>
       {attempts.length ? (
@@ -136,19 +147,27 @@ export function ReceiptPaymentPanel({
               <div className="min-w-0">
                 <p className="font-medium">{providerLabels[attempt.provider]}</p>
                 <p className="mt-1 font-mono text-xs break-all text-muted-foreground">
-                  {attempt.reference}
+                  Ref. {attempt.reference}
                 </p>
               </div>
-              <div className="sm:text-right">
-                <p className="font-semibold tabular-nums">{formatCopCents(attempt.amountCents)}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{statusLabels[attempt.status]}</p>
+              <div className="shrink-0 sm:text-right">
+                <p className="font-semibold whitespace-nowrap tabular-nums">
+                  {formatCopCents(attempt.amountCents)}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {attempt.status === "SUCCEEDED" && paymentStatus === "REFUNDED"
+                    ? "Reembolsado"
+                    : attempt.status === "SUCCEEDED" && paymentStatus === "PARTIALLY_REFUNDED"
+                      ? "Exitoso · reembolso parcial"
+                      : statusLabels[attempt.status]}
+                </p>
               </div>
             </li>
           ))}
         </ul>
       ) : (
         <p className="rounded-lg bg-secondary/40 p-4 text-sm text-muted-foreground">
-          No hay intentos registrados. Elige un método para iniciar el pago de forma idempotente.
+          No hay intentos registrados. Elige un método para iniciar el pago de forma segura.
         </p>
       )}
       {activeBankTransfer && bankTransferInstructions ? (
@@ -196,7 +215,7 @@ export function ReceiptPaymentPanel({
                   type="radio"
                   name="paymentMethod"
                   value="WOMPI"
-                  checked={paymentMethod === "WOMPI"}
+                  checked={effectivePaymentMethod === "WOMPI"}
                   onChange={() => setPaymentMethod("WOMPI")}
                   className="size-4 shrink-0 accent-primary"
                   required
@@ -210,7 +229,7 @@ export function ReceiptPaymentPanel({
                   type="radio"
                   name="paymentMethod"
                   value="COD"
-                  checked={paymentMethod === "COD"}
+                  checked={effectivePaymentMethod === "COD"}
                   onChange={() => setPaymentMethod("COD")}
                   className="size-4 shrink-0 accent-primary"
                   required
@@ -233,7 +252,7 @@ export function ReceiptPaymentPanel({
                   type="radio"
                   name="paymentMethod"
                   value="BANK_TRANSFER"
-                  checked={paymentMethod === "BANK_TRANSFER"}
+                  checked={effectivePaymentMethod === "BANK_TRANSFER"}
                   onChange={() => setPaymentMethod("BANK_TRANSFER")}
                   className="size-4 shrink-0 accent-primary"
                   required
@@ -247,7 +266,7 @@ export function ReceiptPaymentPanel({
                   type="radio"
                   name="paymentMethod"
                   value="STORE_CREDIT"
-                  checked={paymentMethod === "STORE_CREDIT"}
+                  checked={effectivePaymentMethod === "STORE_CREDIT"}
                   onChange={() => setPaymentMethod("STORE_CREDIT")}
                   className="size-4 shrink-0 accent-primary"
                   required
@@ -256,13 +275,13 @@ export function ReceiptPaymentPanel({
               </label>
             ) : null}
           </fieldset>
-          {paymentMethod === "WOMPI" && wompiAccounts.length > 1 ? (
+          {effectivePaymentMethod === "WOMPI" && wompiAccounts.length > 1 ? (
             <div className="space-y-2">
               <Label htmlFor="receipt-wompi-account">Cuenta Wompi</Label>
               <Select
                 id="receipt-wompi-account"
                 name="wompiCredentialId"
-                value={credentialId}
+                value={effectiveCredentialId}
                 onChange={(event) => setCredentialId(event.target.value)}
                 disabled={pending}
                 required
@@ -275,9 +294,11 @@ export function ReceiptPaymentPanel({
               </Select>
             </div>
           ) : (
-            <input type="hidden" name="wompiCredentialId" value={credentialId} />
+            <input type="hidden" name="wompiCredentialId" value={effectiveCredentialId} />
           )}
-          {paymentMethod === "BANK_TRANSFER" && bankTransferInstructions && !activeBankTransfer ? (
+          {effectivePaymentMethod === "BANK_TRANSFER" &&
+          bankTransferInstructions &&
+          !activeBankTransfer ? (
             <div className="rounded-lg bg-secondary/40 p-4">
               <h3 className="text-sm font-semibold">Instrucciones para transferir</h3>
               <pre className="mt-2 font-sans text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
@@ -347,8 +368,8 @@ export function ReceiptPaymentPanel({
               }
             />
             <p id="wompi-transaction-id-help" className="text-xs text-muted-foreground">
-              Si regresaste de Wompi, el ID suele venir en la URL. La consulta se realiza con la
-              llave privada únicamente desde el servidor.
+              Si regresaste de Wompi, el código aparece en tu comprobante de pago. Consultaremos el
+              estado oficial directamente con Wompi.
             </p>
             <FieldErrors id="wompi-transaction-id-error" messages={transactionIdError} />
           </div>

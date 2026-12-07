@@ -594,11 +594,14 @@ test("PDP shipping estimator shows human error without DANE jargon if cities fai
   await cityCombobox.focus();
 
   await expect(estimator.getByRole("alert")).toHaveText(
-    "No pudimos cargar las ciudades. Recarga para intentar de nuevo.",
+    "No pudimos cargar las ciudades. Intenta nuevamente.",
   );
   await expect(
-    estimator.getByText("No pudimos cargar las ciudades. Recarga para intentar de nuevo."),
+    estimator.getByText("No pudimos cargar las ciudades. Intenta nuevamente."),
   ).toHaveCount(1);
+  await expect(
+    estimator.getByRole("button", { name: "Reintentar carga de ciudades" }),
+  ).toBeVisible();
   await expect(estimator).not.toContainText("DANE");
 });
 

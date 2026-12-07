@@ -362,10 +362,19 @@ export async function PricingListView({
         discount: <span className="font-bold text-foreground">{benefitText}</span>,
         rules: (
           <div className="space-y-0.5 text-xs text-muted-foreground">
-            <p>
-              Mínimo {formatCopCents(coupon.minimumSubtotalCents)} ·{" "}
-              {coupon.startsAt ? dateFormatter.format(coupon.startsAt) : "Inmediato"} →{" "}
-              {coupon.endsAt ? dateFormatter.format(coupon.endsAt) : "Sin fin"}
+            <p className="tabular-nums">
+              Mínimo{" "}
+              <span className="whitespace-nowrap">
+                {formatCopCents(coupon.minimumSubtotalCents)}
+              </span>{" "}
+              ·{" "}
+              <span className="whitespace-nowrap">
+                {coupon.startsAt ? dateFormatter.format(coupon.startsAt) : "Inmediato"}
+              </span>{" "}
+              →{" "}
+              <span className="whitespace-nowrap">
+                {coupon.endsAt ? dateFormatter.format(coupon.endsAt) : "Sin fin"}
+              </span>
             </p>
             <p>
               {coupon.products.length} prod. / {coupon.categories.length} cat. · límites{" "}

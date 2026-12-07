@@ -1,3 +1,5 @@
+import { timingSafeEqual } from "node:crypto";
+
 import {
   AdminActorAuthorizationError,
   assertAdminActorInTransaction,
@@ -44,6 +46,20 @@ function descriptor(record: {
   return { ...record };
 }
 
+function matchesActorIdentityHash(
+  candidate: Uint8Array,
+  actorIdentityHashes?: readonly Uint8Array[],
+): boolean {
+  if (!actorIdentityHashes || actorIdentityHashes.length === 0) return false;
+  const candidateBuffer = Buffer.from(candidate);
+  return actorIdentityHashes.some((entry) => {
+    const entryBuffer = Buffer.from(entry);
+    return (
+      entryBuffer.length === candidateBuffer.length && timingSafeEqual(entryBuffer, candidateBuffer)
+    );
+  });
+}
+
 export class BlockedIdentityService {
   constructor(private readonly db: PrismaClient) {}
 
@@ -53,6 +69,7 @@ export class BlockedIdentityService {
     reason: string;
     expiresAt?: Date;
     audit: PaymentAuditContext;
+    actorIdentityHashes?: readonly Uint8Array[];
   }): Promise<BlockedIdentityDescriptor> {
     if (!Object.values(["EMAIL", "PHONE", "DOCUMENT"]).includes(options.kind)) {
       throw new PaymentConflictError("Unknown blocked identity kind.");
@@ -110,6 +127,7 @@ export class BlockedIdentityService {
           targetType: "BlockedIdentity",
           targetId: created.id,
           audit: options.audit,
+          selfDealing: matchesActorIdentityHash(identityHash, options.actorIdentityHashes),
           metadata: { kind: options.kind, expiresAt: options.expiresAt?.toISOString() ?? null },
         });
         return descriptor(created);
@@ -160,7 +178,11 @@ export class BlockedIdentityService {
     });
   }
 
-  async unblock(id: string, audit: PaymentAuditContext): Promise<BlockedIdentityDescriptor> {
+  async unblock(
+    id: string,
+    audit: PaymentAuditContext,
+    actorIdentityHashes?: readonly Uint8Array[],
+  ): Promise<BlockedIdentityDescriptor> {
     assertPaymentUuid(id, "blockedIdentityId");
     return inInventoryTransaction(this.db, async (tx) => {
       await assertFinancialActor(tx, audit.actorAdminUserId);
@@ -181,6 +203,7 @@ export class BlockedIdentityService {
           targetType: "BlockedIdentity",
           targetId: id,
           audit,
+          selfDealing: matchesActorIdentityHash(existing.identityHash, actorIdentityHashes),
           metadata: { kind: existing.kind },
         });
       }

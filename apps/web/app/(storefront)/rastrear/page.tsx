@@ -10,36 +10,19 @@ import { Suspense } from "react";
 import { OrderPostSaleView } from "@/components/orders/order-post-sale";
 import { OrderTrackingForms } from "@/components/orders/order-tracking-forms";
 import { postSaleService } from "@/lib/account";
-import { defaultSocialImage } from "@/lib/brand-seo";
 import { getGuestOrderTrackingAccess } from "@/lib/security/guest-order-access";
 
 export const metadata: Metadata = {
   title: "Rastrear pedido",
   description:
     "Consulta el estado de tu pedido, envío y comprobante con tu cuenta o con tu número de pedido y correo.",
-  alternates: { canonical: "/rastrear" },
-  openGraph: {
-    type: "website",
-    locale: "es_CO",
-    title: `Rastrear pedido | ${storeConfig.name}`,
-    description:
-      "Consulta el estado de tu pedido, envío y comprobante con tu cuenta o con tu número de pedido y correo.",
-    url: "/rastrear",
-    images: [defaultSocialImage],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: `Rastrear pedido | ${storeConfig.name}`,
-    description:
-      "Consulta el estado de tu pedido, envío y comprobante con tu cuenta o con tu número de pedido y correo.",
-    images: [defaultSocialImage.url],
-  },
+  robots: { index: false, follow: false, nocache: true },
 };
 
 function TrackOrderUnauthenticatedView({ idempotencyKey }: { readonly idempotencyKey: string }) {
   return (
     <div className="mx-auto w-full max-w-4xl space-y-8">
-      <header className="mnt-store-hero space-y-3 rounded-[26px] border border-studio-frame-border p-6 text-brand-surface-foreground sm:p-8 lg:p-10">
+      <header className="mnt-store-hero space-y-3 rounded-[26px] border border-studio-frame-border p-6 text-brand-surface-foreground sm:p-8 lg:p-10 short-landscape:space-y-1.5 short-landscape:p-4">
         <p className="inline-flex items-center gap-2 rounded-full border border-studio-frame-border bg-studio-frame-elevated px-3.5 py-1 text-xs font-semibold tracking-widest text-brand-cyan uppercase">
           <PackageSearch className="size-3.5" aria-hidden="true" />
           <span>Seguimiento de compras · {storeConfig.orderNumber.pattern}</span>
@@ -78,7 +61,7 @@ function TrackOrderUnauthenticatedView({ idempotencyKey }: { readonly idempotenc
               <Link
                 href="/mi-cuenta/pedidos"
                 prefetch={false}
-                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground outline-hidden transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring hover-fine:bg-primary/90"
               >
                 <span>Ver mis pedidos</span>
                 <ArrowRight className="size-4" aria-hidden="true" />
@@ -86,7 +69,7 @@ function TrackOrderUnauthenticatedView({ idempotencyKey }: { readonly idempotenc
               <Link
                 href="/ingresar?next=%2Fmi-cuenta%2Fpedidos"
                 prefetch={false}
-                className="inline-flex min-h-11 items-center rounded-full border border-input bg-background px-4 text-sm font-semibold text-foreground outline-hidden transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex min-h-11 items-center rounded-full border border-input bg-background px-4 text-sm font-semibold text-foreground outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring hover-fine:bg-accent hover-fine:text-accent-foreground"
               >
                 Iniciar sesión
               </Link>
@@ -95,14 +78,14 @@ function TrackOrderUnauthenticatedView({ idempotencyKey }: { readonly idempotenc
               <Link
                 href="/ayuda/seguimiento-de-pedidos"
                 prefetch={false}
-                className="font-medium text-primary underline underline-offset-4"
+                className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4 sm:min-h-0"
               >
                 Guía de seguimiento
               </Link>
               <Link
                 href="/legal/pqrs"
                 prefetch={false}
-                className="font-medium text-primary underline underline-offset-4"
+                className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4 sm:min-h-0"
               >
                 Canales de atención
               </Link>

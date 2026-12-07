@@ -263,6 +263,9 @@ export default async function IntegrationsPage({
     updatedAt: credential.updatedAt.toISOString(),
     revokedAt: credential.revokedAt?.toISOString() ?? null,
   }));
+  const environmentIsProd = environment === "PRD";
+  const environmentBadgeLabel = environmentIsProd ? "PRD · Producción" : `${environment} · Sandbox`;
+  const environmentBadgeTone = environmentIsProd ? "success" : "info";
   const activeCredentialsCount = items.filter((item) => item.revokedAt === null).length;
 
   return (
@@ -271,11 +274,11 @@ export default async function IntegrationsPage({
         eyebrow={`Bóveda cifrada · ${environment}`}
         title="Integraciones y bóveda"
         description="Credenciales aisladas por ambiente con cifrado autenticado, rotación optimista y auditoría. Los descriptores nunca contienen nonce, texto cifrado, etiquetas de autenticación ni secretos."
-        badge={<AdminStatusBadge label={environment} tone="primary" dot />}
+        badge={<AdminStatusBadge label={environmentBadgeLabel} tone={environmentBadgeTone} dot />}
         links={
           hasAdminPermission(recentSession.profile.role, "integrations:read") ? (
             <Link
-              className="text-sm font-medium text-primary underline underline-offset-4"
+              className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4 sm:min-h-0"
               href="/admin/canales"
             >
               Administrar canales de venta
@@ -288,8 +291,8 @@ export default async function IntegrationsPage({
         <AdminKpiCard
           label="Ambiente activo"
           value={environment}
-          hint="Llavero aislado por entorno"
-          tone="primary"
+          hint={environmentIsProd ? "Entorno productivo aislado" : "Sandbox / pruebas aislado"}
+          tone={environmentBadgeTone}
         />
         <AdminKpiCard
           label="Feed Meta elegible"
@@ -561,12 +564,11 @@ export default async function IntegrationsPage({
                             >
                               <div className="flex flex-wrap items-start justify-between gap-4">
                                 <div className="min-w-0">
-                                  <h3 className="text-lg font-semibold break-all text-foreground">
+                                  <h3 className="font-mono text-sm font-semibold break-all text-foreground">
                                     Credencial {credential.id}
                                   </h3>
                                   <p className="mt-1 text-sm text-muted-foreground">
-                                    {providerLabel} · {credential.provider} ·{" "}
-                                    {credential.environment} · versión de clave{" "}
+                                    {providerLabel} · {credential.environment} · clave v
                                     {credential.keyVersion}
                                   </p>
                                 </div>

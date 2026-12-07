@@ -17,7 +17,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { actionError, formString, type ActionState } from "@/lib/action-state";
+import { actionError, closedFormObject, formString, type ActionState } from "@/lib/action-state";
 import { optionalCustomerId } from "@/lib/cart";
 import { hashCartToken } from "@/lib/cart-token";
 import { orderService } from "@/lib/checkout";
@@ -117,6 +117,13 @@ export async function startReceiptPaymentAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  const raw = closedFormObject(formData, [
+    "token",
+    "operationId",
+    "paymentMethod",
+    "wompiCredentialId",
+  ]);
+  if (!raw) return actionError("La solicitud de pago contiene campos no permitidos.");
   const parsed = z
     .object({
       token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
@@ -125,15 +132,24 @@ export async function startReceiptPaymentAction(
       wompiCredentialId: z.union([z.string().uuid(), z.literal("")]),
     })
     .safeParse({
-      token: formString(formData, "token"),
-      operationId: formString(formData, "operationId"),
-      paymentMethod: formString(formData, "paymentMethod"),
-      wompiCredentialId: formString(formData, "wompiCredentialId"),
+      token: raw.token ?? "",
+      operationId: raw.operationId ?? "",
+      paymentMethod: raw.paymentMethod ?? "",
+      wompiCredentialId: raw.wompiCredentialId ?? "",
     });
   if (!parsed.success) return actionError("La solicitud de pago no es válida.");
   const { token, operationId, paymentMethod, wompiCredentialId } = parsed.data;
   let checkoutUrl: string | null = null;
   try {
+    const db = getDatabase();
+    const { ipHash } = await getRequestSecurityContext();
+    await consumeOperationRateLimit(db, {
+      operation: "payments.receipt.start.ip",
+      subject: { type: "IP" },
+      ipHash,
+      limit: 20,
+      windowSeconds: 60,
+    });
     const receipt = await orderService().getReceiptByToken(hashCartToken(token));
     if (!receipt) return actionError("El comprobante ya no está disponible.");
     if (
@@ -147,7 +163,6 @@ export async function startReceiptPaymentAction(
         "La transferencia bancaria no está disponible en este momento. Elige otro método de pago.",
       );
     }
-    const db = getDatabase();
     if (paymentMethod === "COD") {
       const storeSettings = await db.storeSettings.findUnique({
         where: { key: "default" },
@@ -267,19 +282,30 @@ export async function resumeWompiPaymentAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  const raw = closedFormObject(formData, ["token", "paymentAttemptId"]);
+  if (!raw) return actionError("La solicitud contiene campos no permitidos.");
   const parsed = z
     .object({
       token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
       paymentAttemptId: z.string().uuid(),
     })
     .safeParse({
-      token: formString(formData, "token"),
-      paymentAttemptId: formString(formData, "paymentAttemptId"),
+      token: raw.token ?? "",
+      paymentAttemptId: raw.paymentAttemptId ?? "",
     });
   if (!parsed.success) return actionError("El intento de pago Wompi no es válido.");
   const { token, paymentAttemptId } = parsed.data;
   let checkoutUrl: string | null = null;
   try {
+    const db = getDatabase();
+    const { ipHash } = await getRequestSecurityContext();
+    await consumeOperationRateLimit(db, {
+      operation: "payments.wompi.resume.ip",
+      subject: { type: "IP" },
+      ipHash,
+      limit: 20,
+      windowSeconds: 60,
+    });
     const receipt = await orderService().getReceiptByToken(hashCartToken(token));
     if (!receipt) return actionError("El comprobante ya no está disponible.");
     const resumed = await paymentService().resumeWompiCheckout({

@@ -254,6 +254,7 @@ test("PDP, wholesale, coupon, quantities and stock work through real Server Acti
   expect(accessibility.violations).toEqual([]);
   expect(browserErrors).toEqual([]);
   await page.getByRole("button", { name: "Vaciar carrito" }).click();
+  await page.getByRole("button", { name: "Sí, vaciar" }).click();
   await expect(page.getByRole("heading", { name: "Tu carrito está vacío" })).toBeVisible();
   expect((await currentBrowserCart(page)).coupon).toBeNull();
 });
@@ -294,6 +295,7 @@ test("bundle CTA persists every component and exact bundle discount", async ({ p
   expect(snapshot.bundleDiscountCents).toBe("20000000");
   expect(snapshot.totalCents).toBe("270000000");
   await page.getByRole("button", { name: "Vaciar carrito" }).click();
+  await page.getByRole("button", { name: "Sí, vaciar" }).click();
 });
 
 test("pricing admin writes BigInt tiers, refreshes existing carts and preserves RBAC/MFA", async ({
@@ -356,6 +358,7 @@ test("pricing admin writes BigInt tiers, refreshes existing carts and preserves 
 
   await page.goto(`/admin/mayorista/${saved.id}`);
   await page.getByRole("button", { name: "Archivar definitivamente" }).click();
+  await page.getByRole("button", { name: "Sí, archivar" }).click();
   await expect(page).toHaveURL(/\/admin\/mayorista\?archivado=1$/);
   await page.goto("/carrito");
   snapshot = await currentBrowserCart(page);

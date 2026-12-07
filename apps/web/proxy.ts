@@ -62,11 +62,13 @@ function applyHeaders(
   csp: string,
   isDevelopment: boolean,
   pathname = "/",
+  referrerPolicy:
+    "strict-origin-when-cross-origin" | "no-referrer" = "strict-origin-when-cross-origin",
 ): void {
   response.headers.set("Content-Security-Policy", csp);
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("X-Frame-Options", "DENY");
-  response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  response.headers.set("Referrer-Policy", referrerPolicy);
   const geolocationPolicy = pathname === "/checkout" || pathname === "/checkout/" ? "(self)" : "()";
   response.headers.set(
     "Permissions-Policy",
@@ -107,6 +109,7 @@ function isPrivateNoStorePath(pathname: string): boolean {
     hasProtectedPathPrefix(pathname, "/email/baja") ||
     hasProtectedPathPrefix(pathname, "/carrito") ||
     hasProtectedPathPrefix(pathname, "/checkout") ||
+    hasProtectedPathPrefix(pathname, "/rastrear") ||
     hasProtectedPathPrefix(pathname, "/ingresar") ||
     hasProtectedPathPrefix(pathname, "/registro") ||
     hasProtectedPathPrefix(pathname, "/recuperar") ||
@@ -174,6 +177,32 @@ export async function proxy(request: NextRequest) {
     notFound.headers.set("Cache-Control", "no-store");
     notFound.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
     applyHeaders(notFound, csp, isDevelopment);
+    return notFound;
+  }
+  const capabilityTokenInvalid = (() => {
+    if (!isSafeNavigationMethod) return false;
+    const trimmed = request.nextUrl.pathname.replace(/\/+$/, "");
+    const pagarMatch = /^\/pagar\/([^/]+)$/.exec(trimmed);
+    if (pagarMatch) return !/^[A-Za-z0-9_-]{43}$/.test(pagarMatch[1]!);
+    const reciboMatch = /^\/recibo\/([^/]+)$/.exec(trimmed);
+    if (reciboMatch) return !/^[A-Za-z0-9_-]{43}$/.test(reciboMatch[1]!);
+    const pedidoMatch = /^\/pedido\/([^/]+)$/.exec(trimmed);
+    if (pedidoMatch) return !/^[A-Za-z0-9_-]{32,128}$/.test(pedidoMatch[1]!);
+    return false;
+  })();
+  if (capabilityTokenInvalid) {
+    const notFoundUrl = request.nextUrl.clone();
+    notFoundUrl.pathname = "/_not-found";
+    notFoundUrl.search = "";
+    const reqHeaders = new Headers(request.headers);
+    reqHeaders.set("x-mnt-no-referrer", "1");
+    const notFound = NextResponse.rewrite(notFoundUrl, {
+      status: 404,
+      request: { headers: reqHeaders },
+    });
+    notFound.headers.set("Cache-Control", "private, no-store, max-age=0");
+    notFound.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    applyHeaders(notFound, csp, isDevelopment, request.nextUrl.pathname, "no-referrer");
     return notFound;
   }
   const hasCookie = (name: string): boolean =>
@@ -445,6 +474,7 @@ export async function proxy(request: NextRequest) {
   }
   if (
     isCapabilityTokenPath(pathname) ||
+    (pathname === "/_not-found" && request.headers.get("x-mnt-no-referrer") === "1") ||
     hasGuestOrderTrackingSession ||
     (hasProtectedPathPrefix(pathname, "/admin/invitacion") &&
       request.nextUrl.searchParams.has("email")) ||

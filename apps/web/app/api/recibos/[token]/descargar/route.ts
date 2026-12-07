@@ -1,11 +1,22 @@
+import { storeConfig } from "@mundonettech/config/store";
 import { formatCopCents } from "@mundonettech/core";
-import { ReceiptBalanceError, type OrderStatus, type PaymentStatus } from "@mundonettech/db";
+import {
+  consumeOperationRateLimit,
+  OperationRateLimitError,
+  ReceiptBalanceError,
+  type OrderStatus,
+  type PaymentStatus,
+} from "@mundonettech/db";
 
+import { formatPercentageBps } from "@/components/forms/numeric-utils";
 import { hashCartToken } from "@/lib/cart-token";
 import { orderService } from "@/lib/checkout";
+import { getDatabase } from "@/lib/db";
+import { getRequestSecurityContext } from "@/lib/security/request-context";
 
 const privateNoIndexHeaders = {
   "Cache-Control": "private, no-store, max-age=0",
+  "Content-Security-Policy": "default-src 'none'; sandbox",
   "X-Content-Type-Options": "nosniff",
   "X-Robots-Tag": "noindex, nofollow, noarchive",
   "Referrer-Policy": "no-referrer",
@@ -19,12 +30,18 @@ const orderStatusLabels: Record<OrderStatus, string> = {
 };
 
 const paymentStatusLabels: Record<PaymentStatus, string> = {
-  UNPAID: "Pago pendiente (UNPAID)",
+  UNPAID: "Pago pendiente",
   PARTIALLY_PAID: "Pago parcial",
   PAID: "Pagado",
   PARTIALLY_REFUNDED: "Reembolso parcial",
   REFUNDED: "Reembolsado",
   FAILED: "Pago fallido",
+};
+
+const fulfillmentMethodLabels: Record<string, string> = {
+  HOME_DELIVERY: "Envío nacional a domicilio",
+  LOCAL_DELIVERY: "Entrega propia en Bogotá",
+  CLICK_COLLECT: "Recogida en sede",
 };
 
 const taxRegimeLabels: Record<string, string> = {
@@ -54,8 +71,14 @@ function formatBogotaTimestamp(value: string | Date): string {
 }
 
 function formatRatePercent(bps: number): string {
-  const percent = bps / 100;
-  return Number.isInteger(percent) ? `${percent} %` : `${percent.toFixed(2)} %`;
+  return formatPercentageBps(BigInt(bps));
+}
+
+function formatDestinationCity(municipality: string, department: string): string {
+  const m = singleLine(municipality).trim();
+  const d = singleLine(department).trim();
+  if (!d || m.toLocaleLowerCase("es-CO") === d.toLocaleLowerCase("es-CO")) return m;
+  return `${m}, ${d}`;
 }
 
 function singleLine(value: string): string {
@@ -74,30 +97,51 @@ export async function GET(
   { params }: RouteContext<"/api/recibos/[token]/descargar">,
 ) {
   const { token } = await params;
-  let receipt;
+  let tokenHash: Uint8Array;
   try {
-    receipt = await orderService().getReceiptByToken(hashCartToken(token));
+    tokenHash = hashCartToken(token);
   } catch (error) {
     if (error instanceof TypeError) {
       return Response.json(
-        { error: "Receipt not found." },
+        { error: "Comprobante no encontrado." },
         { status: 404, headers: privateNoIndexHeaders },
+      );
+    }
+    throw error;
+  }
+  let receipt;
+  try {
+    const db = getDatabase();
+    const { ipHash } = await getRequestSecurityContext();
+    await consumeOperationRateLimit(db, {
+      operation: "receipt.download.ip",
+      subject: { type: "IP" },
+      ipHash,
+      limit: 60,
+      windowSeconds: 60,
+    });
+    receipt = await orderService().getReceiptByToken(tokenHash);
+  } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return Response.json(
+        { error: "Demasiadas solicitudes. Intenta nuevamente en un momento." },
+        { status: 429, headers: privateNoIndexHeaders },
       );
     }
     if (error instanceof ReceiptBalanceError) {
       return Response.json(
-        { error: "Receipt verification failed and was blocked for operational review." },
+        { error: "La verificación del comprobante falló y quedó en revisión operativa." },
         { status: 409, headers: privateNoIndexHeaders },
       );
     }
     return Response.json(
-      { error: "Receipt download unavailable." },
+      { error: "Descarga del comprobante no disponible temporalmente." },
       { status: 500, headers: privateNoIndexHeaders },
     );
   }
   if (!receipt) {
     return Response.json(
-      { error: "Receipt not found." },
+      { error: "Comprobante no encontrado." },
       { status: 404, headers: privateNoIndexHeaders },
     );
   }
@@ -110,23 +154,39 @@ export async function GET(
   const paymentStatusLabel = Object.hasOwn(paymentStatusLabels, receipt.paymentStatus)
     ? paymentStatusLabels[receipt.paymentStatus]
     : singleLine(receipt.paymentStatus);
+  const fulfillmentLabel = Object.hasOwn(fulfillmentMethodLabels, receipt.fulfillmentMethod)
+    ? fulfillmentMethodLabels[receipt.fulfillmentMethod]!
+    : singleLine(receipt.fulfillmentMethod);
+  const destinationParts = [
+    receipt.pickupLocationName ? `Sede: ${singleLine(receipt.pickupLocationName)}` : null,
+    receipt.addressLine1Snapshot ? singleLine(receipt.addressLine1Snapshot) : null,
+    receipt.addressLine2Snapshot ? singleLine(receipt.addressLine2Snapshot) : null,
+    receipt.neighborhoodSnapshot ? `Barrio ${singleLine(receipt.neighborhoodSnapshot)}` : null,
+    formatDestinationCity(receipt.municipalityNameSnapshot, receipt.departmentNameSnapshot),
+    receipt.postalCodeSnapshot ? `CP ${singleLine(receipt.postalCodeSnapshot)}` : null,
+  ].filter((part): part is string => Boolean(part && part.trim().length > 0));
+  const hasDiscount = BigInt(receipt.discountCents) > 0n;
   const lines = [
-    "COMPROBANTE DE COMPRA NO FISCAL",
+    `COMPROBANTE DE COMPRA NO FISCAL — ${singleLine(storeConfig.name)} (${singleLine(storeConfig.domain)})`,
     `${singleLine(receipt.receiptNumber)} · Pedido ${singleLine(receipt.orderNumber)}`,
     `Emitido: ${formatBogotaTimestamp(receipt.issuedAt)}`,
     `Estado del pedido: ${orderStatusLabel}`,
     `Estado del pago: ${paymentStatusLabel}`,
+    `Modalidad de entrega: ${fulfillmentLabel}`,
     `Régimen tributario: ${regimeLabel}`,
     "",
     `Cliente: ${singleLine(receipt.recipientNameSnapshot)}`,
     `Correo: ${singleLine(receipt.emailSnapshot)}`,
     `Teléfono: ${singleLine(receipt.phoneE164Snapshot)}`,
-    `Destino: ${singleLine(receipt.addressLine1Snapshot)}, ${singleLine(receipt.municipalityNameSnapshot)}, ${singleLine(receipt.departmentNameSnapshot)}`,
+    `Destino: ${destinationParts.join(", ")}`,
+    ...(receipt.deliveryNotesSnapshot
+      ? [`Notas de entrega: ${singleLine(receipt.deliveryNotesSnapshot)}`]
+      : []),
     `Promesa de entrega: ${formatBogotaTimestamp(receipt.deliveryPromiseAt)}`,
     "",
     "PRODUCTOS",
     ...receipt.items.flatMap((item) => [
-      `${singleLine(item.titleSnapshot)} · ${singleLine(item.skuSnapshot)}`,
+      `${singleLine(item.titleSnapshot)} · Ref. ${singleLine(item.skuSnapshot)}`,
       `${item.quantity} x ${formatCopCents(item.unitPriceCents)} · descuento ${formatCopCents(item.discountCents)} · IVA ${formatCopCents(item.taxCents)} · total ${formatCopCents(item.totalCents)}`,
       ...item.taxLines.map(
         (tax) =>
@@ -135,7 +195,11 @@ export async function GET(
     ]),
     "",
     `Subtotal: ${formatCopCents(receipt.subtotalCents)}`,
-    `Descuentos${receipt.couponCodeSnapshot ? ` (${singleLine(receipt.couponCodeSnapshot)})` : ""}: -${formatCopCents(receipt.discountCents)}`,
+    ...(hasDiscount
+      ? [
+          `Descuentos${receipt.couponCodeSnapshot ? ` (${singleLine(receipt.couponCodeSnapshot)})` : ""}: -${formatCopCents(receipt.discountCents)}`,
+        ]
+      : [`Descuentos: ${formatCopCents(receipt.discountCents)}`]),
     `IVA: ${formatCopCents(receipt.taxCents)}`,
     `Entrega: ${formatCopCents(receipt.shippingCents)}`,
     `TOTAL: ${formatCopCents(receipt.totalCents)}`,

@@ -258,7 +258,7 @@ before(
         fromEmail: "seguridad@example.test",
         fromName: "Pruebas",
         replyTo: null,
-        svixSecret: "whsec_postsale_test_secret_long",
+        svixSecret: `whsec_${Buffer.from("postsale-test-secret-24b").toString("base64")}`,
         unsubscribeSecret: Buffer.from("postsale-secret-with-32-bytes!!!").toString("base64"),
         apiUrl: "https://api.resend.com/emails",
       }),

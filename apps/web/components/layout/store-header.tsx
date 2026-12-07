@@ -94,7 +94,7 @@ export async function StoreHeader() {
                   href="/carrito"
                   prefetch={false}
                   matchPrefixes={["/checkout"]}
-                  className="ml-0.5 gap-1.5 rounded-full border border-studio-frame bg-studio-frame px-3 font-semibold text-brand-surface-foreground shadow-xs transition-all duration-150 hover:-translate-y-px hover:border-studio-frame-elevated hover:bg-studio-frame-elevated hover:text-brand-surface-foreground active:translate-y-0 aria-[current=page]:border-primary aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground sm:gap-2 sm:px-4"
+                  className="ml-0.5 min-w-11 justify-center gap-1.5 rounded-full border border-studio-frame bg-studio-frame px-3 font-semibold text-brand-surface-foreground shadow-xs transition-all duration-150 active:translate-y-0 aria-[current=page]:border-primary aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground sm:min-w-0 sm:gap-2 sm:px-4 hover-fine:-translate-y-px hover-fine:border-studio-frame-elevated hover-fine:bg-studio-frame-elevated hover-fine:text-brand-surface-foreground"
                 >
                   <ShoppingBag className="size-4 shrink-0" strokeWidth={2} aria-hidden="true" />
                   <span className="sr-only sm:not-sr-only">Carrito</span>

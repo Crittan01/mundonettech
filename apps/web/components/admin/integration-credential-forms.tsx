@@ -20,6 +20,7 @@ import {
   rotateWompiCredentialAction,
 } from "@/lib/actions/admin-integrations";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { useHydrated } from "@/lib/use-hydrated";
 
 export interface IntegrationCredentialView {
   readonly id: string;
@@ -482,6 +483,7 @@ export function CredentialRotationForm({ credential }: { credential: Integration
       return next;
     });
   };
+  const hydrated = useHydrated();
   useEffect(() => {
     if (state.status === "success" && handledSuccess.current !== state) {
       handledSuccess.current = state;
@@ -492,6 +494,7 @@ export function CredentialRotationForm({ credential }: { credential: Integration
   return (
     <form
       ref={formRef}
+      method="post"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -579,7 +582,7 @@ export function CredentialRotationForm({ credential }: { credential: Integration
           onEdit={() => clearError("eventsSecret")}
         />
       </div>
-      <Button type="submit" variant="outline" disabled={pending}>
+      <Button type="submit" variant="outline" disabled={!hydrated || pending}>
         {pending ? "Rotando…" : "Rotar secretos"}
       </Button>
       <FormMessage state={state} />
@@ -589,8 +592,10 @@ export function CredentialRotationForm({ credential }: { credential: Integration
 
 export function ReencryptCredentialForm({ credentialId }: { credentialId: string }) {
   const [state, action, pending] = useActionState(reencryptCredentialAction, initialActionState);
+  const hydrated = useHydrated();
   return (
     <form
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
         if (pending) return;
@@ -601,7 +606,7 @@ export function ReencryptCredentialForm({ credentialId }: { credentialId: string
       aria-busy={pending}
     >
       <input type="hidden" name="credentialId" value={credentialId} />
-      <Button type="submit" variant="outline" size="sm" disabled={pending}>
+      <Button type="submit" variant="outline" size="sm" disabled={!hydrated || pending}>
         {pending ? "Recifrando…" : "Recifrar con clave activa"}
       </Button>
       <FormMessage state={state} />
@@ -622,6 +627,7 @@ export function RevokeCredentialForm({ credentialId }: { credentialId: string })
   return (
     <form
       ref={formRef}
+      method="post"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();

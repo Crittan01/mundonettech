@@ -340,7 +340,7 @@ test("Meta credential, catalog feed and Purchase dispatch work through the stand
   await page.getByRole("tab", { name: "Credenciales registradas", exact: true }).click();
   const credentialItem = page.getByRole("listitem").filter({ hasText: credential.id });
   await expect(credentialItem).toContainText(`Credencial ${credential.id}`);
-  await expect(credentialItem).toContainText("meta · LOCAL");
+  await expect(credentialItem).toContainText("Meta Conversions API · LOCAL");
   await expect(credentialItem).toContainText("Activa");
   expect(await page.content()).not.toContain("Meta E2E");
   expect(await page.content()).not.toContain(accessToken);

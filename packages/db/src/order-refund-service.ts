@@ -269,9 +269,18 @@ export class OrderRefundService {
           const subtotalCents = cumulativeSubtotal - previousSubtotal;
           const taxCents = cumulativeTax - previousTax;
           const totalCents = subtotalCents + taxCents;
-          assertMoney(subtotalCents, "refund subtotalCents");
-          assertMoney(taxCents, "refund taxCents");
-          assertMoney(totalCents, "refund totalCents", true);
+          try {
+            assertMoney(subtotalCents, "refund subtotalCents");
+            assertMoney(taxCents, "refund taxCents");
+            assertMoney(totalCents, "refund totalCents", true);
+          } catch (error) {
+            if (error instanceof RangeError) {
+              throw new RefundValidationError(
+                "Zero-amount discounted items cannot generate a positive refund line.",
+              );
+            }
+            throw error;
+          }
           calculations.push({
             orderItemId: item.id,
             quantity: requested.quantity,
@@ -282,7 +291,9 @@ export class OrderRefundService {
           cumulativeByItem.set(item.id, cumulativeQuantity);
         }
         const isFullOrderRefund = orderItems.every(
-          (item) => (cumulativeByItem.get(item.id) ?? 0) === item.quantity,
+          (item) =>
+            item.lineTotalCents + item.taxCents === 0n ||
+            (cumulativeByItem.get(item.id) ?? 0) === item.quantity,
         );
         if (input.includeShipping && !isFullOrderRefund) {
           throw new RefundValidationError(
@@ -306,6 +317,32 @@ export class OrderRefundService {
         const taxCents = calculations.reduce((sum, item) => sum + item.taxCents, 0n);
         const totalCents = subtotalCents + taxCents + shippingCents;
         assertMoney(totalCents, "refund totalCents", true);
+        const priorRefundTotal = previousRefunds.reduce(
+          (sum, refund) => sum + refund.totalCents,
+          0n,
+        );
+        const paymentTxns = await tx.paymentTransaction.findMany({
+          where: {
+            attempt: { orderId: order.id },
+            kind: { in: ["CAPTURE", "VOID"] },
+            status: "SUCCEEDED",
+          },
+          select: { kind: true, amountCents: true },
+        });
+        if (order.paymentStatus === "PARTIALLY_PAID" || paymentTxns.length > 0) {
+          const capturedCents = paymentTxns
+            .filter((entry) => entry.kind === "CAPTURE")
+            .reduce((sum, entry) => sum + entry.amountCents, 0n);
+          const voidedCents = paymentTxns
+            .filter((entry) => entry.kind === "VOID")
+            .reduce((sum, entry) => sum + entry.amountCents, 0n);
+          const netCapturedCents = capturedCents - voidedCents;
+          if (priorRefundTotal + totalCents > netCapturedCents) {
+            throw new RefundConflictError(
+              "Requested refund total exceeds the net captured payment amount for this order.",
+            );
+          }
+        }
         const nowRows = await tx.$queryRaw<Array<{ now: Date }>>`SELECT CURRENT_TIMESTAMP AS now`;
         const now = nowRows[0]!.now;
         const refund = await tx.orderRefund.create({
@@ -501,6 +538,41 @@ export class OrderRefundService {
           !["PARTIALLY_PAID", "PAID", "PARTIALLY_REFUNDED"].includes(lockedOrder.paymentStatus))
       ) {
         throw new RefundConflictError("Refund approval requires a paid, non-cancelled order.");
+      }
+      if (targetStatus === "APPROVED" && lockedOrder) {
+        const paymentTxns = await tx.paymentTransaction.findMany({
+          where: {
+            attempt: { orderId: lockedOrder.id },
+            kind: { in: ["CAPTURE", "VOID"] },
+            status: "SUCCEEDED",
+          },
+          select: { kind: true, amountCents: true },
+        });
+        if (lockedOrder.paymentStatus === "PARTIALLY_PAID" || paymentTxns.length > 0) {
+          const capturedCents = paymentTxns
+            .filter((entry) => entry.kind === "CAPTURE")
+            .reduce((sum, entry) => sum + entry.amountCents, 0n);
+          const voidedCents = paymentTxns
+            .filter((entry) => entry.kind === "VOID")
+            .reduce((sum, entry) => sum + entry.amountCents, 0n);
+          const otherActiveRefunds = await tx.orderRefund.findMany({
+            where: {
+              orderId: lockedOrder.id,
+              id: { not: existing.id },
+              status: { in: ["APPROVED", "PROCESSING", "COMPLETED"] },
+            },
+            select: { totalCents: true },
+          });
+          const committedRefunds = otherActiveRefunds.reduce(
+            (sum, refund) => sum + refund.totalCents,
+            0n,
+          );
+          if (committedRefunds + existing.totalCents > capturedCents - voidedCents) {
+            throw new RefundConflictError(
+              "Approved refunds cannot exceed the net captured payment amount for this order.",
+            );
+          }
+        }
       }
       if (!allowLinkedPostSale && (targetStatus === "REJECTED" || targetStatus === "CANCELLED")) {
         const linkedReturn = await tx.returnRequest.findFirst({

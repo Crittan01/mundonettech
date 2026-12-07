@@ -161,7 +161,7 @@ function extractShipmentCodes(shipment: OrderTimelineShipment): string[] {
 }
 
 const statusEventReasonLabels: Readonly<Record<string, string>> = {
-  CHECKOUT_CONFIRMED: "Pedido registrado en checkout",
+  CHECKOUT_CONFIRMED: "Pedido registrado al finalizar compra",
   B2B_PROPOSAL_ACCEPTED: "Propuesta empresarial B2B aceptada",
   PAYMENT_LEDGER_UPDATED: "Estado financiero actualizado",
   RESERVATION_EXPIRED: "Reserva vencida por falta de pago",
@@ -176,8 +176,7 @@ export function formatStatusEventReason(reason: string | null): string | null {
   if (!trimmed) return null;
   const mapped = statusEventReasonLabels[trimmed];
   if (mapped) return mapped;
-  if (/^[A-Z0-9_]+$/.test(trimmed)) return "Actualización operativa";
-  return trimmed;
+  return "Actualización operativa";
 }
 
 export function computeTimelineData(order: OrderTimelineOrder) {
@@ -208,7 +207,9 @@ export function computeTimelineData(order: OrderTimelineOrder) {
 
   const delivered =
     order.orderStatus === "COMPLETED" ||
-    (activeShipments.length > 0 && deliveredShipments.length === activeShipments.length);
+    (order.fulfillmentStatus === "FULFILLED" &&
+      activeShipments.length > 0 &&
+      deliveredShipments.length === activeShipments.length);
 
   const paymentDate = paymentConfirmed
     ? (events.find((event) => event.paymentStatus === "PAID")?.occurredAt ??

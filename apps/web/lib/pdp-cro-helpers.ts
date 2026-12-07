@@ -16,6 +16,7 @@ export interface LocalShippingEstimateResult {
   readonly maxFeeCents: string;
   readonly freeShippingThresholdCents: string | null;
   readonly qualifiesFreeShipping: boolean;
+  readonly allZonesQualifyFreeShipping: boolean;
   readonly remainingForFreeShippingCents: string | null;
   readonly promiseLabel: string;
   readonly zoneNames: readonly string[];
@@ -114,8 +115,9 @@ function normalizeColorToken(raw: string): string {
 
 function parseNonNegativeBigInt(raw: string | bigint): bigint {
   if (typeof raw === "bigint") return raw >= 0n ? raw : 0n;
-  if (!/^[0-9]+$/.test(raw.trim())) return 0n;
-  return BigInt(raw.trim());
+  const trimmed = raw.trim();
+  if (!/^[0-9]{1,20}$/.test(trimmed)) return 0n;
+  return BigInt(trimmed);
 }
 
 function formatMinutesAsColombiaTime(minutesFromMidnight: number): string {
@@ -200,6 +202,13 @@ export function estimateShippingForMunicipality(
       }
 
       const qualifiesFreeShipping = minThreshold !== null && price >= minThreshold;
+      const allZonesQualifyFreeShipping =
+        qualifiesFreeShipping &&
+        matchingZones.every(
+          (zone) =>
+            zone.freeShippingThresholdCents !== null &&
+            price >= parseNonNegativeBigInt(zone.freeShippingThresholdCents),
+        );
       const remainingForFreeShippingCents =
         minThreshold === null
           ? null
@@ -213,6 +222,7 @@ export function estimateShippingForMunicipality(
         maxFeeCents: maxFee.toString(),
         freeShippingThresholdCents: minThreshold?.toString() ?? null,
         qualifiesFreeShipping,
+        allZonesQualifyFreeShipping,
         remainingForFreeShippingCents,
         promiseLabel: formatDeliveryWindowLabel(
           fastestZone.cutoffMinutes,

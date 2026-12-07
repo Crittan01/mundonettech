@@ -93,6 +93,7 @@ async function setCartCookie(token: string): Promise<void> {
   const store = await cookies();
   store.set(cartTokenCookie, token, {
     ...sessionCookieOptions,
+    sameSite: "lax",
     maxAge: cartLifetimeSeconds,
     expires: new Date(Date.now() + cartLifetimeSeconds * 1000),
   });
@@ -242,11 +243,18 @@ export async function readCartItemCountReadOnly(): Promise<{
     }
   }
   const itemCount = record.items.reduce((sum, item) => sum + item.quantity, 0);
-  return { itemCount, hasStaleHint: hasHint && itemCount === 0 };
+  const rawHint = store.get(cartQtyHintCookie)?.value ?? "";
+  const hintMatches = rawHint === (itemCount > 0 ? String(itemCount) : "");
+  return { itemCount, hasStaleHint: hasHint ? !hintMatches : itemCount > 0 };
 }
 
 export async function clearCartAccessToken(): Promise<void> {
   const store = await cookies();
-  store.set(cartTokenCookie, "", { ...sessionCookieOptions, maxAge: 0, expires: new Date(0) });
+  store.set(cartTokenCookie, "", {
+    ...sessionCookieOptions,
+    sameSite: "lax",
+    maxAge: 0,
+    expires: new Date(0),
+  });
   await setCartQuantityHintCookie(0);
 }

@@ -256,3 +256,67 @@ export function addColombianCalendarMonths(value: DateLike, months: number): Dat
   const target = utcDate(targetYear, targetMonth + 1, Math.min(sourceDay, maximumDay));
   return endOfColombianDate(formatDateOnly(target));
 }
+
+const bogotaOffsetMs = 5 * 3_600_000;
+
+function bogotaClock(value: DateLike): {
+  readonly dateOnly: string;
+  readonly weekday: number;
+  readonly minutesOfDay: number;
+} {
+  const date = assertDate(value, "value");
+  const shifted = new Date(date.getTime() - bogotaOffsetMs);
+  return {
+    dateOnly: formatDateOnly(shifted),
+    weekday: shifted.getUTCDay(),
+    minutesOfDay: shifted.getUTCHours() * 60 + shifted.getUTCMinutes(),
+  };
+}
+
+function bogotaDateTimeUtc(dateOnly: string, hour: number, minute = 0): Date {
+  const base = parseDateOnly(dateOnly);
+  return new Date(base.getTime() + (hour + 5) * 3_600_000 + minute * 60_000);
+}
+
+function law2300WindowMinutes(dateOnly: string, weekday: number): readonly [number, number] | null {
+  if (weekday === 0) return null;
+  const year = parseDateOnly(dateOnly).getUTCFullYear();
+  if (colombianHolidays(year).some((holiday) => holiday.date === dateOnly)) return null;
+  // Ley 2300 de 2023 (Colombia): L-V 07:00-19:00, sábados 08:00-15:00, cero domingos ni festivos.
+  return weekday === 6 ? [8 * 60, 15 * 60] : [7 * 60, 19 * 60];
+}
+
+export function isWithinLaw2300ContactWindow(value: DateLike): boolean {
+  const clock = bogotaClock(value);
+  const window = law2300WindowMinutes(clock.dateOnly, clock.weekday);
+  if (!window) return false;
+  return clock.minutesOfDay >= window[0] && clock.minutesOfDay < window[1];
+}
+
+export function nextLaw2300ContactWindowStart(value: DateLike): Date {
+  const date = assertDate(value, "value");
+  const clock = bogotaClock(date);
+  const todayWindow = law2300WindowMinutes(clock.dateOnly, clock.weekday);
+  if (todayWindow) {
+    if (clock.minutesOfDay >= todayWindow[0] && clock.minutesOfDay < todayWindow[1]) {
+      return new Date(date.getTime());
+    }
+    if (clock.minutesOfDay < todayWindow[0]) {
+      return bogotaDateTimeUtc(
+        clock.dateOnly,
+        Math.floor(todayWindow[0] / 60),
+        todayWindow[0] % 60,
+      );
+    }
+  }
+  let candidate = clock.dateOnly;
+  for (let i = 0; i < 14; i += 1) {
+    candidate = addCalendarDays(candidate, 1);
+    const weekday = parseDateOnly(candidate).getUTCDay();
+    const window = law2300WindowMinutes(candidate, weekday);
+    if (window) {
+      return bogotaDateTimeUtc(candidate, Math.floor(window[0] / 60), window[0] % 60);
+    }
+  }
+  throw new Error("Law 2300 commercial contact window lookup exceeded 14 days.");
+}
