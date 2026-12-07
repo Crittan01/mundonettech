@@ -34,7 +34,27 @@ const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   dateStyle: "medium",
   timeStyle: "short",
 });
-const uuidParamSchema = z.string().uuid().optional();
+const numberFormatter = new Intl.NumberFormat("es-CO");
+const canonicalUuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const uuidParamSchema = z.string().regex(canonicalUuidPattern).optional();
+
+function formatCount(value: number, singular: string, plural: string): string {
+  return value === 1 ? `1 ${singular}` : `${numberFormatter.format(value)} ${plural}`;
+}
+
+function formatFrequencyText(value: string): string {
+  if (!/^(?:0|[1-9][0-9]*)$/.test(value)) return `${value} pedidos`;
+  const count = BigInt(value);
+  return count === 1n ? "1 pedido" : `${numberFormatter.format(count)} pedidos`;
+}
+
+function segmentStatusLabel(status: string): string {
+  return (
+    customerSegmentStatusLabels[status as keyof typeof customerSegmentStatusLabels] ??
+    "Estado desconocido"
+  );
+}
 
 const historyColumns: readonly AdminDataTableColumn[] = [
   { key: "occurredAt", header: "Fecha", sortable: true },
@@ -65,8 +85,9 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/admin/s
         })
         .catch((error: unknown) => {
           if (
-            error instanceof LifecycleError &&
-            (error.code === "NOT_FOUND" || error.code === "VALIDATION")
+            (error instanceof LifecycleError &&
+              (error.code === "NOT_FOUND" || error.code === "VALIDATION")) ||
+            error instanceof TypeError
           ) {
             invalidCursorFromDb = true;
             return { items: [], nextCursor: null };
@@ -76,10 +97,16 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/admin/s
     : { items: [], nextCursor: null };
   const detailResult = validSegmento
     ? await service.getSegmentDetail(session.profile.id, validSegmento).then(
-        (record) => ({ record, notFound: false }),
+        (record) => ({ record, notFound: false, invalid: false }),
         (error: unknown) => {
           if (error instanceof LifecycleError && error.code === "NOT_FOUND") {
-            return { record: null, notFound: true };
+            return { record: null, notFound: true, invalid: false };
+          }
+          if (
+            (error instanceof LifecycleError && error.code === "VALIDATION") ||
+            error instanceof TypeError
+          ) {
+            return { record: null, notFound: false, invalid: true };
           }
           throw error;
         },
@@ -87,7 +114,7 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/admin/s
     : null;
   const detail = detailResult?.record ?? null;
   const detailNotFound = detailResult?.notFound ?? false;
-  const queryInvalid = !paramsValid || invalidCursorFromDb;
+  const queryInvalid = !paramsValid || invalidCursorFromDb || Boolean(detailResult?.invalid);
   const canWrite = hasAdminPermission(session.profile.role, "crm:write");
   const canReadFinance = hasAdminPermission(session.profile.role, "finance:read");
 
@@ -122,11 +149,9 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/admin/s
     );
     const reasonLabel =
       segmentMembershipReasonLabels[entry.reason as keyof typeof segmentMembershipReasonLabels] ??
-      entry.reason;
+      "Motivo no clasificado";
     const rfmLabel =
-      entry.metrics.rfmClass in rfmClassLabels
-        ? rfmClassLabels[entry.metrics.rfmClass as keyof typeof rfmClassLabels]
-        : entry.metrics.rfmClass;
+      rfmClassLabels[entry.metrics.rfmClass as keyof typeof rfmClassLabels] ?? "Clase desconocida";
 
     return {
       id: entry.id,
@@ -139,8 +164,8 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/admin/s
         customerEmail: entry.customerEmail,
         change: changeBadge,
         reason: reasonLabel,
-        metrics: `${rfmLabel} · ${entry.metrics.frequency} pedidos · ${formatSignedCopCents(entry.metrics.ltvCents)}`,
-        proof: `Consentimiento ${entry.consentId.slice(0, 8)} · secuencia ${entry.sequence} · versión ${entry.segmentVersion}`,
+        metrics: `${rfmLabel} · ${formatFrequencyText(entry.metrics.frequency)} · ${formatSignedCopCents(entry.metrics.ltvCents)}`,
+        proof: `Consentimiento ${entry.consentId.slice(0, 8)} · secuencia ${numberFormatter.format(entry.sequence)} · versión ${numberFormatter.format(entry.segmentVersion)}`,
       },
     };
   });
@@ -174,19 +199,19 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/admin/s
       <section aria-label="Resumen de segmentos" className="grid gap-4 sm:grid-cols-3">
         <AdminKpiCard
           label="Segmentos en vista"
-          value={segments.items.length}
+          value={numberFormatter.format(segments.items.length)}
           tone="primary"
           hint={segments.nextCursor ? "Hay más páginas disponibles" : "Página completa"}
         />
         <AdminKpiCard
-          label="Segmentos activos"
-          value={activeCount}
+          label="Activos en vista"
+          value={numberFormatter.format(activeCount)}
           tone={activeCount > 0 ? "success" : "neutral"}
-          hint="Evaluables y listos para recorridos"
+          hint="Evaluables y listos para recorridos en esta página"
         />
         <AdminKpiCard
           label="Evidencia del segmento"
-          value={detail ? detail.history.length : "—"}
+          value={detail ? numberFormatter.format(detail.history.length) : "—"}
           tone="info"
           hint={detail ? detail.segment.name : "Selecciona un segmento"}
         />
@@ -271,12 +296,13 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/admin/s
                                 </h3>
                                 <AdminStatusBadge
                                   status={segment.status}
-                                  label={customerSegmentStatusLabels[segment.status]}
+                                  label={segmentStatusLabel(segment.status)}
                                   dot
                                 />
                               </div>
                               <p className="text-sm text-muted-foreground">
-                                {segment.members} miembros · versión {segment.version}
+                                {formatCount(segment.members, "miembro", "miembros")} · versión{" "}
+                                {numberFormatter.format(segment.version)}
                               </p>
                             </div>
                             <Button asChild variant="outline" size="sm">
@@ -290,7 +316,7 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/admin/s
                           </p>
                           <p className="mt-2 text-xs text-muted-foreground">
                             {segment.definition.rfmClass
-                              ? rfmClassLabels[segment.definition.rfmClass]
+                              ? (rfmClassLabels[segment.definition.rfmClass] ?? "Clase desconocida")
                               : "Todas las clases RFM"}
                             {" · "}
                             {segment.lastRefreshedAt
@@ -336,11 +362,11 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/admin/s
                 badge={
                   <AdminStatusBadge
                     status={detail.segment.status}
-                    label={customerSegmentStatusLabels[detail.segment.status]}
+                    label={segmentStatusLabel(detail.segment.status)}
                     dot
                   />
                 }
-                description={`Versión ${detail.segment.version} · ${detail.history.length} registros de evidencia`}
+                description={`Versión ${numberFormatter.format(detail.segment.version)} · ${formatCount(detail.history.length, "registro de evidencia", "registros de evidencia")}`}
               >
                 <div className="space-y-5">
                   {canWrite ? (
@@ -356,7 +382,7 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/admin/s
                   {canWrite && detail.segment.status === "DRAFT" ? (
                     <div className="rounded-xl border border-border bg-secondary/25 p-5">
                       <SegmentEditorForm
-                        key={`editor:${detail.segment.id}`}
+                        key={`editor:${detail.segment.id}:${detail.segment.version}`}
                         segment={detail.segment}
                       />
                     </div>

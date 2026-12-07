@@ -47,8 +47,17 @@ const connectionSchema = z.object({
 function publicValues(formData: FormData): Record<string, string> {
   const accountId = connectionSchema.shape.accountId.safeParse(formString(formData, "accountId"));
   const clientId = connectionSchema.shape.clientId.safeParse(formString(formData, "clientId"));
+  const label = connectionSchema.shape.label.safeParse(formString(formData, "label"));
+  const clientSecret = formString(formData, "clientSecret");
+  const safeLabel =
+    label.success &&
+    !label.data.includes("@") &&
+    (!clientSecret || !label.data.includes(clientSecret))
+      ? label.data
+      : undefined;
   return {
     ...(accountId.success ? { accountId: accountId.data } : {}),
+    ...(safeLabel !== undefined ? { label: safeLabel } : {}),
     ...(clientId.success ? { clientId: clientId.data } : {}),
   };
 }
@@ -58,7 +67,7 @@ async function authorize(formData: FormData, allowedFields: readonly string[]) {
     permission: "integrations:write",
     requireRecentMfa: true,
   });
-  if (!closedFormObject(formData, allowedFields)) {
+  if (closedFormObject(formData, allowedFields) === null) {
     throw new ChannelAccountError(
       "INVALID_INPUT",
       "Channel form fields must be known, unique strings.",

@@ -13,6 +13,8 @@ export interface HealthTimelineEntry {
   readonly drillCurrent: boolean;
 }
 
+const numberFormatter = new Intl.NumberFormat("es-CO");
+
 const barClassByStatus: Record<HealthTimelineEntry["status"], string> = {
   HEALTHY: "bg-success hover:bg-success/85",
   DEGRADED: "bg-warning hover:bg-warning/85",
@@ -61,28 +63,34 @@ export function HealthUptimeStrip({
         </div>
       </div>
 
-      <ul className="mt-4 flex items-stretch gap-1.5" aria-label="Cortes de salud">
-        {ordered.map((entry, idx) => {
-          const isSelected = idx === selectedIndex;
-          return (
-            <li key={entry.id} className="flex flex-1">
-              <button
-                type="button"
-                aria-label={`${entry.capturedLabel}: ${entry.statusLabel}`}
-                aria-pressed={isSelected}
-                onMouseEnter={() => setSelectedIndex(idx)}
-                onFocus={() => setSelectedIndex(idx)}
-                onClick={() => setSelectedIndex(idx)}
-                className={`h-10 w-full rounded-md outline-hidden transition-all focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card ${barClassByStatus[entry.status]} ${
-                  isSelected ? "ring-2 ring-foreground/40 ring-offset-2 ring-offset-card" : ""
-                }`}
-              />
-            </li>
-          );
-        })}
-      </ul>
+      <div className="-mx-1 mt-4 overflow-x-auto p-1">
+        <ul className="flex min-w-0 items-stretch gap-1.5" aria-label="Cortes de salud">
+          {ordered.map((entry, idx) => {
+            const isSelected = idx === clampedIndex;
+            return (
+              <li key={entry.id} className="flex min-w-5 flex-1">
+                <button
+                  type="button"
+                  aria-label={`${entry.capturedLabel}: ${entry.statusLabel}`}
+                  aria-pressed={isSelected}
+                  onMouseEnter={() => setSelectedIndex(idx)}
+                  onFocus={() => setSelectedIndex(idx)}
+                  onClick={() => setSelectedIndex(idx)}
+                  className={`min-h-11 w-full rounded-md outline-hidden transition-all focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card ${barClassByStatus[entry.status]} ${
+                    isSelected ? "ring-2 ring-foreground/40 ring-offset-2 ring-offset-card" : ""
+                  }`}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      </div>
 
-      <dl className="mt-4 grid gap-3 rounded-xl border border-border/80 bg-secondary/50 p-3.5 text-xs sm:grid-cols-5">
+      <dl
+        aria-live="polite"
+        aria-atomic="true"
+        className="mt-4 grid gap-3 rounded-xl border border-border/80 bg-secondary/50 p-3.5 text-xs sm:grid-cols-5"
+      >
         <div>
           <dt className="text-muted-foreground">Captura</dt>
           <dd className="mt-0.5 font-mono font-semibold text-foreground">
@@ -96,7 +104,8 @@ export function HealthUptimeStrip({
         <div>
           <dt className="text-muted-foreground">Pendientes / Fallidos</dt>
           <dd className="mt-0.5 font-mono font-semibold text-foreground tabular-nums">
-            {selected.pendingOutbox} / {selected.failedOutbox}
+            {numberFormatter.format(selected.pendingOutbox)} /{" "}
+            {numberFormatter.format(selected.failedOutbox)}
           </dd>
         </div>
         <div>

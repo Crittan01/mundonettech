@@ -40,6 +40,14 @@ export function parseDatabaseUrl(value, variableName = "DATABASE_URL") {
   }
 }
 
+function stripIpv6Brackets(hostname) {
+  return hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
+}
+
+function normalizedHostname(hostname) {
+  return stripIpv6Brackets(hostname).toLowerCase().replace(/\.+$/, "");
+}
+
 export function postgresProcessEnvironment(databaseUrl, applicationName) {
   const url = parseDatabaseUrl(databaseUrl);
   const database = decodeURIComponent(url.pathname.replace(/^\/+/, ""));
@@ -49,8 +57,9 @@ export function postgresProcessEnvironment(databaseUrl, applicationName) {
       "The PostgreSQL database name is invalid.",
     );
   }
+  const pgHost = stripIpv6Brackets(url.hostname);
   const environment = {
-    PGHOST: url.hostname,
+    PGHOST: pgHost,
     PGPORT: url.port || "5432",
     PGDATABASE: database,
     PGUSER: decodeURIComponent(url.username),
@@ -60,7 +69,7 @@ export function postgresProcessEnvironment(databaseUrl, applicationName) {
   };
   const sslMode = url.searchParams.get("sslmode");
   if (sslMode) environment.PGSSLMODE = sslMode;
-  else if (!isLoopbackHostname(url.hostname)) environment.PGSSLMODE = "require";
+  else if (!isLoopbackHostname(normalizedHostname(url.hostname))) environment.PGSSLMODE = "require";
   return environment;
 }
 
@@ -73,8 +82,8 @@ function endpoint(value) {
       cause: error,
     });
   }
-  const local =
-    isLoopbackHostname(url.hostname) || (isIP(url.hostname) === 6 && url.hostname === "::1");
+  const host = normalizedHostname(url.hostname);
+  const local = isLoopbackHostname(host) || (isIP(host) === 6 && host === "::1");
   if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) {
     throw new RecoveryError(
       "R2_CONFIGURATION_INVALID",
@@ -85,19 +94,23 @@ function endpoint(value) {
 }
 
 export function createRecoveryPgClient(connectionString, applicationName) {
+  const url = parseDatabaseUrl(connectionString);
+  const host = normalizedHostname(url.hostname);
+  const hasSslMode = url.searchParams.has("sslmode");
   const client = new pg.Client({
     connectionString,
     connectionTimeoutMillis: 15_000,
     keepAlive: true,
     keepAliveInitialDelayMillis: 10_000,
     application_name: applicationName,
+    ...(!hasSslMode && !isLoopbackHostname(host) ? { ssl: { rejectUnauthorized: true } } : {}),
   });
   client.on("error", () => undefined);
   return client;
 }
 
 function normalizedDatabaseIdentity(url) {
-  const rawHost = url.hostname.toLowerCase();
+  const rawHost = normalizedHostname(url.hostname);
   const loopback = isLoopbackHostname(rawHost);
   const host = loopback ? "127.0.0.1" : rawHost;
   const port = url.port || "5432";

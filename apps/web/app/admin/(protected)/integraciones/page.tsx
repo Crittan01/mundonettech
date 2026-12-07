@@ -27,7 +27,7 @@ import {
 } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { integrationProviderLabels, roleLabels } from "@/lib/admin-presenters";
+import { integrationProviderLabels } from "@/lib/admin-presenters";
 import { single } from "@/lib/admin-search-params";
 import { getDatabase } from "@/lib/db";
 import {
@@ -145,7 +145,7 @@ export default async function IntegrationsPage({
   const params = (await searchParams) ?? {};
   const rawCursor = single(params.cursor);
   const validatedCursor = rawCursor && uuidCursorPattern.test(rawCursor) ? rawCursor : undefined;
-  const rawCapiEstado = single(params.capiEstado)?.trim() ?? "ALL";
+  const rawCapiEstado = (single(params.capiEstado) ?? "ALL").trim().toUpperCase();
   const capiEstado: MetaCapiEventStatus | "ALL" = allowedCapiStatuses.has(rawCapiEstado)
     ? (rawCapiEstado as MetaCapiEventStatus)
     : "ALL";
@@ -244,7 +244,7 @@ export default async function IntegrationsPage({
       locationType: municipality.locationType,
     })),
   );
-  const rawTab = single(params.tab);
+  const rawTab = single(params.tab)?.trim().toLowerCase();
   const requestedTab: IntegrationTab | undefined =
     rawTab === "conexiones" || rawTab === "meta" || rawTab === "credenciales" ? rawTab : undefined;
   const defaultIntegrationTab: IntegrationTab =
@@ -313,16 +313,6 @@ export default async function IntegrationsPage({
           tone={activeCredentialsCount > 0 ? "success" : "neutral"}
         />
       </div>
-
-      <AdminCard
-        headingId="vault-environment"
-        title={`Ambiente activo: ${environment}`}
-        description="El llavero se carga exclusivamente de las variables de este ambiente. Toda mutación exige MFA reciente."
-      >
-        <p className="text-xs text-muted-foreground">
-          Lectura protegida por sesión con MFA reciente ({roleLabels[recentSession.profile.role]}).
-        </p>
-      </AdminCard>
 
       {canWrite ? <CmsStepUp session={session} /> : null}
 
@@ -418,7 +408,9 @@ export default async function IntegrationsPage({
                           {feed.issues.map((issue, index) => (
                             <li key={`${issue.id}-${issue.code}-${index}`} className="break-all">
                               <span className="font-mono text-xs">{issue.id}</span> ·{" "}
-                              {feedIssueLabels[issue.code] ?? issue.code}
+                              {Object.hasOwn(feedIssueLabels, issue.code)
+                                ? feedIssueLabels[issue.code]
+                                : "Observación de validación"}
                             </li>
                           ))}
                         </ul>
@@ -550,13 +542,17 @@ export default async function IntegrationsPage({
                     {items.length === 0 ? (
                       <AdminEmptyState
                         title={`No hay credenciales en ${environment}`}
-                        description="Wompi no estará disponible en checkout hasta que un administrador autorizado complete el asistente de configuración."
+                        description="Las integraciones de pago, logística, correo, facturación, copiloto B2B y Meta permanecerán inactivas hasta que un administrador autorizado registre sus credenciales en la pestaña Conexiones y guías."
                       />
                     ) : (
                       <ul className="space-y-4">
                         {items.map((credential) => {
-                          const providerLabel =
-                            integrationProviderLabels[credential.provider] ?? credential.provider;
+                          const providerLabel = Object.hasOwn(
+                            integrationProviderLabels,
+                            credential.provider,
+                          )
+                            ? integrationProviderLabels[credential.provider]!
+                            : "Proveedor registrado";
                           return (
                             <li
                               key={credential.id}

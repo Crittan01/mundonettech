@@ -4,7 +4,11 @@ import {
   type LifecycleStepInput,
 } from "@mundonettech/core";
 
-import { growthTemplateTokenError, growthTemplateVariables } from "./growth-template-tokens";
+import {
+  growthTemplateBodyVariables,
+  growthTemplateTokenError,
+  growthTemplateVariables,
+} from "./growth-template-tokens";
 
 const maximumInt8 = 9_223_372_036_854_775_807n;
 const singleLineControlPattern = /[\u0000-\u001f\u007f]/;
@@ -143,7 +147,7 @@ export function growthLifecycleStepErrors(
       : growthTemplateTokenError(step.htmlBody));
   const textBody =
     requiredBodyError(step.textBody, 20_000) ?? growthTemplateTokenError(step.textBody);
-  const unsubscribe = growthTemplateVariables(step).includes("unsubscribeUrl")
+  const unsubscribe = growthTemplateBodyVariables(step).includes("unsubscribeUrl")
     ? undefined
     : "Incluye el token {{unsubscribeUrl}} en el HTML o en la versión de texto.";
   return {

@@ -4,7 +4,15 @@ import ts from "typescript";
 
 const httpMethods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 const sourcePattern = /\.(?:ts|tsx)$/;
-const routePattern = /^apps\/web\/(?:src\/)?app\/.*\/route\.ts$/;
+const routePattern = /^apps\/web\/(?:src\/)?app\/(?:.*\/)?route\.ts$/;
+const unspoofableMemberCalls = new Set([
+  "getAdminSession",
+  "requireRecentMfa",
+  "verifyCronBearer",
+  "hasValidOrigin",
+  "requireCustomerPage",
+  "consumeOperationRateLimit",
+]);
 
 function slash(value) {
   return value.replaceAll("\\", "/");
@@ -86,7 +94,7 @@ function collectCallNames(node, localFunctions, visiting = new Set(), calls = ne
         }
       } else if (ts.isPropertyAccessExpression(current.expression)) {
         const propertyName = current.expression.name.text;
-        if (propertyName !== "getAdminSession" && propertyName !== "requireRecentMfa") {
+        if (!unspoofableMemberCalls.has(propertyName)) {
           calls.add(propertyName);
         }
       }
@@ -166,10 +174,12 @@ function moduleFunctions(sourceFile) {
       continue;
     }
     if (ts.isExportDeclaration(statement) && statement.moduleSpecifier) {
-      if (ts.isNamedExports(statement.exportClause)) {
+      if (statement.exportClause && ts.isNamedExports(statement.exportClause)) {
         for (const element of statement.exportClause.elements) {
           exports.set(element.name.text, null);
         }
+      } else if (statement.exportClause && ts.isNamespaceExport(statement.exportClause)) {
+        exports.set(statement.exportClause.name.text, null);
       } else {
         exports.set("*", null);
       }
@@ -243,9 +253,11 @@ export function auditSecuritySurface(host, manifest) {
       for (const method of httpMethods) {
         if (exports.has(method)) entries.set(method, exports.get(method));
       }
+      if (exports.has("*")) entries.set("*", null);
     } else if (isProxy) {
       if (exports.has("proxy")) entries.set("proxy", exports.get("proxy"));
       if (exports.has("default")) entries.set("default", exports.get("default"));
+      if (exports.has("*")) entries.set("*", null);
     } else if (fileUsesServer) {
       for (const [name, entry] of exports) entries.set(name, entry);
     }

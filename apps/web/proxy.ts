@@ -27,8 +27,21 @@ const strictDocumentCsp =
   "default-src 'none'; style-src 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; manifest-src 'none'";
 const uuidSegmentPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const allowedLegacyPricingTypes = new Set([
+  "cupones",
+  "mayoristas",
+  "mayorista",
+  "bundles",
+  "paquetes",
+]);
 const staticRedirectBypassPattern =
   /^\/(?:favicon\.ico|manifest\.webmanifest|apple-touch-icon(?:\.[^/]+)?|apple-icon(?:\.[^/]+)?|icon(?:\.[^/]+)?|opengraph-image(?:\.[^/]+)?|twitter-image(?:\.[^/]+)?)$|\.(?:ico|png|jpe?g|webp|avif|gif|svg|woff2?|css|js|mjs|map)$/i;
+
+function remainingCookieMaxAge(exp: number | undefined, maximumSeconds: number): number {
+  if (typeof exp !== "number" || !Number.isFinite(exp)) return maximumSeconds;
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  return Math.min(maximumSeconds, Math.max(1, exp - nowSeconds));
+}
 
 function hasPathPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -331,22 +344,27 @@ export async function proxy(request: NextRequest) {
     const token = request.cookies.get(cookieName)?.value;
     try {
       if (!token) throw new Error("missing");
+      const maximumAbsoluteSeconds = isAdmin ? adminAbsoluteSeconds : customerAbsoluteSeconds;
       const refreshed = refreshTimeoutToken({
         token,
         expectedKind: kind,
         expectedSubject: user.id,
         secret: getSessionHmacSecret(),
         idleSeconds: isAdmin ? adminIdleSeconds : customerIdleSeconds,
-        maximumAbsoluteSeconds: isAdmin ? adminAbsoluteSeconds : customerAbsoluteSeconds,
+        maximumAbsoluteSeconds,
       });
       if (refreshed.refreshed && !isPrefetch) {
         response.cookies.set(cookieName, refreshed.token, {
           ...sessionCookieOptions,
-          maxAge: isAdmin ? adminAbsoluteSeconds : customerAbsoluteSeconds,
+          maxAge: remainingCookieMaxAge(refreshed.payload?.exp, maximumAbsoluteSeconds),
         });
       }
     } catch {
-      redirectResponse = loginRedirect(request, isAdmin ? "/admin/login" : "/ingresar", "timeout");
+      redirectResponse = loginRedirect(
+        request,
+        isAdmin ? "/admin/login" : "/ingresar",
+        !token && isAdmin ? "security" : "timeout",
+      );
       if (token && !isPrefetch) {
         response.cookies.set(cookieName, "", {
           ...sessionCookieOptions,
@@ -382,7 +400,7 @@ export async function proxy(request: NextRequest) {
         if (refreshed.refreshed) {
           response.cookies.set(adminActivityCookie, refreshed.token, {
             ...sessionCookieOptions,
-            maxAge: adminAbsoluteSeconds,
+            maxAge: remainingCookieMaxAge(refreshed.payload?.exp, adminAbsoluteSeconds),
           });
         }
       } catch {
@@ -454,7 +472,7 @@ export async function proxy(request: NextRequest) {
         if (refreshed.refreshed) {
           response.cookies.set(customerActivityCookie, refreshed.token, {
             ...sessionCookieOptions,
-            maxAge: customerAbsoluteSeconds,
+            maxAge: remainingCookieMaxAge(refreshed.payload?.exp, customerAbsoluteSeconds),
           });
         }
       } catch {
@@ -471,13 +489,30 @@ export async function proxy(request: NextRequest) {
     const malformedProtectedUuid = (() => {
       const custOrder = /^\/mi-cuenta\/pedidos\/([^/]+)$/.exec(normalizedPath);
       if (custOrder) return !uuidSegmentPattern.test(custOrder[1]!);
-      const adminCrm = /^\/admin\/crm\/([^/]+)$/.exec(normalizedPath);
-      if (adminCrm) return !uuidSegmentPattern.test(adminCrm[1]!);
-      const adminB2b = /^\/admin\/b2b\/([^/]+)$/.exec(normalizedPath);
-      if (adminB2b) return !uuidSegmentPattern.test(adminB2b[1]!);
-      const adminWholesale = /^\/admin\/mayorista\/([^/]+)$/.exec(normalizedPath);
-      if (adminWholesale && adminWholesale[1] !== "nuevo") {
-        return !uuidSegmentPattern.test(adminWholesale[1]!);
+      const adminDirect = /^\/admin\/(?:crm|b2b|pedidos|venta-asistida)\/([^/]+)$/.exec(
+        normalizedPath,
+      );
+      if (adminDirect) return !uuidSegmentPattern.test(adminDirect[1]!);
+      const adminWithNuevo =
+        /^\/admin\/(?:mayorista|catalogo|cupones|paginas|paquetes)\/([^/]+)$/.exec(normalizedPath);
+      if (adminWithNuevo && adminWithNuevo[1] !== "nuevo") {
+        return !uuidSegmentPattern.test(adminWithNuevo[1]!);
+      }
+      const adminContenido = /^\/admin\/contenido\/([^/]+)$/.exec(normalizedPath);
+      if (
+        adminContenido &&
+        adminContenido[1] !== "nuevo" &&
+        adminContenido[1] !== "medios" &&
+        adminContenido[1] !== "redirecciones"
+      ) {
+        return !uuidSegmentPattern.test(adminContenido[1]!);
+      }
+      const adminLegacyPricing = /^\/admin\/precios\/([^/]+)\/([^/]+)$/.exec(normalizedPath);
+      if (adminLegacyPricing) {
+        return (
+          !allowedLegacyPricingTypes.has(adminLegacyPricing[1]!) ||
+          !uuidSegmentPattern.test(adminLegacyPricing[2]!)
+        );
       }
       return false;
     })();

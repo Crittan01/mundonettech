@@ -5,6 +5,7 @@ import { AdminMfaForm } from "@/components/admin/admin-auth-forms";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { Button } from "@/components/ui/button";
 import { signOutAdminAction } from "@/lib/actions/admin-auth";
+import { normalizeAdminNextPath } from "@/lib/admin-presenters";
 import { AdminAuthorizationError, getAdminSession } from "@/lib/security/admin-auth";
 import { getAuthPageSecurity } from "@/lib/security/auth-page";
 
@@ -19,22 +20,25 @@ async function sessionOrRedirect() {
   }
 }
 
-async function AdminMfaContent() {
+async function AdminMfaContent({ searchParams }: PageProps<"/admin/login/mfa">) {
   const session = await sessionOrRedirect();
-  const [security, factors] = await Promise.all([
+  const [security, factors, params] = await Promise.all([
     getAuthPageSecurity(),
     session.supabase.auth.mfa.listFactors(),
+    searchParams,
   ]);
   if (factors.error) throw new Error("Unable to list MFA factors.");
   const verified = factors.data.totp.find((factor) => factor.status === "verified");
   const canUseRecoveryCode = Boolean(verified) || session.profile.mfaEnrolledAt !== null;
+  const returnHref =
+    normalizeAdminNextPath(typeof params.next === "string" ? params.next : undefined) ?? "/admin";
   return (
     <AuthShell
       context="admin"
       title="Verifica tu identidad"
       description="El panel exige un segundo factor válido y una sesión reciente."
       footer={
-        <form action={signOutAdminAction}>
+        <form action={signOutAdminAction} method="post">
           <Button type="submit" variant="outline" size="sm">
             Cerrar sesión
           </Button>
@@ -45,12 +49,13 @@ async function AdminMfaContent() {
         {...security}
         verifiedFactorId={verified?.id ?? null}
         canUseRecoveryCode={canUseRecoveryCode}
+        returnHref={returnHref}
       />
     </AuthShell>
   );
 }
 
-export default function AdminMfaPage() {
+export default function AdminMfaPage(props: PageProps<"/admin/login/mfa">) {
   return (
     <Suspense
       fallback={
@@ -65,7 +70,7 @@ export default function AdminMfaPage() {
         </AuthShell>
       }
     >
-      <AdminMfaContent />
+      <AdminMfaContent {...props} />
     </Suspense>
   );
 }

@@ -266,7 +266,7 @@ test("U4 lifecycle inserts canonical tokens at the selection, blocks invalid ste
 
   await page.locator("#journey-new-step-1-offset").fill("1440");
   await create.click();
-  await expect(page.getByText("Journey creado en borrador.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Recorrido creado en borrador.", { exact: true })).toBeVisible();
   const saved = await db.lifecycleJourney.findFirstOrThrow({
     where: { name },
     include: { steps: { orderBy: { position: "asc" } } },

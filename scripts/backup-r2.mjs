@@ -57,6 +57,12 @@ export async function runBackup(options = {}) {
     keys = newBackupKeys(config.environment, run.startedAt);
     try {
       const schema = await sourceSchemaEvidence(client);
+      if (!schema.rlsTriggerEnabled) {
+        throw new RecoveryError(
+          "DATABASE_RLS_TRIGGER_MISSING",
+          "The source database is missing the active RLS enforcement event trigger.",
+        );
+      }
       await storage.assertExactBucketCoverage(config.bucketNames);
       const bucketResults = [];
       for (const bucketName of config.bucketNames) {
@@ -143,10 +149,18 @@ export async function runBackup(options = {}) {
         pipeline(gpg.stdout, meter.stream),
         upload.done,
       ];
-      await settleStreamingTasks(tasks, spawnedProcesses, () => {
-        upload.abort();
-        meter.stream.destroy();
-      });
+      await settleStreamingTasks(
+        tasks,
+        spawnedProcesses,
+        () => {
+          upload.abort();
+          meter.stream.destroy();
+        },
+        {
+          timeoutMs: config.backupTimeoutMinutes * 60_000,
+          timeoutFailureCode: "BACKUP_STALE_RUN",
+        },
+      );
       const uploaded = await upload.done;
       const head = await storage.headBackup(keys.storageKey);
       if (

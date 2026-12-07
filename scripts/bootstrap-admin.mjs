@@ -10,8 +10,27 @@ import {
   normalizeEmail,
   validatePasswordPolicy,
 } from "../packages/core/dist/index.js";
+import { isLoopbackHostname } from "./lib/test-environment.mjs";
 
-const email = normalizeEmail(process.env.BOOTSTRAP_ADMIN_EMAIL ?? "");
+const rawEmail = process.env.BOOTSTRAP_ADMIN_EMAIL ?? "";
+let email;
+try {
+  email = normalizeEmail(rawEmail);
+} catch {
+  console.error("BOOTSTRAP_ADMIN_EMAIL must be a valid email address.");
+  process.exit(1);
+}
+const maskedEmail = maskEmail(email);
+
+function scrubEmail(message) {
+  let result = String(message ?? "Bootstrap failed.");
+  for (const candidate of [email, rawEmail.trim()]) {
+    if (candidate) {
+      result = result.replaceAll(candidate, maskedEmail);
+    }
+  }
+  return result;
+}
 const password = process.env.BOOTSTRAP_ADMIN_PASSWORD ?? "";
 const displayName = (process.env.BOOTSTRAP_ADMIN_DISPLAY_NAME ?? "").trim();
 if (
@@ -52,11 +71,29 @@ function localAdminConfig() {
   };
 }
 
-const local = process.env.SUPABASE_SERVICE_ROLE_KEY ? null : localAdminConfig();
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? local?.url;
-const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? local?.serviceKey;
+const explicitServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
+const local = explicitServiceKey ? null : localAdminConfig();
+const supabaseUrl =
+  process.env.SUPABASE_URL?.trim() ||
+  process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
+  local?.url?.trim() ||
+  "";
+const serviceKey = explicitServiceKey || local?.serviceKey?.trim() || "";
 const databaseUrl = process.env.DATABASE_URL?.trim() || local?.databaseUrl;
 if (!supabaseUrl || !serviceKey) throw new Error("Supabase admin credentials are unavailable.");
+let parsedSupabaseUrl;
+try {
+  parsedSupabaseUrl = new URL(supabaseUrl);
+} catch {
+  throw new Error("Supabase URL must be a valid URL.");
+}
+const supabaseLoopback = isLoopbackHostname(parsedSupabaseUrl.hostname);
+if (
+  parsedSupabaseUrl.protocol !== "https:" &&
+  !(parsedSupabaseUrl.protocol === "http:" && supabaseLoopback)
+) {
+  throw new Error("Supabase URL must use HTTPS for non-loopback endpoints.");
+}
 if (!databaseUrl) {
   throw new Error("DATABASE_URL is required when using explicit Supabase credentials.");
 }
@@ -99,7 +136,7 @@ try {
       const existing = await findExistingAuthUser();
       if (!existing) {
         throw new Error(
-          `Unable to create Supabase Auth bootstrap user: ${created.error?.message ?? "unknown error"}.`,
+          `Unable to create Supabase Auth bootstrap user: ${scrubEmail(created.error?.message ?? "unknown error")}.`,
         );
       }
       if (process.env.BOOTSTRAP_ADMIN_LINK_EXISTING !== "YES") {
@@ -110,12 +147,11 @@ try {
       if (!existing.email_confirmed_at) {
         throw new Error("Existing Auth user must have a confirmed email before linking.");
       }
-      const existingCustomer = await db.customer.findFirst({
-        where: { authUserId: existing.id },
-        select: { id: true },
-      });
-      if (existingCustomer) {
-        throw new Error("Existing Auth user is already bound to a customer account.");
+      if (existing.banned_until) {
+        const bannedUntilMs = Date.parse(existing.banned_until);
+        if (!Number.isFinite(bannedUntilMs) || bannedUntilMs > Date.now()) {
+          throw new Error("Existing Auth user is banned and cannot be linked.");
+        }
       }
       authUser = existing;
     } else {
@@ -125,6 +161,21 @@ try {
 
     try {
       await db.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('admin-role-membership', 0))`;
+        const existingAdmin = await tx.adminUser.findFirst({
+          where: { OR: [{ email }, { authUserId: authUser.id }], deletedAt: null },
+          select: { id: true },
+        });
+        if (existingAdmin) {
+          throw new Error("An active administrator profile already exists for this identity.");
+        }
+        const existingCustomer = await tx.customer.findFirst({
+          where: { authUserId: authUser.id },
+          select: { id: true },
+        });
+        if (existingCustomer) {
+          throw new Error("Existing Auth user is already bound to a customer account.");
+        }
         const profile = await tx.adminUser.create({
           data: {
             authUserId: authUser.id,
@@ -160,9 +211,12 @@ try {
       throw error;
     }
     console.log(
-      `Bootstrap administrator created: ${maskEmail(email)}. Complete TOTP enrollment on first login.`,
+      `Bootstrap administrator created: ${maskedEmail}. Complete TOTP enrollment on first login.`,
     );
   }
+} catch (error) {
+  console.error(scrubEmail(error instanceof Error ? error.message : "Bootstrap failed."));
+  process.exitCode = 1;
 } finally {
   await db.$disconnect();
 }

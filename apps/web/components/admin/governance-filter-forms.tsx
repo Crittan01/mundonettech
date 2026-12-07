@@ -165,7 +165,7 @@ export function AuditFilterForm({
             value={values.action}
             onChange={(event) => update("action", event.target.value.toUpperCase())}
             maxLength={100}
-            placeholder="ADMIN_USER_UPDATED"
+            placeholder="Ej. Cambio de rol"
             autoCapitalize="characters"
             autoComplete="off"
             spellCheck={false}
@@ -192,7 +192,7 @@ export function AuditFilterForm({
             value={values.targetType}
             onChange={(event) => update("targetType", event.target.value)}
             maxLength={100}
-            placeholder="AdminUser"
+            placeholder="Ej. Usuario administrativo"
             autoComplete="off"
             spellCheck={false}
             {...fieldProps("audit-target-type", errors.targetType, true)}
@@ -279,7 +279,7 @@ export function UserFilterForm({
           id="user-search"
           label="Buscar por correo o nombre"
           error={errors.q}
-          className="w-full sm:w-auto sm:flex-1"
+          className="w-full sm:min-w-56 sm:flex-1"
         >
           <Input
             id="user-search"
@@ -289,15 +289,20 @@ export function UserFilterForm({
             maxLength={100}
             placeholder="Buscar por correo o nombre"
             autoComplete="off"
-            className="w-full min-w-0 sm:max-w-80"
+            className="w-full min-w-0"
             {...fieldProps("user-search", errors.q)}
           />
         </FilterField>
-        <FilterField id="user-role" label="Filtrar por rol" error={errors.role}>
+        <FilterField
+          id="user-role"
+          label="Filtrar por rol"
+          error={errors.role}
+          className="w-full sm:w-auto"
+        >
           <Select
             id="user-role"
             name="role"
-            fullWidth={false}
+            className="w-full sm:w-auto"
             value={values.role}
             onChange={(event) => update("role", event.target.value)}
             {...fieldProps("user-role", errors.role)}
@@ -310,11 +315,16 @@ export function UserFilterForm({
             ))}
           </Select>
         </FilterField>
-        <FilterField id="user-status" label="Filtrar por estado" error={errors.status}>
+        <FilterField
+          id="user-status"
+          label="Filtrar por estado"
+          error={errors.status}
+          className="w-full sm:w-auto"
+        >
           <Select
             id="user-status"
             name="status"
-            fullWidth={false}
+            className="w-full sm:w-auto"
             value={values.status}
             onChange={(event) => update("status", event.target.value)}
             {...fieldProps("user-status", errors.status)}

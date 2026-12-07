@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import { AdminLoginForm } from "@/components/admin/admin-auth-forms";
 import { AuthShell } from "@/components/auth/auth-shell";
+import { normalizeAdminNextPath } from "@/lib/admin-presenters";
 import { getAuthPageSecurity } from "@/lib/security/auth-page";
 
 export const metadata = { title: "Acceso administrativo" };
@@ -48,6 +49,9 @@ function AdminLoginFooter() {
 async function AdminLoginContent({ searchParams }: PageProps<"/admin/login">) {
   const [security, params] = await Promise.all([getAuthPageSecurity(), searchParams]);
   const notice = reasonNotice(typeof params.reason === "string" ? params.reason : undefined);
+  const nextPath = normalizeAdminNextPath(
+    typeof params.next === "string" ? params.next : undefined,
+  );
   return (
     <AuthShell
       context="admin"
@@ -67,7 +71,7 @@ async function AdminLoginContent({ searchParams }: PageProps<"/admin/login">) {
           {notice.text}
         </p>
       ) : null}
-      <AdminLoginForm {...security} />
+      <AdminLoginForm {...security} {...(nextPath && nextPath !== "/admin" ? { nextPath } : {})} />
     </AuthShell>
   );
 }

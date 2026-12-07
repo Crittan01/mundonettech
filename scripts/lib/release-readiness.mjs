@@ -1,4 +1,5 @@
-const loopbackHosts = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+import { isLoopbackHostname } from "./test-environment.mjs";
+
 const productionMarkerPattern = /(?:^|[._-])(?:prd|prod|production|live)(?:$|[._-])/i;
 const nonProductionMarkerPattern =
   /(?:^|[._-])(?:stg|staging|preview|dev|development|local|localhost)(?:$|[._-])/i;
@@ -28,8 +29,41 @@ const productionApprovals = [
 
 const canonical32ByteBase64Pattern = /^[A-Za-z0-9+/]{43}=$/;
 const placeholderValuePattern = /^REPLACE_WITH_/i;
-const insecureSslModes = new Set(["disable", "allow", "prefer"]);
+const bucketNamePattern = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
+const allowedSslModes = new Set(["require", "verify-ca", "verify-full"]);
+const truthyLibpqCompatValues = new Set(["true", "1", "yes", "on"]);
+const insecureSslParamValues = new Set(["false", "0", "no-verify", "no", "off"]);
 const maxPgInt32 = 2_147_483_647;
+
+function normalizeHostname(hostname) {
+  return String(hostname).trim().toLowerCase().replace(/\.+$/, "");
+}
+
+function isProductionDomainHost(hostname) {
+  const normalized = normalizeHostname(hostname);
+  if (normalized === "mundonettech.co" || normalized === "www.mundonettech.co") return true;
+  return normalized.endsWith(".mundonettech.co") && !nonProductionMarkerPattern.test(normalized);
+}
+
+export function isValidReleaseGpgPassphrase(value) {
+  if (typeof value !== "string") return false;
+  const byteLength = Buffer.byteLength(value, "utf8");
+  const trimmed = value.trim();
+  return (
+    byteLength >= 32 &&
+    byteLength <= 1024 &&
+    trimmed.length > 0 &&
+    new Set(trimmed).size >= 8 &&
+    !hasControlChars(value) &&
+    !placeholderValuePattern.test(trimmed)
+  );
+}
+
+function validTimeoutMinutes(rawValue, minimum = 15, maximum = 1440) {
+  if (!/^[1-9][0-9]{0,3}$/.test(rawValue)) return false;
+  const parsed = Number(rawValue);
+  return Number.isSafeInteger(parsed) && parsed >= minimum && parsed <= maximum;
+}
 
 function hasControlChars(value) {
   return [...value].some((character) => {
@@ -55,6 +89,9 @@ function validBase64Key(value) {
 }
 
 function validHttpsUrl(value, { allowLoopback = false } = {}) {
+  if (typeof value !== "string" || hasControlChars(value) || /REPLACE_WITH_/i.test(value)) {
+    return false;
+  }
   try {
     const url = new URL(value);
     return (
@@ -63,7 +100,7 @@ function validHttpsUrl(value, { allowLoopback = false } = {}) {
       !url.password &&
       !url.search &&
       !url.hash &&
-      (allowLoopback || !loopbackHosts.has(url.hostname.toLowerCase()))
+      (allowLoopback || !isLoopbackHostname(url.hostname))
     );
   } catch {
     return false;
@@ -74,26 +111,58 @@ function validHttpsOrigin(value, targetEnvironment) {
   if (!validHttpsUrl(value)) return false;
   const url = new URL(value);
   if (value.replace(/\/$/, "") !== url.origin) return false;
-  if (targetEnvironment === "STG" && productionMarkerPattern.test(url.hostname)) return false;
+  if (
+    targetEnvironment === "STG" &&
+    (productionMarkerPattern.test(url.hostname) || isProductionDomainHost(url.hostname))
+  ) {
+    return false;
+  }
   if (targetEnvironment === "PRD" && nonProductionMarkerPattern.test(url.hostname)) return false;
   return true;
 }
 
 function validPostgresqlUrl(value, targetEnvironment) {
+  if (
+    typeof value !== "string" ||
+    !value.trim() ||
+    hasControlChars(value) ||
+    /REPLACE_WITH_/i.test(value)
+  ) {
+    return false;
+  }
   try {
     const url = new URL(value);
     const database = decodeURIComponent(url.pathname.replace(/^\/+/, ""));
     const user = decodeURIComponent(url.username);
     const combinedMarkers = `${url.hostname}/${user}/${database}`;
-    const sslMode = (url.searchParams.get("sslmode") ?? "").trim().toLowerCase();
+    const sslModes = [];
+    let hasInsecureCompatOrSsl = false;
+    for (const [key, rawParamValue] of url.searchParams.entries()) {
+      const normalizedKey = key.toLowerCase();
+      const normalizedValue = rawParamValue.trim().toLowerCase();
+      if (normalizedKey === "sslmode") {
+        sslModes.push(normalizedValue);
+      } else if (
+        normalizedKey === "uselibpqcompat" &&
+        truthyLibpqCompatValues.has(normalizedValue)
+      ) {
+        hasInsecureCompatOrSsl = true;
+      } else if (normalizedKey === "ssl" && insecureSslParamValues.has(normalizedValue)) {
+        hasInsecureCompatOrSsl = true;
+      }
+    }
+    const validSslMode = sslModes.length === 1 && allowedSslModes.has(sslModes[0]);
     return (
       ["postgres:", "postgresql:"].includes(url.protocol) &&
       Boolean(url.hostname) &&
-      !loopbackHosts.has(url.hostname.toLowerCase()) &&
+      !isLoopbackHostname(url.hostname) &&
       Boolean(database) &&
       !database.includes("/") &&
-      (!sslMode || !insecureSslModes.has(sslMode)) &&
-      (targetEnvironment !== "STG" || !productionMarkerPattern.test(combinedMarkers)) &&
+      validSslMode &&
+      !hasInsecureCompatOrSsl &&
+      (targetEnvironment !== "STG" ||
+        (!productionMarkerPattern.test(combinedMarkers) &&
+          !isProductionDomainHost(url.hostname))) &&
       (targetEnvironment !== "PRD" || !nonProductionMarkerPattern.test(combinedMarkers))
     );
   } catch {
@@ -140,23 +209,37 @@ function cspDirective(csp, name) {
 
 function hasProductionHeaders(response) {
   const csp = response.headers.get("content-security-policy") ?? "";
+  const hsts = response.headers.get("strict-transport-security") ?? "";
   const imgSrc = cspDirective(csp, "img-src") ?? "";
   const mediaSrc = cspDirective(csp, "media-src") ?? "";
+  const referrerPolicy = response.headers.get("referrer-policy") ?? "";
+  const permissionsPolicy = response.headers.get("permissions-policy") ?? "";
   return (
     response.headers.get("x-content-type-options") === "nosniff" &&
     response.headers.get("x-frame-options") === "DENY" &&
-    (response.headers.get("strict-transport-security") ?? "").includes("max-age=63072000") &&
+    hsts.includes("max-age=63072000") &&
+    /includeSubDomains/i.test(hsts) &&
     csp.includes("default-src 'self'") &&
     csp.includes("frame-ancestors 'none'") &&
+    csp.includes("object-src 'none'") &&
+    csp.includes("base-uri 'self'") &&
+    csp.includes("form-action 'self'") &&
     !csp.includes("'unsafe-eval'") &&
     imgSrc.length > 0 &&
     !/(?:^|\s)https:(?:\s|$)/.test(imgSrc) &&
     mediaSrc.length > 0 &&
-    !/(?:^|\s)https:(?:\s|$)/.test(mediaSrc)
+    !/(?:^|\s)https:(?:\s|$)/.test(mediaSrc) &&
+    (referrerPolicy === "strict-origin-when-cross-origin" || referrerPolicy === "no-referrer") &&
+    permissionsPolicy.includes("camera=()") &&
+    permissionsPolicy.includes("geolocation=()") &&
+    response.headers.get("cross-origin-opener-policy") === "same-origin" &&
+    response.headers.get("cross-origin-resource-policy") === "same-origin" &&
+    !response.headers.has("x-powered-by") &&
+    response.headers.get("access-control-allow-origin") !== "*"
   );
 }
 
-export function validateReleaseConfiguration(environment) {
+export function validateReleaseConfiguration(environment, options = {}) {
   const targetEnvironment = environment.RELEASE_ENVIRONMENT;
   const checks = [];
   const check = (name, passed) => checks.push({ name, passed: Boolean(passed) });
@@ -172,13 +255,18 @@ export function validateReleaseConfiguration(environment) {
     "release.clientIpAdapter",
     environment.VERCEL === "1" || environment.TRUSTED_PROXY === "cloudflare",
   );
-  const vercelEnv = environment.VERCEL_ENV?.trim();
-  if (vercelEnv) {
+  const vercelEnv = environment.VERCEL_ENV?.trim() ?? "";
+  if (environment.VERCEL === "1" || vercelEnv) {
     check(
       "release.vercelEnvParity",
       targetEnvironment === "PRD" ? vercelEnv === "production" : vercelEnv === "preview",
     );
   }
+  check(
+    "release.bootstrapSecretsUnset",
+    environment.BOOTSTRAP_ADMIN_PASSWORD === undefined &&
+      environment.BOOTSTRAP_ADMIN_LINK_EXISTING === undefined,
+  );
   const bankTransfer = environment.BANK_TRANSFER_INSTRUCTIONS?.trim();
   if (bankTransfer) {
     const hasDisallowedBankTransferControl = [...bankTransfer].some((char) => {
@@ -242,21 +330,23 @@ export function validateReleaseConfiguration(environment) {
           environment.NEXT_PUBLIC_SUPABASE_ANON_KEY ===
             environment.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)),
   );
+  const supabasePublishableKey = environment.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ?? "";
+  const supabaseServiceRoleKey = environment.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
   check(
     "release.supabasePublishableKey",
-    isNonPlaceholderString(environment.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, 20) &&
-      !environment.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.includes("test_only"),
+    isNonPlaceholderString(supabasePublishableKey, 20) &&
+      !/test_only/i.test(supabasePublishableKey),
   );
   check(
     "release.supabaseServiceRoleKey",
-    isNonPlaceholderString(environment.SUPABASE_SERVICE_ROLE_KEY, 20) &&
-      !environment.SUPABASE_SERVICE_ROLE_KEY.includes("test_only"),
+    isNonPlaceholderString(supabaseServiceRoleKey, 20) &&
+      !/test_only/i.test(supabaseServiceRoleKey),
   );
   check(
     "release.supabaseKeySeparation",
-    Boolean(environment.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) &&
-      Boolean(environment.SUPABASE_SERVICE_ROLE_KEY) &&
-      environment.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY !== environment.SUPABASE_SERVICE_ROLE_KEY,
+    Boolean(supabasePublishableKey) &&
+      Boolean(supabaseServiceRoleKey) &&
+      supabasePublishableKey !== supabaseServiceRoleKey,
   );
   const hmacSecretNames = [
     "SESSION_TIMEOUT_SECRET",
@@ -297,15 +387,21 @@ export function validateReleaseConfiguration(environment) {
   check("release.mercadoLibreTokenEndpoint", !environment.MERCADO_LIBRE_TOKEN_URL);
   check("release.mercadoLibreApiEndpoint", !environment.MERCADO_LIBRE_API_URL);
   check("release.metaCapiEndpoint", !environment.META_CAPI_API_URL);
+  const turnstileSiteKey = environment.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ?? "";
+  const turnstileSecretKey = environment.TURNSTILE_SECRET_KEY?.trim() ?? "";
   check(
     "release.turnstileSiteKey",
-    isNonPlaceholderString(environment.NEXT_PUBLIC_TURNSTILE_SITE_KEY) &&
-      !/^[123]x0{10}/.test(environment.NEXT_PUBLIC_TURNSTILE_SITE_KEY),
+    isNonPlaceholderString(turnstileSiteKey) && !/^[123]x0{10}/i.test(turnstileSiteKey),
   );
   check(
     "release.turnstileSecretKey",
-    isNonPlaceholderString(environment.TURNSTILE_SECRET_KEY) &&
-      !/^[123]x0{10}/.test(environment.TURNSTILE_SECRET_KEY),
+    isNonPlaceholderString(turnstileSecretKey) && !/^[123]x0{10}/i.test(turnstileSecretKey),
+  );
+  check(
+    "release.turnstileKeySeparation",
+    Boolean(turnstileSiteKey) &&
+      Boolean(turnstileSecretKey) &&
+      turnstileSiteKey !== turnstileSecretKey,
   );
   check("release.turnstileVerificationEndpoint", !environment.TURNSTILE_VERIFY_ENDPOINT);
   const keyRingKeys = parseValidKeyRingKeys(
@@ -313,6 +409,12 @@ export function validateReleaseConfiguration(environment) {
     environment[`INTEGRATION_CREDENTIAL_ACTIVE_KEY_VERSION_${targetEnvironment}`],
   );
   check("release.credentialKeyRing", keyRingKeys !== null);
+  const passphraseEnvironment = environment.BACKUP_GPG_PASSPHRASE;
+  const passphraseFile = environment.BACKUP_GPG_PASSPHRASE_FILE?.trim();
+  const effectivePassphrase = passphraseFile
+    ? options.backupGpgPassphraseFileValue
+    : passphraseEnvironment;
+  const includePassphraseInDistinct = typeof effectivePassphrase === "string" || !passphraseFile;
   const allIndependentSecrets = [
     environment.SESSION_TIMEOUT_SECRET,
     environment.SECURITY_EVENT_PEPPER,
@@ -322,13 +424,23 @@ export function validateReleaseConfiguration(environment) {
     environment.DOMAIN_WORKER_CRON_SECRET,
     environment.HEALTH_CRON_SECRET,
     environment.CHANNEL_CRON_SECRET,
+    supabaseServiceRoleKey,
+    turnstileSecretKey,
+    environment.R2_SECRET_ACCESS_KEY?.trim(),
+    environment.R2_BACKUP_SECRET_ACCESS_KEY?.trim(),
+    ...(includePassphraseInDistinct ? [effectivePassphrase?.trim()] : []),
     ...(keyRingKeys ?? []),
   ].filter((value) => typeof value === "string" && value.length > 0);
+  const expectedSecretCount =
+    hmacSecretNames.length +
+    cronSecretNames.length +
+    4 +
+    (includePassphraseInDistinct ? 1 : 0) +
+    (keyRingKeys?.length ?? 0);
   check(
     "release.distinctSecrets",
     keyRingKeys !== null &&
-      allIndependentSecrets.length ===
-        hmacSecretNames.length + cronSecretNames.length + keyRingKeys.length &&
+      allIndependentSecrets.length === expectedSecretCount &&
       new Set(allIndependentSecrets).size === allIndependentSecrets.length,
   );
   check(
@@ -346,7 +458,8 @@ export function validateReleaseConfiguration(environment) {
   const r2Bucket = environment.R2_BUCKET?.trim() ?? "";
   check(
     "release.r2Bucket",
-    Boolean(r2Bucket) &&
+    bucketNamePattern.test(r2Bucket) &&
+      !placeholderValuePattern.test(r2Bucket) &&
       (targetEnvironment !== "STG" || !productionMarkerPattern.test(r2Bucket)) &&
       (targetEnvironment !== "PRD" || !nonProductionMarkerPattern.test(r2Bucket)),
   );
@@ -359,7 +472,8 @@ export function validateReleaseConfiguration(environment) {
   const backupBucket = environment.R2_BACKUP_BUCKET?.trim() ?? "";
   check(
     "release.r2BackupBucket",
-    /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(backupBucket) &&
+    bucketNamePattern.test(backupBucket) &&
+      !placeholderValuePattern.test(backupBucket) &&
       backupBucket !== r2Bucket &&
       (targetEnvironment !== "STG" || !productionMarkerPattern.test(backupBucket)) &&
       (targetEnvironment !== "PRD" || !nonProductionMarkerPattern.test(backupBucket)),
@@ -395,27 +509,47 @@ export function validateReleaseConfiguration(environment) {
           (targetEnvironment !== "PRD" || !nonProductionMarkerPattern.test(name)),
       ),
   );
-  const passphraseEnvironment = environment.BACKUP_GPG_PASSPHRASE;
-  const passphraseFile = environment.BACKUP_GPG_PASSPHRASE_FILE?.trim();
-  const passphraseBytes = Buffer.byteLength(passphraseEnvironment ?? "", "utf8");
-  const passphraseHasControlCharacters = hasControlChars(passphraseEnvironment ?? "");
   check(
     "release.backupGpgPassphrase",
     Boolean(passphraseEnvironment) !== Boolean(passphraseFile) &&
       (passphraseFile
         ? isNonPlaceholderString(passphraseFile)
-        : passphraseBytes >= 32 &&
-          passphraseBytes <= 1024 &&
-          !passphraseHasControlCharacters &&
-          !placeholderValuePattern.test(passphraseEnvironment ?? "")),
+        : isValidReleaseGpgPassphrase(passphraseEnvironment)),
   );
+  if (
+    environment.RECOVERY_POSTGRES_RUNNER !== undefined &&
+    environment.RECOVERY_POSTGRES_RUNNER !== ""
+  ) {
+    check(
+      "release.recoveryPostgresRunner",
+      environment.RECOVERY_POSTGRES_RUNNER.trim() === "local",
+    );
+  }
+  if (
+    environment.BACKUP_RUN_TIMEOUT_MINUTES !== undefined &&
+    environment.BACKUP_RUN_TIMEOUT_MINUTES !== ""
+  ) {
+    check(
+      "release.backupRunTimeoutMinutes",
+      validTimeoutMinutes(environment.BACKUP_RUN_TIMEOUT_MINUTES.trim()),
+    );
+  }
+  if (
+    environment.DR_RUN_TIMEOUT_MINUTES !== undefined &&
+    environment.DR_RUN_TIMEOUT_MINUTES !== ""
+  ) {
+    check(
+      "release.drRunTimeoutMinutes",
+      validTimeoutMinutes(environment.DR_RUN_TIMEOUT_MINUTES.trim()),
+    );
+  }
   check("release.drDatabase", validPostgresqlUrl(environment.DR_DATABASE_URL, targetEnvironment));
   let drIsolated = false;
   try {
-    const drHost = new URL(environment.DR_DATABASE_URL).hostname.toLowerCase();
-    const dbHost = new URL(environment.DATABASE_URL).hostname.toLowerCase();
+    const drHost = normalizeHostname(new URL(environment.DR_DATABASE_URL).hostname);
+    const dbHost = normalizeHostname(new URL(environment.DATABASE_URL).hostname);
     const directHost = environment.DIRECT_URL?.trim()
-      ? new URL(environment.DIRECT_URL).hostname.toLowerCase()
+      ? normalizeHostname(new URL(environment.DIRECT_URL).hostname)
       : null;
     drIsolated = drHost !== dbHost && (directHost === null || drHost !== directHost);
   } catch {
@@ -466,17 +600,19 @@ export async function verifyReleaseHttp(target, fetchImplementation = fetch) {
         (response.headers.get("cache-control") ?? "").includes("no-store");
       const passed =
         response.status === expectedStatus && hasProductionHeaders(response) && noStoreOk;
-      checks.push({ name: `http.${path}`, passed });
       if (path.startsWith("/api/health/")) {
         const payload = await response.json();
-        checks.push({
-          name: `http.${path}.payload`,
-          passed:
-            (path.endsWith("/live") ? payload.status === "alive" : payload.status === "ready") &&
-            Object.keys(payload).length === 1,
-        });
+        const payloadPassed =
+          typeof payload === "object" &&
+          payload !== null &&
+          !Array.isArray(payload) &&
+          (path.endsWith("/live") ? payload.status === "alive" : payload.status === "ready") &&
+          Object.keys(payload).length === 1;
+        checks.push({ name: `http.${path}`, passed });
+        checks.push({ name: `http.${path}.payload`, passed: payloadPassed });
       } else {
         await response.arrayBuffer();
+        checks.push({ name: `http.${path}`, passed });
       }
     } catch {
       checks.push({ name: `http.${path}`, passed: false });
@@ -490,6 +626,7 @@ export async function verifyReleaseHttp(target, fetchImplementation = fetch) {
       redirect: "manual",
       signal: AbortSignal.timeout(15_000),
     });
+    await adminRedirect.arrayBuffer();
     const location = adminRedirect.headers.get("location") ?? "";
     let sameOriginLogin = false;
     try {
@@ -503,6 +640,8 @@ export async function verifyReleaseHttp(target, fetchImplementation = fetch) {
       passed:
         [302, 307, 308].includes(adminRedirect.status) &&
         sameOriginLogin &&
+        (adminRedirect.headers.get("cache-control") ?? "").includes("no-store") &&
+        !adminRedirect.headers.has("set-cookie") &&
         hasProductionHeaders(adminRedirect),
     });
   } catch {

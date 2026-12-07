@@ -66,7 +66,7 @@ async function authorize(
   if (options.requireFinanceRead && !hasAdminPermission(session.profile.role, "finance:read")) {
     throw new AdminAuthorizationError("FORBIDDEN");
   }
-  if (!closedFormObject(formData, allowedFields)) {
+  if (closedFormObject(formData, allowedFields) === null) {
     throw new ChannelOrderError(
       "INVALID_INPUT",
       "Channel order form fields must be known, unique strings.",

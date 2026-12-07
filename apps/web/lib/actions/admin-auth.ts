@@ -16,7 +16,7 @@ import { redirect } from "next/navigation";
 import QRCode from "qrcode";
 import { z } from "zod";
 
-import { actionError, formEntries, type ActionState } from "@/lib/action-state";
+import { actionError, closedFormObject, type ActionState } from "@/lib/action-state";
 import { getDatabase } from "@/lib/db";
 import { getSessionHmacSecret } from "@/lib/env";
 import {
@@ -124,28 +124,76 @@ async function enrollTotp(): Promise<MfaState> {
   };
 }
 
-function closedForm(formData: FormData): Record<string, string> | null {
-  const values: Record<string, string> = {};
-  for (const [key, value] of formEntries(formData)) {
-    if (typeof value !== "string" || Object.hasOwn(values, key)) return null;
-    values[key] = value;
+const invalidatedSessionCodes = new Set([
+  "session_not_found",
+  "session_expired",
+  "refresh_token_not_found",
+  "refresh_token_already_used",
+  "bad_jwt",
+  "user_not_found",
+  "user_banned",
+]);
+
+function isAlreadyInvalidatedLocalSessionError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as {
+    name?: unknown;
+    code?: unknown;
+    status?: unknown;
+    message?: unknown;
+  };
+  if (candidate.name === "AuthSessionMissingError") return true;
+  if (typeof candidate.code === "string" && invalidatedSessionCodes.has(candidate.code)) {
+    return true;
   }
-  return values;
+  if (candidate.status === 401 || candidate.status === 403 || candidate.status === 404) {
+    return true;
+  }
+  return (
+    typeof candidate.message === "string" &&
+    /auth session missing|session[\s_-]*(?:missing|not[\s_-]*found|expired|invalid)|refresh[\s_-]*token[\s_-]*(?:not[\s_-]*found|already[\s_-]*used)|invalid[\s_-]*(?:refresh[\s_-]*token|jwt)|user[\s_-]*(?:not[\s_-]*found|banned)/i.test(
+      candidate.message,
+    )
+  );
+}
+
+function normalizeAdminNextPath(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 512) return null;
+  const normalized = trimmed.length > 1 ? trimmed.replace(/\/+$/, "") : trimmed;
+  if (!/^\/admin(?:\/[a-z0-9-]+)*$/i.test(normalized)) return null;
+  if (
+    normalized === "/admin/login" ||
+    normalized.startsWith("/admin/login/") ||
+    normalized === "/admin/invitacion" ||
+    normalized.startsWith("/admin/invitacion/")
+  ) {
+    return null;
+  }
+  return normalized;
 }
 
 export async function loginAdminAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  const raw = closedFormObject(formData, ["email", "password", "turnstileToken", "next"]);
+  if (raw === null) return actionError("El correo o la contraseña no son válidos.");
   const parsed = z
     .object({
       email: z.string().trim().email().max(320),
       password: z.string().min(1).max(128),
       turnstileToken: z.string().max(2048),
+      next: z.string().max(512).optional(),
     })
     .strict()
-    .safeParse(closedForm(formData));
+    .safeParse(raw);
   if (!parsed.success) return actionError("El correo o la contraseña no son válidos.");
+  const safeNext = normalizeAdminNextPath(parsed.data.next);
+  if (parsed.data.next && !safeNext) {
+    return actionError("El correo o la contraseña no son válidos.");
+  }
   try {
     const context = await getRequestSecurityContext();
     await consumeOperationRateLimit(getDatabase(), {
@@ -185,7 +233,11 @@ export async function loginAdminAction(
     await supabase.auth.signOut({ scope: "local" });
     return actionError("Las credenciales no son válidas o la cuenta no está disponible.");
   }
-  redirect("/admin/login/mfa");
+  redirect(
+    safeNext && safeNext !== "/admin"
+      ? `/admin/login/mfa?next=${encodeURIComponent(safeNext)}`
+      : "/admin/login/mfa",
+  );
 }
 
 export async function startAdminEnrollmentAction(): Promise<MfaState> {
@@ -207,19 +259,16 @@ export async function recoverAdminFactorAction(
   _previous: MfaState,
   formData: FormData,
 ): Promise<MfaState> {
+  const raw = closedFormObject(formData, ["recoveryCode", "turnstileToken"]);
+  if (raw === null) return mfaError("El código de recuperación no es válido.");
   const parsed = z
     .object({
       recoveryCode: z.string().min(1).max(40),
       turnstileToken: z.string().max(2048),
     })
     .strict()
-    .safeParse(closedForm(formData));
+    .safeParse(raw);
   if (!parsed.success) return mfaError("El código de recuperación no es válido.");
-  try {
-    await verifyTurnstileToken(parsed.data.turnstileToken, { expectedAction: "admin_recovery" });
-  } catch (error) {
-    return mfaError(error instanceof Error ? error.message : "No pudimos validar el desafío.");
-  }
   try {
     const session = await getAdminSession({ requireAal2: false, permission: "security:write_own" });
     const context = await getRequestSecurityContext();
@@ -230,6 +279,11 @@ export async function recoverAdminFactorAction(
       limit: 10,
       windowSeconds: 900,
     });
+    try {
+      await verifyTurnstileToken(parsed.data.turnstileToken, { expectedAction: "admin_recovery" });
+    } catch (error) {
+      return mfaError(error instanceof Error ? error.message : "No pudimos validar el desafío.");
+    }
     const factors = await session.supabase.auth.mfa.listFactors();
     if (factors.error) return mfaError("No pudimos consultar tus factores de seguridad.");
     const totpFactors = factors.data.all.filter((item) => item.factor_type === "totp");
@@ -290,6 +344,9 @@ export async function recoverAdminFactorAction(
         `Demasiados intentos recientes. Inténtalo de nuevo en ${error.retryAfterSeconds} segundos.`,
       );
     }
+    if (error instanceof AdminAuthorizationError) {
+      return mfaError("Tu sesión expiró. Vuelve a iniciar sesión.");
+    }
     return mfaError("No pudimos procesar la recuperación. Inténtalo de nuevo o contacta soporte.");
   }
 }
@@ -298,10 +355,12 @@ export async function verifyAdminMfaAction(
   _previous: MfaState,
   formData: FormData,
 ): Promise<MfaState> {
+  const raw = closedFormObject(formData, ["factorId", "code"]);
+  if (raw === null) return mfaError("Ingresa el código de seis dígitos de tu autenticador.");
   const parsed = z
     .object({ factorId: z.string().uuid(), code: z.string().regex(/^[0-9]{6}$/) })
     .strict()
-    .safeParse(closedForm(formData));
+    .safeParse(raw);
   if (!parsed.success) return mfaError("Ingresa el código de seis dígitos de tu autenticador.");
   try {
     const session = await getAdminSession({ requireAal2: false, permission: "security:write_own" });
@@ -468,10 +527,12 @@ export async function stepUpAdminAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  const raw = closedFormObject(formData, ["factorId", "code"]);
+  if (raw === null) return actionError("Ingresa un código válido.");
   const parsed = z
     .object({ factorId: z.string().uuid(), code: z.string().regex(/^[0-9]{6}$/) })
     .strict()
-    .safeParse(closedForm(formData));
+    .safeParse(raw);
   if (!parsed.success) return actionError("Ingresa un código válido.");
   try {
     const session = await getAdminSession({ permission: "security:write_own" });
@@ -547,7 +608,13 @@ export async function signOutAdminAction(): Promise<void> {
   try {
     const supabase = await createSupabaseServerClient();
     const { error } = await supabase.auth.signOut({ scope: "local" });
-    if (error) throw new Error("Unable to revoke the local administrator session.");
+    if (error && !isAlreadyInvalidatedLocalSessionError(error)) {
+      throw new Error("Unable to revoke the local administrator session.");
+    }
+  } catch (error) {
+    if (!isAlreadyInvalidatedLocalSessionError(error)) {
+      throw error;
+    }
   } finally {
     await clearActivityCookies();
   }

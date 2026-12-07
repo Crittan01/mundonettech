@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
 import { AdminCharacterCount } from "@/components/admin/admin-character-count";
+import { AdminConfirmDialog } from "@/components/admin/ui";
 import { IntegrationProviderGuide } from "@/components/admin/integration-provider-guide";
 import {
   credentialFormValues,
@@ -157,6 +158,7 @@ function focusFirstInvalid(form: HTMLFormElement): void {
 }
 
 export function WompiCredentialWizard({ environment }: { environment: string }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(createWompiCredentialAction, initialActionState);
   const [step, setStep] = useState(1);
   const [dismissedState, setDismissedState] = useState<ActionState | null>(null);
@@ -219,7 +221,7 @@ export function WompiCredentialWizard({ environment }: { environment: string }) 
   }
 
   function advanceOrEncrypt() {
-    if (pending) return;
+    if (!hydrated || pending) return;
     if (step < 3) {
       continueForward();
       return;
@@ -270,6 +272,7 @@ export function WompiCredentialWizard({ environment }: { environment: string }) 
   return (
     <form
       ref={form}
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
         advanceOrEncrypt();
@@ -458,7 +461,7 @@ export function WompiCredentialWizard({ environment }: { environment: string }) 
         </Button>
         <Button
           type="button"
-          disabled={pending}
+          disabled={!hydrated || pending}
           onMouseDown={(event) => event.preventDefault()}
           onClick={advanceOrEncrypt}
         >
@@ -498,7 +501,7 @@ export function CredentialRotationForm({ credential }: { credential: Integration
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (!hydrated || pending) return;
         const form = event.currentTarget;
         if (!form.checkValidity()) {
           focusFirstInvalid(form);
@@ -593,31 +596,56 @@ export function CredentialRotationForm({ credential }: { credential: Integration
 export function ReencryptCredentialForm({ credentialId }: { credentialId: string }) {
   const [state, action, pending] = useActionState(reencryptCredentialAction, initialActionState);
   const hydrated = useHydrated();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const pendingFormDataRef = useRef<FormData | null>(null);
   return (
-    <form
-      method="post"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
-      }}
-      className="space-y-3"
-      aria-busy={pending}
-    >
-      <input type="hidden" name="credentialId" value={credentialId} />
-      <Button type="submit" variant="outline" size="sm" disabled={!hydrated || pending}>
-        {pending ? "Recifrando…" : "Recifrar con clave activa"}
-      </Button>
-      <FormMessage state={state} />
-    </form>
+    <>
+      <form
+        method="post"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!hydrated || pending) return;
+          pendingFormDataRef.current = new FormData(event.currentTarget);
+          setConfirmOpen(true);
+        }}
+        className="space-y-3"
+        aria-busy={pending}
+      >
+        <input type="hidden" name="credentialId" value={credentialId} />
+        <Button type="submit" variant="outline" size="sm" disabled={!hydrated || pending}>
+          {pending ? "Recifrando…" : "Recifrar con clave activa"}
+        </Button>
+        <FormMessage state={state} />
+      </form>
+      <AdminConfirmDialog
+        open={confirmOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) pendingFormDataRef.current = null;
+          setConfirmOpen(nextOpen);
+        }}
+        title="Recifrar credencial con clave activa"
+        description="La credencial se volverá a cifrar con la versión de clave activa del ambiente usando un nonce nuevo. No se contactará al proveedor ni cambiarán los secretos."
+        confirmLabel="Confirmar recifrado"
+        tone="primary"
+        busy={pending}
+        onConfirm={() => {
+          const data = pendingFormDataRef.current;
+          pendingFormDataRef.current = null;
+          setConfirmOpen(false);
+          if (data) startTransition(() => action(data));
+        }}
+      />
+    </>
   );
 }
 
 export function RevokeCredentialForm({ credentialId }: { credentialId: string }) {
   const [state, action, pending] = useActionState(revokeCredentialAction, initialActionState);
+  const hydrated = useHydrated();
   const formRef = useRef<HTMLFormElement>(null);
   const handledSuccess = useRef<ActionState | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const pendingFormDataRef = useRef<FormData | null>(null);
   useEffect(() => {
     if (state.status === "success" && handledSuccess.current !== state) {
       handledSuccess.current = state;
@@ -625,40 +653,60 @@ export function RevokeCredentialForm({ credentialId }: { credentialId: string })
     }
   }, [state]);
   return (
-    <form
-      ref={formRef}
-      method="post"
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const form = event.currentTarget;
-        if (!form.checkValidity()) {
-          focusFirstInvalid(form);
-          return;
-        }
-        const formData = new FormData(form);
-        startTransition(() => action(formData));
-      }}
-      className="space-y-3"
-      aria-busy={pending}
-    >
-      <input type="hidden" name="credentialId" value={credentialId} />
-      <CredentialField
-        id={`confirmation-${credentialId}`}
-        name="confirmation"
-        label="Confirmación irreversible"
-        description="Escribe REVOCAR en mayúsculas. La revocación impide nuevas operaciones con esta credencial."
-        minLength={7}
-        maxLength={7}
-        pattern="REVOCAR"
-        patternMessage="Escribe REVOCAR en mayúsculas para confirmar."
-        disabled={pending}
+    <>
+      <form
+        ref={formRef}
+        method="post"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!hydrated || pending) return;
+          const form = event.currentTarget;
+          if (!form.checkValidity()) {
+            focusFirstInvalid(form);
+            return;
+          }
+          pendingFormDataRef.current = new FormData(form);
+          setConfirmOpen(true);
+        }}
+        className="space-y-3"
+        aria-busy={pending}
+      >
+        <input type="hidden" name="credentialId" value={credentialId} />
+        <CredentialField
+          id={`confirmation-${credentialId}`}
+          name="confirmation"
+          label="Confirmación irreversible"
+          description="Escribe REVOCAR en mayúsculas. La revocación impide nuevas operaciones con esta credencial."
+          minLength={7}
+          maxLength={7}
+          pattern="REVOCAR"
+          patternMessage="Escribe REVOCAR en mayúsculas para confirmar."
+          disabled={pending}
+        />
+        <Button type="submit" variant="destructive" size="sm" disabled={!hydrated || pending}>
+          {pending ? "Revocando…" : "Revocar credencial"}
+        </Button>
+        <FormMessage state={state} />
+      </form>
+      <AdminConfirmDialog
+        open={confirmOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) pendingFormDataRef.current = null;
+          setConfirmOpen(nextOpen);
+        }}
+        title="Revocar credencial de forma irreversible"
+        description="Esta acción bloquea de inmediato nuevas operaciones con esta credencial en el ambiente activo y no se puede deshacer."
+        confirmLabel="Confirmar revocación"
+        tone="destructive"
+        busy={pending}
+        onConfirm={() => {
+          const data = pendingFormDataRef.current;
+          pendingFormDataRef.current = null;
+          setConfirmOpen(false);
+          if (data) startTransition(() => action(data));
+        }}
       />
-      <Button type="submit" variant="destructive" size="sm" disabled={pending}>
-        {pending ? "Revocando…" : "Revocar credencial"}
-      </Button>
-      <FormMessage state={state} />
-    </form>
+    </>
   );
 }

@@ -35,8 +35,13 @@ export const DELETE = methodNotAllowed;
 export const OPTIONS = methodNotAllowed;
 
 export async function POST(request: Request) {
-  const auth = verifyCronBearer(request.headers.get("authorization"), process.env.CMS_CRON_SECRET);
+  const authorization = request.headers.get("authorization");
+  const auth = verifyCronBearer(authorization, process.env.CMS_CRON_SECRET);
   if (auth === "UNCONFIGURED") {
+    console.error("CMS scheduler secret is not configured.");
+    if (!authorization) {
+      return Response.json({ error: "Unauthorized." }, { status: 401, headers: noStoreHeaders });
+    }
     return Response.json(
       { error: "CMS scheduler is not configured." },
       { status: 503, headers: noStoreHeaders },
@@ -94,7 +99,11 @@ export async function POST(request: Request) {
       },
       { headers: noStoreHeaders },
     );
-  } catch {
+  } catch (error) {
+    console.error(
+      "CMS scheduler execution failed.",
+      error instanceof Error ? error.name : "UnknownError",
+    );
     return Response.json(
       { error: "CMS scheduler execution failed." },
       { status: 500, headers: noStoreHeaders },

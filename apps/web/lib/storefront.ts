@@ -143,9 +143,15 @@ export async function getStorefrontPublicSettings(): Promise<StorefrontPublicSet
     stored.storefrontConfig !== null &&
     !Array.isArray(stored.storefrontConfig) &&
     Object.hasOwn(stored.storefrontConfig, "whatsapp");
+  const integrationEnvironment = process.env.INTEGRATION_ENVIRONMENT?.trim();
+  const allowPlaceholderWhatsAppFallback =
+    integrationEnvironment === "LOCAL" ||
+    (!integrationEnvironment && process.env.NODE_ENV !== "production");
   const whatsappE164 =
     stored?.whatsappE164?.trim() ||
-    (hasExplicitWhatsAppConfig ? null : storeConfig.storefront.whatsappE164);
+    (hasExplicitWhatsAppConfig || !allowPlaceholderWhatsAppFallback
+      ? null
+      : storeConfig.storefront.whatsappE164);
   const resolved = resolveStorefrontConfig(stored?.storefrontConfig, storefrontFallback());
 
   return {

@@ -50,6 +50,7 @@ import {
   rotateOperationalCredentialAction,
 } from "@/lib/actions/admin-operational-credentials";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { useHydrated } from "@/lib/use-hydrated";
 
 type Field = {
   readonly name: string;
@@ -597,6 +598,7 @@ export function OperationalCredentialForm({
   readonly credential?: { id: string; provider: OperationalProvider };
   readonly daneOptions: readonly DaneOption[];
 }) {
+  const hydrated = useHydrated();
   const [provider, setProvider] = useState<OperationalProvider>(
     credential?.provider ?? "aveonline",
   );
@@ -654,7 +656,7 @@ export function OperationalCredentialForm({
     });
   };
   function submitForm(form: HTMLFormElement) {
-    if (pending) return;
+    if (!hydrated || pending) return;
     const invalidControls: Array<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement> = [];
     for (const control of form.querySelectorAll<
       HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
@@ -877,7 +879,7 @@ export function OperationalCredentialForm({
       <FormMessage state={state} />
       <Button
         type="button"
-        disabled={pending}
+        disabled={!hydrated || pending}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => {
           if (formRef.current) submitForm(formRef.current);

@@ -2,6 +2,8 @@ import { spawnSync } from "node:child_process";
 
 import pg from "pg";
 
+import { isLoopbackHostname } from "./lib/test-environment.mjs";
+
 function localStatus() {
   const runtime = spawnSync("podman", ["info", "--format", "{{.Host.RemoteSocket.Path}}"], {
     encoding: "utf8",
@@ -23,7 +25,11 @@ function variable(status, name) {
 }
 
 async function expectOk(name, url, headers) {
-  const response = await fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
+  const response = await fetch(url, {
+    headers,
+    redirect: "manual",
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!response.ok) throw new Error(`${name} returned HTTP ${response.status}.`);
   console.log(`${name}: HTTP ${response.status}.`);
 }
@@ -32,6 +38,7 @@ async function expectRestDenied(roleLabel, apiUrl, key, tableName) {
   const headers = { apikey: key, Authorization: `Bearer ${key}` };
   const rest = await fetch(`${apiUrl}/rest/v1/${tableName}?select=*`, {
     headers,
+    redirect: "manual",
     signal: AbortSignal.timeout(10_000),
   });
   const restBody = await rest.text();
@@ -62,6 +69,18 @@ const databaseUrl =
   process.env.DATABASE_URL ??
   variable(status, "DB_URL") ??
   "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
+let parsedDatabaseUrl;
+try {
+  parsedDatabaseUrl = new URL(databaseUrl);
+} catch {
+  throw new Error("DATABASE_URL must be a valid PostgreSQL URL.");
+}
+if (
+  !["postgres:", "postgresql:"].includes(parsedDatabaseUrl.protocol) ||
+  !isLoopbackHostname(parsedDatabaseUrl.hostname)
+) {
+  throw new Error("verify-local-stack refuses to connect to a non-loopback DATABASE_URL.");
+}
 
 const database = new pg.Client({
   connectionString: databaseUrl,

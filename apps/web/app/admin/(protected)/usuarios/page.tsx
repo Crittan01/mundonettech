@@ -33,8 +33,8 @@ export default async function AdministratorsPage({ searchParams }: PageProps<"/a
   const params = await searchParams;
   const initialFilters = {
     q: (single(params.q) ?? "").trim(),
-    role: (single(params.role) ?? "").trim(),
-    status: (single(params.status) ?? "").trim(),
+    role: (single(params.role) ?? "").trim().toUpperCase(),
+    status: (single(params.status) ?? "").trim().toUpperCase(),
   };
   const roles = Object.entries(roleLabels).map(([value, label]) => ({ value, label }));
   const filterErrors = validateUserFilters(
@@ -56,7 +56,7 @@ export default async function AdministratorsPage({ searchParams }: PageProps<"/a
   const parsedPage = /^[1-9]\d*$/.test(rawPage) ? Number.parseInt(rawPage, 10) : 1;
   const requestedPage = Math.max(
     1,
-    Math.min(10_000, Number.isSafeInteger(parsedPage) ? parsedPage : 1),
+    Math.min(maxPage, Number.isSafeInteger(parsedPage) ? parsedPage : maxPage),
   );
   const where = {
     deletedAt: null,
@@ -196,8 +196,9 @@ export default async function AdministratorsPage({ searchParams }: PageProps<"/a
                 headingLevel="h2"
                 title={user.displayName}
                 description={
-                  <span className="break-all">
-                    {maskEmail(user.email)} · {roleLabels[user.role]}
+                  <span>
+                    <span className="break-all">{maskEmail(user.email)}</span> ·{" "}
+                    {roleLabels[user.role]}
                   </span>
                 }
                 badge={<AdminStatusBadge status={user.status} label={statusLabel} dot />}
@@ -216,6 +217,7 @@ export default async function AdministratorsPage({ searchParams }: PageProps<"/a
                   </p>
                 ) : (
                   <AdministratorEditor
+                    key={user.id}
                     target={{
                       id: user.id,
                       role: user.role,

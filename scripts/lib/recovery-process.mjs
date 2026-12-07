@@ -118,7 +118,7 @@ export function terminateRecoveryProcesses(processes) {
       }, 5_000);
       killTimer.unref?.();
     }
-    if (child.recoveryContainerName) {
+    if (child.recoveryContainerName && child.exitCode !== 0) {
       spawnSync(child.recoveryContainerRuntime, ["rm", "--force", child.recoveryContainerName], {
         stdio: "ignore",
         timeout: 10_000,
@@ -127,7 +127,7 @@ export function terminateRecoveryProcesses(processes) {
   }
 }
 
-export async function settleStreamingTasks(tasks, processes, onFailure) {
+export async function settleStreamingTasks(tasks, processes, onFailure, options = {}) {
   let firstRecoveryError = null;
   const observedTasks = tasks.map((task) =>
     Promise.resolve(task).catch((taskError) => {
@@ -137,13 +137,49 @@ export async function settleStreamingTasks(tasks, processes, onFailure) {
       throw taskError;
     }),
   );
+  const timeoutMs =
+    typeof options.timeoutMs === "number" &&
+    Number.isFinite(options.timeoutMs) &&
+    options.timeoutMs > 0
+      ? options.timeoutMs
+      : null;
+  const timeoutFailureCode = options.timeoutFailureCode ?? "RECOVERY_RUN_TIMEOUT";
+  let timeoutId;
+  let timedOut = false;
+  const completion =
+    timeoutMs === null
+      ? Promise.all(observedTasks)
+      : Promise.race([
+          Promise.all(observedTasks),
+          new Promise((_, reject) => {
+            timeoutId = setTimeout(() => {
+              timedOut = true;
+              reject(
+                new RecoveryError(
+                  timeoutFailureCode,
+                  "The recovery pipeline exceeded the configured run timeout.",
+                ),
+              );
+            }, timeoutMs);
+          }),
+        ]);
   try {
-    await Promise.all(observedTasks);
+    await completion;
   } catch (error) {
     onFailure?.();
     if (error instanceof RecoveryError && !error.recoveryCleanup) {
       terminateRecoveryProcesses(processes);
-      await Promise.allSettled(observedTasks);
+      if (timedOut) {
+        await Promise.race([
+          Promise.allSettled(observedTasks),
+          new Promise((resolve) => {
+            const settleTimer = setTimeout(resolve, 6_000);
+            settleTimer.unref?.();
+          }),
+        ]);
+      } else {
+        await Promise.allSettled(observedTasks);
+      }
       throw error;
     }
     if (!firstRecoveryError) {
@@ -169,5 +205,7 @@ export async function settleStreamingTasks(tasks, processes, onFailure) {
     throw new RecoveryError("RECOVERY_STREAM_FAILED", "A recovery stream closed unexpectedly.", {
       cause: error,
     });
+  } finally {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
   }
 }

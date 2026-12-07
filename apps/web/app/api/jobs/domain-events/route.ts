@@ -37,12 +37,15 @@ export const DELETE = methodNotAllowed;
 export const OPTIONS = methodNotAllowed;
 
 export async function POST(request: Request) {
-  const auth = verifyCronBearer(
-    request.headers.get("authorization"),
-    process.env.DOMAIN_WORKER_CRON_SECRET,
-  );
-  if (auth === "UNCONFIGURED")
+  const authorization = request.headers.get("authorization");
+  const auth = verifyCronBearer(authorization, process.env.DOMAIN_WORKER_CRON_SECRET);
+  if (auth === "UNCONFIGURED") {
+    console.error("Domain worker secret is not configured.");
+    if (!authorization) {
+      return Response.json({ error: "Unauthorized." }, { status: 401, headers });
+    }
     return Response.json({ error: "Domain worker is not configured." }, { status: 503, headers });
+  }
   if (auth === "UNAUTHORIZED") {
     return Response.json({ error: "Unauthorized." }, { status: 401, headers });
   }
@@ -61,11 +64,22 @@ export async function POST(request: Request) {
       if (performance.now() - startedAt >= maxExecutionMs) break;
     }
     return Response.json(total, { headers });
-  } catch {
+  } catch (error) {
+    console.error(
+      "Domain worker execution failed.",
+      error instanceof Error ? error.name : "UnknownError",
+    );
     return Response.json({ error: "Domain worker execution failed." }, { status: 500, headers });
   } finally {
     if (total.failed > 0) {
-      await new OperationsService(getDatabase()).synchronizeNotifications().catch(() => undefined);
+      await new OperationsService(getDatabase())
+        .synchronizeNotifications()
+        .catch((error: unknown) => {
+          console.error(
+            "Domain worker notification synchronization failed.",
+            error instanceof Error ? error.name : "UnknownError",
+          );
+        });
     }
   }
 }

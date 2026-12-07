@@ -242,7 +242,7 @@ function parsePack(body: string, expectedId: string): MercadoLibrePackSnapshot {
     pending_cancel: "PENDING_CANCEL",
     cancelled: "CANCELLED",
   } as const;
-  if (!(status in statuses)) invalid("The pack status is not supported.");
+  if (!Object.hasOwn(statuses, status)) invalid("The pack status is not supported.");
   const createdAt = date(root.date_created, "pack date_created");
   const updatedAt = date(root.last_updated, "pack last_updated");
   if (updatedAt < createdAt) invalid("The pack timestamps are inconsistent.");
@@ -458,7 +458,7 @@ function parseShipment(
     lost: "NOT_DELIVERED",
     cancelled: "CANCELLED",
   } as const;
-  if (!(providerStatus in statusMap)) invalid("The shipment status is not supported.");
+  if (!Object.hasOwn(statusMap, providerStatus)) invalid("The shipment status is not supported.");
   const status = statusMap[providerStatus as keyof typeof statusMap];
   const logistic =
     root.logistic_type === null || root.logistic_type === undefined
@@ -554,7 +554,7 @@ export function parseMercadoLibreNotification(
     packs: "packs",
     shipments: "shipments",
   } as const;
-  if (typeof topic !== "string" || !(topic in topicMap)) {
+  if (typeof topic !== "string" || !Object.hasOwn(topicMap, topic)) {
     throw new MercadoLibreCatalogError("INVALID_INPUT", "The notification topic is not supported.");
   }
   const resource = text(root.resource, "notification resource", 200);

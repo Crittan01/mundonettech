@@ -77,8 +77,8 @@ export function customerRfmCte(): Prisma.Sql {
     ),
     customer_totals AS (
       SELECT orders."customerId",
-        max(orders."recognizedAt") FILTER (WHERE orders."grossCapturedCents" > 0) AS "lastCapturedAt",
-        count(*) FILTER (WHERE orders."grossCapturedCents" > 0)::bigint AS "frequency",
+        max(orders."recognizedAt") FILTER (WHERE (orders."grossCapturedCents" - orders."refundedCents") > 0) AS "lastCapturedAt",
+        count(*) FILTER (WHERE (orders."grossCapturedCents" - orders."refundedCents") > 0)::bigint AS "frequency",
         sum(orders."grossCapturedCents" - orders."refundedCents")::bigint AS "ltvCents",
         sum(GREATEST(orders."refundedCents" - orders."grossCapturedCents", 0::bigint))::bigint AS "refundExcessCents"
       FROM order_net orders GROUP BY orders."customerId"
@@ -281,11 +281,19 @@ export class RfmAnalyticsService {
     const totals = new Map(rows.map((row) => [row.rfmClass, row]));
     return rfmClasses.map((rfmClass) => {
       const row = totals.get(rfmClass);
+      const ltvCents = row?.ltvCents ?? "0";
+      const refundExcessCents = row?.refundedExcessCents ?? "0";
+      if (
+        !/^-?(?:0|[1-9][0-9]*)$/.test(ltvCents) ||
+        !/^(?:0|[1-9][0-9]*)$/.test(refundExcessCents)
+      ) {
+        throw new Error("The financial ledger produced an invalid RFM aggregate.");
+      }
       return {
         rfmClass,
         customers: row?.customers ?? 0,
-        ltvCents: row?.ltvCents ?? "0",
-        refundExcessCents: row?.refundedExcessCents ?? "0",
+        ltvCents,
+        refundExcessCents,
       };
     });
   }

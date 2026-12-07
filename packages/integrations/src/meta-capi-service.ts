@@ -35,6 +35,31 @@ const retryableFailureCodes = new Set([
 ]);
 const terminalStatuses = new Set<MetaCapiEventStatus>(["SENT", "SKIPPED", "FAILED"]);
 
+const metaCapiFailureAlertLabels: Readonly<Record<string, string>> = {
+  NO_CONSENT: "consentimiento ausente o revocado",
+  RECONCILED_NOT_SENT: "descartado en conciliación sin envío",
+  EVENT_EXPIRED: "evento fuera de la ventana admitida",
+  EVENT_IN_FUTURE: "fecha del evento inválida",
+  PROVIDER_RATE_LIMITED: "límite de tasa del proveedor",
+  PROVIDER_UNCERTAIN: "Meta no confirmó el resultado",
+  INVALID_PROVIDER_RESPONSE: "respuesta de Meta inválida o incompleta",
+  CREDENTIAL_REJECTED: "Meta rechazó la credencial",
+  CREDENTIAL_REVOKED: "credencial revocada",
+  CREDENTIAL_IDENTITY_CHANGED: "la identidad de la credencial cambió",
+  PAYLOAD_REJECTED: "Meta rechazó la solicitud",
+  REQUEST_HASH_MISMATCH: "la solicitud sellada no coincide",
+  REQUEST_INVALID: "la solicitud persistida no es válida",
+  CLAIM_EXPIRED: "el reclamo expiró sin confirmación",
+  OUTBOX_RETRY_EXHAUSTED: "se agotaron los reintentos de despacho",
+};
+
+export function formatMetaCapiAlertMessage(failureCode: string): string {
+  const reason = Object.hasOwn(metaCapiFailureAlertLabels, failureCode)
+    ? metaCapiFailureAlertLabels[failureCode]
+    : "error operativo en el despacho";
+  return `El despacho se detuvo: ${reason}. Revisa la configuración y concilia antes de reintentar.`;
+}
+
 export type MetaCapiServiceErrorCode =
   "NOT_FOUND" | "CONFLICT" | "VALIDATION" | "UNAUTHORIZED" | "NOT_RETRYABLE";
 
@@ -305,10 +330,10 @@ export class MetaCapiService {
     if (!orderPeek?.customerId) return { status: "NOT_ELIGIBLE" };
     const configured = await this.db.integrationCredential.findFirst({
       where: { provider: "meta", environment: this.options.environment, revokedAt: null },
-      select: { id: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
     if (!configured) return { status: "NOT_CONFIGURED" };
-    const credential = await this.credential(configured.id);
+    const credential = await this.credentialFromRecord(configured);
     const metaEventId = randomUUID();
     try {
       return await this.db.$transaction(async (tx) => {
@@ -367,16 +392,23 @@ export class MetaCapiService {
           orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
         });
         if (!consent) return { status: "NO_CONSENT" } as const;
-        const activeCredential = await tx.integrationCredential.findFirst({
-          where: {
-            id: configured.id,
-            provider: "meta",
-            environment: this.options.environment,
-            revokedAt: null,
-          },
-          select: { id: true },
-        });
+        const lockedCredentials = await tx.$queryRaw<Array<{ id: string; nonce: Uint8Array }>>`
+          SELECT "id", "nonce"
+          FROM "IntegrationCredential"
+          WHERE "id" = ${configured.id}::uuid
+            AND "provider" = 'meta'
+            AND "environment" = ${this.options.environment}::"IntegrationEnvironment"
+            AND "revokedAt" IS NULL
+          FOR SHARE
+        `;
+        const activeCredential = lockedCredentials[0];
         if (!activeCredential) return { status: "NOT_CONFIGURED" } as const;
+        if (!sameHash(Buffer.from(activeCredential.nonce), Buffer.from(configured.nonce))) {
+          throw new MetaCapiServiceError(
+            "CONFLICT",
+            "Meta credential changed concurrently; retry enqueuing the event.",
+          );
+        }
         const hashes = matchingHashes(order.customer);
         const request = buildMetaCapiPurchaseRequest({
           pixelId: credential.pixelId,
@@ -448,6 +480,7 @@ export class MetaCapiService {
     failureCode: string,
     uncertain: boolean,
   ): Promise<void> {
+    const message = formatMetaCapiAlertMessage(failureCode);
     await tx.notification.upsert({
       where: { deduplicationKey: `meta-capi:${eventId}:review` },
       create: {
@@ -455,7 +488,7 @@ export class MetaCapiService {
         category: "meta.capi",
         severity: uncertain ? "CRITICAL" : "WARNING",
         title: "Evento Meta CAPI requiere revisión",
-        message: `El despacho se detuvo (${failureCode}). Revisa la configuración y concilia antes de reintentar.`,
+        message,
         href: "/admin/integraciones",
         entityType: "MetaCapiEvent",
         entityId: eventId,
@@ -464,7 +497,7 @@ export class MetaCapiService {
         category: "meta.capi",
         severity: uncertain ? "CRITICAL" : "WARNING",
         title: "Evento Meta CAPI requiere revisión",
-        message: `El despacho se detuvo (${failureCode}). Revisa la configuración y concilia antes de reintentar.`,
+        message,
         href: "/admin/integraciones",
         entityType: "MetaCapiEvent",
         entityId: eventId,
@@ -1068,6 +1101,7 @@ export class MetaCapiService {
             environment: this.options.environment,
             revokedAt: null,
           },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         });
         if (!activeCredentialRow) {
           throw new MetaCapiServiceError(

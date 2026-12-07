@@ -5,7 +5,7 @@ import type { MetaCapiEventStatus } from "@mundonettech/db";
 import type { MetaCapiEventView } from "@mundonettech/integrations";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
-import { AdminEmptyState, AdminStatusBadge } from "@/components/admin/ui";
+import { AdminConfirmDialog, AdminEmptyState, AdminStatusBadge } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,11 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { reconcileMetaCapiAction } from "@/lib/actions/admin-meta-capi";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { useHydrated } from "@/lib/use-hydrated";
+
+const eventNameLabels: Readonly<Record<MetaCapiEventView["eventName"], string>> = {
+  PURCHASE: "Compra",
+};
 
 const statusLabels: Record<MetaCapiEventStatus, string> = {
   PENDING: "Pendiente",
@@ -23,7 +28,7 @@ const statusLabels: Record<MetaCapiEventStatus, string> = {
   UNCERTAIN: "Resultado incierto",
 };
 
-const failureLabels: Record<string, string> = {
+const failureLabels: Readonly<Record<string, string>> = {
   NO_CONSENT: "Consentimiento ausente o revocado",
   RECONCILED_NOT_SENT: "Descartado en conciliación sin envío",
   EVENT_EXPIRED: "Evento fuera de la ventana admitida",
@@ -39,6 +44,48 @@ const failureLabels: Record<string, string> = {
   REQUEST_INVALID: "La solicitud persistida no es válida",
   CLAIM_EXPIRED: "El reclamo expiró sin confirmación",
   OUTBOX_RETRY_EXHAUSTED: "El proceso agotó los reintentos de despacho",
+};
+
+function formatFailureLabel(code: string): string {
+  return Object.hasOwn(failureLabels, code)
+    ? failureLabels[code]!
+    : "Resultado no confirmado por el proveedor";
+}
+
+type ReconcileResolution = "CONFIRMED_SENT" | "RETRY" | "DISCARD";
+
+const resolutionConfirmCopy: Readonly<
+  Record<
+    ReconcileResolution,
+    {
+      readonly title: string;
+      readonly description: string;
+      readonly confirmLabel: string;
+      readonly tone: "primary" | "destructive";
+    }
+  >
+> = {
+  CONFIRMED_SENT: {
+    title: "Confirmar recepción en Meta",
+    description:
+      "El evento se cerrará como recibido por Meta con la referencia ingresada y se purgarán sus hashes de coincidencia.",
+    confirmLabel: "Confirmar recepción",
+    tone: "primary",
+  },
+  RETRY: {
+    title: "Autorizar reintento de evento Meta CAPI",
+    description:
+      "El evento volverá a la cola con el mismo identificador y solicitud sellada para evitar duplicados.",
+    confirmLabel: "Confirmar reintento",
+    tone: "primary",
+  },
+  DISCARD: {
+    title: "Descartar evento Meta CAPI",
+    description:
+      "El evento se cerrará sin reenvío a Meta y se purgarán sus hashes de coincidencia.",
+    confirmLabel: "Confirmar descarte",
+    tone: "destructive",
+  },
 };
 
 const dateFormatter = new Intl.DateTimeFormat("es-CO", {
@@ -71,13 +118,16 @@ function validateReconcileReference(value: string): string | undefined {
 }
 
 function ReconcileForm({ event }: { readonly event: MetaCapiEventView }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(reconcileMetaCapiAction, initialActionState);
   const formRef = useRef<HTMLFormElement>(null);
   const referenceInputRef = useRef<HTMLInputElement>(null);
   const handledSuccess = useRef<ActionState | null>(null);
-  const defaultResolution =
+  const pendingFormDataRef = useRef<FormData | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const defaultResolution: ReconcileResolution =
     event.status === "UNCERTAIN" ? "CONFIRMED_SENT" : event.retryable ? "RETRY" : "DISCARD";
-  const [resolution, setResolution] = useState<string>(defaultResolution);
+  const [resolution, setResolution] = useState<ReconcileResolution>(defaultResolution);
   const [reference, setReference] = useState<string>(state.values?.reference ?? "");
   const [referenceTouched, setReferenceTouched] = useState(false);
   const referenceError =
@@ -93,84 +143,125 @@ function ReconcileForm({ event }: { readonly event: MetaCapiEventView }) {
       setReferenceTouched(false);
     }
   }, [state]);
+  const confirmCopy = resolutionConfirmCopy[resolution];
   return (
-    <form
-      ref={formRef}
-      noValidate
-      onSubmit={(submitEvent) => {
-        submitEvent.preventDefault();
-        if (pending) return;
-        setReferenceTouched(true);
-        const validationError = validateReconcileReference(reference);
-        if (validationError || !submitEvent.currentTarget.checkValidity()) {
-          window.requestAnimationFrame(() => {
-            referenceInputRef.current?.focus();
-          });
-          return;
-        }
-        const formData = new FormData(submitEvent.currentTarget);
-        startTransition(() => action(formData));
-      }}
-      className="mt-4 space-y-3 rounded-lg bg-secondary/40 p-4"
-      aria-busy={pending}
-    >
-      <input type="hidden" name="metaEventId" value={event.id} />
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] sm:items-start">
-        <div className="space-y-2">
-          <Label htmlFor={`resolution-${event.id}`}>Resolución</Label>
-          <Select
-            id={`resolution-${event.id}`}
-            name="resolution"
-            value={resolution}
-            onChange={(changeEvent) => setResolution(changeEvent.target.value)}
-            disabled={pending}
-          >
-            {event.status === "UNCERTAIN" ? (
-              <option value="CONFIRMED_SENT">Confirmar recepción</option>
-            ) : null}
-            {event.retryable ? <option value="RETRY">Autorizar reintento idéntico</option> : null}
-            <option value="DISCARD">Descartar sin reenvío</option>
-          </Select>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`reference-${event.id}`}>Referencia de conciliación</Label>
-          <Input
-            ref={referenceInputRef}
-            id={`reference-${event.id}`}
-            name="reference"
-            value={reference}
-            onChange={(changeEvent) => setReference(changeEvent.target.value)}
-            onBlur={() => setReferenceTouched(true)}
-            onInvalid={() => setReferenceTouched(true)}
-            minLength={3}
-            maxLength={128}
-            pattern="[A-Za-z0-9][A-Za-z0-9._:\/\-]{2,127}"
-            autoComplete="off"
-            required
-            disabled={pending}
-            aria-invalid={referenceError ? true : undefined}
-            aria-describedby={referenceDescribedBy}
-          />
-          <p id={`reference-help-${event.id}`} className="text-xs text-muted-foreground">
-            ID de evidencia del administrador de eventos de Meta o del caso operativo, sin datos
-            personales.
-          </p>
-          {referenceError ? (
-            <p
-              id={`reference-error-${event.id}`}
-              role="alert"
-              className="text-xs font-medium text-destructive"
+    <>
+      <form
+        ref={formRef}
+        method="post"
+        noValidate
+        onSubmit={(submitEvent) => {
+          submitEvent.preventDefault();
+          if (!hydrated || pending) return;
+          setReferenceTouched(true);
+          const trimmed = reference.trim();
+          if (trimmed !== reference) {
+            setReference(trimmed);
+          }
+          const validationError = validateReconcileReference(trimmed);
+          if (validationError) {
+            window.requestAnimationFrame(() => {
+              referenceInputRef.current?.focus();
+            });
+            return;
+          }
+          const formData = new FormData(submitEvent.currentTarget);
+          formData.set("reference", trimmed);
+          pendingFormDataRef.current = formData;
+          setConfirmOpen(true);
+        }}
+        className="mt-4 space-y-3 rounded-lg bg-secondary/40 p-4"
+        aria-busy={pending}
+      >
+        <input type="hidden" name="metaEventId" value={event.id} />
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] sm:items-start">
+          <div className="space-y-2">
+            <Label htmlFor={`resolution-${event.id}`}>Resolución</Label>
+            <Select
+              id={`resolution-${event.id}`}
+              name="resolution"
+              value={resolution}
+              onChange={(changeEvent) => {
+                const next = changeEvent.target.value;
+                if (next === "CONFIRMED_SENT" || next === "RETRY" || next === "DISCARD") {
+                  setResolution(next);
+                }
+              }}
+              disabled={pending}
             >
-              {referenceError}
+              {event.status === "UNCERTAIN" ? (
+                <option value="CONFIRMED_SENT">Confirmar recepción</option>
+              ) : null}
+              {event.retryable ? <option value="RETRY">Autorizar reintento idéntico</option> : null}
+              <option value="DISCARD">Descartar sin reenvío</option>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor={`reference-${event.id}`}>Referencia de conciliación</Label>
+            <Input
+              ref={referenceInputRef}
+              id={`reference-${event.id}`}
+              name="reference"
+              value={reference}
+              onChange={(changeEvent) => setReference(changeEvent.target.value)}
+              onBlur={() => {
+                setReference((current) => current.trim());
+                setReferenceTouched(true);
+              }}
+              onInvalid={() => setReferenceTouched(true)}
+              minLength={3}
+              maxLength={128}
+              pattern="[A-Za-z0-9][A-Za-z0-9._:\/\-]{2,127}"
+              autoComplete="off"
+              required
+              disabled={pending}
+              aria-invalid={referenceError ? true : undefined}
+              aria-describedby={referenceDescribedBy}
+            />
+            <p id={`reference-help-${event.id}`} className="text-xs text-muted-foreground">
+              ID de evidencia del administrador de eventos de Meta o del caso operativo, sin datos
+              personales.
             </p>
-          ) : null}
+            {referenceError ? (
+              <p
+                id={`reference-error-${event.id}`}
+                role="alert"
+                className="text-xs font-medium text-destructive"
+              >
+                {referenceError}
+              </p>
+            ) : null}
+          </div>
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={!hydrated || pending}
+            className="sm:mt-7"
+          >
+            {pending ? "Conciliando…" : "Conciliar con MFA"}
+          </Button>
         </div>
-        <Button type="submit" variant="outline" disabled={pending} className="sm:mt-7">
-          {pending ? "Conciliando…" : "Conciliar con MFA"}
-        </Button>
-      </div>
-      <FormMessage state={state} />
-    </form>
+        <FormMessage state={state} />
+      </form>
+      <AdminConfirmDialog
+        open={confirmOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) pendingFormDataRef.current = null;
+          setConfirmOpen(nextOpen);
+        }}
+        title={confirmCopy.title}
+        description={confirmCopy.description}
+        confirmLabel={confirmCopy.confirmLabel}
+        tone={confirmCopy.tone}
+        busy={pending}
+        onConfirm={() => {
+          const data = pendingFormDataRef.current;
+          pendingFormDataRef.current = null;
+          setConfirmOpen(false);
+          if (data) startTransition(() => action(data));
+        }}
+      />
+    </>
   );
 }
 
@@ -196,7 +287,7 @@ export function MetaCapiDashboard({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <h3 className="font-semibold">
-                {event.eventName} · {event.orderNumber}
+                {eventNameLabels[event.eventName]} · {event.orderNumber}
               </h3>
               <p className="mt-1 text-xs break-all text-muted-foreground">
                 ID de evento: {event.eventId}
@@ -229,7 +320,7 @@ export function MetaCapiDashboard({
               <dt className="text-muted-foreground">Resultado</dt>
               <dd className="mt-1 break-words">
                 {event.failureCode
-                  ? (failureLabels[event.failureCode] ?? event.failureCode)
+                  ? formatFailureLabel(event.failureCode)
                   : event.sentAt
                     ? dateFormatter.format(new Date(event.sentAt))
                     : "Sin resultado todavía"}
@@ -245,7 +336,9 @@ export function MetaCapiDashboard({
                 : null}
             </p>
           ) : null}
-          {canWrite && event.reconcilable ? <ReconcileForm event={event} /> : null}
+          {canWrite && event.reconcilable ? (
+            <ReconcileForm key={`${event.id}:${event.version}:${event.status}`} event={event} />
+          ) : null}
         </li>
       ))}
     </ul>

@@ -286,7 +286,7 @@ async function authorize(formData: FormData | undefined, allowedFields: readonly
     permission: "integrations:write",
     requireRecentMfa: true,
   });
-  if (formData && !closedFormObject(formData, allowedFields)) {
+  if (formData && closedFormObject(formData, allowedFields) === null) {
     throw new ChannelCatalogError(
       "INVALID_INPUT",
       "Channel catalog form fields must be known, unique strings.",
@@ -457,6 +457,7 @@ export async function synchronizeChannelListingAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  let enqueued = false;
   try {
     const audit = await authorize(formData, syncListingFields);
     const listingId = z.string().uuid().parse(formString(formData, "listingId"));
@@ -482,14 +483,18 @@ export async function synchronizeChannelListingAction(
       force: force === "true",
       audit,
     });
+    enqueued = true;
     const result = await service.processSyncJobs(
       { ...audit, requestId: randomUUID() },
       { listingId, limit: 10 },
     );
-    revalidatePath("/admin/canales");
     return syncMessage(result);
   } catch (error) {
     return failure(error);
+  } finally {
+    if (enqueued) {
+      revalidatePath("/admin/canales");
+    }
   }
 }
 

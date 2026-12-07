@@ -93,8 +93,15 @@ const sensitiveAuditKeyWords = new Set([
   "identification",
   "identifications",
   "fullname",
+  "firstname",
+  "lastname",
   "givenname",
   "familyname",
+  "customername",
+  "contactname",
+  "buyername",
+  "legalname",
+  "businessname",
   "holdername",
   "holdernames",
   "displayname",
@@ -104,6 +111,7 @@ const sensitiveAuditKeyWords = new Set([
   "accesstoken",
   "refreshtoken",
 ]);
+const forbiddenAuditKeys = new Set(["__proto__", "constructor", "prototype"]);
 const safeOperationalAuditKeys = new Set(["statuscode", "httpstatus", "documentid"]);
 const safeSha256AuditKeys = new Set([
   "titlehash",
@@ -182,8 +190,13 @@ export function sanitizeAuditValue(value: unknown, key = "", depth = 0): unknown
   if (typeof value === "object") {
     const result: Record<string, unknown> = {};
     for (const [childKey, childValue] of Object.entries(value).slice(0, 50)) {
-      if (!/^[\w .-]{1,80}$/.test(childKey)) continue;
-      result[childKey] = sanitizeAuditValue(childValue, childKey, depth + 1);
+      if (forbiddenAuditKeys.has(childKey) || !/^[\w .-]{1,80}$/.test(childKey)) continue;
+      Object.defineProperty(result, childKey, {
+        value: sanitizeAuditValue(childValue, childKey, depth + 1),
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
     }
     return result;
   }

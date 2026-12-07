@@ -34,10 +34,22 @@ export interface BuildDashboardInsightsInput {
 }
 
 const numberFormatter = new Intl.NumberFormat("es-CO");
+const maxSafeBigIntBps = BigInt(Number.MAX_SAFE_INTEGER);
 
 function formatBpsPercent(bps: number | null): string {
   if (bps === null) return "Sin base";
   return `${numberFormatter.format(bps / 100)} %`;
+}
+
+function formatFiscalUsagePercent(grossCents: bigint, thresholdCents: bigint): string {
+  if (thresholdCents <= 0n || grossCents <= 0n) {
+    return `${numberFormatter.format(0)} %`;
+  }
+  const rawBps = (grossCents * 10_000n) / thresholdCents;
+  if (rawBps <= maxSafeBigIntBps) {
+    return `${numberFormatter.format(Number(rawBps) / 100)} %`;
+  }
+  return `${numberFormatter.format(rawBps / 100n)} %`;
 }
 
 export function buildDashboardInsights(
@@ -83,8 +95,7 @@ export function buildDashboardInsights(
   if (fiscalWatch && input.canReadFinance) {
     const thresholdCents = BigInt(fiscalWatch.thresholdCents);
     const grossCents = BigInt(fiscalWatch.grossCapturedCents);
-    const usagePercent =
-      thresholdCents > 0n ? Number((grossCents * 10_000n) / thresholdCents) / 100 : 0;
+    const usageMetric = formatFiscalUsagePercent(grossCents, thresholdCents);
     if (fiscalWatch.status === "THRESHOLD_REACHED") {
       insights.push({
         id: "fiscal-threshold-reached",
@@ -92,7 +103,7 @@ export function buildDashboardInsights(
         title: `Umbral de ${numberFormatter.format(fiscalWatch.thresholdUvt)} UVT alcanzado`,
         summary:
           "Los ingresos brutos acumulados alcanzaron el tope anual configurado. Coordina revisión tributaria.",
-        metric: `${numberFormatter.format(usagePercent)} %`,
+        metric: usageMetric,
         tone: "destructive",
         href: "/admin/finanzas",
         actionLabel: "Abrir vigilancia fiscal",
@@ -105,7 +116,7 @@ export function buildDashboardInsights(
         title: `Próximo al umbral de ${numberFormatter.format(fiscalWatch.thresholdUvt)} UVT`,
         summary:
           "Superaste el 80 % del tope anual de ingresos brutos. Prepara transición tributaria y facturación.",
-        metric: `${numberFormatter.format(usagePercent)} %`,
+        metric: usageMetric,
         tone: "warning",
         href: "/admin/finanzas",
         actionLabel: "Revisar proyección UVT",
@@ -213,7 +224,11 @@ export function buildDashboardInsights(
         : input.canReadOrders
           ? "/admin/pedidos"
           : "/admin/hoy",
-      actionLabel: input.canReadPayments ? "Revisar pagos" : "Ver pedidos",
+      actionLabel: input.canReadPayments
+        ? "Revisar pagos"
+        : input.canReadOrders
+          ? "Ver pedidos"
+          : "Ir a bandeja de hoy",
       priority: 68,
     });
   } else if (ordersPaid > 0n) {

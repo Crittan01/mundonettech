@@ -1,3 +1,4 @@
+import { storeConfig } from "@mundonettech/config/store";
 import { formatCopCents, formatSignedCopCents, hasAdminPermission } from "@mundonettech/core";
 import { bogotaDayStart, FunnelService, OperationsService } from "@mundonettech/db";
 import {
@@ -14,7 +15,6 @@ import {
   Wallet,
 } from "lucide-react";
 import Link from "next/link";
-import { z } from "zod";
 
 import { AreaTrendChart } from "@/components/admin/charts/area-trend-chart";
 import { ConversionFunnelChart } from "@/components/admin/charts/conversion-funnel-chart";
@@ -53,12 +53,26 @@ const bogotaIsoDateFormatter = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 const periods = [7, 30, 90] as const;
+const periodPattern = /^(7|30|90)$/;
+const maxSafeBigInt = BigInt(Number.MAX_SAFE_INTEGER);
+
+const taxRegimeLabels = {
+  NO_RESPONSABLE_IVA: "Régimen no responsable de IVA",
+  RESPONSABLE_IVA: "Régimen responsable de IVA",
+} as const;
 
 const fiscalStatusLabels: Record<string, string> = {
   WITHIN_LIMIT: "Zona segura",
   APPROACHING_LIMIT: "Próximo al tope",
   THRESHOLD_REACHED: "Umbral alcanzado",
 };
+
+function safeBigIntToNumber(value: string | bigint): number {
+  const parsed = typeof value === "bigint" ? value : BigInt(value);
+  if (parsed >= maxSafeBigInt) return Number.MAX_SAFE_INTEGER;
+  if (parsed <= -maxSafeBigInt) return -Number.MAX_SAFE_INTEGER;
+  return Number(parsed);
+}
 
 function percentage(value: number | null): string {
   return value === null ? "Sin base" : `${numberFormatter.format(value / 100)} %`;
@@ -76,13 +90,11 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
   const session = await requireAdminPage();
   const query = await searchParams;
   const rawDays = Array.isArray(query.days) ? query.days[0] : query.days;
-  const parsedDays = z.coerce
-    .number()
-    .int()
-    .refine((value): value is (typeof periods)[number] => periods.includes(value as 7 | 30 | 90))
-    .safeParse(rawDays ?? 30);
-  const days = parsedDays.success ? parsedDays.data : 30;
-  const invalidPeriod = rawDays !== undefined && !parsedDays.success;
+  const validDays = rawDays !== undefined && periodPattern.test(rawDays);
+  const days: (typeof periods)[number] = validDays
+    ? (Number.parseInt(rawDays, 10) as (typeof periods)[number])
+    : 30;
+  const invalidPeriod = rawDays !== undefined && !validDays;
 
   const db = getDatabase();
   const canReadFinance = hasAdminPermission(session.profile.role, "finance:read");
@@ -99,12 +111,20 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
     canReadFinance
       ? (async () => {
           const service = financeService();
-          const [now, history] = await Promise.all([
+          const [now, history, settings] = await Promise.all([
             getDatabaseClock(db),
             service.fiscalHistory(1),
+            db.storeSettings.findUnique({
+              where: { key: "default" },
+              select: { taxRegime: true },
+            }),
           ]);
           const report = await service.report(periodFinanceRange(now, days), 1);
-          return { summary: report.summary, fiscalWatch: history[0] ?? null };
+          return {
+            summary: report.summary,
+            fiscalWatch: history[0] ?? null,
+            taxRegime: settings?.taxRegime ?? storeConfig.tax.regime,
+          };
         })()
       : Promise.resolve(null),
   ]);
@@ -124,12 +144,12 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
   const labels = funnel.days.map((day) =>
     dateFormatter.format(new Date(`${day.metricDate}T12:00:00-05:00`)),
   );
-  const pageViewsSeries = funnel.days.map((day) => Number(day.pageViews));
-  const productViewsSeries = funnel.days.map((day) => Number(day.productViews));
-  const cartSeries = funnel.days.map((day) => Number(day.cartAdditions));
-  const checkoutSeries = funnel.days.map((day) => Number(day.checkoutStarts));
-  const ordersSeries = funnel.days.map((day) => Number(day.ordersConfirmed));
-  const paidSeries = funnel.days.map((day) => Number(day.ordersPaid));
+  const pageViewsSeries = funnel.days.map((day) => safeBigIntToNumber(day.pageViews));
+  const productViewsSeries = funnel.days.map((day) => safeBigIntToNumber(day.productViews));
+  const cartSeries = funnel.days.map((day) => safeBigIntToNumber(day.cartAdditions));
+  const checkoutSeries = funnel.days.map((day) => safeBigIntToNumber(day.checkoutStarts));
+  const ordersSeries = funnel.days.map((day) => safeBigIntToNumber(day.ordersConfirmed));
+  const paidSeries = funnel.days.map((day) => safeBigIntToNumber(day.ordersPaid));
 
   const executiveKpis: Array<{
     readonly label: string;
@@ -220,10 +240,15 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
   const fiscalUvtValueCents = fiscalWatch ? BigInt(fiscalWatch.uvtValueCents) : 0n;
   const fiscalProgressBps =
     fiscalWatch && fiscalThresholdCents > 0n
-      ? Number((fiscalGrossCents * 10_000n) / fiscalThresholdCents)
+      ? safeBigIntToNumber((fiscalGrossCents * 10_000n) / fiscalThresholdCents)
       : 0;
   const fiscalAccumulatedUvt =
-    fiscalWatch && fiscalUvtValueCents > 0n ? Number(fiscalGrossCents / fiscalUvtValueCents) : 0;
+    fiscalWatch && fiscalUvtValueCents > 0n
+      ? safeBigIntToNumber(fiscalGrossCents / fiscalUvtValueCents)
+      : 0;
+  const fiscalThresholdLabel = numberFormatter.format(
+    fiscalWatch?.thresholdUvt ?? storeConfig.tax.annualRevenueAlertUvt,
+  );
 
   const heroKpi = executiveKpis[0];
   const secondaryKpis = executiveKpis.slice(1, 8);
@@ -302,15 +327,19 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
       },
       sortValues: {
         date: day.metricDate,
-        pageViews: Number(day.pageViews),
-        productViews: Number(day.productViews),
-        cartAdditions: Number(day.cartAdditions),
-        checkoutStarts: Number(day.checkoutStarts),
-        ordersConfirmed: Number(day.ordersConfirmed),
-        ordersPaid: Number(day.ordersPaid),
+        pageViews: BigInt(day.pageViews),
+        productViews: BigInt(day.productViews),
+        cartAdditions: BigInt(day.cartAdditions),
+        checkoutStarts: BigInt(day.checkoutStarts),
+        ordersConfirmed: BigInt(day.ordersConfirmed),
+        ordersPaid: BigInt(day.ordersPaid),
       },
       mobileTitle: formattedDate,
-      mobileSubtitle: `${numberFormatter.format(BigInt(day.ordersConfirmed))} pedidos · ${numberFormatter.format(BigInt(day.ordersPaid))} pagos`,
+      mobileSubtitle: `${numberFormatter.format(BigInt(day.ordersConfirmed))} ${
+        BigInt(day.ordersConfirmed) === 1n ? "pedido" : "pedidos"
+      } · ${numberFormatter.format(BigInt(day.ordersPaid))} ${
+        BigInt(day.ordersPaid) === 1n ? "pago" : "pagos"
+      }`,
     };
   });
 
@@ -319,7 +348,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
       <AdminPageHeader
         eyebrow="Panel ejecutivo"
         title="Dashboard"
-        description="Rendimiento en tiempo real, vigilancia fiscal 3.500 UVT e insights priorizados en America/Bogota."
+        description={`Rendimiento en tiempo real, vigilancia fiscal ${fiscalThresholdLabel} UVT y hallazgos priorizados en America/Bogota.`}
         actions={
           <AdminLinkTabs
             ariaLabel="Periodo del dashboard"
@@ -351,8 +380,11 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
               Integraciones que requieren intervención
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              {numberFormatter.format(operations.failedOutbox)} eventos agotaron sus reintentos.
-              Revísalos desde{" "}
+              {numberFormatter.format(operations.failedOutbox)}{" "}
+              {operations.failedOutbox === 1
+                ? "evento agotó sus reintentos"
+                : "eventos agotaron sus reintentos"}
+              . Revísalos desde{" "}
               <Link
                 href="/admin/hoy"
                 className="rounded-sm font-semibold text-primary underline outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
@@ -428,7 +460,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
       </section>
 
       {/* Bento 8 / 4 Analytics + Semicircular UVT */}
-      <section aria-label="Analítica e insights" className="space-y-5">
+      <section aria-label="Analítica y hallazgos" className="space-y-5">
         <div
           className={
             fiscalWatch
@@ -447,33 +479,39 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
                   label: "Vistas de producto",
                   tone: "primary",
                   values: productViewsSeries,
-                  formattedValues: productViewsSeries.map((val) => numberFormatter.format(val)),
+                  formattedValues: funnel.days.map((day) =>
+                    numberFormatter.format(BigInt(day.productViews)),
+                  ),
                 },
                 {
                   key: "cartAdditions",
                   label: "Adiciones al carrito",
-                  tone: "cyan",
+                  tone: "warning",
                   values: cartSeries,
-                  formattedValues: cartSeries.map((val) => numberFormatter.format(val)),
+                  formattedValues: funnel.days.map((day) =>
+                    numberFormatter.format(BigInt(day.cartAdditions)),
+                  ),
                 },
                 {
                   key: "ordersPaid",
                   label: "Pedidos pagados",
                   tone: "success",
                   values: paidSeries,
-                  formattedValues: paidSeries.map((val) => numberFormatter.format(val)),
+                  formattedValues: funnel.days.map((day) =>
+                    numberFormatter.format(BigInt(day.ordersPaid)),
+                  ),
                 },
               ]}
               emptyLabel="Todavía no hay actividad diaria para graficar en este periodo."
             />
           </div>
 
-          {fiscalWatch ? (
+          {fiscalWatch && financeData ? (
             <div className="min-w-0 xl:col-span-4">
               <AdminCard
                 headingId="dashboard-uvt-title"
                 title={`Tope Fiscal ${numberFormatter.format(fiscalWatch.thresholdUvt)} UVT`}
-                description={`Año gravable ${fiscalWatch.fiscalYear} · Régimen no responsable IVA`}
+                description={`Año gravable ${fiscalWatch.fiscalYear} · ${taxRegimeLabels[financeData.taxRegime]}`}
                 badge={
                   <AdminStatusBadge
                     status={fiscalWatch.status}
@@ -647,24 +685,32 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
         <div className="mt-6 border-t border-border/70 pt-5">
           <ConversionFunnelChart
             steps={[
-              { label: "Vistas de producto", count: Number(funnel.totals.productViews) },
+              {
+                label: "Vistas de producto",
+                count: safeBigIntToNumber(funnel.totals.productViews),
+                formattedCount: numberFormatter.format(BigInt(funnel.totals.productViews)),
+              },
               {
                 label: "Adiciones al carrito",
-                count: Number(funnel.totals.cartAdditions),
+                count: safeBigIntToNumber(funnel.totals.cartAdditions),
+                formattedCount: numberFormatter.format(BigInt(funnel.totals.cartAdditions)),
                 conversionLabel: percentage(funnel.productToCartBps),
               },
               {
                 label: "Finalizaciones de compra iniciadas",
-                count: Number(funnel.totals.checkoutStarts),
+                count: safeBigIntToNumber(funnel.totals.checkoutStarts),
+                formattedCount: numberFormatter.format(BigInt(funnel.totals.checkoutStarts)),
               },
               {
                 label: "Pedidos confirmados",
-                count: Number(funnel.totals.ordersConfirmed),
+                count: safeBigIntToNumber(funnel.totals.ordersConfirmed),
+                formattedCount: numberFormatter.format(BigInt(funnel.totals.ordersConfirmed)),
                 conversionLabel: percentage(funnel.checkoutToOrderBps),
               },
               {
                 label: "Pedidos pagados",
-                count: Number(funnel.totals.ordersPaid),
+                count: safeBigIntToNumber(funnel.totals.ordersPaid),
+                formattedCount: numberFormatter.format(BigInt(funnel.totals.ordersPaid)),
                 conversionLabel: percentage(funnel.orderToPaidBps),
               },
             ]}

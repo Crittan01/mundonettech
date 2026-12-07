@@ -2,7 +2,11 @@ import {
   readValidatedGpgPassphraseFile,
   validateGpgPassphraseValue,
 } from "./lib/recovery-config.mjs";
-import { validateReleaseConfiguration, verifyReleaseHttp } from "./lib/release-readiness.mjs";
+import {
+  isValidReleaseGpgPassphrase,
+  validateReleaseConfiguration,
+  verifyReleaseHttp,
+} from "./lib/release-readiness.mjs";
 
 const targetEnvironment = process.env.RELEASE_ENVIRONMENT;
 if (targetEnvironment !== "STG" && targetEnvironment !== "PRD") {
@@ -12,18 +16,25 @@ if (!process.env.RELEASE_TARGET_URL) {
   throw new Error("Set RELEASE_TARGET_URL to the HTTPS deployment being verified.");
 }
 
-const configuration = validateReleaseConfiguration(process.env);
 const passphraseFile = process.env.BACKUP_GPG_PASSPHRASE_FILE?.trim();
+let passphraseFileValue;
+let passphraseFilePassed = false;
 if (passphraseFile) {
-  let filePassed = false;
   try {
     const value = await readValidatedGpgPassphraseFile(passphraseFile);
     validateGpgPassphraseValue(value);
-    filePassed = !/^REPLACE_WITH_/i.test(value);
+    passphraseFileValue = value;
+    passphraseFilePassed = isValidReleaseGpgPassphrase(value);
   } catch {
-    filePassed = false;
+    passphraseFilePassed = false;
   }
-  configuration.push({ name: "release.backupGpgPassphraseFile", passed: filePassed });
+}
+const configuration = validateReleaseConfiguration(
+  process.env,
+  passphraseFileValue !== undefined ? { backupGpgPassphraseFileValue: passphraseFileValue } : {},
+);
+if (passphraseFile) {
+  configuration.push({ name: "release.backupGpgPassphraseFile", passed: passphraseFilePassed });
 }
 const failedConfiguration = configuration.filter((check) => !check.passed);
 for (const check of configuration) {

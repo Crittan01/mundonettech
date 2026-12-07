@@ -273,7 +273,6 @@ export const securityEventLabels: Record<string, string> = {
   ADMIN_RECOVERY_CODES_REGENERATED: "Códigos de recuperación regenerados",
   ADMIN_SESSIONS_REVOKED_ALL: "Cierre global de sesiones administrativas",
   ADMIN_INVITATION_ACCEPTED: "Invitación administrativa activada",
-  ADMIN_INVITATION_FAILED: "Intento fallido de activación de invitación",
 };
 
 export const crmSourceLabels: Record<string, string> = {
@@ -305,4 +304,25 @@ const orderEventReasonLabels: Record<string, string> = {
 export function formatOrderEventReason(reason: string | null | undefined): string {
   if (!reason) return "Actualización operativa";
   return orderEventReasonLabels[reason] ?? reason;
+}
+
+export function normalizeAdminNextPath(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 512) return null;
+  const normalized = trimmed.length > 1 ? trimmed.replace(/\/+$/, "") : trimmed;
+  if (!/^\/admin(?:\/[a-z0-9-]+)*$/i.test(normalized)) return null;
+  if (
+    normalized === "/admin/login" ||
+    normalized.startsWith("/admin/login/") ||
+    normalized === "/admin/invitacion" ||
+    normalized.startsWith("/admin/invitacion/")
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
+export function keepSpanishMeridiemTogether(formatted: string): string {
+  return formatted.replace(/[\s\u202f]+([ap])\.[\s\u202f]*m\./gi, "\u00a0$1.\u00a0m.");
 }

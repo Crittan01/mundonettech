@@ -74,10 +74,15 @@ export default async function TodayPage() {
   });
   const { permissions, totals } = snapshot;
 
-  const totalActionable =
+  const queuePendingTotal =
     (permissions.orders ? totals.pendingOrders + totals.lateShipments : 0) +
-    (permissions.payments ? totals.pendingPayments + totals.pendingRefunds : 0) +
-    totals.unreadNotifications;
+    (permissions.payments ? totals.pendingPayments + totals.pendingRefunds : 0);
+  const unreadAlertsNote =
+    totals.unreadNotifications === 0
+      ? "Sin alertas"
+      : `${numberFormatter.format(totals.unreadNotifications)} ${
+          totals.unreadNotifications === 1 ? "alerta sin leer" : "alertas sin leer"
+        }`;
 
   const summaryCards = [
     ...(permissions.orders
@@ -174,13 +179,17 @@ export default async function TodayPage() {
         <AdminKpiCard
           variant="hero"
           label="Pendientes del turno"
-          value={numberFormatter.format(totalActionable)}
+          value={numberFormatter.format(queuePendingTotal)}
           icon={<CheckCircle2 className="size-4" strokeWidth={1.9} aria-hidden="true" />}
           className="mnt-fade-up"
           footer={
             <>
-              <span>{totalActionable === 0 ? "Operación al día" : "Requiere atención"}</span>
-              <span className="font-mono font-semibold text-brand-cyan">Hoy</span>
+              <span>
+                {queuePendingTotal === 0 ? "Colas operativas al día" : "En colas operativas"}
+              </span>
+              <span className="font-mono font-semibold text-brand-cyan tabular-nums">
+                {unreadAlertsNote}
+              </span>
             </>
           }
         />
@@ -228,8 +237,11 @@ export default async function TodayPage() {
               Integraciones que requieren intervención
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              {snapshot.failedOutbox} eventos agotaron sus reintentos. Revisa la notificación
-              crítica asociada en{" "}
+              {numberFormatter.format(snapshot.failedOutbox)}{" "}
+              {snapshot.failedOutbox === 1
+                ? "evento agotó sus reintentos"
+                : "eventos agotaron sus reintentos"}
+              . Revisa la notificación crítica asociada en{" "}
               <Link href="/admin/notificaciones" className="font-semibold text-primary underline">
                 Notificaciones
               </Link>{" "}
@@ -296,7 +308,7 @@ export default async function TodayPage() {
                           {order.recipientName} · {dateFormatter.format(new Date(order.createdAt))}
                         </p>
                       </div>
-                      <p className="font-mono text-sm font-bold text-foreground tabular-nums">
+                      <p className="font-mono text-sm font-bold whitespace-nowrap text-foreground tabular-nums">
                         {formatCopCents(order.totalCents)}
                       </p>
                     </div>
@@ -429,7 +441,7 @@ export default async function TodayPage() {
                         · {dateFormatter.format(new Date(payment.createdAt))}
                       </p>
                     </div>
-                    <p className="font-mono text-sm font-bold text-foreground tabular-nums">
+                    <p className="font-mono text-sm font-bold whitespace-nowrap text-foreground tabular-nums">
                       {formatCopCents(payment.amountCents)}
                     </p>
                   </li>
@@ -494,7 +506,7 @@ export default async function TodayPage() {
                         {dateFormatter.format(new Date(refund.createdAt))}
                       </p>
                     </div>
-                    <p className="font-mono text-sm font-bold text-foreground tabular-nums">
+                    <p className="font-mono text-sm font-bold whitespace-nowrap text-foreground tabular-nums">
                       {formatCopCents(refund.totalCents)}
                     </p>
                   </li>

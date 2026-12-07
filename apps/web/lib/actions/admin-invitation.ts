@@ -7,7 +7,7 @@ import { consumeOperationRateLimit, OperationRateLimitError } from "@mundonettec
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { actionError, formEntries, type ActionState } from "@/lib/action-state";
+import { actionError, closedFormObject, type ActionState } from "@/lib/action-state";
 import { getDatabase } from "@/lib/db";
 import { clearActivityCookies } from "@/lib/security/activity-cookies";
 import { isPasswordCompromised } from "@/lib/security/hibp";
@@ -19,12 +19,15 @@ export async function acceptAdminInvitationAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const raw: Record<string, string> = {};
-  for (const [key, value] of formEntries(formData)) {
-    if (typeof value !== "string" || Object.hasOwn(raw, key)) {
-      return actionError("Revisa el correo, el código y las contraseñas.");
-    }
-    raw[key] = value;
+  const raw = closedFormObject(formData, [
+    "email",
+    "code",
+    "password",
+    "confirmation",
+    "turnstileToken",
+  ]);
+  if (raw === null) {
+    return actionError("Revisa el correo, el código y las contraseñas.");
   }
   const parsed = z
     .object({
