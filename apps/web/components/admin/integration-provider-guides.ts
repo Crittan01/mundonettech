@@ -160,5 +160,7 @@ export const integrationProviderGuides: Readonly<
 export function getIntegrationProviderGuide(
   provider: string,
 ): IntegrationProviderGuide | undefined {
-  return integrationProviderGuides[provider as GuidedIntegrationProvider];
+  return Object.hasOwn(integrationProviderGuides, provider)
+    ? integrationProviderGuides[provider as GuidedIntegrationProvider]
+    : undefined;
 }

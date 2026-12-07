@@ -203,19 +203,21 @@ export function lifecycleSingleLineText(
   return value;
 }
 
-function templateTokens(
-  step: Pick<LifecycleStepInput, "subject" | "htmlBody" | "textBody">,
-): string[] {
+function extractTemplateTokens(bodies: readonly string[]): string[] {
   return [
     ...new Set(
-      [step.subject, step.htmlBody, step.textBody].flatMap((body) =>
-        [...body.matchAll(tokenPattern)].map((match) => match[1]!),
-      ),
+      bodies.flatMap((body) => [...body.matchAll(tokenPattern)].map((match) => match[1]!)),
     ),
   ].sort();
 }
 
-function decodeHtmlEntitiesForSafetyCheck(value: string): string {
+function templateTokens(
+  step: Pick<LifecycleStepInput, "subject" | "htmlBody" | "textBody">,
+): string[] {
+  return extractTemplateTokens([step.subject, step.htmlBody, step.textBody]);
+}
+
+function decodeHtmlEntitiesOnce(value: string): string {
   return value
     .replaceAll(/&#x([0-9a-f]+);?/gi, (_match, hex: string) => {
       const code = Number.parseInt(hex, 16);
@@ -232,13 +234,34 @@ function decodeHtmlEntitiesForSafetyCheck(value: string): string {
     .replaceAll(/&colon;?/gi, ":")
     .replaceAll(/&tab;?/gi, "\t")
     .replaceAll(/&newline;?/gi, "\n")
-    .replaceAll(/[\u0000-\u0020]+/g, "");
+    .replaceAll(/&sol;?/gi, "/")
+    .replaceAll(/&plus;?/gi, "+")
+    .replaceAll(/&semi;?/gi, ";")
+    .replaceAll(/&bsol;?/gi, "\\")
+    .replaceAll(/&quest;?/gi, "?")
+    .replaceAll(/&num;?/gi, "#")
+    .replaceAll(/&lpar;?/gi, "(")
+    .replaceAll(/&rpar;?/gi, ")")
+    .replaceAll(/&apos;?/gi, "'")
+    .replaceAll(/&quot;?/gi, '"');
+}
+
+const maxEntityDecodePasses = 6;
+
+function decodeHtmlEntitiesForSafetyCheck(value: string): string {
+  let current = value;
+  for (let pass = 0; pass < maxEntityDecodePasses; pass += 1) {
+    const next = decodeHtmlEntitiesOnce(current);
+    if (next === current) break;
+    current = next;
+  }
+  return current.replaceAll(/\/\*[\s\S]*?\*\//g, "").replaceAll(/[\u0000-\u0020]+/g, "");
 }
 
 const unsafeLifecycleHtmlPattern =
-  /<\/?(?:script|iframe|object|embed|form|meta|link|base|svg|style)\b|[\s/]on[a-z]+\s*=|(?:javascript|vbscript)\s*:|data\s*:\s*(?:text\/html|image\/svg\+xml|application\/xhtml\+xml)|expression\s*\(/i;
+  /<\/?(?:script|iframe|object|embed|form|meta|link|base|svg|style|math|applet|input|button|textarea)\b|[\s/"']on[a-z]+\s*=|\b(?:formaction|srcdoc)\s*=|(?:javascript|vbscript)\s*:|data\s*:\s*(?:text\/html|image\/svg\+xml|application\/xhtml\+xml|text\/xml|application\/xml)|expression\s*\(/i;
 const unsafeLifecycleDecodedUriPattern =
-  /(?:javascript|vbscript):|data:(?:text\/html|image\/svg\+xml|application\/xhtml\+xml)/i;
+  /(?:javascript|vbscript):|data:(?:text\/html|image\/svg\+xml|application\/xhtml\+xml|text\/xml|application\/xml)|expression\(/i;
 
 export function hasUnsafeEmailHtml(htmlBody: string): boolean {
   return (
@@ -302,8 +325,9 @@ export function normalizeLifecycleSteps(value: unknown): LifecycleStepInput[] {
     ) {
       throw new TypeError("Lifecycle template contains an unsupported variable.");
     }
-    if (!variables.includes("unsubscribeUrl")) {
-      throw new TypeError("Lifecycle emails must include unsubscribeUrl.");
+    const bodyUsed = extractTemplateTokens([htmlBody, textBody]);
+    if (!variables.includes("unsubscribeUrl") || !bodyUsed.includes("unsubscribeUrl")) {
+      throw new TypeError("Lifecycle emails must include unsubscribeUrl in htmlBody or textBody.");
     }
     for (const body of [subject, htmlBody, textBody]) {
       if (/\{\{|\}\}/.test(body.replaceAll(validTokenPattern, ""))) {
@@ -436,7 +460,7 @@ export const lifecycleEnrollmentExitReasonLabels = {
   CUSTOMER_INACTIVE: "Cuenta inactiva o anonimizada",
   SEGMENT_EXITED: "Salió del segmento de entrada",
   SEGMENT_ARCHIVED: "Segmento archivado",
-  JOURNEY_ARCHIVED: "Journey archivado",
+  JOURNEY_ARCHIVED: "Recorrido archivado",
   SUPPRESSED: "Baja o rebote de correo",
   ANONYMIZED: "Cuenta anonimizada",
   DELIVERY_FAILED: "Fallo definitivo del proveedor de correo",

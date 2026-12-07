@@ -202,7 +202,7 @@ async function assertChannelCredentialAvailable(
   tx: Prisma.TransactionClient,
   credentialId: string,
   mode: "ACCOUNT" | "REFRESH",
-): Promise<void> {
+): Promise<{ readonly recheckAccounts: boolean }> {
   const accounts = await tx.$queryRaw<
     Array<{ id: string; status: string; refreshClaimId: string | null }>
   >`SELECT "id", "status"::text AS "status", "refreshClaimId" FROM "ChannelAccount" WHERE "credentialId" = ${credentialId}::uuid ORDER BY "id" FOR UPDATE`;
@@ -215,8 +215,29 @@ async function assertChannelCredentialAvailable(
   }
   const attempts = await tx.$queryRaw<
     Array<{ id: string; status: string }>
-  >`SELECT "id", "status"::text AS "status" FROM "ChannelOAuthAttempt" WHERE "credentialId" = ${credentialId}::uuid FOR UPDATE`;
+  >`SELECT "id", "status"::text AS "status" FROM "ChannelOAuthAttempt" WHERE "credentialId" = ${credentialId}::uuid ORDER BY "id" FOR UPDATE`;
   if (attempts.some((attempt) => ["PENDING", "PROCESSING"].includes(attempt.status))) {
+    throw new CredentialConflictError();
+  }
+  return {
+    recheckAccounts:
+      accounts.length === 0 && attempts.some((attempt) => attempt.status === "SUCCEEDED"),
+  };
+}
+
+async function recheckChannelAccountsUnlocked(
+  tx: Prisma.TransactionClient,
+  credentialId: string,
+  mode: "ACCOUNT" | "REFRESH",
+): Promise<void> {
+  const accounts = await tx.$queryRaw<
+    Array<{ id: string; status: string; refreshClaimId: string | null }>
+  >`SELECT "id", "status"::text AS "status", "refreshClaimId" FROM "ChannelAccount" WHERE "credentialId" = ${credentialId}::uuid ORDER BY "id"`;
+  if (
+    accounts.some((account) =>
+      mode === "ACCOUNT" ? account.status === "ACTIVE" : account.refreshClaimId !== null,
+    )
+  ) {
     throw new CredentialConflictError();
   }
 }
@@ -350,6 +371,20 @@ export class IntegrationCredentialVault {
     validateAuditContext(options.audit);
     return this.db.$transaction(async (tx) => {
       await assertActor(tx, options.actorAdminUserId, "integrations:write");
+      const peek = await tx.integrationCredential.findUnique({
+        where: { id: options.credentialId },
+        select: { provider: true, environment: true, revokedAt: true },
+      });
+      let channelLock: { readonly recheckAccounts: boolean } | null = null;
+      if (
+        peek &&
+        peek.environment === this.ring.environment &&
+        !peek.revokedAt &&
+        peek.provider === "mercado-libre" &&
+        (options.expectedProvider === undefined || peek.provider === options.expectedProvider)
+      ) {
+        channelLock = await assertChannelCredentialAvailable(tx, options.credentialId, "ACCOUNT");
+      }
       await tx.$executeRaw`SELECT "id" FROM "IntegrationCredential" WHERE "id" = ${options.credentialId}::uuid FOR UPDATE`;
       const existing = await tx.integrationCredential.findUnique({
         where: { id: options.credentialId },
@@ -365,7 +400,10 @@ export class IntegrationCredentialVault {
         throw new CredentialConflictError();
       }
       if (existing.provider === "mercado-libre") {
-        await assertChannelCredentialAvailable(tx, existing.id, "ACCOUNT");
+        if (!channelLock) throw new CredentialConflictError();
+        if (channelLock.recheckAccounts) {
+          await recheckChannelAccountsUnlocked(tx, existing.id, "ACCOUNT");
+        }
       }
       if (existing.provider === "dian") {
         await assertDianCredentialAvailable(tx, existing.id, false);
@@ -442,6 +480,19 @@ export class IntegrationCredentialVault {
     validateAuditContext(audit);
     return this.db.$transaction(async (tx) => {
       await assertActor(tx, actorAdminUserId, "integrations:write");
+      const peek = await tx.integrationCredential.findUnique({
+        where: { id: credentialId },
+        select: { provider: true, environment: true, revokedAt: true },
+      });
+      let channelLock: { readonly recheckAccounts: boolean } | null = null;
+      if (
+        peek &&
+        peek.environment === this.ring.environment &&
+        !peek.revokedAt &&
+        peek.provider === "mercado-libre"
+      ) {
+        channelLock = await assertChannelCredentialAvailable(tx, credentialId, "REFRESH");
+      }
       await tx.$executeRaw`SELECT "id" FROM "IntegrationCredential" WHERE "id" = ${credentialId}::uuid FOR UPDATE`;
       const existing = await tx.integrationCredential.findUnique({ where: { id: credentialId } });
       if (!existing || existing.environment !== this.ring.environment) {
@@ -449,7 +500,10 @@ export class IntegrationCredentialVault {
       }
       if (existing.revokedAt) throw new CredentialRevokedError();
       if (existing.provider === "mercado-libre") {
-        await assertChannelCredentialAvailable(tx, existing.id, "REFRESH");
+        if (!channelLock) throw new CredentialConflictError();
+        if (channelLock.recheckAccounts) {
+          await recheckChannelAccountsUnlocked(tx, existing.id, "REFRESH");
+        }
       }
       const now = await databaseTimestamp(tx);
       const sealed = reencryptIntegrationCredential(
@@ -491,6 +545,19 @@ export class IntegrationCredentialVault {
     validateAuditContext(audit);
     return this.db.$transaction(async (tx) => {
       await assertActor(tx, actorAdminUserId, "integrations:write");
+      const peek = await tx.integrationCredential.findUnique({
+        where: { id: credentialId },
+        select: { provider: true, environment: true, revokedAt: true },
+      });
+      let channelLock: { readonly recheckAccounts: boolean } | null = null;
+      if (
+        peek &&
+        peek.environment === this.ring.environment &&
+        !peek.revokedAt &&
+        peek.provider === "mercado-libre"
+      ) {
+        channelLock = await assertChannelCredentialAvailable(tx, credentialId, "ACCOUNT");
+      }
       await tx.$executeRaw`SELECT "id" FROM "IntegrationCredential" WHERE "id" = ${credentialId}::uuid FOR UPDATE`;
       const existing = await tx.integrationCredential.findUnique({ where: { id: credentialId } });
       if (!existing || existing.environment !== this.ring.environment) {
@@ -498,7 +565,10 @@ export class IntegrationCredentialVault {
       }
       if (existing.revokedAt) throw new CredentialRevokedError();
       if (existing.provider === "mercado-libre") {
-        await assertChannelCredentialAvailable(tx, existing.id, "ACCOUNT");
+        if (!channelLock) throw new CredentialConflictError();
+        if (channelLock.recheckAccounts) {
+          await recheckChannelAccountsUnlocked(tx, existing.id, "ACCOUNT");
+        }
       }
       if (existing.provider === "dian") {
         await assertDianCredentialAvailable(tx, existing.id, true);

@@ -47,20 +47,22 @@ function escapeHtmlAttribute(value: string): string {
     .replaceAll(">", "&gt;");
 }
 
-function callbackResponse(outcome: Outcome): Response {
+function callbackResponse(outcome: Outcome, options: { clearCookie?: boolean } = {}): Response {
   const destination = escapeHtmlAttribute(`${getPublicSiteUrl()}/admin/canales?oauth=${outcome}`);
   const response = new NextResponse(
     `<!doctype html><html lang="es-CO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="0;url=${destination}"><title>Finalizar conexión</title></head><body><main><h1>${outcomes[outcome]}</h1><p>Si no ocurre automáticamente, <a href="${destination}">continúa a Canales</a>.</p></main></body></html>`,
     { status: 200, headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } },
   );
-  response.cookies.set(channelOAuthCookie, "", {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: channelOAuthCookieSecure,
-    path: channelOAuthCookiePath,
-    maxAge: 0,
-    expires: new Date(0),
-  });
+  if (options.clearCookie !== false) {
+    response.cookies.set(channelOAuthCookie, "", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: channelOAuthCookieSecure,
+      path: channelOAuthCookiePath,
+      maxAge: 0,
+      expires: new Date(0),
+    });
+  }
   return response;
 }
 
@@ -144,5 +146,5 @@ export async function GET(request: Request) {
       else if (error.code === "CONFLICT") outcome = "conflict";
     }
   }
-  return callbackResponse(outcome);
+  return callbackResponse(outcome, { clearCookie: outcome !== "conflict" });
 }

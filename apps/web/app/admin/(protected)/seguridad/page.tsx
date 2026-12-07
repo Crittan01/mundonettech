@@ -1,4 +1,4 @@
-import { hasAdminPermission } from "@mundonettech/core";
+import { adminRing, hasAdminPermission } from "@mundonettech/core";
 import { Clock, KeyRound, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 
@@ -17,11 +17,16 @@ import {
   AdminTabs,
 } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
-import { securityEventLabels } from "@/lib/admin-presenters";
+import {
+  keepSpanishMeridiemTogether,
+  roleLabels,
+  securityEventLabels,
+} from "@/lib/admin-presenters";
 import { single } from "@/lib/admin-search-params";
 import { getDatabaseClock } from "@/lib/database-clock";
 import { getDatabase } from "@/lib/db";
 import { requireAdminPage } from "@/lib/security/admin-auth";
+import { adminAbsoluteSeconds, adminIdleSeconds } from "@/lib/security/session-policy";
 
 export const metadata = { title: "Seguridad administrativa" };
 const formatter = new Intl.DateTimeFormat("es-CO", {
@@ -29,7 +34,19 @@ const formatter = new Intl.DateTimeFormat("es-CO", {
   dateStyle: "medium",
   timeStyle: "short",
 });
+const dateFormatter = new Intl.DateTimeFormat("es-CO", {
+  timeZone: "America/Bogota",
+  dateStyle: "medium",
+});
+const timeFormatter = new Intl.DateTimeFormat("es-CO", {
+  timeZone: "America/Bogota",
+  timeStyle: "short",
+});
 const numberFormatter = new Intl.NumberFormat("es-CO");
+
+function formatBogotaDateTime(date: Date): string {
+  return keepSpanishMeridiemTogether(formatter.format(date));
+}
 
 const pageSize = 20;
 const eventTypes = Object.entries(securityEventLabels).map(([value, label]) => ({ value, label }));
@@ -60,7 +77,7 @@ export default async function AdminSecurityPage({ searchParams }: PageProps<"/ad
   const raw = await searchParams;
   const requestedPage = parsePositivePage(single(raw.pagina));
   const initialFilters = {
-    eventType: (single(raw.eventType) ?? "").trim(),
+    eventType: (single(raw.eventType) ?? "").trim().toUpperCase(),
     from: (single(raw.from) ?? "").trim(),
     to: (single(raw.to) ?? "").trim(),
   };
@@ -176,7 +193,23 @@ export default async function AdminSecurityPage({ searchParams }: PageProps<"/ad
         />
         <AdminKpiCard
           label="Último MFA"
-          value={session.lastMfaAt ? formatter.format(session.lastMfaAt) : "No disponible"}
+          value={
+            session.lastMfaAt ? (
+              <time
+                dateTime={session.lastMfaAt.toISOString()}
+                className="flex flex-wrap items-baseline gap-x-1.5 text-lg leading-snug 2xl:text-xl"
+              >
+                <span className="whitespace-nowrap">
+                  {dateFormatter.format(session.lastMfaAt)},
+                </span>
+                <span className="whitespace-nowrap">
+                  {keepSpanishMeridiemTogether(timeFormatter.format(session.lastMfaAt))}
+                </span>
+              </time>
+            ) : (
+              "No disponible"
+            )
+          }
           tone={session.lastMfaAt ? "neutral" : "warning"}
           icon={<Clock className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
@@ -255,7 +288,7 @@ export default async function AdminSecurityPage({ searchParams }: PageProps<"/ad
                               className="text-muted-foreground"
                               dateTime={event.occurredAt.toISOString()}
                             >
-                              {formatter.format(event.occurredAt)}
+                              {formatBogotaDateTime(event.occurredAt)}
                             </time>
                           </li>
                         ))}
@@ -295,19 +328,26 @@ export default async function AdminSecurityPage({ searchParams }: PageProps<"/ad
         ]}
       />
       <AdminCard title="Tu sesión" headingId="session-info-title">
-        <dl className="grid gap-4 text-sm sm:grid-cols-2">
+        <dl className="grid gap-4 text-sm sm:grid-cols-3">
           <div className="rounded-xl border border-border/80 bg-secondary/45 p-4">
             <dt className="text-xs font-medium text-muted-foreground">Último acceso registrado</dt>
             <dd className="mt-1 font-medium text-foreground">
               {session.profile.lastSignInAt
-                ? formatter.format(session.profile.lastSignInAt)
+                ? formatBogotaDateTime(session.profile.lastSignInAt)
                 : "Primer acceso"}
             </dd>
           </div>
           <div className="rounded-xl border border-border/80 bg-secondary/45 p-4">
-            <dt className="text-xs font-medium text-muted-foreground">Último segundo factor</dt>
+            <dt className="text-xs font-medium text-muted-foreground">Anillo de permisos</dt>
             <dd className="mt-1 font-medium text-foreground">
-              {session.lastMfaAt ? formatter.format(session.lastMfaAt) : "No disponible"}
+              {roleLabels[session.profile.role]} · Anillo {adminRing(session.profile.role)}
+            </dd>
+          </div>
+          <div className="rounded-xl border border-border/80 bg-secondary/45 p-4">
+            <dt className="text-xs font-medium text-muted-foreground">Inactividad máxima</dt>
+            <dd className="mt-1 font-medium text-foreground">
+              {Math.round(adminIdleSeconds / 60)} min · tope{" "}
+              {Math.round(adminAbsoluteSeconds / 3600)} h
             </dd>
           </div>
         </dl>

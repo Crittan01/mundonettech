@@ -2,6 +2,7 @@ import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 
 import { hasAdminPermission, isAdminRole, type AdminPermission } from "@mundonettech/core";
 import {
+  acquireOperationLocks,
   ChannelAccountStatus,
   ChannelOAuthAttemptStatus,
   ChannelProvider,
@@ -377,8 +378,10 @@ export class ChannelAccountService {
         redirectUri: options.redirectUri,
         state: pkce.state,
         codeChallenge: pkce.codeChallenge,
+        allowLoopback: this.options.allowLoopback === true,
       });
       const result = await this.db.$transaction(async (tx) => {
+        await acquireOperationLocks(tx, [`channel-oauth-pending:${this.options.ring.environment}`]);
         await this.actor(tx, options.audit.actorAdminUserId, "integrations:write");
         const now = await this.now(tx);
         if (options.accountId) {
@@ -393,8 +396,10 @@ export class ChannelAccountService {
               "Wait for the active token refresh before reconnecting.",
             );
           }
+          await tx.$executeRaw`SELECT "id" FROM "ChannelOAuthAttempt" WHERE "accountId" = ${account.id}::uuid AND "status" IN ('PENDING', 'PROCESSING') ORDER BY "id" FOR UPDATE`;
           const activeAttempt = await tx.channelOAuthAttempt.findFirst({
             where: { accountId: account.id, status: { in: ["PENDING", "PROCESSING"] } },
+            orderBy: { id: "asc" },
           });
           if (activeAttempt) {
             if (activeAttempt.status === "PENDING" && activeAttempt.expiresAt <= now) {
@@ -564,7 +569,11 @@ export class ChannelAccountService {
       throw new ChannelAccountError("OAUTH_REPLAY", "OAuth state is invalid or was already used.");
     }
     const claimed = await this.db.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT "id" FROM "ChannelOAuthAttempt" WHERE "id" = ${options.attemptId}::uuid FOR UPDATE`;
+      await tx.$executeRaw`SELECT "id" FROM "AdminUser" WHERE "id" = ${initial.createdByAdminUserId}::uuid FOR SHARE`;
+      if (initial.accountId) {
+        await this.lockAccount(tx, initial.accountId);
+      }
+      await tx.$executeRaw`SELECT "id" FROM "ChannelOAuthAttempt" WHERE "id" = ${options.attemptId}::uuid ORDER BY "id" FOR UPDATE`;
       const now = await this.now(tx);
       const attempt = await tx.channelOAuthAttempt.findUnique({
         where: { id: options.attemptId },
@@ -573,6 +582,7 @@ export class ChannelAccountService {
       if (!attempt || !stateMatches(options.state, attempt.stateHash))
         return { kind: "REPLAY" as const };
       if (attempt.status !== "PENDING") return { kind: "REPLAY" as const };
+      if (attempt.accountId !== initial.accountId) return { kind: "CONFLICT" as const };
       try {
         await this.actor(tx, attempt.createdByAdminUserId, "integrations:write");
       } catch (error) {
@@ -633,7 +643,6 @@ export class ChannelAccountService {
         return { kind: "EXPIRED" as const };
       }
       if (attempt.accountId) {
-        await this.lockAccount(tx, attempt.accountId);
         const targetAccount = await tx.channelAccount.findUnique({
           where: { id: attempt.accountId },
           select: { refreshClaimId: true, refreshClaimExpiresAt: true },
@@ -753,13 +762,21 @@ export class ChannelAccountService {
   }): Promise<ChannelAccount> {
     try {
       return await this.db.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT "id" FROM "ChannelOAuthAttempt" WHERE "id" = ${options.attempt.id}::uuid FOR UPDATE`;
+        await tx.$executeRaw`SELECT "id" FROM "AdminUser" WHERE "id" = ${options.attempt.createdByAdminUserId}::uuid FOR SHARE`;
+        if (options.attempt.accountId) {
+          await this.lockAccount(tx, options.attempt.accountId);
+        }
+        await tx.$executeRaw`SELECT "id" FROM "ChannelOAuthAttempt" WHERE "id" = ${options.attempt.id}::uuid ORDER BY "id" FOR UPDATE`;
         const now = await this.now(tx);
         const attempt = await tx.channelOAuthAttempt.findUnique({
           where: { id: options.attempt.id },
           include: { credential: true },
         });
-        if (!attempt || attempt.status !== "PROCESSING") {
+        if (
+          !attempt ||
+          attempt.status !== "PROCESSING" ||
+          attempt.accountId !== options.attempt.accountId
+        ) {
           throw new ChannelAccountError("CONFLICT", "The OAuth attempt changed concurrently.");
         }
         await this.actor(tx, attempt.createdByAdminUserId, "integrations:write");
@@ -773,6 +790,34 @@ export class ChannelAccountService {
             "The OAuth authorization attempt expired before token persistence.",
           );
         }
+        let existingAccount: ChannelAccount | null = null;
+        let previousCredentialId: string | null = null;
+        if (attempt.accountId) {
+          existingAccount = await tx.channelAccount.findUnique({
+            where: { id: attempt.accountId },
+          });
+          if (!existingAccount)
+            throw new ChannelAccountError("NOT_FOUND", "Channel account was not found.");
+          this.assertEnvironment(existingAccount.environment);
+          if (existingAccount.externalAccountId !== options.tokens.externalAccountId) {
+            throw new ChannelAccountError(
+              "CONFLICT",
+              "The authorized Mercado Libre seller differs from the account being reconnected.",
+            );
+          }
+          if (
+            existingAccount.refreshClaimExpiresAt &&
+            existingAccount.refreshClaimExpiresAt > now
+          ) {
+            throw new ChannelAccountError("CONFLICT", "A token refresh is still in progress.");
+          }
+          previousCredentialId = existingAccount.credentialId;
+        }
+        const credentialIdsToLock =
+          previousCredentialId && previousCredentialId !== attempt.credentialId
+            ? [attempt.credentialId, previousCredentialId].sort()
+            : [attempt.credentialId];
+        await tx.$executeRaw`SELECT "id" FROM "IntegrationCredential" WHERE "id" = ANY(${credentialIdsToLock}::uuid[]) ORDER BY "id" FOR UPDATE`;
         const sealed = this.seal(attempt.credential, options.plaintext);
         const rotated = await tx.integrationCredential.updateMany({
           where: { id: attempt.credentialId, nonce: options.expectedNonce, revokedAt: null },
@@ -790,25 +835,9 @@ export class ChannelAccountService {
         }
         const tokenExpiresAt = new Date(now.getTime() + options.tokens.expiresInSeconds * 1000);
         let account: ChannelAccount;
-        let previousCredentialId: string | null = null;
-        if (attempt.accountId) {
-          await this.lockAccount(tx, attempt.accountId);
-          const existing = await tx.channelAccount.findUnique({ where: { id: attempt.accountId } });
-          if (!existing)
-            throw new ChannelAccountError("NOT_FOUND", "Channel account was not found.");
-          this.assertEnvironment(existing.environment);
-          if (existing.externalAccountId !== options.tokens.externalAccountId) {
-            throw new ChannelAccountError(
-              "CONFLICT",
-              "The authorized Mercado Libre seller differs from the account being reconnected.",
-            );
-          }
-          if (existing.refreshClaimExpiresAt && existing.refreshClaimExpiresAt > now) {
-            throw new ChannelAccountError("CONFLICT", "A token refresh is still in progress.");
-          }
-          previousCredentialId = existing.credentialId;
+        if (existingAccount) {
           account = await tx.channelAccount.update({
-            where: { id: existing.id },
+            where: { id: existingAccount.id },
             data: {
               credentialId: attempt.credentialId,
               label: attempt.label,
@@ -1280,6 +1309,7 @@ export class ChannelAccountService {
           "Wait for the active token refresh before disconnecting.",
         );
       }
+      await tx.$executeRaw`SELECT "id" FROM "ChannelOAuthAttempt" WHERE "accountId" = ${accountId}::uuid ORDER BY "id" FOR UPDATE`;
       await tx.$executeRaw`SELECT "id" FROM "ChannelListing" WHERE "accountId" = ${accountId}::uuid ORDER BY "id" FOR UPDATE`;
       await tx.$executeRaw`
         SELECT job."id" FROM "ChannelSyncJob" job
@@ -1327,7 +1357,15 @@ export class ChannelAccountService {
       const pendingAttempts = await tx.channelOAuthAttempt.findMany({
         where: { accountId, status: "PENDING" },
         select: { id: true, credentialId: true },
+        orderBy: { id: "asc" },
       });
+      const credentialIdsToRevoke = [
+        ...new Set([
+          account.credentialId,
+          ...pendingAttempts.map((pending) => pending.credentialId),
+        ]),
+      ].sort();
+      await tx.$executeRaw`SELECT "id" FROM "IntegrationCredential" WHERE "id" = ANY(${credentialIdsToRevoke}::uuid[]) ORDER BY "id" FOR UPDATE`;
       for (const pending of pendingAttempts) {
         await tx.channelOAuthAttempt.update({
           where: { id: pending.id },

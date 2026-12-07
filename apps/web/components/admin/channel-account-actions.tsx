@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
+import { AdminConfirmDialog } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,7 +11,8 @@ import {
   disconnectChannelAccountAction,
   refreshChannelAccountAction,
 } from "@/lib/actions/admin-channels";
-import { initialActionState } from "@/lib/action-state";
+import { initialActionState, type ActionState } from "@/lib/action-state";
+import { useHydrated } from "@/lib/use-hydrated";
 
 export function ChannelAccountActions({
   account,
@@ -21,6 +23,7 @@ export function ChannelAccountActions({
   readonly canRefresh: boolean;
   readonly canDisconnect: boolean;
 }) {
+  const hydrated = useHydrated();
   const [refreshState, refreshAction, refreshing] = useActionState(
     refreshChannelAccountAction,
     initialActionState,
@@ -29,18 +32,43 @@ export function ChannelAccountActions({
     disconnectChannelAccountAction,
     initialActionState,
   );
+  const disconnectFormRef = useRef<HTMLFormElement>(null);
+  const handledDisconnectSuccess = useRef<ActionState | null>(null);
+  const pendingDisconnectDataRef = useRef<FormData | null>(null);
+  const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState(false);
+
+  useEffect(() => {
+    if (
+      disconnectState.status === "success" &&
+      handledDisconnectSuccess.current !== disconnectState
+    ) {
+      handledDisconnectSuccess.current = disconnectState;
+      disconnectFormRef.current?.reset();
+    }
+  }, [disconnectState]);
+
   if (!canRefresh && !canDisconnect && !disconnectState.message) {
     return null;
   }
   return (
     <div className="mt-5 space-y-4 border-t border-border pt-4">
       {canRefresh ? (
-        <form action={refreshAction} className="space-y-3" aria-busy={refreshing}>
+        <form
+          method="post"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!hydrated || refreshing) return;
+            const formData = new FormData(event.currentTarget);
+            startTransition(() => refreshAction(formData));
+          }}
+          className="space-y-3"
+          aria-busy={refreshing}
+        >
           <input type="hidden" name="accountId" value={account.id} />
           <Button
             type="submit"
             variant="outline"
-            disabled={refreshing}
+            disabled={!hydrated || refreshing}
             aria-label={`Renovar token ahora de ${account.label}`}
           >
             {refreshing ? "Renovando token…" : "Renovar token ahora"}
@@ -54,7 +82,14 @@ export function ChannelAccountActions({
             Desvincular {account.label}
           </summary>
           <form
-            action={disconnectAction}
+            ref={disconnectFormRef}
+            method="post"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!hydrated || disconnecting) return;
+              pendingDisconnectDataRef.current = new FormData(event.currentTarget);
+              setConfirmDisconnectOpen(true);
+            }}
             className="mt-4 max-w-md space-y-3"
             aria-busy={disconnecting}
           >
@@ -76,11 +111,29 @@ export function ChannelAccountActions({
                 required
               />
             </div>
-            <Button type="submit" variant="destructive" disabled={disconnecting}>
+            <Button type="submit" variant="destructive" disabled={!hydrated || disconnecting}>
               {disconnecting ? "Desvinculando cuenta…" : "Desvincular cuenta"}
             </Button>
             <FormMessage state={disconnectState} />
           </form>
+          <AdminConfirmDialog
+            open={confirmDisconnectOpen}
+            onOpenChange={(nextOpen) => {
+              if (!nextOpen) pendingDisconnectDataRef.current = null;
+              setConfirmDisconnectOpen(nextOpen);
+            }}
+            title="Desvincular cuenta de Mercado Libre"
+            description={`Se revocará el acceso local de ${account.label}, se pausarán sus publicaciones activas en el registro local y se solicitará la revocación remota en Mercado Libre.`}
+            confirmLabel="Confirmar desvinculación"
+            tone="destructive"
+            busy={disconnecting}
+            onConfirm={() => {
+              const data = pendingDisconnectDataRef.current;
+              pendingDisconnectDataRef.current = null;
+              setConfirmDisconnectOpen(false);
+              if (data) startTransition(() => disconnectAction(data));
+            }}
+          />
         </details>
       ) : (
         <FormMessage state={disconnectState} />

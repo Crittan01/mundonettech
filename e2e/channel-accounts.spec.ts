@@ -300,7 +300,7 @@ test("Mercado Libre OAuth, encrypted refresh, scheduler, reconnection and revoca
   await page.getByLabel("Cargo fijo para precios menores a $60.000").fill("500");
   await page.getByLabel("Flete asumido para precios desde $60.000").fill("9000");
   await expect(
-    page.getByRole("heading", { name: "Vista previa del precio en Mercado Libre" }),
+    page.getByRole("region", { name: "Vista previa del precio en Mercado Libre" }),
   ).toBeVisible();
   await expect(page.getByText("$ 1.000,30", { exact: true }).first()).toBeVisible();
   await expect(
@@ -633,6 +633,10 @@ test("Mercado Libre OAuth, encrypted refresh, scheduler, reconnection and revoca
   await adjustRegion.getByLabel("Valor (COP)").fill("500");
   await adjustRegion.getByLabel("Referencia de evidencia").fill("SETTLEMENT-E2E-001");
   await adjustRegion.getByRole("button", { name: "Agregar ajuste auditable" }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Confirmar ajuste", exact: true })
+    .click();
   await expect
     .poll(async () => {
       const entry = await db.channelLedgerEntry.findFirst({
@@ -660,6 +664,10 @@ test("Mercado Libre OAuth, encrypted refresh, scheduler, reconnection and revoca
   await adjustRegion.getByLabel("Valor (COP)").fill("500");
   await adjustRegion.getByLabel("Referencia de evidencia").fill("SETTLEMENT-E2E-001");
   await adjustRegion.getByRole("button", { name: "Agregar ajuste auditable" }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Confirmar ajuste", exact: true })
+    .click();
   await expect(page.getByText(/recuperamos la misma entrada sin duplicarla/)).toBeVisible();
   expect(
     await db.channelLedgerEntry.count({
@@ -786,6 +794,10 @@ test("Mercado Libre OAuth, encrypted refresh, scheduler, reconnection and revoca
   await page.getByText(`Desvincular ${accountLabel}`, { exact: true }).click();
   await page.getByLabel("Escribe DESVINCULAR para confirmar").fill("DESVINCULAR");
   await page.getByRole("button", { name: "Desvincular cuenta", exact: true }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Confirmar desvinculación", exact: true })
+    .click();
   await expect(page.getByText(/autorización revocada en Mercado Libre/)).toBeVisible();
   const disconnected = await db.channelAccount.findUniqueOrThrow({
     where: { id: accountId },

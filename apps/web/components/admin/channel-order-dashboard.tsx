@@ -75,12 +75,22 @@ const stockErrorLabels: Record<string, string> = {
   INSUFFICIENT_STOCK:
     "No hay disponibilidad suficiente; no se descontó inventario y la orden quedó en revisión.",
 };
-const reconciliationReasonLabels: Record<string, string> = {
+const reconciliationReasonLabels: Readonly<Record<string, string>> = {
   PACK_ORDER_STATE_DIVERGENCE: "El paquete cancelado contiene una orden con otro estado",
   PAID_TOTAL_DIVERGENCE: "El importe pagado no coincide con el bruto de la orden",
   PAYMENT_CHARGEBACK_REVIEW: "Existe un contracargo sin reembolso completo registrado",
   PAYMENT_MEDIATION_REVIEW: "Existe un pago en mediación pendiente de resolución",
   INSUFFICIENT_STOCK: "No fue posible completar el descuento de inventario por falta de unidades",
+  SHIPMENT_LOGISTIC_DIVERGENCE: "La logística del envío no coincide con la oferta vendida",
+  STOCK_ORIGIN_INVALID: "La bodega asignada ya no es válida para la logística de la orden",
+  STOCK_MAPPING_REQUIRED: "La asignación de variante y bodega está incompleta",
+  LISTING_NOT_MAPPED: "El artículo vendido aún no está vinculado a una publicación administrada",
+  USER_PRODUCT_DIVERGENCE:
+    "El producto de usuario de la orden no coincide con la publicación local",
+  SKU_DIVERGENCE: "El SKU del canal no coincide con la variante local",
+  STOCK_ORIGIN_DIVERGENCE: "Mercado Libre indicó un origen de inventario distinto al configurado",
+  STOCK_ORIGIN_NOT_FOUND: "No existe un nivel de inventario compatible para esta variante",
+  STOCK_ORIGIN_AMBIGUOUS: "Hay varias bodegas posibles; se requiere elegir el origen real",
   PAYMENT_TOTAL_DIVERGENCE: "Diferencia entre importe pagado y capturas aprobadas",
   FEE_TOTAL_DIVERGENCE: "Diferencia entre comisión esperada y comisión aplicada",
   PAYMENT_STATE_DIVERGENCE: "Pedido pagado sin saldo neto capturado",
@@ -94,6 +104,18 @@ const reconciliationReasonLabels: Record<string, string> = {
   PROVIDER_CORRECTION: "Corrección del proveedor",
   FINANCE_MANUAL_REVIEW: "Revisión financiera documentada",
 };
+
+function formatReconciliationReason(code: string): string {
+  return Object.hasOwn(reconciliationReasonLabels, code)
+    ? reconciliationReasonLabels[code]!
+    : "Revisión operativa requerida";
+}
+
+function formatStockError(code: string): string {
+  return Object.hasOwn(stockErrorLabels, code)
+    ? stockErrorLabels[code]!
+    : "La orden requiere revisión de inventario antes de continuar.";
+}
 
 export function ChannelOrderDashboardView({
   dashboard,
@@ -194,7 +216,7 @@ export function ChannelOrderDashboardView({
                       <dd className="mt-1 break-words text-foreground">
                         {reconciliationLabels[order.reconciliationStatus]}
                         {order.reconciliationReason
-                          ? ` · ${reconciliationReasonLabels[order.reconciliationReason] ?? order.reconciliationReason}`
+                          ? ` · ${formatReconciliationReason(order.reconciliationReason)}`
                           : ""}
                       </dd>
                     </div>
@@ -218,8 +240,7 @@ export function ChannelOrderDashboardView({
                       role="alert"
                       className="rounded-lg border border-destructive p-3 text-sm text-destructive"
                     >
-                      {stockErrorLabels[order.stockError] ??
-                        "La orden requiere revisión de inventario antes de continuar."}
+                      {formatStockError(order.stockError)}
                     </p>
                   ) : null}
                   {order.shipment?.trackingNumber ? (
@@ -293,7 +314,7 @@ export function ChannelOrderDashboardView({
                       <span className="mt-1 block break-all text-muted-foreground">
                         Evidencia {entry.evidenceReference}
                         {entry.reasonCode
-                          ? ` · ${reconciliationReasonLabels[entry.reasonCode] ?? entry.reasonCode}`
+                          ? ` · ${formatReconciliationReason(entry.reasonCode)}`
                           : ""}
                       </span>
                     ) : null}

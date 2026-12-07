@@ -166,17 +166,18 @@ async function synchronizeAlert(
     });
     return 0;
   }
+  const category = input.deduplicationKey.startsWith("health-backup")
+    ? "health.backup"
+    : input.deduplicationKey.startsWith("health-dr")
+      ? "health.recovery"
+      : input.deduplicationKey.startsWith("health-outbox")
+        ? "health.outbox"
+        : "health.database";
   await tx.notification.upsert({
     where: { deduplicationKey: input.deduplicationKey },
     create: {
       deduplicationKey: input.deduplicationKey,
-      category: input.deduplicationKey.startsWith("health-backup")
-        ? "health.backup"
-        : input.deduplicationKey.startsWith("health-dr")
-          ? "health.recovery"
-          : input.deduplicationKey.startsWith("health-outbox")
-            ? "health.outbox"
-            : "health.database",
+      category,
       severity: input.severity,
       title: input.title,
       message: input.message,
@@ -184,7 +185,14 @@ async function synchronizeAlert(
       entityType: "OperationalHealth",
       entityId: input.deduplicationKey,
     },
-    update: { resolvedAt: null },
+    update: {
+      category,
+      severity: input.severity,
+      title: input.title,
+      message: input.message,
+      href: "/admin/salud",
+      resolvedAt: null,
+    },
   });
   return 1;
 }
@@ -200,7 +208,23 @@ export class OperationalHealthService {
           CURRENT_TIMESTAMP AS "capturedAt",
           current_setting('server_version_num')::int AS "serverVersion",
           (SELECT count(*)::int FROM "_prisma_migrations" WHERE "finished_at" IS NOT NULL AND "rolled_back_at" IS NULL) AS "appliedMigrations",
-          (SELECT count(*)::int FROM "_prisma_migrations" WHERE "finished_at" IS NULL OR "rolled_back_at" IS NOT NULL) AS "unfinishedMigrations",
+          (
+            SELECT count(*)::int
+            FROM "_prisma_migrations" AS m
+            WHERE (m."finished_at" IS NULL AND m."rolled_back_at" IS NULL)
+               OR (m."finished_at" IS NOT NULL AND m."rolled_back_at" IS NOT NULL)
+               OR (
+                 m."finished_at" IS NULL
+                 AND m."rolled_back_at" IS NOT NULL
+                 AND NOT EXISTS (
+                   SELECT 1
+                   FROM "_prisma_migrations" AS applied
+                   WHERE applied."migration_name" = m."migration_name"
+                     AND applied."finished_at" IS NOT NULL
+                     AND applied."rolled_back_at" IS NULL
+                 )
+               )
+          ) AS "unfinishedMigrations",
           EXISTS (SELECT 1 FROM pg_event_trigger WHERE evtname = 'enforce_rls_on_new_table' AND evtenabled IN ('O', 'A')) AS "rlsTriggerEnabled",
           (SELECT count(*)::int FROM "DomainOutbox" WHERE "processedAt" IS NULL AND "failedAt" IS NULL) AS "pendingOutbox",
           (SELECT count(*)::int FROM "DomainOutbox" WHERE "failedAt" IS NOT NULL) AS "failedOutbox",
@@ -305,7 +329,7 @@ export class OperationalHealthService {
         severity: "CRITICAL",
         title: "Base de datos no apta para operar",
         message:
-          "La sonda de readiness no cumple PostgreSQL 17, migraciones o RLS. Detén el despliegue y revisa la sonda antes de promover cambios.",
+          "La sonda de disponibilidad no cumple PostgreSQL 17, migraciones o RLS. Detén el despliegue y revisa la sonda antes de promover cambios.",
         capturedAt: health.capturedAt,
       });
       activeAlerts += await synchronizeAlert(tx, {
@@ -314,7 +338,7 @@ export class OperationalHealthService {
         severity: "CRITICAL",
         title: "Integraciones con eventos fallidos",
         message:
-          "Existen eventos que agotaron sus reintentos. Revisa la evidencia y concilia antes de reprogramar el worker.",
+          "Existen eventos que agotaron sus reintentos. Revisa la evidencia y concilia antes de reprogramar el proceso en segundo plano.",
         capturedAt: health.capturedAt,
       });
       activeAlerts += await synchronizeAlert(tx, {
@@ -323,7 +347,7 @@ export class OperationalHealthService {
         severity: "WARNING",
         title: "Acumulación de eventos de integración",
         message:
-          "Hay eventos acumulados. Verifica el scheduler y el worker; no reenvíes resultados inciertos.",
+          "Hay eventos acumulados. Verifica el programador de tareas y el proceso en segundo plano; no reenvíes resultados inciertos.",
         capturedAt: health.capturedAt,
       });
       activeAlerts += await synchronizeAlert(tx, {
@@ -332,7 +356,7 @@ export class OperationalHealthService {
         severity: "CRITICAL",
         title: "Eventos de integración estancados",
         message:
-          "El evento pendiente más antiguo superó una hora. Detén la operación afectada y revisa el worker antes de reintentar.",
+          "El evento pendiente más antiguo superó una hora. Detén la operación afectada y revisa el proceso en segundo plano antes de reintentar.",
         capturedAt: health.capturedAt,
       });
       activeAlerts += await synchronizeAlert(tx, {
@@ -341,7 +365,7 @@ export class OperationalHealthService {
         severity: "CRITICAL",
         title: "Respaldo ausente, vencido o fallido",
         message:
-          "Se requiere un respaldo GPG exitoso con antigüedad máxima de 36 horas. Ejecuta el runbook de respaldo y verifica su evidencia antes de continuar.",
+          "Se requiere un respaldo GPG exitoso con antigüedad máxima de 36 horas. Ejecuta el procedimiento de respaldo y verifica su evidencia antes de continuar.",
         capturedAt: health.capturedAt,
       });
       activeAlerts += await synchronizeAlert(tx, {

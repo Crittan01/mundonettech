@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
 import type {
   ChannelListingView,
@@ -8,6 +8,7 @@ import type {
   ChannelVariantChoice,
 } from "@mundonettech/integrations";
 
+import { AdminConfirmDialog } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
 import { CopCurrencyInput, PercentageBpsInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
@@ -21,12 +22,13 @@ import {
   synchronizeChannelListingAction,
   updateChannelOfferAction,
 } from "@/lib/actions/admin-channel-catalog";
-import { initialActionState } from "@/lib/action-state";
+import { initialActionState, type ActionState } from "@/lib/action-state";
 import {
   calculateChannelPricingPreview,
   formatChannelCopCents,
   type ChannelPricingPreview,
 } from "@/lib/channel-pricing-preview";
+import { useHydrated } from "@/lib/use-hydrated";
 
 function OfferPricingPreview({
   suffix,
@@ -42,9 +44,9 @@ function OfferPricingPreview({
         aria-labelledby={headingId}
         className="space-y-2 rounded-lg border border-border bg-secondary/25 p-4"
       >
-        <h4 id={headingId} className="text-sm font-semibold text-foreground">
+        <p id={headingId} className="text-sm font-semibold text-foreground">
           Vista previa del precio en Mercado Libre
-        </h4>
+        </p>
         <p
           role={preview.status === "error" ? "alert" : "status"}
           className={
@@ -70,9 +72,9 @@ function OfferPricingPreview({
       className="space-y-4 rounded-lg border border-border bg-secondary/25 p-4"
     >
       <div className="space-y-1">
-        <h4 id={headingId} className="text-sm font-semibold text-foreground">
+        <p id={headingId} className="text-sm font-semibold text-foreground">
           Vista previa del precio en Mercado Libre
-        </h4>
+        </p>
         <p className="text-xs text-muted-foreground">
           Cálculo con los valores actuales del formulario, en pesos colombianos.
         </p>
@@ -196,6 +198,16 @@ function OfferFields({
     onValidationChange(validationError);
   }, [onValidationChange, validationError]);
 
+  const identityLocked = Boolean(offer?.externalItemId);
+  const lockedListingTypeId = offer?.listingTypeId ?? "gold_special";
+  const lockedLogisticType = offer?.logisticType ?? (fulfillment ? "FULFILLMENT" : "CROSS_DOCKING");
+  const listingTypeValue = identityLocked
+    ? lockedListingTypeId
+    : value("listingTypeId", lockedListingTypeId);
+  const logisticTypeValue = identityLocked
+    ? lockedLogisticType
+    : value("logisticType", lockedLogisticType);
+
   return (
     <div className="space-y-4 rounded-lg border border-border p-4">
       <div className="grid gap-4 sm:grid-cols-3">
@@ -218,32 +230,47 @@ function OfferFields({
           <Label htmlFor={`listing-type-${suffix}`}>Exposición</Label>
           <Select
             id={`listing-type-${suffix}`}
-            name="listingTypeId"
+            name={identityLocked ? undefined : "listingTypeId"}
             compact
             className="flex py-2"
-            defaultValue={value("listingTypeId", offer?.listingTypeId ?? "gold_special")}
-            disabled={disabled}
+            defaultValue={listingTypeValue}
+            disabled={disabled || identityLocked}
+            aria-describedby={identityLocked ? `listing-type-lock-${suffix}` : undefined}
           >
             <option value="gold_special">Clásica</option>
             <option value="gold_pro">Premium</option>
           </Select>
+          {identityLocked ? (
+            <>
+              <input type="hidden" name="listingTypeId" value={lockedListingTypeId} />
+              <p id={`listing-type-lock-${suffix}`} className="text-xs text-muted-foreground">
+                Fija tras publicar; añade otra condición de venta para cambiarla.
+              </p>
+            </>
+          ) : null}
         </div>
         <div className="space-y-2">
           <Label htmlFor={`logistic-${suffix}`}>Logística</Label>
           <Select
             id={`logistic-${suffix}`}
-            name="logisticType"
+            name={identityLocked ? undefined : "logisticType"}
             compact
             className="flex py-2"
-            defaultValue={value(
-              "logisticType",
-              offer?.logisticType ?? (fulfillment ? "FULFILLMENT" : "CROSS_DOCKING"),
-            )}
-            disabled={disabled}
+            defaultValue={logisticTypeValue}
+            disabled={disabled || identityLocked}
+            aria-describedby={identityLocked ? `logistic-lock-${suffix}` : undefined}
           >
             <option value="CROSS_DOCKING">Bodega local / Mercado Envíos Flex</option>
             <option value="FULFILLMENT">Mercado Libre Full</option>
           </Select>
+          {identityLocked ? (
+            <>
+              <input type="hidden" name="logisticType" value={lockedLogisticType} />
+              <p id={`logistic-lock-${suffix}`} className="text-xs text-muted-foreground">
+                Fija tras publicar; añade otra condición de venta para cambiarla.
+              </p>
+            </>
+          ) : null}
         </div>
       </div>
       {mode === "FORMULA" ? (
@@ -321,6 +348,7 @@ export function ChannelListingCreateForm({
   readonly accounts: readonly { readonly id: string; readonly label: string }[];
   readonly variants: readonly ChannelVariantChoice[];
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(createChannelListingAction, initialActionState);
   const initialVariant = state.values?.variantId ?? variants[0]?.id ?? "";
   const [variantId, setVariantId] = useState(initialVariant);
@@ -337,11 +365,13 @@ export function ChannelListingCreateForm({
       </p>
     );
   }
+  const variantValues = state.values?.variantId === selected.id ? state.values : undefined;
   return (
     <form
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending || offerError) return;
+        if (!hydrated || pending || offerError) return;
         const formData = new FormData(event.currentTarget);
         startTransition(() => action(formData));
       }}
@@ -395,8 +425,8 @@ export function ChannelListingCreateForm({
             id="listing-category"
             name="externalCategoryId"
             placeholder="MCO12345"
-            pattern="MCO[0-9]+"
-            maxLength={32}
+            pattern="MCO[0-9]{1,27}"
+            maxLength={30}
             defaultValue={state.values?.externalCategoryId}
             disabled={pending}
             required
@@ -409,7 +439,7 @@ export function ChannelListingCreateForm({
             id="listing-family"
             name="familyName"
             maxLength={200}
-            defaultValue={state.values?.familyName ?? selected.productName}
+            defaultValue={variantValues?.familyName ?? selected.productName}
             disabled={pending}
             required
           />
@@ -443,38 +473,51 @@ export function ChannelListingCreateForm({
       <OfferFields
         key={selected.id}
         suffix={`create-${selected.id}`}
-        values={state.values}
+        values={variantValues}
         targetNetCents={selected.priceCents}
         fulfillment={selected.localQuantity === 0 && selected.fullQuantity > 0}
         disabled={pending}
         onValidationChange={setOfferError}
       />
       <FormMessage state={state} />
-      <Button type="submit" disabled={pending || Boolean(offerError)}>
+      <Button type="submit" disabled={!hydrated || pending || Boolean(offerError)}>
         {pending ? "Persistiendo publicación…" : "Preparar publicación"}
       </Button>
     </form>
   );
 }
 
+type OfferEditActionState = ActionState & { readonly confirmedVersion?: number };
+
 export function ChannelOfferEditForm({ offer }: { readonly offer: ChannelOfferView }) {
-  const [state, action, pending] = useActionState(updateChannelOfferAction, initialActionState);
+  const hydrated = useHydrated();
   const [initialVersion] = useState(offer.version);
-  const [confirmedVersion, setConfirmedVersion] = useState(offer.version);
+  const [state, action, pending] = useActionState<OfferEditActionState, FormData>(
+    async (previous, formData) => {
+      const next = await updateChannelOfferAction(previous, formData);
+      const nextVersion =
+        next.status === "success" && next.values?.version ? Number(next.values.version) : 0;
+      const confirmedVersion = Math.max(previous.confirmedVersion ?? initialVersion, nextVersion);
+      return { ...next, confirmedVersion };
+    },
+    initialActionState,
+  );
   const [offerError, setOfferError] = useState<string>();
   const returnedVersion =
     state.status === "success" && state.values?.version ? Number(state.values.version) : 0;
-  const expectedVersion = Math.max(initialVersion, confirmedVersion, returnedVersion);
-  if (expectedVersion > confirmedVersion) {
-    setConfirmedVersion(expectedVersion);
-  }
+  const expectedVersion = Math.max(
+    initialVersion,
+    state.confirmedVersion ?? initialVersion,
+    returnedVersion,
+  );
   return (
     <details className="rounded-lg border border-border p-4">
       <summary className="cursor-pointer text-sm font-medium">Editar precio y tarifas</summary>
       <form
+        method="post"
         onSubmit={(event) => {
           event.preventDefault();
-          if (pending || offerError) return;
+          if (!hydrated || pending || offerError) return;
           const formData = new FormData(event.currentTarget);
           startTransition(() => action(formData));
         }}
@@ -484,14 +527,19 @@ export function ChannelOfferEditForm({ offer }: { readonly offer: ChannelOfferVi
         <input type="hidden" name="offerId" value={offer.id} />
         <input type="hidden" name="version" value={expectedVersion} />
         <OfferFields
+          key={`${offer.id}:${offer.version}`}
           suffix={`edit-${offer.id}`}
           offer={offer}
-          values={state.values}
+          values={state.status === "error" ? state.values : undefined}
           disabled={pending}
           onValidationChange={setOfferError}
         />
         <FormMessage state={state} />
-        <Button type="submit" variant="outline" disabled={pending || Boolean(offerError)}>
+        <Button
+          type="submit"
+          variant="outline"
+          disabled={!hydrated || pending || Boolean(offerError)}
+        >
           {pending ? "Guardando cambios…" : "Guardar y programar precio"}
         </Button>
       </form>
@@ -500,6 +548,7 @@ export function ChannelOfferEditForm({ offer }: { readonly offer: ChannelOfferVi
 }
 
 export function ChannelOfferAddForm({ listing }: { readonly listing: ChannelListingView }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(addChannelOfferAction, initialActionState);
   const [offerError, setOfferError] = useState<string>();
   const reference = listing.offers[0];
@@ -507,9 +556,10 @@ export function ChannelOfferAddForm({ listing }: { readonly listing: ChannelList
     <details className="rounded-lg border border-border p-4">
       <summary className="cursor-pointer text-sm font-medium">Añadir condición de venta</summary>
       <form
+        method="post"
         onSubmit={(event) => {
           event.preventDefault();
-          if (pending || offerError) return;
+          if (!hydrated || pending || offerError) return;
           const formData = new FormData(event.currentTarget);
           startTransition(() => action(formData));
         }}
@@ -526,12 +576,23 @@ export function ChannelOfferAddForm({ listing }: { readonly listing: ChannelList
           onValidationChange={setOfferError}
         />
         <FormMessage state={state} />
-        <Button type="submit" variant="outline" disabled={pending || Boolean(offerError)}>
+        <Button
+          type="submit"
+          variant="outline"
+          disabled={!hydrated || pending || Boolean(offerError)}
+        >
           {pending ? "Añadiendo condición…" : "Añadir y programar publicación"}
         </Button>
       </form>
     </details>
   );
+}
+
+interface SyncConfirmDialogConfig {
+  readonly title: string;
+  readonly description: string;
+  readonly confirmLabel: string;
+  readonly tone: "destructive" | "primary";
 }
 
 function SyncButton({
@@ -545,6 +606,7 @@ function SyncButton({
   force = false,
   confirmation = false,
   destructive = false,
+  confirmDialog,
 }: {
   readonly listingId: string;
   readonly offerId?: string;
@@ -556,50 +618,83 @@ function SyncButton({
   readonly force?: boolean;
   readonly confirmation?: boolean;
   readonly destructive?: boolean;
+  readonly confirmDialog?: SyncConfirmDialogConfig;
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(
     synchronizeChannelListingAction,
     initialActionState,
   );
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const pendingFormDataRef = useRef<FormData | null>(null);
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
-      }}
-      className="space-y-3"
-      aria-busy={pending}
-    >
-      <input type="hidden" name="listingId" value={listingId} />
-      <input type="hidden" name="offerId" value={offerId ?? ""} />
-      <input type="hidden" name="kind" value={kind} />
-      <input type="hidden" name="desiredStatus" value={desiredStatus ?? ""} />
-      <input type="hidden" name="force" value={String(force)} />
-      {confirmation ? (
-        <div className="space-y-2">
-          <Label htmlFor={`close-${listingId}`}>Escribe CERRAR para confirmar</Label>
-          <Input
-            id={`close-${listingId}`}
-            name="confirmation"
-            minLength={6}
-            maxLength={6}
-            disabled={pending}
-            required
-          />
-        </div>
-      ) : null}
-      <Button
-        type="submit"
-        variant={destructive ? "destructive" : "outline"}
-        disabled={pending}
-        aria-label={ariaLabel}
+    <>
+      <form
+        method="post"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!hydrated || pending) return;
+          const formData = new FormData(event.currentTarget);
+          if (confirmDialog) {
+            pendingFormDataRef.current = formData;
+            setConfirmOpen(true);
+            return;
+          }
+          startTransition(() => action(formData));
+        }}
+        className="space-y-3"
+        aria-busy={pending}
       >
-        {pending ? pendingLabel : label}
-      </Button>
-      <FormMessage state={state} />
-    </form>
+        <input type="hidden" name="listingId" value={listingId} />
+        <input type="hidden" name="offerId" value={offerId ?? ""} />
+        <input type="hidden" name="kind" value={kind} />
+        <input type="hidden" name="desiredStatus" value={desiredStatus ?? ""} />
+        <input type="hidden" name="force" value={String(force)} />
+        {confirmation ? (
+          <div className="space-y-2">
+            <Label htmlFor={`close-${listingId}`}>Escribe CERRAR para confirmar</Label>
+            <Input
+              id={`close-${listingId}`}
+              name="confirmation"
+              minLength={6}
+              maxLength={6}
+              autoComplete="off"
+              disabled={pending}
+              required
+            />
+          </div>
+        ) : null}
+        <Button
+          type="submit"
+          variant={destructive ? "destructive" : "outline"}
+          disabled={!hydrated || pending}
+          aria-label={ariaLabel}
+        >
+          {pending ? pendingLabel : label}
+        </Button>
+        <FormMessage state={state} />
+      </form>
+      {confirmDialog ? (
+        <AdminConfirmDialog
+          open={confirmOpen}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) pendingFormDataRef.current = null;
+            setConfirmOpen(nextOpen);
+          }}
+          title={confirmDialog.title}
+          description={confirmDialog.description}
+          confirmLabel={confirmDialog.confirmLabel}
+          tone={confirmDialog.tone}
+          busy={pending}
+          onConfirm={() => {
+            const data = pendingFormDataRef.current;
+            pendingFormDataRef.current = null;
+            setConfirmOpen(false);
+            if (data) startTransition(() => action(data));
+          }}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -642,6 +737,13 @@ export function ChannelListingSyncActions({ listing }: { readonly listing: Chann
           label="Conciliar estado remoto"
           pendingLabel="Conciliando…"
           force={listing.lastProviderError !== null}
+          confirmDialog={{
+            title: "Conciliar estado remoto",
+            description:
+              "Se consultará el estado real en Mercado Libre para alinear el registro local de esta publicación sin crear duplicados.",
+            confirmLabel: "Confirmar conciliación",
+            tone: "primary",
+          }}
         />
       </div>
       {listing.externalUserProductId && listing.status !== "CLOSED" ? (
@@ -653,6 +755,23 @@ export function ChannelListingSyncActions({ listing }: { readonly listing: Chann
             label={listing.status === "PAUSED" ? "Reactivar publicación" : "Pausar publicación"}
             pendingLabel="Actualizando estado…"
             force
+            confirmDialog={
+              listing.status === "PAUSED"
+                ? {
+                    title: "Reactivar publicación en Mercado Libre",
+                    description:
+                      "La publicación volverá a quedar disponible para compras con su precio e inventario vigentes.",
+                    confirmLabel: "Confirmar reactivación",
+                    tone: "primary",
+                  }
+                : {
+                    title: "Pausar publicación en Mercado Libre",
+                    description:
+                      "La publicación dejará de recibir compras en Mercado Libre hasta que la reactives manualmente.",
+                    confirmLabel: "Confirmar pausa",
+                    tone: "destructive",
+                  }
+            }
           />
           <details>
             <summary className="cursor-pointer text-sm font-medium text-destructive">
@@ -668,6 +787,13 @@ export function ChannelListingSyncActions({ listing }: { readonly listing: Chann
                 confirmation
                 destructive
                 force
+                confirmDialog={{
+                  title: "Cerrar publicación definitivamente",
+                  description:
+                    "El cierre en Mercado Libre es irreversible y esta publicación no podrá volver a activarse.",
+                  confirmLabel: "Confirmar cierre definitivo",
+                  tone: "destructive",
+                }}
               />
             </div>
           </details>
@@ -678,17 +804,19 @@ export function ChannelListingSyncActions({ listing }: { readonly listing: Chann
 }
 
 export function ProcessChannelJobsButton() {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(processChannelSyncJobsAction, initialActionState);
   return (
     <form
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (!hydrated || pending) return;
         startTransition(() => action());
       }}
       aria-busy={pending}
     >
-      <Button type="submit" variant="outline" disabled={pending}>
+      <Button type="submit" variant="outline" disabled={!hydrated || pending}>
         {pending ? "Procesando trabajos…" : "Procesar trabajos pendientes"}
       </Button>
       {pending ? null : <FormMessage state={state} />}

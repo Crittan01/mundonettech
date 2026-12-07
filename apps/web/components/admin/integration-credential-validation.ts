@@ -186,10 +186,12 @@ export function validateOperationalCredentialValues(
   return errors;
 }
 
+const forbiddenFormKeys = new Set(["__proto__", "constructor", "prototype"]);
+
 export function credentialFormValues(formData: FormData): Record<string, string> {
-  const values: Record<string, string> = {};
+  const values = Object.create(null) as Record<string, string>;
   for (const [key, value] of formData.entries()) {
-    if (typeof value === "string") values[key] = value;
+    if (typeof value === "string" && !forbiddenFormKeys.has(key)) values[key] = value;
   }
   return values;
 }

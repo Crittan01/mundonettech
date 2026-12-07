@@ -155,7 +155,7 @@ export function assertClosedForm(
     if (typeof value !== "string") {
       throw new TypeError("Form fields must be strings.");
     }
-    if (!allowed.has(key)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype" || !allowed.has(key)) {
       throw new TypeError(`Unexpected form field: ${key}.`);
     }
     if (!repeatable.has(key) && seen.has(key)) {

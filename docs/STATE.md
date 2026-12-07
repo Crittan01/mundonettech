@@ -4,9 +4,9 @@
 
 ## Fotografía ejecutiva
 
-- **Estado:** **Fases 0–6 · `A1`–`A10` · `M1`–`V3` · `P1`–`P7` + Legal CO (`#65`) · `U1`–`U6` (`#70`–`#77`) · UX/UI 10/10 `/admin` + Capa Cliente (`#79`–`#85`, `ADR-072`–`073`) ✅ · siguiente: Sandbox local + `M2`–`M4` · `Fase 7` congelada**.
+- **Estado:** **Fases 0–6 · `A1`–`A10` · `M1`–`V3` · `P1`–`P7` + Legal CO (`#65`) · `U1`–`U6` (`#70`–`#77`) · UX/UI 10/10 (`#79`–`#85`) · Cortes 1–5 (`#96`–`#105` + Corte 5, `ADR-074`–`077`) ✅ · siguiente: Sandbox local + `M2`–`M4` · `Fase 7` congelada**.
 - **Operación:** `mundonettech.co` · `MNT-YYYY-NNNN` · Retail/mayorista tech CO · **`NO_RESPONSABLE_IVA`** (`3.500 UVT`, `ADR-009`).
-- **Inventario real:** `955` fuentes AST (`415` UI *Poka-Yoke*), `31` págs. Cliente, `39` módulos planos `/admin/<recurso>` (`63` págs. protegidas), `33` APIs, `137` tablas PG 17 (`54` mig., `2.377` RLS/Data API) y `172` rutas build (`ADR-001`..`073`).
+- **Inventario real:** `991` fuentes AST (`433` UI *Poka-Yoke*), `31` págs. Cliente, `39` módulos planos `/admin/<recurso>` (`63` págs. protegidas), `34` rutas API (`238` handlers, `185` Server Actions), `137` tablas PG 17 (`55` mig., `2.377` RLS/Data API) y `ADR-001`..`077`.
 
 ## Topología de ambientes
 

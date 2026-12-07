@@ -27,6 +27,23 @@ import {
 import { initialMfaState } from "@/lib/security/mfa-state";
 import { useHydrated } from "@/lib/use-hydrated";
 
+function safeAdminPath(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 512) return null;
+  const normalized = trimmed.length > 1 ? trimmed.replace(/\/+$/, "") : trimmed;
+  if (!/^\/admin(?:\/[a-z0-9-]+)*$/i.test(normalized)) return null;
+  if (
+    normalized === "/admin/login" ||
+    normalized.startsWith("/admin/login/") ||
+    normalized === "/admin/invitacion" ||
+    normalized.startsWith("/admin/invitacion/")
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
 interface SecurityProps {
   siteKey: string;
   nonce: string;
@@ -55,10 +72,15 @@ function insertTotpCode(input: HTMLInputElement, text: string): string | null {
   return writeTotpCode(input, valueWithInsertedText(input, digits));
 }
 
-export function AdminLoginForm({ siteKey, nonce }: SecurityProps) {
+export function AdminLoginForm({
+  siteKey,
+  nonce,
+  nextPath,
+}: SecurityProps & { nextPath?: string | undefined }) {
   const [state, action, pending] = useActionState(loginAdminAction, initialActionState);
   const [email, setEmail] = useState("");
   const hydrated = useHydrated();
+  const safeNext = safeAdminPath(nextPath);
   return (
     <form
       method="post"
@@ -71,6 +93,9 @@ export function AdminLoginForm({ siteKey, nonce }: SecurityProps) {
       aria-busy={pending}
       className="space-y-5"
     >
+      {safeNext && safeNext !== "/admin" ? (
+        <input type="hidden" name="next" value={safeNext} />
+      ) : null}
       <div className="space-y-2">
         <Label htmlFor="email">Correo corporativo</Label>
         <Input
@@ -192,10 +217,16 @@ export function AdminMfaForm({
   nonce,
   verifiedFactorId,
   canUseRecoveryCode,
-}: SecurityProps & { verifiedFactorId: string | null; canUseRecoveryCode: boolean }) {
+  returnHref = "/admin",
+}: SecurityProps & {
+  verifiedFactorId: string | null;
+  canUseRecoveryCode: boolean;
+  returnHref?: string | undefined;
+}) {
   const router = useRouter();
   const hydrated = useHydrated();
   const [mode, setMode] = useState<"totp" | "recovery">("totp");
+  const safeReturnHref = safeAdminPath(returnHref) ?? "/admin";
   const [enrollment, enrollAction, enrolling] = useActionState(
     startAdminEnrollmentAction,
     initialMfaState,
@@ -210,12 +241,15 @@ export function AdminMfaForm({
   );
   const prepared = recovery.qrCode ? recovery : enrollment;
   const factorId = prepared.factorId ?? verifiedFactorId;
+  const showRecoveryOption = canUseRecoveryCode && !prepared.qrCode;
 
   useEffect(() => {
-    if (verification.completed && !verification.recoveryCodes) router.replace("/admin");
-  }, [verification, router]);
+    if (verification.completed && !verification.recoveryCodes) router.replace(safeReturnHref);
+  }, [verification, router, safeReturnHref]);
 
-  if (verification.recoveryCodes) return <RecoveryCodes codes={verification.recoveryCodes} />;
+  if (verification.recoveryCodes) {
+    return <RecoveryCodes codes={verification.recoveryCodes} returnHref={safeReturnHref} />;
+  }
   if (factorId)
     return (
       <div className="space-y-5">
@@ -279,7 +313,7 @@ export function AdminMfaForm({
             {verifying ? "Verificando…" : "Verificar segundo factor"}
           </Button>
         </form>
-        {canUseRecoveryCode ? (
+        {showRecoveryOption ? (
           <button
             type="button"
             aria-expanded={mode === "recovery"}
@@ -289,7 +323,7 @@ export function AdminMfaForm({
             {mode === "recovery" ? "Volver al autenticador" : "Usar un código de recuperación"}
           </button>
         ) : null}
-        {canUseRecoveryCode && mode === "recovery" ? (
+        {showRecoveryOption && mode === "recovery" ? (
           <form
             method="post"
             onSubmit={(event) => {

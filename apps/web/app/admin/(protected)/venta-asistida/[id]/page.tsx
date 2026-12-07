@@ -69,7 +69,12 @@ export default async function AssistedSaleDetailPage({
   ]);
   if (!record) notFound();
   const canWrite = hasAdminPermission(session.profile.role, "sales:write");
-  const effectiveExpiresAt = new Date(cart.assistedExpiresAt ?? cart.expiresAt);
+  const cartExpiresAt = new Date(cart.expiresAt);
+  const assistedExpiresAt = cart.assistedExpiresAt ? new Date(cart.assistedExpiresAt) : null;
+  const effectiveExpiresAt =
+    assistedExpiresAt && assistedExpiresAt.getTime() < cartExpiresAt.getTime()
+      ? assistedExpiresAt
+      : cartExpiresAt;
   const active = cart.status === "ACTIVE" && effectiveExpiresAt > now && !record.assistedClaimedAt;
   const manageable = canWrite && active;
 

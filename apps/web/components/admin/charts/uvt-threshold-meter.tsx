@@ -37,10 +37,11 @@ export function UvtThresholdMeter({
   compact?: boolean | undefined;
 }>) {
   const gradId = useId();
-  const safeProgressBps = Number.isFinite(progressBps) ? progressBps : 0;
-  const clampedBps = Math.max(0, Math.min(10_000, safeProgressBps));
-  const percent = clampedBps / 100;
-  const ratio = Math.min(1, percent / 100);
+  const safeProgressBps = Number.isFinite(progressBps) ? Math.max(0, progressBps) : 0;
+  const clampedBps = Math.min(10_000, safeProgressBps);
+  const clampedPercent = clampedBps / 100;
+  const percent = safeProgressBps / 100;
+  const ratio = Math.min(1, safeProgressBps / 10_000);
   const dashOffset = Math.max(0, ARC_LENGTH * (1 - ratio));
 
   const estimatedUvt =
@@ -50,13 +51,13 @@ export function UvtThresholdMeter({
     status === "THRESHOLD_REACHED"
       ? { start: "var(--warning)", mid: "var(--destructive)", end: "var(--destructive)" }
       : status === "APPROACHING_LIMIT"
-        ? { start: "var(--brand-cyan)", mid: "var(--warning)", end: "var(--warning)" }
-        : { start: "var(--brand-cyan)", mid: "var(--primary)", end: "var(--success)" };
+        ? { start: "var(--primary)", mid: "var(--warning)", end: "var(--warning)" }
+        : { start: "var(--primary)", mid: "var(--primary)", end: "var(--success)" };
 
-  const tick70Inner = polarPoint(0.7, -11);
-  const tick70Outer = polarPoint(0.7, 11);
-  const tick90Inner = polarPoint(0.9, -11);
-  const tick90Outer = polarPoint(0.9, 11);
+  const tick80Inner = polarPoint(0.8, -11);
+  const tick80Outer = polarPoint(0.8, 11);
+  const tick100Inner = polarPoint(1.0, -11);
+  const tick100Outer = polarPoint(1.0, 11);
 
   const gaugeStyle = {
     "--mnt-gauge-len": ARC_LENGTH.toFixed(1),
@@ -70,7 +71,7 @@ export function UvtThresholdMeter({
         aria-label="Avance hacia el umbral anual"
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={Math.round(percent * 10) / 10}
+        aria-valuenow={Math.round(clampedPercent * 10) / 10}
         className="relative mx-auto flex w-full max-w-[260px] flex-col items-center"
       >
         <svg viewBox="0 0 220 124" className="w-full overflow-visible" aria-hidden="true">
@@ -112,21 +113,21 @@ export function UvtThresholdMeter({
             />
           ) : null}
 
-          {/* 70% Early Alert & 90% Critical Precision Ticks */}
+          {/* 80% Alert & 100% Cap Precision Ticks */}
           <line
-            x1={tick70Inner.x.toFixed(1)}
-            y1={tick70Inner.y.toFixed(1)}
-            x2={tick70Outer.x.toFixed(1)}
-            y2={tick70Outer.y.toFixed(1)}
+            x1={tick80Inner.x.toFixed(1)}
+            y1={tick80Inner.y.toFixed(1)}
+            x2={tick80Outer.x.toFixed(1)}
+            y2={tick80Outer.y.toFixed(1)}
             stroke="var(--warning)"
             strokeWidth="2"
             strokeLinecap="round"
           />
           <line
-            x1={tick90Inner.x.toFixed(1)}
-            y1={tick90Inner.y.toFixed(1)}
-            x2={tick90Outer.x.toFixed(1)}
-            y2={tick90Outer.y.toFixed(1)}
+            x1={tick100Inner.x.toFixed(1)}
+            y1={tick100Inner.y.toFixed(1)}
+            x2={tick100Outer.x.toFixed(1)}
+            y2={tick100Outer.y.toFixed(1)}
             stroke="var(--destructive)"
             strokeWidth="2"
             strokeLinecap="round"
@@ -146,11 +147,11 @@ export function UvtThresholdMeter({
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border/65 pt-3 text-[11px] text-muted-foreground">
         <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
           <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
-          70 % alerta
+          80 % alerta
         </span>
         <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
           <span aria-hidden="true" className="size-1.5 rounded-full bg-destructive" />
-          90 % crítico
+          100 % tope
         </span>
         {remainingFormatted ? (
           <span className="font-mono font-semibold text-foreground tabular-nums">

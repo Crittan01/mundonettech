@@ -279,10 +279,18 @@ export async function runDisasterRecoveryDrill(options = {}) {
         pipeline(response.Body, meter.stream, gpg.stdin),
         pipeline(gpg.stdout, restore.stdin),
       ];
-      await settleStreamingTasks(tasks, spawnedProcesses, () => {
-        response.Body.destroy();
-        meter.stream.destroy();
-      });
+      await settleStreamingTasks(
+        tasks,
+        spawnedProcesses,
+        () => {
+          response.Body.destroy();
+          meter.stream.destroy();
+        },
+        {
+          timeoutMs: config.drillTimeoutMinutes * 60_000,
+          timeoutFailureCode: "DR_STALE_RUN",
+        },
+      );
       if (
         meter.digest() !== manifest.encryptedSha256 ||
         meter.byteSize().toString() !== manifest.byteSize
@@ -306,9 +314,29 @@ export async function runDisasterRecoveryDrill(options = {}) {
         );
       }
       const migrations = await restoredClient.query(
-        `SELECT count(*) FILTER (WHERE "finished_at" IS NOT NULL AND "rolled_back_at" IS NULL)::int AS applied,
-          count(*) FILTER (WHERE "finished_at" IS NULL OR "rolled_back_at" IS NOT NULL)::int AS unfinished
-         FROM "_prisma_migrations"`,
+        `SELECT
+          (
+            SELECT count(*)::int
+            FROM "_prisma_migrations"
+            WHERE "finished_at" IS NOT NULL AND "rolled_back_at" IS NULL
+          ) AS applied,
+          (
+            SELECT count(*)::int
+            FROM "_prisma_migrations" AS m
+            WHERE (m."finished_at" IS NULL AND m."rolled_back_at" IS NULL)
+               OR (m."finished_at" IS NOT NULL AND m."rolled_back_at" IS NOT NULL)
+               OR (
+                 m."finished_at" IS NULL
+                 AND m."rolled_back_at" IS NOT NULL
+                 AND NOT EXISTS (
+                   SELECT 1
+                   FROM "_prisma_migrations" AS applied
+                   WHERE applied."migration_name" = m."migration_name"
+                     AND applied."finished_at" IS NOT NULL
+                     AND applied."rolled_back_at" IS NULL
+                 )
+               )
+          ) AS unfinished`,
       );
       const applied = migrations.rows[0]?.applied ?? 0;
       const unfinished = migrations.rows[0]?.unfinished ?? 0;

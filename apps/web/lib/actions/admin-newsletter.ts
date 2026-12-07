@@ -9,7 +9,7 @@ import { z } from "zod";
 import {
   actionError,
   actionSuccess,
-  formEntries,
+  closedFormObject,
   formString,
   type ActionState,
 } from "@/lib/action-state";
@@ -18,16 +18,9 @@ import { AdminAuthorizationError, getAdminSession } from "@/lib/security/admin-a
 import { getRequestSecurityContext } from "@/lib/security/request-context";
 
 function assertClosedForm(formData: FormData, allowedFields: readonly string[]): void {
-  const shape: Record<string, z.ZodOptional<z.ZodString>> = {};
-  const values: Record<string, string> = {};
-  for (const field of allowedFields) shape[field] = z.string().optional();
-  for (const [key, value] of formEntries(formData)) {
-    if (typeof value !== "string" || Object.hasOwn(values, key)) {
-      throw new TypeError("Form fields must be unique strings.");
-    }
-    values[key] = value;
+  if (closedFormObject(formData, allowedFields) === null) {
+    throw new TypeError("Form fields must be unique strings.");
   }
-  z.object(shape).strict().parse(values);
 }
 
 export async function unsubscribeNewsletterSubscriberAction(

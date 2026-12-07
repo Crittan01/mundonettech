@@ -5,32 +5,49 @@ import { useId, useMemo, useState, type CSSProperties } from "react";
 export interface TrendSeries {
   readonly key: string;
   readonly label: string;
-  readonly tone: "cyan" | "success" | "primary" | "destructive";
+  readonly tone: "cyan" | "success" | "primary" | "warning" | "destructive";
   readonly values: readonly number[];
   readonly formattedValues: readonly string[];
 }
 
 const strokeVarByTone: Record<TrendSeries["tone"], string> = {
-  cyan: "var(--brand-cyan)",
+  cyan: "var(--primary)",
   success: "var(--success)",
   primary: "var(--primary)",
+  warning: "var(--warning)",
   destructive: "var(--destructive)",
 };
 
 const dotClassByTone: Record<TrendSeries["tone"], string> = {
-  cyan: "bg-brand-cyan",
+  cyan: "bg-primary",
   success: "bg-success",
   primary: "bg-primary",
+  warning: "bg-warning",
   destructive: "bg-destructive",
 };
 
+const compactDecimalFormatter = new Intl.NumberFormat("es-CO", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+const compactIntFormatter = new Intl.NumberFormat("es-CO", {
+  maximumFractionDigits: 0,
+});
+
 function formatCompactAxis(value: number, currencyCop: boolean): string {
-  const abs = Math.abs(value);
+  const safe = Number.isFinite(value) ? value : 0;
+  const abs = Math.abs(safe);
   const prefix = currencyCop ? "$ " : "";
-  if (abs >= 1_000_000_000) return `${prefix}${(value / 1_000_000_000).toFixed(1)}B`;
-  if (abs >= 1_000_000) return `${prefix}${(value / 1_000_000).toFixed(1)}M`;
-  if (abs >= 1_000) return `${prefix}${(value / 1_000).toFixed(0)}k`;
-  return `${prefix}${Math.round(value)}`;
+  if (abs >= 1_000_000_000) {
+    return `${prefix}${compactDecimalFormatter.format(safe / 1_000_000_000)} mil M`;
+  }
+  if (abs >= 1_000_000) {
+    return `${prefix}${compactDecimalFormatter.format(safe / 1_000_000)} M`;
+  }
+  if (abs >= 1_000) {
+    return `${prefix}${compactDecimalFormatter.format(safe / 1_000)} mil`;
+  }
+  return `${prefix}${compactIntFormatter.format(Math.round(safe))}`;
 }
 
 function buildSmoothCurve(coords: readonly { readonly x: number; readonly y: number }[]): string {
@@ -67,12 +84,19 @@ export function AreaTrendChart({
   const [hiddenKeys, setHiddenKeys] = useState<readonly string[]>([]);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
+  const seriesKeys = useMemo(() => new Set(series.map((item) => item.key)), [series]);
+  const activeHiddenKeys = useMemo(
+    () => hiddenKeys.filter((key) => seriesKeys.has(key)),
+    [hiddenKeys, seriesKeys],
+  );
   const visibleSeries = useMemo(
-    () => series.filter((item) => !hiddenKeys.includes(item.key)),
-    [hiddenKeys, series],
+    () => series.filter((item) => !activeHiddenKeys.includes(item.key)),
+    [activeHiddenKeys, series],
   );
 
-  const hasPoints = labels.length > 0 && series.some((item) => item.values.some((v) => v !== 0));
+  const hasPoints =
+    labels.length > 0 &&
+    series.some((item) => item.values.some((v) => Number.isFinite(v) && v !== 0));
   const width = 760;
   const height = 252;
   const padLeft = currencyCop ? 74 : 58;
@@ -104,9 +128,10 @@ export function AreaTrendChart({
 
   function toggleSeries(key: string) {
     setHiddenKeys((prev) => {
-      if (prev.includes(key)) return prev.filter((item) => item !== key);
-      if (prev.length >= series.length - 1) return prev;
-      return [...prev, key];
+      const current = prev.filter((item) => seriesKeys.has(item));
+      if (current.includes(key)) return current.filter((item) => item !== key);
+      if (current.length >= series.length - 1) return current;
+      return [...current, key];
     });
   }
 
@@ -146,7 +171,7 @@ export function AreaTrendChart({
 
         <div className="flex flex-wrap items-center gap-1.5">
           {series.map((item) => {
-            const hidden = hiddenKeys.includes(item.key);
+            const hidden = activeHiddenKeys.includes(item.key);
             return (
               <button
                 key={item.key}
@@ -360,16 +385,19 @@ export function AreaTrendChart({
               {/* Invisible Pointer Columns */}
               {labels.map((_, idx) => {
                 const colW = count <= 1 ? plotW : plotW / count;
-                const xStart = count <= 1 ? padLeft : xFor(idx) - colW / 2;
+                const rawStart = count <= 1 ? padLeft : xFor(idx) - colW / 2;
+                const clampedX = Math.max(padLeft, rawStart);
+                const clampedEnd = Math.min(padLeft + plotW, rawStart + colW);
                 return (
                   <rect
                     key={`hit-${idx}`}
-                    x={Math.max(padLeft, xStart)}
+                    x={clampedX}
                     y={padTop}
-                    width={colW}
+                    width={Math.max(0, clampedEnd - clampedX)}
                     height={plotH}
                     fill="transparent"
                     onMouseEnter={() => setHoverIndex(idx)}
+                    onClick={() => setHoverIndex(idx)}
                   />
                 );
               })}

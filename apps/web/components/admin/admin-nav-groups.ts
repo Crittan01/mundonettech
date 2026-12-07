@@ -39,13 +39,13 @@ const itemMetadataByHref: Readonly<Record<string, AdminNavMetadata>> = {
     groupId: "principal",
     groupTitle: "Principal",
     pinned: true,
-    description: "Tablero ejecutivo, insights comerciales y conversión diaria.",
+    description: "Tablero ejecutivo, indicadores comerciales y conversión diaria.",
     keywords: [
       "dashboard",
       "inicio",
       "resumen",
       "panel",
-      "insights",
+      "indicadores",
       "metricas",
       "conversion",
       "home",
@@ -219,7 +219,7 @@ const itemMetadataByHref: Readonly<Record<string, AdminNavMetadata>> = {
     groupId: "finanzas",
     groupTitle: "Finanzas y fiscal",
     description: "Recencia, frecuencia y LTV financiero neto en COP.",
-    keywords: ["rfm", "ltv", "valor cliente", "analitica", "insights"],
+    keywords: ["rfm", "ltv", "valor cliente", "analitica", "indicadores"],
   },
   "/admin/paginas": {
     groupId: "contenido",
@@ -260,14 +260,14 @@ const itemMetadataByHref: Readonly<Record<string, AdminNavMetadata>> = {
   "/admin/seguridad": {
     groupId: "sistema",
     groupTitle: "Sistema y control",
-    description: "Autenticador TOTP aal2, códigos de recuperación y sesiones.",
-    keywords: ["mfa", "totp", "sesiones", "step-up", "recuperacion", "seguridad"],
+    description: "Autenticador TOTP verificado, códigos de recuperación y sesiones.",
+    keywords: ["mfa", "totp", "sesiones", "confirmacion", "recuperacion", "seguridad"],
   },
   "/admin/auditoria": {
     groupId: "sistema",
     groupTitle: "Sistema y control",
-    description: "Registro inmutable de acciones administrativas y selfDealing.",
-    keywords: ["logs", "trazabilidad", "eventos", "cumplimiento", "auditoria"],
+    description: "Registro inmutable de acciones administrativas y autogestión.",
+    keywords: ["logs", "trazabilidad", "eventos", "cumplimiento", "auditoria", "autogestion"],
   },
   "/admin/salud": {
     groupId: "sistema",

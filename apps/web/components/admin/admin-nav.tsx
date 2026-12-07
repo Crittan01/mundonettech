@@ -536,7 +536,7 @@ function DesktopBreadcrumbView({
   return (
     <nav aria-label="Ruta actual administrativa" className="hidden min-w-0 lg:block">
       <ol className="flex min-w-0 items-center gap-1.5 text-sm">
-        <li>
+        <li className="shrink-0 whitespace-nowrap">
           <Link
             href="/admin"
             prefetch={false}
@@ -547,10 +547,12 @@ function DesktopBreadcrumbView({
         </li>
         {breadcrumb.groupTitle ? (
           <>
-            <li aria-hidden="true" className="text-muted-foreground/70">
+            <li aria-hidden="true" className="hidden text-muted-foreground/70 xl:list-item">
               /
             </li>
-            <li className="text-muted-foreground">{breadcrumb.groupTitle}</li>
+            <li className="hidden min-w-0 truncate text-muted-foreground xl:list-item">
+              {breadcrumb.groupTitle}
+            </li>
           </>
         ) : null}
         <li aria-hidden="true" className="text-muted-foreground/70">
@@ -684,8 +686,8 @@ function AdminCommandPaletteContent({
       href: "/",
       label: "Abrir tienda pública",
       groupTitle: "Acceso rápido",
-      description: "Ver el storefront público en una nueva pestaña.",
-      searchText: normalizeAdminSearch("tienda publica storefront inicio ver tienda"),
+      description: "Ver la tienda pública en una nueva pestaña.",
+      searchText: normalizeAdminSearch("tienda publica inicio ver tienda catalogo"),
       external: true,
     });
     return navEntries;
@@ -1078,13 +1080,13 @@ export function AdminShellClient({
             aria-label={sidebarCollapsed ? "Inicio del panel administrativo" : undefined}
             onMouseEnter={(event) => {
               if (sidebarCollapsed) {
-                showFloatingTooltip(event.currentTarget, "Consola operativa", "Inicio /admin");
+                showFloatingTooltip(event.currentTarget, "Consola operativa", "Inicio del panel");
               }
             }}
             onMouseLeave={hideFloatingTooltip}
             onFocus={(event) => {
               if (sidebarCollapsed) {
-                showFloatingTooltip(event.currentTarget, "Consola operativa", "Inicio /admin");
+                showFloatingTooltip(event.currentTarget, "Consola operativa", "Inicio del panel");
               }
             }}
             onBlur={hideFloatingTooltip}
@@ -1218,7 +1220,7 @@ export function AdminShellClient({
                 showFloatingTooltip(
                   event.currentTarget,
                   maskedEmail,
-                  `${roleLabel} · Anillo ${ring} · MFA aal2`,
+                  `${roleLabel} · Anillo ${ring} · MFA verificado`,
                 );
               }
             }}
@@ -1244,7 +1246,7 @@ export function AdminShellClient({
                 </div>
               ) : (
                 <span className="sr-only">
-                  Operador activo: {maskedEmail}, {roleLabel}, Anillo {ring}, MFA aal2
+                  Operador activo: {maskedEmail}, {roleLabel}, Anillo {ring}, MFA verificado
                 </span>
               )}
             </div>
@@ -1252,7 +1254,7 @@ export function AdminShellClient({
               <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-studio-frame-border/70 pt-2 text-[11px] text-brand-surface-muted">
                 <span>Anillo {ring}</span>
                 <span className="shrink-0 rounded-full bg-brand-cyan-muted px-2 py-0.5 font-mono text-[10px] font-semibold text-brand-cyan ring-1 ring-brand-cyan/35">
-                  MFA aal2
+                  MFA verificado
                 </span>
               </div>
             ) : null}
@@ -1279,15 +1281,15 @@ export function AdminShellClient({
         <div className="mnt-obsidian-canvas flex min-h-screen min-w-0 flex-1 flex-col overflow-clip bg-studio-canvas text-foreground lg:min-h-[calc(100vh-1.25rem)] lg:rounded-[26px] lg:border lg:border-brand-surface-foreground/12 lg:shadow-2xl">
           {/* Compact Crystalline Topbar */}
           <header className="mnt-obsidian-topbar sticky top-0 z-30 border-b border-border/75">
-            <div className="mx-auto flex h-14 w-full max-w-[1600px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-7">
-              <div className="flex min-w-0 items-center gap-3">
+            <div className="mx-auto flex h-14 w-full max-w-[1600px] items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6 lg:px-7">
+              <div className="flex min-w-0 shrink-0 items-center gap-3 lg:shrink">
                 <Link
                   href="/admin"
                   prefetch={false}
                   className="inline-flex shrink-0 items-center gap-2 rounded-md outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
                 >
                   <BrandMark size={28} variant="on-light" />
-                  <span className="text-sm font-bold tracking-tight text-foreground">
+                  <span className="text-sm font-bold tracking-tight whitespace-nowrap text-foreground">
                     Admin<span className="sr-only"> — inicio</span>
                   </span>
                 </Link>
@@ -1300,24 +1302,26 @@ export function AdminShellClient({
                 <button
                   type="button"
                   onClick={openPalette}
-                  className="inline-flex min-h-9 items-center gap-2 rounded-full border border-border/90 bg-secondary/75 px-3 text-xs font-medium text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,color,scale] duration-150 hover:border-primary/60 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:active:scale-[0.975] sm:px-3.5"
+                  title="Ir a módulo (⌘K)"
+                  className="inline-flex min-h-9 min-w-9 items-center justify-center gap-2 rounded-full border border-border/90 bg-secondary/75 px-2.5 text-xs font-medium whitespace-nowrap text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,color,scale] duration-150 hover:border-primary/60 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:active:scale-[0.975] lg:px-3.5"
                 >
                   <Search
                     className="size-3.5 shrink-0 text-primary"
                     strokeWidth={2}
                     aria-hidden="true"
                   />
-                  <span className="sr-only sm:not-sr-only">Ir a módulo</span>
+                  <span className="sr-only lg:not-sr-only">Ir a módulo</span>
                   <kbd
                     aria-hidden="true"
-                    className="hidden rounded-full border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] text-secondary-foreground after:content-['⌘K'] sm:inline"
+                    className="hidden rounded-full border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] text-secondary-foreground after:content-['⌘K'] xl:inline"
                   />
                 </button>
                 <Link
                   href="/admin/notificaciones"
                   prefetch={false}
+                  title="Notificaciones"
                   data-testid="admin-topbar-notifications-link"
-                  className="relative inline-flex min-h-9 min-w-9 items-center justify-center rounded-full border border-border/90 bg-card px-2.5 text-xs font-semibold text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,color,scale] duration-150 hover:border-primary/60 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:active:scale-[0.975]"
+                  className="relative inline-flex min-h-9 min-w-9 items-center justify-center rounded-full border border-border/90 bg-card px-2.5 text-xs font-semibold whitespace-nowrap text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,color,scale] duration-150 hover:border-primary/60 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:active:scale-[0.975]"
                 >
                   <Bell className="size-4 shrink-0 text-primary" aria-hidden="true" />
                   <span className="sr-only">Notificaciones</span>
@@ -1333,11 +1337,12 @@ export function AdminShellClient({
                   onClick={() => (helpOpen ? closeHelp() : openHelp())}
                   aria-expanded={helpOpen}
                   aria-label="Ayuda contextual"
+                  title="Ayuda contextual (?)"
                   data-testid="admin-contextual-help-trigger"
-                  className="relative inline-flex min-h-9 min-w-9 items-center justify-center gap-1 rounded-full border border-border/90 bg-card px-2.5 text-xs font-semibold text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,color,scale] duration-150 hover:border-primary/60 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:active:scale-[0.975]"
+                  className="relative inline-flex min-h-9 min-w-9 items-center justify-center gap-1 rounded-full border border-border/90 bg-card px-2.5 text-xs font-semibold whitespace-nowrap text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,color,scale] duration-150 hover:border-primary/60 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:active:scale-[0.975]"
                 >
                   <HelpCircle className="size-4 shrink-0 text-primary" aria-hidden="true" />
-                  <span className="hidden sm:inline">?</span>
+                  <span className="hidden xl:inline">?</span>
                   {unreadReleaseNotesCount > 0 ? (
                     <span aria-hidden="true" className="size-2 rounded-full bg-primary" />
                   ) : null}
@@ -1346,30 +1351,31 @@ export function AdminShellClient({
                   href="/"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="hidden min-h-9 items-center gap-1.5 rounded-full border border-border/90 bg-card px-3.5 text-xs font-semibold text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,color,scale] duration-150 hover:border-primary/60 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:active:scale-[0.975] sm:inline-flex"
+                  title="Ver tienda (se abre en una nueva pestaña)"
+                  className="hidden min-h-9 min-w-9 items-center justify-center gap-1.5 rounded-full border border-border/90 bg-card px-2.5 text-xs font-semibold whitespace-nowrap text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,color,scale] duration-150 hover:border-primary/60 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:active:scale-[0.975] md:inline-flex xl:px-3.5"
                 >
-                  <span>Ver tienda</span>
+                  <span className="sr-only xl:not-sr-only">Ver tienda</span>
                   <ExternalLink className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
                   <span className="sr-only"> (se abre en una nueva pestaña)</span>
                 </Link>
-                <div className="hidden sm:block">{signOutSlot}</div>
+                <div className="hidden shrink-0 md:block">{signOutSlot}</div>
                 <button
                   ref={toggleButtonRef}
                   type="button"
                   aria-expanded={mobileOpen}
                   aria-controls={mobileOpen ? "admin-mobile-menu" : undefined}
                   onClick={() => setMobileOpen((open) => !open)}
-                  className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground shadow-2xs outline-hidden transition-colors hover:border-primary/50 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:min-h-10 sm:px-4 lg:hidden"
+                  className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-foreground shadow-2xs outline-hidden transition-colors hover:border-primary/50 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background lg:hidden"
                 >
                   {mobileOpen ? (
                     <>
                       <span>Cerrar</span>
-                      <span className="sr-only sm:not-sr-only"> menú</span>
+                      <span className="sr-only"> menú</span>
                     </>
                   ) : (
                     <>
                       <span>Menú</span>
-                      <span className="sr-only sm:not-sr-only"> de secciones</span>
+                      <span className="sr-only"> de secciones</span>
                     </>
                   )}
                 </button>
@@ -1396,7 +1402,7 @@ export function AdminShellClient({
                     {maskedEmail}
                   </p>
                   <p className="mt-1 text-[11px] text-brand-surface-muted">
-                    {roleLabel} · Anillo {ring} · MFA aal2
+                    {roleLabel} · Anillo {ring} · MFA verificado
                   </p>
                 </div>
                 <nav

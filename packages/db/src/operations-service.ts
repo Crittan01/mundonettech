@@ -440,7 +440,22 @@ export class OperationsService {
           CASE WHEN listings."lastProviderError" IN ('PROVIDER_UNCERTAIN', 'SYNC_UNCERTAIN', 'CLAIM_EXPIRED', 'PERSISTENCE_CONFLICT', 'INVALID_RESPONSE')
             THEN 'CRITICAL' ELSE 'WARNING' END,
           'Publicación de canal requiere revisión',
-          left('La sincronización se detuvo (' || COALESCE(listings."lastProviderError", 'VERSION_DIVERGENCE') || '). Revisa el job y concilia antes de reintentar.', 500),
+          CASE COALESCE(listings."lastProviderError", 'VERSION_DIVERGENCE')
+            WHEN 'FULL_STOCK_DIVERGENCE' THEN 'La sincronización se detuvo por una diferencia de inventario en Mercado Libre Full. Revisa el trabajo y concilia antes de reintentar.'
+            WHEN 'REMOTE_DIVERGENCE' THEN 'La sincronización se detuvo porque el estado remoto difiere de la instantánea local. Revisa el trabajo y concilia antes de reintentar.'
+            WHEN 'REMOTE_STATUS_DIVERGENCE' THEN 'La sincronización se detuvo por una diferencia en el estado remoto de la publicación. Revisa el trabajo y concilia antes de reintentar.'
+            WHEN 'VERSION_DIVERGENCE' THEN 'Hay cambios locales pendientes de sincronización con el canal. Revisa el trabajo y concilia antes de reintentar.'
+            WHEN 'PROVIDER_UNCERTAIN' THEN 'El proveedor no confirmó un resultado definitivo durante la sincronización. Revisa el trabajo y concilia antes de reintentar.'
+            WHEN 'SYNC_UNCERTAIN' THEN 'No fue posible confirmar el resultado de la sincronización remota. Revisa el trabajo y concilia antes de reintentar.'
+            WHEN 'CLAIM_EXPIRED' THEN 'El turno de procesamiento del trabajo expiró antes de confirmarse. Revisa el trabajo y concilia antes de reintentar.'
+            WHEN 'PERSISTENCE_CONFLICT' THEN 'Se detectó un conflicto al guardar el resultado de la sincronización. Revisa el trabajo y concilia antes de reintentar.'
+            WHEN 'INVALID_RESPONSE' THEN 'El proveedor devolvió una respuesta no válida durante la sincronización. Revisa el trabajo y concilia antes de reintentar.'
+            WHEN 'VERSION_CONFLICT' THEN 'El inventario remoto cambió durante la actualización. Revisa el trabajo y concilia antes de reintentar.'
+            WHEN 'UNAUTHORIZED' THEN 'El proveedor rechazó la autorización de la cuenta. Reconecta el canal y revisa el trabajo antes de reintentar.'
+            WHEN 'RATE_LIMITED' THEN 'El proveedor alcanzó temporalmente el límite de solicitudes. Revisa el trabajo antes de reintentar.'
+            WHEN 'PROVIDER_REJECTED' THEN 'El proveedor rechazó los datos de la publicación. Revisa el trabajo y corrige la información antes de reintentar.'
+            ELSE 'La sincronización se detuvo por un fallo operativo del canal. Revisa el trabajo y concilia antes de reintentar.'
+          END,
           '/admin/canales', 'ChannelListing', listings."id"::text
         FROM "ChannelListing" listings
         WHERE (
@@ -455,7 +470,73 @@ export class OperationsService {
         SELECT 'channel-order-review:' || channel_orders."id", 'channels.orders',
           CASE WHEN channel_orders."reconciliationStatus" = 'REVIEW_REQUIRED' THEN 'CRITICAL' ELSE 'WARNING' END,
           'Pedido de canal requiere revisión',
-          left('Revisa stock (' || COALESCE(channel_orders."stockError", 'SIN_ERROR') || ') y conciliación (' || COALESCE(channel_orders."reconciliationReason", 'SIN_ERROR') || ') en Canales.', 500),
+          left(
+            CASE
+              WHEN channel_orders."stockStatus" = 'REVIEW_REQUIRED' AND channel_orders."reconciliationStatus" = 'REVIEW_REQUIRED' THEN
+                'Requiere revisión de inventario (' || (
+                  CASE channel_orders."stockError"
+                    WHEN 'INSUFFICIENT_STOCK' THEN 'stock insuficiente'
+                    WHEN 'LISTING_NOT_MAPPED' THEN 'publicación sin vincular'
+                    WHEN 'USER_PRODUCT_DIVERGENCE' THEN 'producto remoto divergente'
+                    WHEN 'SKU_DIVERGENCE' THEN 'SKU divergente'
+                    WHEN 'STOCK_ORIGIN_DIVERGENCE' THEN 'bodega de origen divergente'
+                    WHEN 'STOCK_ORIGIN_NOT_FOUND' THEN 'bodega de origen no encontrada'
+                    WHEN 'STOCK_ORIGIN_AMBIGUOUS' THEN 'bodega de origen ambigua'
+                    ELSE 'revisión operativa pendiente'
+                  END
+                ) || ') y conciliación (' || (
+                  CASE channel_orders."reconciliationReason"
+                    WHEN 'PACK_ORDER_STATE_DIVERGENCE' THEN 'estado del paquete divergente'
+                    WHEN 'PAID_TOTAL_DIVERGENCE' THEN 'diferencia en el total pagado'
+                    WHEN 'PAYMENT_MEDIATION_REVIEW' THEN 'pago en mediación'
+                    WHEN 'PAYMENT_CHARGEBACK_REVIEW' THEN 'contracargo en revisión'
+                    WHEN 'PAYMENT_TOTAL_DIVERGENCE' THEN 'diferencia en montos de pago'
+                    WHEN 'FEE_TOTAL_DIVERGENCE' THEN 'diferencia en comisiones'
+                    WHEN 'PAYMENT_STATE_DIVERGENCE' THEN 'estado de pago divergente'
+                    WHEN 'CANCELLATION_WITHOUT_FULL_REFUND' THEN 'cancelación sin reembolso completo'
+                    WHEN 'NET_PROCEEDS_NEGATIVE' THEN 'saldo neto negativo'
+                    WHEN 'CANCELLED_AFTER_FULFILLMENT' THEN 'cancelación posterior al despacho'
+                    WHEN 'SHIPMENT_CANCELLED_REVIEW' THEN 'envío cancelado'
+                    WHEN 'SHIPMENT_NOT_DELIVERED_REVIEW' THEN 'envío no entregado'
+                    WHEN 'SHIPMENT_BEFORE_PAYMENT' THEN 'envío anterior al pago'
+                    ELSE 'inconsistencia financiera o logística'
+                  END
+                ) || ') en Canales.'
+              WHEN channel_orders."stockStatus" = 'REVIEW_REQUIRED' THEN
+                'Requiere revisión de inventario (' || (
+                  CASE channel_orders."stockError"
+                    WHEN 'INSUFFICIENT_STOCK' THEN 'stock insuficiente'
+                    WHEN 'LISTING_NOT_MAPPED' THEN 'publicación sin vincular'
+                    WHEN 'USER_PRODUCT_DIVERGENCE' THEN 'producto remoto divergente'
+                    WHEN 'SKU_DIVERGENCE' THEN 'SKU divergente'
+                    WHEN 'STOCK_ORIGIN_DIVERGENCE' THEN 'bodega de origen divergente'
+                    WHEN 'STOCK_ORIGIN_NOT_FOUND' THEN 'bodega de origen no encontrada'
+                    WHEN 'STOCK_ORIGIN_AMBIGUOUS' THEN 'bodega de origen ambigua'
+                    ELSE 'revisión operativa pendiente'
+                  END
+                ) || ') en Canales.'
+              ELSE
+                'Requiere revisión de conciliación (' || (
+                  CASE channel_orders."reconciliationReason"
+                    WHEN 'PACK_ORDER_STATE_DIVERGENCE' THEN 'estado del paquete divergente'
+                    WHEN 'PAID_TOTAL_DIVERGENCE' THEN 'diferencia en el total pagado'
+                    WHEN 'PAYMENT_MEDIATION_REVIEW' THEN 'pago en mediación'
+                    WHEN 'PAYMENT_CHARGEBACK_REVIEW' THEN 'contracargo en revisión'
+                    WHEN 'PAYMENT_TOTAL_DIVERGENCE' THEN 'diferencia en montos de pago'
+                    WHEN 'FEE_TOTAL_DIVERGENCE' THEN 'diferencia en comisiones'
+                    WHEN 'PAYMENT_STATE_DIVERGENCE' THEN 'estado de pago divergente'
+                    WHEN 'CANCELLATION_WITHOUT_FULL_REFUND' THEN 'cancelación sin reembolso completo'
+                    WHEN 'NET_PROCEEDS_NEGATIVE' THEN 'saldo neto negativo'
+                    WHEN 'CANCELLED_AFTER_FULFILLMENT' THEN 'cancelación posterior al despacho'
+                    WHEN 'SHIPMENT_CANCELLED_REVIEW' THEN 'envío cancelado'
+                    WHEN 'SHIPMENT_NOT_DELIVERED_REVIEW' THEN 'envío no entregado'
+                    WHEN 'SHIPMENT_BEFORE_PAYMENT' THEN 'envío anterior al pago'
+                    ELSE 'inconsistencia financiera o logística'
+                  END
+                ) || ') en Canales.'
+            END,
+            500
+          ),
           '/admin/canales', 'ChannelOrder', channel_orders."id"::text
         FROM "ChannelOrder" channel_orders
         WHERE channel_orders."stockStatus" = 'REVIEW_REQUIRED' OR channel_orders."reconciliationStatus" = 'REVIEW_REQUIRED'
@@ -463,14 +544,23 @@ export class OperationsService {
         SELECT 'meta-capi:' || meta_events."id" || ':review', 'meta.capi',
           CASE WHEN meta_events."status" = 'UNCERTAIN' THEN 'CRITICAL' ELSE 'WARNING' END,
           'Evento Meta CAPI requiere revisión',
-          left('El despacho se detuvo (' || COALESCE(meta_events."failureCode", 'PROVIDER_UNCERTAIN') || '). Revisa la configuración y concilia antes de reintentar.', 500),
+          CASE COALESCE(meta_events."failureCode", 'PROVIDER_UNCERTAIN')
+            WHEN 'CLAIM_EXPIRED' THEN 'El despacho se detuvo porque expiró el turno de envío antes de confirmarse. Revisa la configuración y concilia antes de reintentar.'
+            WHEN 'PROVIDER_RATE_LIMITED' THEN 'El despacho se detuvo por límite temporal de solicitudes en Meta. Revisa la configuración y concilia antes de reintentar.'
+            WHEN 'REQUEST_HASH_MISMATCH' THEN 'El despacho se detuvo por una inconsistencia de integridad en la solicitud. Revisa la configuración y concilia antes de reintentar.'
+            WHEN 'OUTBOX_RETRY_EXHAUSTED' THEN 'El despacho agotó todos sus reintentos automáticos. Revisa la configuración y concilia antes de reintentar.'
+            WHEN 'NO_CONSENT' THEN 'El despacho se detuvo porque el cliente no tiene consentimiento publicitario vigente. Revisa el estado antes de reintentar.'
+            WHEN 'PROVIDER_REJECTED' THEN 'Meta rechazó el evento enviado. Revisa la configuración y concilia antes de reintentar.'
+            WHEN 'PROVIDER_UNAUTHORIZED' THEN 'Meta rechazó la credencial configurada. Revisa la integración y concilia antes de reintentar.'
+            ELSE 'El despacho se detuvo sin confirmación definitiva de Meta. Revisa la configuración y concilia antes de reintentar.'
+          END,
           '/admin/integraciones', 'MetaCapiEvent', meta_events."id"::text
         FROM "MetaCapiEvent" meta_events
         WHERE meta_events."status" IN ('FAILED', 'UNCERTAIN')
         UNION ALL
         SELECT 'outbox-failed:' || outbox."id", 'outbox.failed', 'CRITICAL',
           'Evento de integración fallido',
-          'Un evento agotó sus reintentos y requiere revisión antes de reprogramar el worker.',
+          'Un evento agotó sus reintentos y requiere revisión antes de reprogramar el proceso en segundo plano.',
           '/admin/hoy', 'DomainOutbox', outbox."id"::text
         FROM "DomainOutbox" outbox
         WHERE outbox."failedAt" IS NOT NULL

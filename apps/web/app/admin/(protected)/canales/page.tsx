@@ -71,26 +71,59 @@ const jobKindLabels: Record<string, string> = {
   SYNC_LOCAL_STOCK: "Inventario",
   RECONCILE_REMOTE: "Conciliación",
 };
-const providerErrorLabels: Record<string, string> = {
+const providerErrorLabels: Readonly<Record<string, string>> = {
   FULL_STOCK_DIVERGENCE:
     "Mercado Libre Full reporta una cantidad distinta a la instantánea local. Full solo se concilia por lectura; no se escribe desde la tienda.",
   REMOTE_DIVERGENCE:
     "El precio, inventario o identidad remota difiere de la instantánea esperada. Revisa el vendedor antes de reintentar.",
   REMOTE_STATUS_DIVERGENCE:
     "El estado remoto en Mercado Libre difiere del esperado o está en revisión del proveedor. Revisa tu cuenta de vendedor antes de reintentar.",
-  VERSION_DIVERGENCE:
-    "El precio o las condiciones locales cambiaron y requieren sincronización o conciliación con Mercado Libre.",
   PROVIDER_UNCERTAIN:
     "Mercado Libre no confirmó un resultado duradero. Concilia por SKU antes de cualquier reintento.",
+  PROVIDER_REJECTED:
+    "Mercado Libre rechazó los datos enviados. Revisa la configuración del vendedor y la categoría antes de reintentar.",
+  INVALID_RESPONSE:
+    "Mercado Libre devolvió una respuesta inválida o incompleta. Concilia el estado remoto antes de reintentar.",
+  PERSISTENCE_CONFLICT:
+    "Hubo un conflicto al guardar la respuesta remota. Concilia el estado antes de reintentar.",
+  SYNC_UNCERTAIN:
+    "La sincronización terminó sin confirmación duradera. Concilia el estado remoto antes de cualquier escritura.",
+  CLAIM_EXPIRED:
+    "El reclamo del trabajo expiró antes de confirmar el resultado. Concilia el estado remoto antes de reintentar.",
   VERSION_CONFLICT:
     "El inventario cambió durante la escritura. El proceso en segundo plano releerá x-version antes de reintentar.",
   ACCOUNT_DISCONNECTED:
     "La cuenta fue desvinculada; reconectarla no reactiva publicaciones automáticamente.",
   UNAUTHORIZED: "Mercado Libre rechazó el token. Reconecta la cuenta antes de continuar.",
+  CHANNEL_API_UNAUTHORIZED:
+    "Mercado Libre rechazó el token durante una consulta o sincronización. Reconecta la cuenta antes de continuar.",
   REMOTE_REVOCATION_UNCERTAIN:
     "Acceso local revocado; Mercado Libre no confirmó la revocación remota. Revisa los permisos en la cuenta de vendedor.",
   REFRESH_GRANT_INVALID:
     "Mercado Libre invalidó la autorización. Reconecta la cuenta con el vendedor correcto.",
+  REFRESH_CLIENT_REJECTED:
+    "Mercado Libre rechazó las credenciales de la aplicación al renovar el token. Reconecta la cuenta.",
+  REFRESH_ACCESS_DENIED:
+    "Mercado Libre denegó el acceso durante la renovación del token. Reconecta la cuenta con el vendedor principal.",
+  REFRESH_INVALID_RESPONSE:
+    "Mercado Libre devolvió una respuesta inválida al renovar el token. Reconecta la cuenta de forma segura.",
+  REFRESH_REJECTED:
+    "Mercado Libre rechazó la renovación del token. Reconecta la cuenta antes de continuar.",
+  REFRESH_CONFLICT:
+    "La cuenta o su credencial cambiaron durante la renovación. Revisa el estado y reconecta si es necesario.",
+  REFRESH_FORBIDDEN:
+    "La cuenta administradora ya no está autorizada para renovar el token. Reconecta con un usuario autorizado.",
+  REFRESH_UNCERTAIN:
+    "Una renovación anterior terminó sin confirmación duradera. Reconecta la cuenta antes de sincronizar.",
+  INVALID_INPUT: "Los datos de la publicación no cumplen el contrato esperado por Mercado Libre.",
+  NOT_FOUND: "El recurso asociado ya no existe en Mercado Libre o en el catálogo local.",
+  FORBIDDEN: "La cuenta no tiene permisos suficientes para completar esta operación.",
+  CONFLICT:
+    "El estado cambió en otra operación concurrente. Recarga y concilia antes de continuar.",
+  REAUTH_REQUIRED: "Reconecta la cuenta de Mercado Libre antes de sincronizar.",
+  RECONCILE_REQUIRED:
+    "Primero concilia el estado remoto de la publicación; no se creará un duplicado.",
+  SUPERSEDED: "El trabajo fue reemplazado por una solicitud más reciente.",
 };
 const oauthMessages: Record<string, { message: string; error: boolean }> = {
   connected: {
@@ -131,21 +164,39 @@ function maskedSeller(value: string): string {
   return `${value.slice(0, 2)}••••${value.slice(-2)}`;
 }
 
-const jobFailureShortLabels: Record<string, string> = {
+const jobFailureShortLabels: Readonly<Record<string, string>> = {
   FULL_STOCK_DIVERGENCE: "Divergencia de inventario en Mercado Libre Full",
   REMOTE_DIVERGENCE: "Divergencia frente al estado remoto",
   REMOTE_STATUS_DIVERGENCE: "Divergencia de estado remoto",
-  VERSION_DIVERGENCE: "Cambios locales pendientes de sincronización",
   PROVIDER_UNCERTAIN: "Resultado incierto del proveedor",
+  PROVIDER_REJECTED: "Datos rechazados por Mercado Libre",
+  INVALID_RESPONSE: "Respuesta inválida de Mercado Libre",
+  PERSISTENCE_CONFLICT: "Conflicto al persistir el resultado remoto",
+  SYNC_UNCERTAIN: "Sincronización sin confirmación duradera",
+  CLAIM_EXPIRED: "Reclamo de trabajo expirado",
   VERSION_CONFLICT: "Conflicto de versión de inventario remoto",
   ACCOUNT_DISCONNECTED: "Cuenta desvinculada",
   UNAUTHORIZED: "Token rechazado por Mercado Libre",
+  CHANNEL_API_UNAUTHORIZED: "Token rechazado por la API de Mercado Libre",
   REMOTE_REVOCATION_UNCERTAIN: "Revocación remota sin confirmar",
   REFRESH_GRANT_INVALID: "Autorización invalidada",
-  PROVIDER_REJECTED: "Datos rechazados por Mercado Libre",
-  RATE_LIMITED: "Límite de solicitudes del proveedor",
-  CLAIM_EXPIRED: "Reclamo de trabajo expirado",
+  REFRESH_CLIENT_REJECTED: "Aplicación rechazada al renovar token",
+  REFRESH_ACCESS_DENIED: "Acceso denegado al renovar token",
+  REFRESH_INVALID_RESPONSE: "Respuesta inválida al renovar token",
+  REFRESH_REJECTED: "Renovación de token rechazada",
+  REFRESH_CONFLICT: "Conflicto concurrente al renovar token",
+  REFRESH_FORBIDDEN: "Operador sin permisos para renovar token",
+  REFRESH_UNCERTAIN: "Renovación anterior sin confirmación",
+  INVALID_INPUT: "Datos inválidos para la sincronización",
+  NOT_FOUND: "Recurso no encontrado",
+  FORBIDDEN: "Operación no autorizada",
+  CONFLICT: "Conflicto de estado concurrente",
+  REAUTH_REQUIRED: "Requiere reconectar la cuenta",
+  RECONCILE_REQUIRED: "Requiere conciliación remota previa",
+  SUPERSEDED: "Reemplazado por un trabajo más reciente",
 };
+
+type ChannelTab = "cuentas" | "publicaciones" | "pedidos";
 
 const allowedListingStatuses = [
   "DRAFT",
@@ -156,15 +207,15 @@ const allowedListingStatuses = [
 ] as const;
 
 function providerErrorMessage(code: string): string {
-  return (
-    providerErrorLabels[code] ??
-    "La última operación no terminó correctamente. Revisa el trabajo y concilia antes de reintentar."
-  );
+  return Object.hasOwn(providerErrorLabels, code)
+    ? providerErrorLabels[code]!
+    : "La última operación no terminó correctamente. Revisa el trabajo y concilia antes de reintentar.";
 }
 
 function formatJobFailureCode(code: string): string {
-  const label = jobFailureShortLabels[code];
-  return label ? `${label} (${code})` : `Fallo registrado (${code})`;
+  return Object.hasOwn(jobFailureShortLabels, code)
+    ? jobFailureShortLabels[code]!
+    : "Fallo operativo registrado";
 }
 
 export default async function ChannelsPage({ searchParams }: PageProps<"/admin/canales">) {
@@ -177,10 +228,13 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
     .replace(/[\u0000-\u001f\u007f]/g, "")
     .trim()
     .slice(0, 100);
-  const rawEstado = single(params.estado) ?? "";
+  const rawEstado = (single(params.estado) ?? "").trim().toUpperCase();
   const estado = (allowedListingStatuses as readonly string[]).includes(rawEstado) ? rawEstado : "";
   const rawCuenta = single(params.cuenta)?.trim() ?? "";
   const cuenta = z.string().uuid().safeParse(rawCuenta).success ? rawCuenta : "";
+  const rawTab = single(params.tab)?.trim().toLowerCase();
+  const requestedTab: ChannelTab | undefined =
+    rawTab === "cuentas" || rawTab === "publicaciones" || rawTab === "pedidos" ? rawTab : undefined;
   const environment = getIntegrationEnvironment();
   let catalog: ReturnType<typeof channelCatalogService>;
   let channelOrders: ReturnType<typeof channelOrderService>;
@@ -243,6 +297,7 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
     );
   });
   const hasListingFilters = Boolean(q || estado || cuenta);
+  const defaultTab: ChannelTab = requestedTab ?? (hasListingFilters ? "publicaciones" : "cuentas");
   const locationEntries = canWrite
     ? await Promise.all(
         orderDashboard.orders
@@ -321,22 +376,12 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
         />
       </div>
 
-      <AdminCard
-        headingId="channel-environment"
-        title={`Ambiente activo: ${environment}`}
-        description="Cada conexión queda ligada a MCO, este ambiente y su llavero. OAuth, publicaciones, precios y cambios de estado exigen MFA reciente."
-      >
-        <p className="text-xs text-muted-foreground">
-          URI de retorno OAuth configurada:{" "}
-          <span className="font-mono break-all">{redirectUri}</span>
-        </p>
-      </AdminCard>
-
       {canWrite ? <CmsStepUp session={session} /> : null}
 
       <AdminTabs
+        key={defaultTab}
         ariaLabel="Gestión de canales de venta"
-        defaultTabId={hasListingFilters ? "publicaciones" : "cuentas"}
+        defaultTabId={defaultTab}
         tabs={[
           {
             id: "cuentas",
@@ -348,16 +393,22 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
                   <AdminCard
                     headingId="connect-channel"
                     title="Conectar una cuenta de Mercado Libre"
-                    description="Registra una aplicación para MCO con la URI de retorno fija y habilita PKCE. El intercambio ocurre exclusivamente entre servidores."
+                    description="Registra una aplicación para MCO con la URI de retorno fija y habilita PKCE. El intercambio ocurre exclusivamente entre servidores y exige MFA reciente."
                   >
                     <ChannelConnectionForm environment={environment} redirectUri={redirectUri} />
                   </AdminCard>
                 ) : (
                   <AdminCard title="Permisos del módulo">
-                    <p className="text-sm text-muted-foreground">
-                      Vista de solo lectura: tu rol puede consultar cuentas, publicaciones, tarifas
-                      y trabajos, pero no modificarlos.
-                    </p>
+                    <div className="space-y-2 text-sm text-muted-foreground">
+                      <p>
+                        Vista de solo lectura: tu rol puede consultar cuentas, publicaciones,
+                        tarifas y trabajos, pero no modificarlos.
+                      </p>
+                      <p className="text-xs">
+                        URI de retorno OAuth configurada:{" "}
+                        <span className="font-mono break-all">{redirectUri}</span>
+                      </p>
+                    </div>
                   </AdminCard>
                 )}
 
@@ -478,10 +529,11 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
                   <AdminFilterBar
                     action="/admin/canales"
                     formKey={`${q}|${estado}|${cuenta}`}
-                    clearHref={hasListingFilters ? "/admin/canales" : undefined}
+                    clearHref={hasListingFilters ? "/admin/canales?tab=publicaciones" : undefined}
                     clearLabel="Limpiar"
                     summary={`Mostrando ${filteredListings.length} de las últimas ${listings.length} publicaciones (ventana de hasta 100 más recientes · últimos ${jobs.length} trabajos evaluados, hasta 100).`}
                   >
+                    <input type="hidden" name="tab" value="publicaciones" />
                     <div className="min-w-0 basis-full sm:min-w-56 sm:flex-1">
                       <label htmlFor="channel-listings-q" className="sr-only">
                         Buscar publicaciones por SKU, producto o identificador
@@ -572,6 +624,9 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
                         const listingJobs = jobs
                           .filter((job) => job.listingId === listing.id)
                           .slice(0, 6);
+                        const isFullOnly =
+                          listing.offers.length > 0 &&
+                          listing.offers.every((offer) => offer.logisticType === "FULFILLMENT");
                         return (
                           <li
                             key={listing.id}
@@ -588,7 +643,8 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
                                 </p>
                               </div>
                               <AdminStatusBadge
-                                status={listing.status === "CLOSED" ? "ARCHIVED" : listing.status}
+                                tone={listing.status === "CLOSED" ? "neutral" : undefined}
+                                status={listing.status === "CLOSED" ? undefined : listing.status}
                                 label={statusLabels[listing.status] ?? listing.status}
                                 dot
                               />
@@ -606,11 +662,15 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
                               </div>
                               <div>
                                 <dt className="font-medium text-foreground">
-                                  Inventario local / remoto
+                                  {isFullOnly
+                                    ? "Inventario Full / remoto"
+                                    : "Inventario local / remoto"}
                                 </dt>
                                 <dd className="mt-1 font-mono tabular-nums">
                                   {listing.localQuantity} /{" "}
-                                  {listing.remoteLocalQuantity ?? "Sin lectura"}
+                                  {(isFullOnly
+                                    ? listing.remoteFullQuantity
+                                    : listing.remoteLocalQuantity) ?? "Sin lectura"}
                                 </dd>
                               </div>
                               <div>
@@ -729,7 +789,14 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
                                       · {jobStatusLabels[job.status] ?? job.status} · intento{" "}
                                       {job.attempts}
                                       {job.failureCode ? (
-                                        <span className="mt-1 block text-destructive">
+                                        <span
+                                          className={`mt-1 block ${
+                                            job.status === "SUPERSEDED" ||
+                                            job.failureCode === "SUPERSEDED"
+                                              ? "text-muted-foreground"
+                                              : "text-destructive"
+                                          }`}
+                                        >
                                           {formatJobFailureCode(job.failureCode)}
                                         </span>
                                       ) : null}

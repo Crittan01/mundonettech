@@ -1052,8 +1052,24 @@ function adminActionHarness(options = {}) {
     "@/lib/action-state": {
       actionError: (message) => ({ status: "error", message }),
       actionSuccess: (message) => ({ status: "success", message }),
-      formEntries: (formData) =>
-        Array.from(formData.entries()).filter(([key]) => !key.startsWith("$ACTION_")),
+      closedFormObject: (formData, allowedFields) => {
+        const allowed = new Set(allowedFields);
+        const forbidden = new Set(["__proto__", "constructor", "prototype"]);
+        const values = Object.create(null);
+        for (const [key, value] of formData.entries()) {
+          if (key.startsWith("$ACTION_")) continue;
+          if (
+            forbidden.has(key) ||
+            !allowed.has(key) ||
+            typeof value !== "string" ||
+            Object.hasOwn(values, key)
+          ) {
+            return null;
+          }
+          values[key] = value;
+        }
+        return values;
+      },
     },
     "@/lib/db": { getDatabase: () => db },
     "@/lib/env": { getSessionHmacSecret: () => hmacSecret },
@@ -1466,8 +1482,24 @@ function adminUsersHarness(options = {}) {
     "@/lib/action-state": {
       actionError: (message) => ({ status: "error", message }),
       actionSuccess: (message) => ({ status: "success", message }),
-      formEntries: (formData) =>
-        Array.from(formData.entries()).filter(([key]) => !key.startsWith("$ACTION_")),
+      closedFormObject: (formData, allowedFields) => {
+        const allowed = new Set(allowedFields);
+        const forbidden = new Set(["__proto__", "constructor", "prototype"]);
+        const values = Object.create(null);
+        for (const [key, value] of formData.entries()) {
+          if (key.startsWith("$ACTION_")) continue;
+          if (
+            forbidden.has(key) ||
+            !allowed.has(key) ||
+            typeof value !== "string" ||
+            Object.hasOwn(values, key)
+          ) {
+            return null;
+          }
+          values[key] = value;
+        }
+        return values;
+      },
     },
     "@/lib/db": { getDatabase: () => ({ $transaction: transaction }) },
     "@/lib/integrations": { getPublicSiteUrl: () => "https://mundonettech.co" },
@@ -1596,7 +1628,7 @@ describe("A2 administrator role/status mutations", () => {
         updateUserForm("SUSPENDED"),
       );
       assert.equal(blockedScheduler.status, "error");
-      assert.match(blockedScheduler.message, /CRM_JOB_ACTOR_ID/);
+      assert.match(blockedScheduler.message, /tareas automáticas del sistema/);
       assert.equal(schedulerProtected.updateUserById.calls.length, 0);
     } finally {
       if (previousActor === undefined) delete process.env.CRM_JOB_ACTOR_ID;
@@ -1962,8 +1994,24 @@ function invitationHarness(options = {}) {
     "next/navigation": { redirect },
     "@/lib/action-state": {
       actionError: (message) => ({ status: "error", message }),
-      formEntries: (formData) =>
-        Array.from(formData.entries()).filter(([key]) => !key.startsWith("$ACTION_")),
+      closedFormObject: (formData, allowedFields) => {
+        const allowed = new Set(allowedFields);
+        const forbidden = new Set(["__proto__", "constructor", "prototype"]);
+        const values = Object.create(null);
+        for (const [key, value] of formData.entries()) {
+          if (key.startsWith("$ACTION_")) continue;
+          if (
+            forbidden.has(key) ||
+            !allowed.has(key) ||
+            typeof value !== "string" ||
+            Object.hasOwn(values, key)
+          ) {
+            return null;
+          }
+          values[key] = value;
+        }
+        return values;
+      },
     },
     "@/lib/db": {
       getDatabase: () => ({

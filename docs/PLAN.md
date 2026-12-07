@@ -24,7 +24,7 @@
 - `[x]` ✅ **Fases 0–6 + `A1`–`A10` + `M1`–`V3` (`ADR-001`..`058`):** base retail/mayorista PG 17 + Next 16, RLS, CI SHA-pinned e identidad «Titanium & Electric Sky».
 - `[x]` ✅ **Compuerta Producto (`P1`–`P7`, `#57`–`#64`) + Legal CO (`#65`):** Storefront + `/admin` + cableado vivo + identidad legal en BD sin PII en Git (`112` E2E WCAG AA, OWASP, `k6`, Lighthouse `98–100`).
 - `[x]` ✅ **Compuerta UX (`U1`–`U6`, `#70`–`#77`, `ADR-066`..`071`):** 16 controles `components/forms/`, 100 % Admin/Cliente *Poka-Yoke*, migración `53` y guarda AST `guard:ux-poka-yoke`.
-- `[x]` ✅ **Rediseño UX/UI 10/10 `/admin` + Capa Cliente (`#79`–`#85`, `ADR-072`–`073`):** `/admin` Obsidian Floating Studio (`#84`) + Bloque 3 Capa Cliente *KVIST + SOLUM* (`#85`: header *glass pill*, Home Bento asimétrico, `ProductCard`, PLP/PDP *Spec-Bento*, Carrito/Checkout/Rastreo, Mi Cuenta, B2B, Ayuda, Legal y CMS).
+- `[x]` ✅ **Certificación vertical en vivo (Cortes 1–5, `#96`–`#105` + Corte 5, `ADR-074`–`077`):** PDP/360°/3D/AR, Home/PLP/comparador, carrito/checkout/pagos, cuenta/posventa/B2B/legal y seguridad/gobierno/salud/DR/canales/RFM/`release:verify`.
 - `[ ]` **Sandbox local (`LOCAL` `:4010`):** pruebas reales R2/Turnstile, Resend/Svix, Wompi, Aveonline y Mercado Libre `MCO` sandbox vía bóveda `/admin/integraciones`.
 - `[ ]` **`M2` — Legal definitivo y ambiente `STG`:** identidad empresarial real en BD, despliegue `STG` aislado (`develop`) y `release:verify`.
 - `[ ]` **`M3`–`M4` — Go-Live `mundonettech.co` y Canales PRD:** promoción humana `develop → production`, Meta/Mercado Libre PRD y habilitación de `Fase 7`.
@@ -35,4 +35,4 @@
 
 - **Siguiente:** **Sandbox local (`LOCAL` `:4010`) y `M2` Legal/`STG`** partiendo de `develop` limpio (`git checkout develop && git pull --ff-only origin develop`).
 - **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/INTEGRATIONS.md`, `docs/OPERATIONS.md`, `docs/COMPLIANCE.md` y `docs/SECURITY.md`.
-- **Certificado (`#85`):** `955` AST, `415` UI *Poka-Yoke*, `137` tablas PG 17 (`54` mig.), `2.377` RLS/Data API, `172` rutas build, unit + PG 17 + E2E WCAG 2.1 AA (`375`/`1440 px`), OWASP, `k6` y Lighthouse `98–100`.
+- **Certificado (Corte 5):** `991` AST, `433` UI *Poka-Yoke*, `137` tablas PG 17 (`55` mig.), `2.377` RLS/Data API, `185` acciones / `238` handlers, `178` E2E WCAG 2.1 AA (`375`–`1600 px`), OWASP, `k6` y Lighthouse `98–100`.

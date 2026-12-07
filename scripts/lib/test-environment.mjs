@@ -1,8 +1,35 @@
-const loopbackHosts = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+const ipv4Octet = "(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])";
+const ipv4LoopbackPattern = new RegExp(`^127\\.${ipv4Octet}\\.${ipv4Octet}\\.${ipv4Octet}$`);
 const productionNamePattern = /(?:^|[._-])(?:prd|prod|production|live)(?:$|[._-])/i;
+const nonLocalEnvironmentPattern = /^(?:stg|staging|prd|prod|production|live)$/i;
 
 export function isLoopbackHostname(hostname) {
-  return loopbackHosts.has(String(hostname).toLowerCase());
+  const raw = String(hostname).trim().toLowerCase();
+  const unbracketed = raw.startsWith("[") && raw.endsWith("]") ? raw.slice(1, -1) : raw;
+  const stripped = unbracketed.replace(/\.+$/, "");
+  if (!stripped) return false;
+  if (
+    stripped === "localhost" ||
+    stripped.endsWith(".localhost") ||
+    stripped === "0.0.0.0" ||
+    stripped === "::1" ||
+    stripped === "::" ||
+    stripped === "0:0:0:0:0:0:0:1" ||
+    stripped === "0:0:0:0:0:0:0:0" ||
+    stripped === "::ffff:0.0.0.0" ||
+    stripped === "::ffff:0:0"
+  ) {
+    return true;
+  }
+  if (ipv4LoopbackPattern.test(stripped)) return true;
+  const mappedPrefixMatch = /^(?:::|(?:0:){5})ffff:(.+)$/.exec(stripped);
+  if (mappedPrefixMatch) {
+    const mapped = mappedPrefixMatch[1];
+    if (mapped === "0.0.0.0" || mapped === "0:0") return true;
+    if (ipv4LoopbackPattern.test(mapped)) return true;
+    if (/^7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(mapped)) return true;
+  }
+  return false;
 }
 
 export function assertSafeTestProcess(env = process.env) {
@@ -10,13 +37,13 @@ export function assertSafeTestProcess(env = process.env) {
   if (env.EMAIL_SEND_DISABLED !== "1") throw new Error("Tests require EMAIL_SEND_DISABLED=1.");
   if (
     /^production$/i.test(env.VERCEL_ENV ?? "") ||
-    /^(?:prd|prod|production|live)$/i.test(env.APP_ENV ?? "") ||
-    /^(?:prd|prod|production|live)$/i.test(env.INTEGRATION_ENVIRONMENT ?? "")
+    nonLocalEnvironmentPattern.test((env.APP_ENV ?? "").trim()) ||
+    nonLocalEnvironmentPattern.test((env.INTEGRATION_ENVIRONMENT ?? "").trim())
   ) {
-    throw new Error("Tests cannot run with production environment flags enabled.");
+    throw new Error("Tests cannot run with staging or production environment flags enabled.");
   }
-  if (env.INTEGRATION_CREDENTIAL_KEYS_PRD?.trim()) {
-    throw new Error("Production credential key rings are forbidden in test processes.");
+  if (env.INTEGRATION_CREDENTIAL_KEYS_PRD?.trim() || env.INTEGRATION_CREDENTIAL_KEYS_STG?.trim()) {
+    throw new Error("Staging and production credential key rings are forbidden in test processes.");
   }
 }
 

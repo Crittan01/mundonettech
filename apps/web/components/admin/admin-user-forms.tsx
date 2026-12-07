@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { initialActionState, type ActionState } from "@/lib/action-state";
 import { inviteAdministratorAction, updateAdministratorAction } from "@/lib/actions/admin-users";
+import { useHydrated } from "@/lib/use-hydrated";
 
 function roleOptionLabel(role: AdminRoleValue, labels: Record<AdminRoleValue, string>): string {
   return `${labels[role]} (Anillo ${adminRing(role)})`;
@@ -24,6 +25,7 @@ export function InviteAdministratorForm({
   actorRole: AdminRoleValue;
   labels: Record<AdminRoleValue, string>;
 }) {
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState(inviteAdministratorAction, initialActionState);
   const formRef = useRef<HTMLFormElement>(null);
   const nameFieldRef = useRef<HTMLDivElement>(null);
@@ -57,10 +59,11 @@ export function InviteAdministratorForm({
   return (
     <form
       ref={formRef}
+      method="post"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (!hydrated || pending) return;
         const form = event.currentTarget;
         const nativeValid = form.checkValidity();
         if (nameError || !nativeValid) {
@@ -122,7 +125,7 @@ export function InviteAdministratorForm({
         />
       </div>
       <div className="flex items-start sm:pt-7">
-        <Button type="submit" disabled={pending || roles.length === 0}>
+        <Button type="submit" disabled={!hydrated || pending || roles.length === 0}>
           {pending ? "Invitando…" : "Enviar invitación"}
         </Button>
       </div>
@@ -147,18 +150,23 @@ export function AdministratorEditor({
   actorRole: AdminRoleValue;
   labels: Record<AdminRoleValue, string>;
 }) {
+  const hydrated = useHydrated();
   const [confirmSuspendOpen, setConfirmSuspendOpen] = useState(false);
+  const [confirmActionKind, setConfirmActionKind] = useState<
+    "suspend" | "reactivate" | "escalate" | null
+  >(null);
   const pendingFormDataRef = useRef<FormData | null>(null);
   const [state, action, pending] = useActionState(
     async (previous: ActionState, formData: FormData) => {
       const result = await updateAdministratorAction(previous, formData);
       setConfirmSuspendOpen(false);
+      setConfirmActionKind(null);
       pendingFormDataRef.current = null;
       return result;
     },
     initialActionState,
   );
-  const serverStateKey = `${target.role}:${target.status}`;
+  const serverStateKey = `${target.role}:${target.status}:${target.canReactivate ? "1" : "0"}`;
   const [syncedKey, setSyncedKey] = useState(serverStateKey);
   const [selectedRole, setSelectedRole] = useState<AdminRoleValue>(target.role);
   const [selectedStatus, setSelectedStatus] = useState(target.status);
@@ -193,12 +201,45 @@ export function AdministratorEditor({
     );
   }
   const willSuspend = selectedStatus === "SUSPENDED" && target.status !== "SUSPENDED";
+  const willReactivate = target.status === "SUSPENDED" && selectedStatus === "ACTIVE";
+  const willEscalateToRingOne =
+    selectedRole !== target.role &&
+    ((adminRing(selectedRole) === 1 && adminRing(target.role) !== 1) ||
+      selectedRole === "SUPERADMIN");
+  const confirmDialogProps =
+    confirmActionKind === "reactivate"
+      ? {
+          title: "Reactivar cuenta administrativa",
+          description: willEscalateToRingOne
+            ? "Se retirará el bloqueo de autenticación, la cuenta volverá al estado activo y recibirá permisos de Anillo 1 (gobierno). Este cambio exige MFA reciente y queda en el registro de auditoría."
+            : "Se retirará el bloqueo de autenticación y la cuenta podrá volver a iniciar sesión con MFA. Este cambio exige MFA reciente y queda en el registro de auditoría.",
+          confirmLabel: "Reactivar administrador",
+          tone: "primary" as const,
+        }
+      : confirmActionKind === "escalate"
+        ? {
+            title: "Confirmar ascenso a Anillo 1",
+            description:
+              selectedRole === "SUPERADMIN"
+                ? "Asignarás el rol de superadministrador con acceso total de gobierno sobre cuentas, credenciales y configuración. Este cambio exige MFA reciente y queda en el registro de auditoría."
+                : "Esta cuenta pasará a Anillo 1 (gobierno) con privilegios ampliados sobre el panel. Este cambio exige MFA reciente y queda en el registro de auditoría.",
+            confirmLabel: "Confirmar ascenso",
+            tone: "destructive" as const,
+          }
+        : {
+            title: "Suspender cuenta administrativa",
+            description:
+              "Al suspender esta cuenta se bloquea su autenticación y se revocan todas sus sesiones activas. Este cambio exige MFA reciente y queda en el registro de auditoría.",
+            confirmLabel: "Suspender administrador",
+            tone: "destructive" as const,
+          };
   return (
     <form
+      method="post"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (!hydrated || pending) return;
         const form = event.currentTarget;
         if (!form.checkValidity()) {
           window.requestAnimationFrame(() => {
@@ -209,6 +250,19 @@ export function AdministratorEditor({
         const formData = new FormData(form);
         if (willSuspend) {
           pendingFormDataRef.current = formData;
+          setConfirmActionKind("suspend");
+          setConfirmSuspendOpen(true);
+          return;
+        }
+        if (willReactivate) {
+          pendingFormDataRef.current = formData;
+          setConfirmActionKind("reactivate");
+          setConfirmSuspendOpen(true);
+          return;
+        }
+        if (willEscalateToRingOne) {
+          pendingFormDataRef.current = formData;
+          setConfirmActionKind("escalate");
           setConfirmSuspendOpen(true);
           return;
         }
@@ -257,7 +311,7 @@ export function AdministratorEditor({
             ))}
           </Select>
         </div>
-        <Button type="submit" variant="outline" disabled={pending}>
+        <Button type="submit" variant="outline" disabled={!hydrated || pending}>
           {pending ? "Guardando…" : "Guardar"}
         </Button>
       </div>
@@ -268,22 +322,29 @@ export function AdministratorEditor({
       <p id={`status-help-${target.id}`} className="text-xs text-muted-foreground">
         {willSuspend
           ? "Al suspender se bloquea la autenticación y se revocan las sesiones activas. El cambio exige confirmación y MFA reciente."
-          : "Los cambios de rol o estado exigen MFA reciente y quedan en el registro de auditoría."}
+          : willReactivate
+            ? "Al reactivar se retira el bloqueo de autenticación para permitir nuevos accesos con MFA. El cambio exige confirmación y MFA reciente."
+            : willEscalateToRingOne
+              ? "El ascenso a Anillo 1 otorga permisos de gobierno. El cambio exige confirmación y MFA reciente."
+              : "Los cambios de rol o estado exigen MFA reciente y quedan en el registro de auditoría."}
       </p>
       <FormMessage state={state} />
       <AdminConfirmDialog
         open={confirmSuspendOpen}
         onOpenChange={(nextOpen) => {
           setConfirmSuspendOpen(nextOpen);
-          if (!nextOpen) pendingFormDataRef.current = null;
+          if (!nextOpen) {
+            setConfirmActionKind(null);
+            pendingFormDataRef.current = null;
+          }
         }}
-        title="Suspender cuenta administrativa"
-        description="Al suspender esta cuenta se bloquea su autenticación y se revocan todas sus sesiones activas. Este cambio exige MFA reciente y queda en el registro de auditoría."
-        confirmLabel="Suspender administrador"
-        tone="destructive"
+        title={confirmDialogProps.title}
+        description={confirmDialogProps.description}
+        confirmLabel={confirmDialogProps.confirmLabel}
+        tone={confirmDialogProps.tone}
         busy={pending}
         onConfirm={() => {
-          if (pending || !pendingFormDataRef.current) return;
+          if (!hydrated || pending || !pendingFormDataRef.current) return;
           const formData = pendingFormDataRef.current;
           startTransition(() => action(formData));
         }}

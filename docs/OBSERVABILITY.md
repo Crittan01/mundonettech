@@ -6,7 +6,7 @@
 
 - **`GET /api/health/live`:** confirma que el proceso Node.js standalone responde (`200 OK`, cabeceras `no-store`, `nosniff`, `noindex`, sin exponer versiones ni detalles internos).
 - **`GET /api/health/ready`:** valida conectividad a PostgreSQL 17, cadena completa de migraciones Prisma aplicadas sin pasos fallidos/revertidos y presencia activa del event trigger `enforce_rls_on_new_table`. Devuelve `503` ante cualquier anomalía.
-- **Panel `/admin/salud`:** protegido por `aal2` + permiso `audit:read`. Presenta serie de disponibilidad (`HealthUptimeStrip`), estado de jobs, outbox, alertas `health.*`, último respaldo cifrado (`BackupRun`) y vigencia mensual del simulacro DR (`DrDrillRun`), sin exponer URLs de conexión, hashes ni nombres de objetos sensibles.
+- **Panel `/admin/salud`:** protegido por `aal2` + permiso `audit:read`. Presenta serie de disponibilidad (`HealthUptimeStrip`), estado de jobs, outbox, alertas `health.*`, último respaldo cifrado (`BackupRun`) y vigencia mensual del simulacro DR (`DisasterRecoveryDrill`), sin exponer URLs de conexión, hashes ni nombres de objetos sensibles.
 
 ## 2. Los 5 schedulers operativos (`/api/jobs/*`)
 
@@ -32,7 +32,7 @@ Todos responden `no-store` con contadores agregados (cero PII), verifican `Autho
 ## 4. Respaldos cifrados y simulacro DR
 
 - **Respaldo diario (`pnpm backup:create`, cada ≤ 24 h):** toma advisory lock por ambiente, verifica inventario de `R2_RECOVERY_BUCKETS`, ejecuta `pg_dump` custom → GPG AES-256 (`--passphrase-fd 3`) → subida multipart R2 de 8 MiB en streaming (sin acumular en memoria) y sella manifiesto SHA-256 en `BackupRun=SUCCEEDED`.
-- **Simulacro mensual (`pnpm dr:drill`):** toma el último respaldo exitoso `≤ 36 h`, valida manifiesto y lectura de todos los buckets, crea una base temporal `mnt_dr_*` en `DR_DATABASE_URL` (host aislado fuera de loopback), restaura por streaming, verifica todas las relaciones `public`/`auth` y migraciones aplicadas, elimina la base temporal y sella `DrDrillRun`. Usar `pnpm dr:drill -- --force` para ejercicios fuera de calendario.
+- **Simulacro mensual (`pnpm dr:drill`):** toma el último respaldo exitoso `≤ 36 h`, valida manifiesto y lectura de todos los buckets, crea una base temporal `mnt_dr_*` en `DR_DATABASE_URL` (host aislado fuera de loopback), restaura por streaming, verifica todas las relaciones `public`/`auth` y migraciones aplicadas, elimina la base temporal y sella `DisasterRecoveryDrill`. Usar `pnpm dr:drill -- --force` para ejercicios fuera de calendario.
 
 ## 5. Runbooks operativos ante incidentes
 

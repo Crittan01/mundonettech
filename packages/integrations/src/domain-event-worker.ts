@@ -25,6 +25,7 @@ import {
   databaseTimestamp,
   publicHttpsUrl,
   recordValue,
+  uuidPattern,
 } from "./integration-utils.js";
 import {
   ShippingConflictError,
@@ -34,7 +35,7 @@ import {
 import { ShippingService } from "./shipping-service.js";
 import { EmailConflictError, EmailProviderError, EmailValidationError } from "./email-types.js";
 import type { MetaCapiService } from "./meta-capi-service.js";
-import { MetaCapiServiceError } from "./meta-capi-service.js";
+import { formatMetaCapiAlertMessage, MetaCapiServiceError } from "./meta-capi-service.js";
 
 const supportedEvents = [
   "cart.abandoned.v1",
@@ -838,7 +839,7 @@ export class DomainEventWorker {
               const payload = recordValue(event.payload);
               const emailEventId = payload?.emailEventId;
               const messageId = payload?.lifecycleMessageId;
-              if (typeof emailEventId === "string" && /^[0-9a-f-]{36}$/i.test(emailEventId)) {
+              if (typeof emailEventId === "string" && uuidPattern.test(emailEventId)) {
                 const failureCode = this.errorText(error);
                 await inInventoryTransaction(this.db, async (tx) => {
                   const peek = await tx.emailEvent.findUnique({
@@ -859,7 +860,7 @@ export class DomainEventWorker {
                       lastError: failureCode,
                     },
                   });
-                  if (typeof messageId === "string" && /^[0-9a-f-]{36}$/i.test(messageId)) {
+                  if (typeof messageId === "string" && uuidPattern.test(messageId)) {
                     await new LifecycleService(tx).markEmailFailed(
                       messageId,
                       emailEventId,
@@ -870,7 +871,7 @@ export class DomainEventWorker {
               }
             } else if (event.eventType === "meta.capi.dispatch.v1") {
               const metaEventId = recordValue(event.payload)?.metaEventId;
-              if (typeof metaEventId === "string" && /^[0-9a-f-]{36}$/i.test(metaEventId)) {
+              if (typeof metaEventId === "string" && uuidPattern.test(metaEventId)) {
                 await this.db.$transaction(async (tx) => {
                   const rows = await tx.$queryRaw<
                     Array<{
@@ -879,12 +880,11 @@ export class DomainEventWorker {
                       customerId: string;
                       consentId: string;
                       eventTime: Date;
-                      claimExpiresAt: Date | null;
                       requestStartedAt: Date | null;
                     }>
                   >`
                     SELECT "id", "status"::text AS "status", "customerId", "consentId",
-                           "eventTime", "claimExpiresAt", "requestStartedAt"
+                           "eventTime", "requestStartedAt"
                     FROM "MetaCapiEvent"
                     WHERE "id" = ${metaEventId}::uuid
                     FOR UPDATE
@@ -892,13 +892,6 @@ export class DomainEventWorker {
                   const current = rows[0];
                   if (!current || !["PENDING", "DISPATCHING"].includes(current.status)) return;
                   const now = await databaseTimestamp(tx);
-                  if (
-                    current.status === "DISPATCHING" &&
-                    current.claimExpiresAt &&
-                    current.claimExpiresAt > now
-                  ) {
-                    return;
-                  }
                   const activeConsent = await tx.consent.findFirst({
                     where: {
                       id: current.consentId,
@@ -964,6 +957,7 @@ export class DomainEventWorker {
                           phoneHash: null,
                         },
                   });
+                  const alertMessage = formatMetaCapiAlertMessage(failureCode);
                   await tx.notification.upsert({
                     where: { deduplicationKey: `meta-capi:${current.id}:review` },
                     create: {
@@ -971,7 +965,7 @@ export class DomainEventWorker {
                       category: "meta.capi",
                       severity: uncertain ? "CRITICAL" : "WARNING",
                       title: "Evento Meta CAPI requiere revisión",
-                      message: `El despacho se detuvo (${failureCode}). Revisa la configuración y concilia antes de reintentar.`,
+                      message: alertMessage,
                       href: "/admin/integraciones",
                       entityType: "MetaCapiEvent",
                       entityId: current.id,
@@ -980,7 +974,7 @@ export class DomainEventWorker {
                       category: "meta.capi",
                       severity: uncertain ? "CRITICAL" : "WARNING",
                       title: "Evento Meta CAPI requiere revisión",
-                      message: `El despacho se detuvo (${failureCode}). Revisa la configuración y concilia antes de reintentar.`,
+                      message: alertMessage,
                       href: "/admin/integraciones",
                       entityType: "MetaCapiEvent",
                       entityId: current.id,

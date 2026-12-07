@@ -14,7 +14,13 @@ import {
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { actionError, actionSuccess, formString, type ActionState } from "@/lib/action-state";
+import {
+  actionError,
+  actionSuccess,
+  closedFormObject,
+  formString,
+  type ActionState,
+} from "@/lib/action-state";
 import { getIntegrationCredentialVault, getIntegrationEnvironment } from "@/lib/integrations";
 import { AdminAuthorizationError, getAdminSession } from "@/lib/security/admin-auth";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
@@ -37,17 +43,6 @@ const credentialInputSchema = credentialSecretsSchema.extend({ accountName: acco
 type CredentialSecrets = z.infer<typeof credentialSecretsSchema>;
 
 const secretFields = ["publicKey", "privateKey", "integritySecret", "eventsSecret"] as const;
-
-function hasClosedForm(formData: FormData, allowedFields: readonly string[]): boolean {
-  const allowed = new Set(allowedFields);
-  const seen = new Set<string>();
-  for (const [key, value] of formData.entries()) {
-    if (key.startsWith("$ACTION_")) continue;
-    if (!allowed.has(key) || typeof value !== "string" || seen.has(key)) return false;
-    seen.add(key);
-  }
-  return true;
-}
 
 async function authorize() {
   const session = await getAdminSession({
@@ -123,7 +118,7 @@ export async function createWompiCredentialAction(
   let sealed: Uint8Array<ArrayBuffer> | undefined;
   try {
     const audit = await authorize();
-    if (!hasClosedForm(formData, ["accountName", ...secretFields])) {
+    if (closedFormObject(formData, ["accountName", ...secretFields]) === null) {
       return actionError("El formulario contiene campos desconocidos o duplicados.");
     }
     const parsed = credentialInputSchema.safeParse({
@@ -163,7 +158,7 @@ export async function rotateWompiCredentialAction(
   let sealed: Uint8Array<ArrayBuffer> | undefined;
   try {
     const audit = await authorize();
-    if (!hasClosedForm(formData, ["credentialId", "accountName", ...secretFields])) {
+    if (closedFormObject(formData, ["credentialId", "accountName", ...secretFields]) === null) {
       return actionError("El formulario contiene campos desconocidos o duplicados.");
     }
     const id = z.string().uuid().safeParse(formString(formData, "credentialId"));
@@ -200,7 +195,7 @@ export async function reencryptCredentialAction(
 ): Promise<ActionState> {
   try {
     const audit = await authorize();
-    if (!hasClosedForm(formData, ["credentialId"])) {
+    if (closedFormObject(formData, ["credentialId"]) === null) {
       return actionError("El formulario contiene campos desconocidos o duplicados.");
     }
     const id = z.string().uuid().safeParse(formString(formData, "credentialId"));
@@ -223,7 +218,7 @@ export async function revokeCredentialAction(
 ): Promise<ActionState> {
   try {
     const audit = await authorize();
-    if (!hasClosedForm(formData, ["credentialId", "confirmation"])) {
+    if (closedFormObject(formData, ["credentialId", "confirmation"]) === null) {
       return actionError("El formulario contiene campos desconocidos o duplicados.");
     }
     const id = z.string().uuid().safeParse(formString(formData, "credentialId"));

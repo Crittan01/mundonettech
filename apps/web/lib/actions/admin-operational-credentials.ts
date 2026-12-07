@@ -22,7 +22,13 @@ import {
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { actionError, actionSuccess, formString, type ActionState } from "@/lib/action-state";
+import {
+  actionError,
+  actionSuccess,
+  closedFormObject,
+  formString,
+  type ActionState,
+} from "@/lib/action-state";
 import { getIntegrationCredentialVault, getIntegrationEnvironment } from "@/lib/integrations";
 import { AdminAuthorizationError, getAdminSession } from "@/lib/security/admin-auth";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
@@ -83,17 +89,6 @@ const providerFields: Record<OperationalProvider, readonly string[]> = {
     "creditNotePrefix",
   ],
 };
-
-function hasClosedForm(formData: FormData, allowedFields: readonly string[]): boolean {
-  const allowed = new Set(allowedFields);
-  const seen = new Set<string>();
-  for (const [key, value] of formData.entries()) {
-    if (key.startsWith("$ACTION_")) continue;
-    if (!allowed.has(key) || typeof value !== "string" || seen.has(key)) return false;
-    seen.add(key);
-  }
-  return true;
-}
 
 function publicValues(formData: FormData): Record<string, string> {
   const provider = providerSchema.safeParse(formString(formData, "provider"));
@@ -246,7 +241,10 @@ async function persist(formData: FormData, rotate: boolean): Promise<ActionState
     const audit = await authorize();
     const provider = providerSchema.parse(required(formData, "provider"));
     const identityFields = rotate ? ["credentialId", "accountName"] : ["accountName"];
-    if (!hasClosedForm(formData, ["provider", ...identityFields, ...providerFields[provider]])) {
+    if (
+      closedFormObject(formData, ["provider", ...identityFields, ...providerFields[provider]]) ===
+      null
+    ) {
       throw new TypeError("Credential form contains unknown or duplicate fields.");
     }
     sealed = Uint8Array.from(

@@ -225,8 +225,18 @@ export class R2RecoveryStorage {
           throw new RecoveryError("R2_BUCKET_READ_FAILED", "R2 returned an empty object response.");
         }
         let bytesRead = 0;
-        for await (const chunk of response.Body) {
-          bytesRead += Buffer.isBuffer(chunk) ? chunk.byteLength : Buffer.byteLength(chunk);
+        try {
+          for await (const chunk of response.Body) {
+            bytesRead += Buffer.isBuffer(chunk) ? chunk.byteLength : Buffer.byteLength(chunk);
+            if (bytesRead >= 1) {
+              response.Body.destroy?.();
+              break;
+            }
+          }
+        } catch (streamError) {
+          if (bytesRead < 1) throw streamError;
+        } finally {
+          response.Body.destroy?.();
         }
         readVerified = firstNonEmptyKey ? bytesRead >= 1 : true;
       } catch {

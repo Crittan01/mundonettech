@@ -460,11 +460,24 @@ export class LifecycleService {
           FROM "CustomerSegmentMembership" membership
           WHERE membership."segmentId" = ${journey.segmentId}::uuid
           ORDER BY membership."segmentId", membership."customerId", membership."sequence" DESC
+        ),
+        consent_evidence AS (
+          SELECT candidate_customer."id" AS "customerId", latest_consent."status",
+            (revocation."id" IS NULL) AS "unrevoked"
+          FROM latest candidate_membership
+          JOIN "Customer" candidate_customer ON candidate_customer."id" = candidate_membership."customerId"
+          JOIN LATERAL (
+            SELECT candidate.* FROM "Consent" candidate
+            WHERE candidate."customerId" = candidate_customer."id" AND candidate."purpose" = 'MARKETING_EMAIL'
+            ORDER BY candidate."occurredAt" DESC, candidate."id" DESC LIMIT 1
+          ) latest_consent ON TRUE
+          LEFT JOIN "Consent" revocation ON revocation."revokesId" = latest_consent."id"
         )
         SELECT latest."customerId"
         FROM latest
         JOIN "Customer" customer ON customer."id" = latest."customerId" AND customer."status" = 'ACTIVE' AND customer."deletedAt" IS NULL
         JOIN "Consent" consent ON consent."id" = latest."consentId" AND consent."status" = 'GRANTED'
+        JOIN consent_evidence evidence ON evidence."customerId" = customer."id" AND evidence."status" = 'GRANTED' AND evidence."unrevoked"
         WHERE latest."status" = 'ENTERED' AND latest."segmentVersion" = ${journey.segmentVersion}::int
           AND NOT EXISTS (SELECT 1 FROM "Consent" revocation WHERE revocation."revokesId" = consent."id")
           AND NOT EXISTS (
@@ -494,11 +507,24 @@ export class LifecycleService {
           WHERE membership."segmentId" = ${journey.segmentId}::uuid
             AND membership."customerId" = ANY(${lockedCustomerIds}::uuid[])
           ORDER BY membership."segmentId", membership."customerId", membership."sequence" DESC
+        ),
+        consent_evidence AS (
+          SELECT candidate_customer."id" AS "customerId", latest_consent."status",
+            (revocation."id" IS NULL) AS "unrevoked"
+          FROM latest candidate_membership
+          JOIN "Customer" candidate_customer ON candidate_customer."id" = candidate_membership."customerId"
+          JOIN LATERAL (
+            SELECT candidate.* FROM "Consent" candidate
+            WHERE candidate."customerId" = candidate_customer."id" AND candidate."purpose" = 'MARKETING_EMAIL'
+            ORDER BY candidate."occurredAt" DESC, candidate."id" DESC LIMIT 1
+          ) latest_consent ON TRUE
+          LEFT JOIN "Consent" revocation ON revocation."revokesId" = latest_consent."id"
         )
         SELECT latest."id" AS "membershipId", latest."customerId", latest."consentId"
         FROM latest
         JOIN "Customer" customer ON customer."id" = latest."customerId" AND customer."status" = 'ACTIVE' AND customer."deletedAt" IS NULL
         JOIN "Consent" consent ON consent."id" = latest."consentId" AND consent."status" = 'GRANTED'
+        JOIN consent_evidence evidence ON evidence."customerId" = customer."id" AND evidence."status" = 'GRANTED' AND evidence."unrevoked"
         WHERE latest."customerId" = ANY(${lockedCustomerIds}::uuid[])
           AND latest."status" = 'ENTERED' AND latest."segmentVersion" = ${journey.segmentVersion}::int
           AND NOT EXISTS (SELECT 1 FROM "Consent" revocation WHERE revocation."revokesId" = consent."id")

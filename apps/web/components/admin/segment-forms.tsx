@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useState, useSyncExternalStore } from "react";
 
 import { rfmClassLabels, type CustomerSegmentDefinition } from "@mundonettech/core";
 
@@ -15,12 +15,13 @@ import {
   growthSegmentRangeErrors,
   type GrowthSegmentRangeValues,
 } from "@/components/admin/growth-validation";
+import { AdminConfirmDialog } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
 import { CopCurrencyInput, FieldHelpHint, StrictIntegerInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { initialActionState } from "@/lib/action-state";
+import { initialActionState, type ActionState } from "@/lib/action-state";
 import {
   createSegmentAction,
   refreshSegmentAction,
@@ -39,6 +40,43 @@ const emptyDefinition: CustomerSegmentDefinition = {
   rfmClass: null,
 };
 
+const emptyRanges: GrowthSegmentRangeValues = {
+  minFrequency: "",
+  maxFrequency: "",
+  minNetLtvCents: "",
+  maxNetLtvCents: "",
+  lastPurchaseWithinDays: "",
+  lastPurchaseOlderThanDays: "",
+};
+
+const savedSegmentMessages = new Map<string, ActionState>();
+const savedSegmentListeners = new Set<() => void>();
+
+function subscribeSavedSegmentMessages(listener: () => void): () => void {
+  savedSegmentListeners.add(listener);
+  return () => {
+    savedSegmentListeners.delete(listener);
+  };
+}
+
+function publishSavedSegmentMessage(key: string, nextState: ActionState): void {
+  if (typeof window === "undefined") return;
+  savedSegmentMessages.clear();
+  savedSegmentMessages.set(key, nextState);
+  for (const listener of savedSegmentListeners) listener();
+}
+
+function clearSavedSegmentMessage(key: string | null): void {
+  if (!key || typeof window === "undefined") return;
+  if (savedSegmentMessages.delete(key)) {
+    for (const listener of savedSegmentListeners) listener();
+  }
+}
+
+function getServerSegmentMessage(): ActionState {
+  return initialActionState;
+}
+
 export function SegmentEditorForm({
   segment,
 }: {
@@ -51,12 +89,16 @@ export function SegmentEditorForm({
   };
 }) {
   const hydrated = useHydrated();
-  const [state, action, pending] = useActionState(
-    segment ? updateSegmentAction : createSegmentAction,
-    initialActionState,
+  const savedKey = segment ? `${segment.id}:${segment.version}` : null;
+  const savedNotice = useSyncExternalStore(
+    subscribeSavedSegmentMessages,
+    () =>
+      savedKey ? (savedSegmentMessages.get(savedKey) ?? initialActionState) : initialActionState,
+    getServerSegmentMessage,
   );
   const definition = segment?.definition ?? emptyDefinition;
   const prefix = segment ? `segment-${segment.id}` : "segment-new";
+  const [createResetKey, setCreateResetKey] = useState(0);
   const [name, setName] = useState(segment?.name ?? "");
   const [description, setDescription] = useState(segment?.description ?? "");
   const [rfmClass, setRfmClass] = useState(definition.rfmClass ?? "");
@@ -70,11 +112,37 @@ export function SegmentEditorForm({
   });
   const [attemptedSubmit, setAttemptedSubmit] = useState(false);
   const [touched, setTouched] = useState({ name: false, description: false });
+
+  const [state, action, pending] = useActionState(
+    async (previous: ActionState, formData: FormData) => {
+      const result = segment
+        ? await updateSegmentAction(previous, formData)
+        : await createSegmentAction(previous, formData);
+      if (result.status === "success") {
+        if (segment) {
+          publishSavedSegmentMessage(`${segment.id}:${segment.version + 1}`, result);
+        } else {
+          setName("");
+          setDescription("");
+          setRfmClass("");
+          setRanges(emptyRanges);
+          setAttemptedSubmit(false);
+          setTouched({ name: false, description: false });
+          setCreateResetKey((current) => current + 1);
+        }
+      }
+      return result;
+    },
+    initialActionState,
+  );
+
   const nameError = growthNameError(name);
   const descriptionError = growthDescriptionError(description);
   const rangeErrors = growthSegmentRangeErrors(ranges);
+  const visibleState = state.status !== "idle" ? state : savedNotice;
 
   function updateRange(key: keyof GrowthSegmentRangeValues, value: string): void {
+    clearSavedSegmentMessage(savedKey);
     setRanges((current) => ({ ...current, [key]: value }));
   }
 
@@ -85,6 +153,7 @@ export function SegmentEditorForm({
       onSubmit={(event) => {
         event.preventDefault();
         if (!hydrated || pending) return;
+        clearSavedSegmentMessage(savedKey);
         const form = event.currentTarget;
         setAttemptedSubmit(true);
         const hasRangeError = Object.values(rangeErrors).some((error) => error !== undefined);
@@ -110,7 +179,10 @@ export function SegmentEditorForm({
           name="name"
           label="Nombre"
           value={name}
-          onChange={setName}
+          onChange={(value) => {
+            clearSavedSegmentMessage(savedKey);
+            setName(value);
+          }}
           onBlur={() => setName((current) => current.trim())}
           onTouched={() => setTouched((current) => ({ ...current, name: true }))}
           touched={attemptedSubmit || touched.name}
@@ -120,7 +192,7 @@ export function SegmentEditorForm({
           maxLength={120}
           showCounter
           disabled={pending}
-          description="Usa un propósito reconocible para quienes operan CRM y Lifecycle."
+          description="Usa un propósito reconocible para quienes operan CRM y ciclo de vida."
           impact="Trazabilidad, selección del segmento y auditoría."
         />
         <div className="min-w-0 space-y-2">
@@ -131,7 +203,10 @@ export function SegmentEditorForm({
             value={rfmClass}
             disabled={pending}
             aria-describedby={`${prefix}-rfm-hint`}
-            onChange={(event) => setRfmClass(event.currentTarget.value)}
+            onChange={(event) => {
+              clearSavedSegmentMessage(savedKey);
+              setRfmClass(event.currentTarget.value);
+            }}
           >
             <option value="">Cualquier clase</option>
             {Object.entries(rfmClassLabels).map(([value, label]) => (
@@ -152,7 +227,10 @@ export function SegmentEditorForm({
         name="description"
         label="Descripción y finalidad"
         value={description}
-        onChange={setDescription}
+        onChange={(value) => {
+          clearSavedSegmentMessage(savedKey);
+          setDescription(value);
+        }}
         onBlur={() => setDescription((current) => current.trim())}
         onTouched={() => setTouched((current) => ({ ...current, description: true }))}
         touched={attemptedSubmit || touched.description}
@@ -163,7 +241,10 @@ export function SegmentEditorForm({
         description="Documenta una finalidad comercial concreta; la membresía siempre exige consentimiento vigente y ausencia de supresión."
         impact="Consentimiento, revisión de audiencias y evidencia de entradas y salidas."
       />
-      <fieldset className="grid min-w-0 gap-5 rounded-lg border border-border p-4 sm:grid-cols-2">
+      <fieldset
+        key={`freq-${createResetKey}`}
+        className="grid min-w-0 gap-5 rounded-lg border border-border p-4 sm:grid-cols-2"
+      >
         <legend className="px-1 text-sm font-medium">Pedidos pagados</legend>
         <StrictIntegerInput
           id={`${prefix}-min-frequency`}
@@ -195,7 +276,10 @@ export function SegmentEditorForm({
           impact="Exclusión de cuentas que superen la frecuencia definida."
         />
       </fieldset>
-      <fieldset className="grid min-w-0 gap-5 rounded-lg border border-border p-4 sm:grid-cols-2">
+      <fieldset
+        key={`ltv-${createResetKey}`}
+        className="grid min-w-0 gap-5 rounded-lg border border-border p-4 sm:grid-cols-2"
+      >
         <legend className="px-1 text-sm font-medium">LTV neto en COP</legend>
         <CopCurrencyInput
           id={`${prefix}-min-ltv`}
@@ -221,7 +305,10 @@ export function SegmentEditorForm({
           impact="Segmentación por valor real sin redondeos intermedios."
         />
       </fieldset>
-      <fieldset className="grid min-w-0 gap-5 rounded-lg border border-border p-4 sm:grid-cols-2">
+      <fieldset
+        key={`recency-${createResetKey}`}
+        className="grid min-w-0 gap-5 rounded-lg border border-border p-4 sm:grid-cols-2"
+      >
         <legend className="px-1 text-sm font-medium">Recencia de la última captura</legend>
         <StrictIntegerInput
           id={`${prefix}-within`}
@@ -256,10 +343,39 @@ export function SegmentEditorForm({
       <Button type="submit" disabled={!hydrated || pending}>
         {pending ? "Guardando…" : segment ? "Actualizar borrador" : "Crear segmento"}
       </Button>
-      <FormMessage state={state} />
+      <FormMessage state={visibleState} />
     </form>
   );
 }
+
+type SegmentTransitionKind = "ACTIVATE" | "ARCHIVE";
+
+const segmentTransitionCopy: Readonly<
+  Record<
+    SegmentTransitionKind,
+    {
+      readonly title: string;
+      readonly description: string;
+      readonly confirmLabel: string;
+      readonly tone: "primary" | "destructive";
+    }
+  >
+> = {
+  ACTIVATE: {
+    title: "Confirmar activación y sellado",
+    description:
+      "El segmento pasará a estado activo y su definición quedará sellada de forma irreversible. Ya no podrás editar los criterios de este borrador.",
+    confirmLabel: "Confirmar activación",
+    tone: "primary",
+  },
+  ARCHIVE: {
+    title: "Confirmar archivo del segmento",
+    description:
+      "El segmento quedará archivado de forma irreversible y todos sus miembros actuales registrarán salida en la evidencia histórica.",
+    confirmLabel: "Confirmar archivo",
+    tone: "destructive",
+  },
+};
 
 export function SegmentStateButtons({
   segment,
@@ -267,32 +383,39 @@ export function SegmentStateButtons({
   segment: { id: string; version: number; status: "DRAFT" | "ACTIVE" | "ARCHIVED" };
 }) {
   const hydrated = useHydrated();
+  const [pendingTransition, setPendingTransition] = useState<{
+    readonly action: SegmentTransitionKind;
+    readonly version: number;
+  } | null>(null);
+  const [confirmRefreshOpen, setConfirmRefreshOpen] = useState(false);
+
   const [transitionState, transition, transitioning] = useActionState(
-    transitionSegmentAction,
+    async (previous: ActionState, formData: FormData) => {
+      const result = await transitionSegmentAction(previous, formData);
+      setPendingTransition(null);
+      return result;
+    },
     initialActionState,
   );
   const [refreshState, refresh, refreshing] = useActionState(
-    refreshSegmentAction,
+    async (previous: ActionState, formData: FormData) => {
+      const result = await refreshSegmentAction(previous, formData);
+      setConfirmRefreshOpen(false);
+      return result;
+    },
     initialActionState,
   );
+
+  const transitionDialog = pendingTransition
+    ? segmentTransitionCopy[pendingTransition.action]
+    : null;
+
   return (
     <div className="space-y-3">
       {segment.status !== "ARCHIVED" ? (
         <form
           method="post"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!hydrated || transitioning) return;
-            const submitter = (event.nativeEvent as SubmitEvent).submitter;
-            const formData = new FormData(event.currentTarget);
-            if (
-              (submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement) &&
-              submitter.name
-            ) {
-              formData.append(submitter.name, submitter.value);
-            }
-            startTransition(() => transition(formData));
-          }}
+          onSubmit={(event) => event.preventDefault()}
           aria-busy={transitioning}
           className="flex flex-wrap gap-2"
         >
@@ -300,20 +423,18 @@ export function SegmentStateButtons({
           <input type="hidden" name="expectedVersion" value={segment.version} />
           {segment.status === "DRAFT" ? (
             <Button
-              type="submit"
-              name="action"
-              value="ACTIVATE"
+              type="button"
               disabled={!hydrated || transitioning}
+              onClick={() => setPendingTransition({ action: "ACTIVATE", version: segment.version })}
             >
               Activar y sellar
             </Button>
           ) : null}
           <Button
-            type="submit"
-            name="action"
-            value="ARCHIVE"
+            type="button"
             variant="outline"
             disabled={!hydrated || transitioning}
+            onClick={() => setPendingTransition({ action: "ARCHIVE", version: segment.version })}
           >
             Archivar segmento
           </Button>
@@ -321,23 +442,53 @@ export function SegmentStateButtons({
       ) : null}
       <FormMessage state={transitionState} />
       {segment.status === "ACTIVE" ? (
-        <form
-          method="post"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!hydrated || refreshing) return;
-            const formData = new FormData(event.currentTarget);
-            startTransition(() => refresh(formData));
-          }}
-          aria-busy={refreshing}
-        >
+        <form method="post" onSubmit={(event) => event.preventDefault()} aria-busy={refreshing}>
           <input type="hidden" name="segmentId" value={segment.id} />
-          <Button type="submit" variant="secondary" disabled={!hydrated || refreshing}>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={!hydrated || refreshing}
+            onClick={() => setConfirmRefreshOpen(true)}
+          >
             {refreshing ? "Evaluando…" : "Evaluar miembros ahora"}
           </Button>
         </form>
       ) : null}
       <FormMessage state={refreshState} />
+      <AdminConfirmDialog
+        open={pendingTransition !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingTransition(null);
+        }}
+        title={transitionDialog?.title ?? ""}
+        description={transitionDialog?.description ?? ""}
+        confirmLabel={transitionDialog?.confirmLabel ?? "Confirmar"}
+        tone={transitionDialog?.tone ?? "primary"}
+        busy={transitioning}
+        onConfirm={() => {
+          if (!hydrated || transitioning || !pendingTransition) return;
+          const formData = new FormData();
+          formData.set("segmentId", segment.id);
+          formData.set("expectedVersion", String(pendingTransition.version));
+          formData.set("action", pendingTransition.action);
+          startTransition(() => transition(formData));
+        }}
+      />
+      <AdminConfirmDialog
+        open={confirmRefreshOpen}
+        onOpenChange={setConfirmRefreshOpen}
+        title="Confirmar evaluación de miembros"
+        description="Se recalcularán las entradas y salidas del segmento con base en capturas, reembolsos, consentimiento vigente y supresiones. Las cuentas que salgan cancelarán sus inscripciones activas asociadas."
+        confirmLabel="Confirmar evaluación"
+        tone="primary"
+        busy={refreshing}
+        onConfirm={() => {
+          if (!hydrated || refreshing) return;
+          const formData = new FormData();
+          formData.set("segmentId", segment.id);
+          startTransition(() => refresh(formData));
+        }}
+      />
     </div>
   );
 }

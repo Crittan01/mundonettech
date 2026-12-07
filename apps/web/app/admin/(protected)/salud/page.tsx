@@ -41,7 +41,7 @@ const statusLabels = {
   SUCCEEDED: "Exitosa",
   FAILED: "Fallida",
 } as const;
-const failureLabels: Record<string, string> = {
+const failureLabels = {
   AUTH_SCHEMA_MISSING: "La base de origen no contiene el esquema auth o la tabla auth.users.",
   BACKUP_EVIDENCE_FAILED: "No fue posible sellar la evidencia final del respaldo.",
   BACKUP_HASH_MISMATCH: "El hash del objeto cifrado no coincide con el manifiesto.",
@@ -54,7 +54,10 @@ const failureLabels: Record<string, string> = {
   BACKUP_OBJECT_EMPTY: "El objeto cifrado descargado desde R2 está vacío.",
   BACKUP_SIZE_MISMATCH: "El tamaño del objeto cifrado no coincide con el manifiesto.",
   BACKUP_STALE_RUN: "La ejecución de respaldo superó su tiempo máximo permitido.",
+  CONCURRENT_RUN_ACTIVE: "Ya existe una ejecución de recuperación activa para este ambiente.",
   DATABASE_CONFIGURATION_INVALID: "La configuración de conexión PostgreSQL es inválida.",
+  DATABASE_RLS_TRIGGER_MISSING:
+    "La base de datos de origen no tiene activo el disparador de seguridad RLS.",
   DATABASE_SCHEMA_EMPTY: "El esquema de la base de datos de origen está incompleto.",
   DATABASE_VERSION_UNSUPPORTED: "El respaldo exige PostgreSQL 17 o superior.",
   DR_BUCKET_COVERAGE_INCOMPLETE: "La cobertura, inventario o lectura de buckets es incompleta.",
@@ -81,7 +84,17 @@ const failureLabels: Record<string, string> = {
   RECOVERY_ENVIRONMENT_INVALID: "Los parámetros de entorno de recuperación son inválidos.",
   RECOVERY_STREAM_FAILED: "Un flujo de respaldo o restauración se cerró de forma inesperada.",
   RECOVERY_UNEXPECTED_FAILURE: "Se produjo un fallo inesperado durante el procedimiento.",
-};
+} as const satisfies Record<string, string>;
+
+const defaultFailureMessage =
+  "Fallo operativo registrado. Revisa el código en la bitácora del servidor.";
+
+function describeFailure(code: string): string {
+  if (Object.hasOwn(failureLabels, code)) {
+    return failureLabels[code as keyof typeof failureLabels];
+  }
+  return defaultFailureMessage;
+}
 
 function date(value: string | null): string {
   return value ? dateFormatter.format(new Date(value)) : "Sin evidencia";
@@ -95,35 +108,48 @@ export default async function HealthPage() {
   );
   const { snapshot } = dashboard;
   const latestBackup = dashboard.backups[0];
+  const latestDrill = dashboard.drills[0];
+  const drillCritical =
+    latestDrill?.status === "FAILED" ||
+    (dashboard.nextDrillDueAt !== null &&
+      new Date(snapshot.capturedAt).getTime() - new Date(dashboard.nextDrillDueAt).getTime() >
+        24 * 60 * 60 * 1000);
   const cards = [
     {
       label: "Base de datos",
       value: snapshot.databaseReady ? "Apta" : "No apta",
-      ok: snapshot.databaseReady,
+      tone: snapshot.databaseReady ? ("success" as const) : ("destructive" as const),
       icon: Database,
     },
     {
       label: "Eventos pendientes",
       value: numberFormatter.format(snapshot.pendingOutbox),
-      ok: snapshot.pendingOutbox === 0,
+      tone: snapshot.pendingOutbox === 0 ? ("success" as const) : ("warning" as const),
       icon: Activity,
     },
     {
       label: "Eventos fallidos",
       value: numberFormatter.format(snapshot.failedOutbox),
-      ok: snapshot.failedOutbox === 0,
+      tone: snapshot.failedOutbox === 0 ? ("success" as const) : ("destructive" as const),
       icon: AlertTriangle,
     },
     {
       label: "Respaldo ≤ 36 h",
       value: snapshot.backupFresh ? "Vigente" : "Requiere acción",
-      ok: snapshot.backupFresh,
+      tone:
+        snapshot.backupFresh && latestBackup?.status !== "FAILED"
+          ? ("success" as const)
+          : ("destructive" as const),
       icon: HardDriveDownload,
     },
     {
       label: "DR mensual",
       value: snapshot.drillCurrent ? "Vigente" : "Requiere acción",
-      ok: snapshot.drillCurrent,
+      tone: snapshot.drillCurrent
+        ? ("success" as const)
+        : drillCritical
+          ? ("destructive" as const)
+          : ("warning" as const),
       icon: RefreshCw,
     },
   ] as const;
@@ -248,13 +274,17 @@ export default async function HealthPage() {
       <section
         role={snapshot.status === "HEALTHY" ? "status" : "alert"}
         className={`rounded-2xl border bg-card p-6 shadow-xs ${
-          snapshot.status === "HEALTHY" ? "border-border" : "border-destructive"
+          snapshot.status === "HEALTHY"
+            ? "border-border"
+            : snapshot.status === "DEGRADED"
+              ? "border-warning/35"
+              : "border-destructive"
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <span
-              className={`inline-flex size-10 items-center justify-center rounded-xl ${
+              className={`inline-flex size-10 shrink-0 items-center justify-center rounded-xl ${
                 snapshot.status === "HEALTHY"
                   ? "bg-success text-success-foreground"
                   : snapshot.status === "DEGRADED"
@@ -264,11 +294,9 @@ export default async function HealthPage() {
             >
               <ShieldCheck className="size-5" aria-hidden="true" />
             </span>
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-xl font-semibold tracking-tight">
-                  Estado: {statusLabels[snapshot.status]}
-                </h2>
+                <h2 className="text-xl font-semibold tracking-tight">Estado del sistema</h2>
                 <AdminStatusBadge
                   status={snapshot.status}
                   label={statusLabels[snapshot.status]}
@@ -278,7 +306,7 @@ export default async function HealthPage() {
               <p className="mt-0.5 text-sm text-muted-foreground">
                 Captura {date(snapshot.capturedAt)} · latencia de consulta{" "}
                 <span className="font-mono font-semibold text-foreground tabular-nums">
-                  {snapshot.databaseLatencyMs} ms
+                  {numberFormatter.format(snapshot.databaseLatencyMs)} ms
                 </span>
                 .
                 {snapshot.status === "HEALTHY"
@@ -308,7 +336,7 @@ export default async function HealthPage() {
               key={card.label}
               label={card.label}
               value={card.value}
-              tone={card.ok ? "success" : "warning"}
+              tone={card.tone}
               className={isLastOdd ? "sm:col-span-2 lg:col-span-1" : undefined}
               icon={<Icon className="size-4 shrink-0" strokeWidth={2} aria-hidden="true" />}
             />
@@ -343,10 +371,10 @@ export default async function HealthPage() {
             Respaldos recientes
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Últimos {dashboard.backups.length} respaldos (ventana de los 5 más recientes) · Último
-            éxito: {date(snapshot.latestSuccessfulBackupAt)}
+            Últimos {numberFormatter.format(dashboard.backups.length)} respaldos (ventana de los 5
+            más recientes) · Último éxito: {date(snapshot.latestSuccessfulBackupAt)}
             {latestBackup?.failureCode
-              ? ` · Último fallo: ${failureLabels[latestBackup.failureCode] ?? "Consulta el código de corrida en el procedimiento operativo."}`
+              ? ` · Último fallo: ${describeFailure(latestBackup.failureCode)}`
               : ""}
           </p>
         </div>
@@ -359,8 +387,9 @@ export default async function HealthPage() {
             {dashboard.backups.map((backup) => (
               <AdminCard
                 key={backup.id}
+                headingId={`backup-run-${backup.id}`}
                 headingLevel="h3"
-                title={statusLabels[backup.status]}
+                title="Respaldo cifrado"
                 badge={
                   <AdminStatusBadge
                     status={backup.status}
@@ -390,7 +419,7 @@ export default async function HealthPage() {
                 </dl>
                 {backup.failureCode ? (
                   <p className="mt-4 text-sm text-destructive">
-                    {failureLabels[backup.failureCode] ?? `Fallo registrado: ${backup.failureCode}`}
+                    {describeFailure(backup.failureCode)}
                   </p>
                 ) : null}
                 {backup.buckets.length > 0 ? (
@@ -424,9 +453,9 @@ export default async function HealthPage() {
             Simulacros de recuperación
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Últimos {dashboard.drills.length} simulacros (ventana de los 5 más recientes) · Último
-            éxito: {date(snapshot.latestSuccessfulDrillAt)} · próximo vencimiento:{" "}
-            {date(dashboard.nextDrillDueAt)}
+            Últimos {numberFormatter.format(dashboard.drills.length)} simulacros (ventana de los 5
+            más recientes) · Último éxito: {date(snapshot.latestSuccessfulDrillAt)} · próximo
+            vencimiento: {date(dashboard.nextDrillDueAt)}
           </p>
         </div>
         {dashboard.drills.length === 0 ? (
@@ -463,7 +492,7 @@ export default async function HealthPage() {
                   sortValues: {
                     bucket: bucket.bucketName,
                     accessible: accessLabel,
-                    objectCount: bucket.objectCount ? Number(bucket.objectCount) : -1,
+                    objectCount: bucket.objectCount ? BigInt(bucket.objectCount) : -1n,
                     readVerified: readLabel,
                   },
                   mobileTitle: bucket.bucketName,
@@ -481,8 +510,9 @@ export default async function HealthPage() {
               return (
                 <AdminCard
                   key={drill.id}
+                  headingId={`dr-drill-${drill.id}`}
                   headingLevel="h3"
-                  title={statusLabels[drill.status]}
+                  title="Simulacro de restauración"
                   badge={
                     <AdminStatusBadge
                       status={drill.status}
@@ -493,13 +523,16 @@ export default async function HealthPage() {
                   actions={<p className="text-sm text-muted-foreground">{date(drill.startedAt)}</p>}
                 >
                   <p className="text-sm text-muted-foreground">
-                    {drill.verifiedRelationCount} relaciones verificadas · auth{" "}
-                    {drill.authSchemaVerified ? "verificado" : "no verificado"} · siguiente
+                    {numberFormatter.format(drill.verifiedRelationCount)}{" "}
+                    {drill.verifiedRelationCount === 1
+                      ? "relación verificada"
+                      : "relaciones verificadas"}{" "}
+                    · auth {drill.authSchemaVerified ? "verificado" : "no verificado"} · siguiente
                     ejercicio {date(drill.nextDueAt)}
                   </p>
                   {drill.failureCode ? (
                     <p className="mt-4 text-sm text-destructive">
-                      {failureLabels[drill.failureCode] ?? `Fallo registrado: ${drill.failureCode}`}
+                      {describeFailure(drill.failureCode)}
                     </p>
                   ) : null}
                   {drill.buckets.length > 0 ? (
@@ -530,8 +563,8 @@ export default async function HealthPage() {
             Capturas agregadas recientes
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Últimas {dashboard.recentSnapshots.length} capturas agregadas (ventana de las 12 más
-            recientes).
+            Últimas {numberFormatter.format(dashboard.recentSnapshots.length)} capturas agregadas
+            (ventana de las 12 más recientes).
           </p>
         </div>
         {dashboard.recentSnapshots.length === 0 ? (

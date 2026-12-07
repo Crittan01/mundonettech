@@ -45,7 +45,8 @@ export const growthTemplateTokenCatalog: readonly GrowthTemplateToken[] = [
   {
     name: "unsubscribeUrl",
     label: "Baja de comunicaciones",
-    description: "Genera la baja firmada y duradera; es obligatoria en cada paso.",
+    description:
+      "Genera la baja firmada y duradera; es obligatoria en el cuerpo HTML o de texto de cada paso.",
     guidance: {
       subject: "La baja debe estar en el contenido, no solo en el asunto.",
       html: "Coloca el cursor dentro de las comillas de href para conservar un enlace accionable.",
@@ -96,6 +97,19 @@ export function growthTemplateVariables(step: {
   return [
     ...new Set(
       [step.subject, step.htmlBody, step.textBody].flatMap((body) =>
+        [...body.matchAll(tokenPattern)].map((match) => match[1]!),
+      ),
+    ),
+  ].sort();
+}
+
+export function growthTemplateBodyVariables(step: {
+  readonly htmlBody: string;
+  readonly textBody: string;
+}): string[] {
+  return [
+    ...new Set(
+      [step.htmlBody, step.textBody].flatMap((body) =>
         [...body.matchAll(tokenPattern)].map((match) => match[1]!),
       ),
     ),

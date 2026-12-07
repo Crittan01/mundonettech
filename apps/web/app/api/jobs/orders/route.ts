@@ -44,11 +44,13 @@ export const DELETE = methodNotAllowed;
 export const OPTIONS = methodNotAllowed;
 
 export async function POST(request: Request) {
-  const auth = verifyCronBearer(
-    request.headers.get("authorization"),
-    process.env.ORDER_CRON_SECRET,
-  );
+  const authorization = request.headers.get("authorization");
+  const auth = verifyCronBearer(authorization, process.env.ORDER_CRON_SECRET);
   if (auth === "UNCONFIGURED") {
+    console.error("Order scheduler secret is not configured.");
+    if (!authorization) {
+      return Response.json({ error: "Unauthorized." }, { status: 401, headers: noStoreHeaders });
+    }
     return Response.json(
       { error: "Order scheduler is not configured." },
       { status: 503, headers: noStoreHeaders },
@@ -82,7 +84,12 @@ export async function POST(request: Request) {
     const runStep = async <T>(name: string, fn: () => Promise<T>): Promise<T | null> => {
       try {
         return await fn();
-      } catch {
+      } catch (error) {
+        console.error(
+          "Order scheduler step failed.",
+          name,
+          error instanceof Error ? error.name : "UnknownError",
+        );
         failedSteps.push(name);
         return null;
       }
@@ -173,7 +180,11 @@ export async function POST(request: Request) {
     return Response.json(payload, {
       headers: noStoreHeaders,
     });
-  } catch {
+  } catch (error) {
+    console.error(
+      "Order scheduler execution failed.",
+      error instanceof Error ? error.name : "UnknownError",
+    );
     return Response.json(
       { error: "Order scheduler execution failed." },
       { status: 500, headers: noStoreHeaders },

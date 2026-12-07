@@ -15,7 +15,7 @@ import { z } from "zod";
 import {
   actionError,
   actionSuccess,
-  formEntries,
+  closedFormObject,
   formSnapshot,
   formString,
   type ActionState,
@@ -24,26 +24,19 @@ import { getDatabase } from "@/lib/db";
 import { AdminAuthorizationError, getAdminSession } from "@/lib/security/admin-auth";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
 
-const snapshotFields = new Set(["reason", "includeShipping", "note"]);
+const snapshotFields = ["reason", "includeShipping", "note"] as const;
 function safeSnapshot(formData: FormData): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(formSnapshot(formData)).filter(
-      ([key, value]) => snapshotFields.has(key) && value.length <= 500,
+    Object.entries(formSnapshot(formData, snapshotFields)).filter(
+      ([, value]) => value.length <= 500,
     ),
   );
 }
 
 function assertClosedForm(formData: FormData, allowedFields: readonly string[]): void {
-  const shape: Record<string, z.ZodOptional<z.ZodString>> = {};
-  const values: Record<string, string> = {};
-  for (const field of allowedFields) shape[field] = z.string().optional();
-  for (const [key, value] of formEntries(formData)) {
-    if (typeof value !== "string" || Object.hasOwn(values, key)) {
-      throw new TypeError("Form fields must be unique strings.");
-    }
-    values[key] = value;
+  if (closedFormObject(formData, allowedFields) === null) {
+    throw new TypeError("Form fields must be allowed unique strings.");
   }
-  z.object(shape).strict().parse(values);
 }
 
 function revalidateOperations(orderId?: string): void {
@@ -107,7 +100,6 @@ export async function markNotificationReadAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const values = safeSnapshot(formData);
   try {
     const session = await getAdminSession({
       permission: "dashboard:read",
@@ -130,14 +122,14 @@ export async function markNotificationReadAction(
   } catch (error) {
     if (error instanceof AdminAuthorizationError && error.code === "MFA_STALE") {
       return {
-        ...actionError("Confirma tu autenticador antes de marcar esta notificación.", values),
+        ...actionError("Confirma tu autenticador antes de marcar esta notificación."),
         mfaStale: true,
       };
     }
     if (error instanceof AdminAuthorizationError) {
-      return actionError("Tu sesión no está autorizada para marcar esta notificación.", values);
+      return actionError("Tu sesión no está autorizada para marcar esta notificación.");
     }
-    return actionError("No pudimos registrar la lectura. Recarga e inténtalo de nuevo.", values);
+    return actionError("No pudimos registrar la lectura. Recarga e inténtalo de nuevo.");
   }
 }
 

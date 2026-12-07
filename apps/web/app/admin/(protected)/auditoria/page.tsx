@@ -21,6 +21,7 @@ import {
   AdminStatusBadge,
 } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
+import { keepSpanishMeridiemTogether } from "@/lib/admin-presenters";
 import { single } from "@/lib/admin-search-params";
 import { getDatabase } from "@/lib/db";
 import { requireAdminPage } from "@/lib/security/admin-auth";
@@ -50,7 +51,7 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
     actor: (single(params.actor) ?? "").trim(),
     action: (single(params.action) ?? "").trim().toUpperCase(),
     targetType: (single(params.targetType) ?? "").trim(),
-    selfDealing: (single(params.selfDealing) ?? "").trim(),
+    selfDealing: (single(params.selfDealing) ?? "").trim().toLowerCase(),
     from: (single(params.from) ?? "").trim(),
     to: (single(params.to) ?? "").trim(),
   };
@@ -71,7 +72,7 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
   const parsedPage = /^[1-9]\d*$/.test(rawPage) ? Number.parseInt(rawPage, 10) : 1;
   const requestedPage = Math.max(
     1,
-    Math.min(maxPage, Number.isSafeInteger(parsedPage) ? parsedPage : 1),
+    Math.min(maxPage, Number.isSafeInteger(parsedPage) ? parsedPage : maxPage),
   );
   const where = {
     ...(actor
@@ -180,19 +181,15 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
                 headingLevel="h2"
                 title={
                   actionLabel ? (
-                    <span className="inline-flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      <span>{actionLabel}</span>
-                      <span className="font-mono text-xs font-normal break-all text-muted-foreground">
-                        ({log.action})
-                      </span>
-                    </span>
+                    <span>{actionLabel}</span>
                   ) : (
                     <span className="font-mono text-sm font-semibold break-all">{log.action}</span>
                   )
                 }
                 description={
-                  <span className="break-all">
-                    {log.actor.displayName} · {maskEmail(log.actor.email)}
+                  <span>
+                    {log.actor.displayName} ·{" "}
+                    <span className="break-all">{maskEmail(log.actor.email)}</span>
                   </span>
                 }
                 badge={
@@ -203,32 +200,37 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
                 }
                 actions={
                   <time
-                    className="text-sm text-muted-foreground"
+                    className="text-sm whitespace-nowrap text-muted-foreground"
                     dateTime={log.createdAt.toISOString()}
                   >
-                    {formatter.format(log.createdAt)}
+                    {keepSpanishMeridiemTogether(formatter.format(log.createdAt))}
                   </time>
                 }
               >
-                <dl className="grid gap-3 text-sm sm:grid-cols-3">
+                <dl className="grid gap-3 text-sm sm:grid-cols-2">
                   <div>
                     <dt className="text-muted-foreground">Objetivo</dt>
-                    <dd className="break-all">
-                      {targetTypeLabel ? `${targetTypeLabel} (${log.targetType})` : log.targetType}
-                      {log.target
-                        ? `: ${log.target.displayName} (${maskEmail(log.target.email)})`
-                        : log.targetId
-                          ? ` · ${maskIdentifier(log.targetId)}`
-                          : ""}
+                    <dd>
+                      {targetTypeLabel ?? log.targetType}
+                      {log.target ? (
+                        <>
+                          {`: ${log.target.displayName} (`}
+                          <span className="break-all">{maskEmail(log.target.email)}</span>
+                          {")"}
+                        </>
+                      ) : log.targetId ? (
+                        <>
+                          {" · "}
+                          <span className="font-mono break-all">
+                            {maskIdentifier(log.targetId)}
+                          </span>
+                        </>
+                      ) : null}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-muted-foreground">Solicitud</dt>
                     <dd className="font-mono break-all">{maskIdentifier(log.requestId)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">Autogestión</dt>
-                    <dd>{log.selfDealing ? "Detectada" : "No"}</dd>
                   </div>
                 </dl>
                 <details className="mt-4">
@@ -238,7 +240,7 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
                   <pre
                     tabIndex={0}
                     role="region"
-                    aria-label={`Detalle del registro ${index + 1}: ${log.action}`}
+                    aria-label={`Detalle del registro ${index + 1}: ${actionLabel ?? log.action}`}
                     className="mt-2 max-h-72 overflow-auto rounded-md bg-secondary p-3 text-xs whitespace-pre-wrap outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {JSON.stringify(sanitizeAuditValue(log.metadata), null, 2)}

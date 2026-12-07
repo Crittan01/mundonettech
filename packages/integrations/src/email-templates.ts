@@ -158,9 +158,14 @@ export function validateEmailTemplate(input: EmailTemplateDefinition): EmailTemp
   const used = [
     ...new Set([...tokens(input.subject), ...tokens(input.htmlBody), ...tokens(input.textBody)]),
   ].sort();
-  if (JSON.stringify(declared) !== JSON.stringify(used) || !declared.includes("unsubscribeUrl")) {
+  const bodyUsed = new Set([...tokens(input.htmlBody), ...tokens(input.textBody)]);
+  if (
+    JSON.stringify(declared) !== JSON.stringify(used) ||
+    !declared.includes("unsubscribeUrl") ||
+    !bodyUsed.has("unsubscribeUrl")
+  ) {
     throw new EmailValidationError(
-      "Template variables must exactly match their usage and include unsubscribeUrl.",
+      "Template variables must exactly match their usage and include unsubscribeUrl in htmlBody or textBody.",
     );
   }
   if (
@@ -226,9 +231,13 @@ export function renderEmailTemplate(
   const subject = interpolate(valid.subject, false);
   if (/[\r\n]/.test(subject))
     throw new EmailValidationError("Rendered email subject cannot contain line breaks.");
+  const htmlBody = interpolate(valid.htmlBody, true);
+  if (hasUnsafeEmailHtml(htmlBody)) {
+    throw new EmailValidationError("Email HTML contains active or unsafe content.");
+  }
   return {
     subject,
-    htmlBody: interpolate(valid.htmlBody, true),
+    htmlBody,
     textBody: interpolate(valid.textBody, false),
   };
 }

@@ -310,6 +310,9 @@ test("Meta credential, catalog feed and Purchase dispatch work through the stand
   const wizard = page.getByRole("region", {
     name: "Conectar logística, correo, facturación, Gemini o Meta",
   });
+  await expect(
+    wizard.getByRole("button", { name: "Cifrar y guardar credencial", exact: true }),
+  ).toBeEnabled();
   await wizard.getByLabel("Proveedor", { exact: true }).selectOption("meta");
   await wizard.getByLabel("Nombre operativo de la integración").fill("Meta E2E");
   await wizard.getByLabel("ID numérico del píxel").fill(pixelId);
@@ -389,7 +392,7 @@ test("Meta credential, catalog feed and Purchase dispatch work through the stand
 
   await page.goto(`/admin/integraciones?tab=meta&metaRefresh=${randomUUID()}#meta-capi`);
   const sentItem = page.getByRole("listitem").filter({
-    has: page.getByRole("heading", { name: `Purchase · ${scenario.orderNumber}` }),
+    has: page.getByRole("heading", { name: `Compra · ${scenario.orderNumber}` }),
   });
   await expect(sentItem.getByText("Recibido por Meta", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Abrir feed CSV" })).toHaveAttribute(
@@ -420,7 +423,7 @@ test("an uncertain Meta result requires audited MFA reconciliation before an ide
   await authenticateAdmin(page, 30, analyst);
   await page.goto("/admin/integraciones?tab=meta#meta-capi");
   await expect(
-    page.getByRole("heading", { name: `Purchase · ${scenario.orderNumber}` }),
+    page.getByRole("heading", { name: `Compra · ${scenario.orderNumber}` }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Actualizar feed" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Conciliar con MFA" })).toHaveCount(0);
@@ -428,15 +431,20 @@ test("an uncertain Meta result requires audited MFA reconciliation before an ide
   await authenticateAdmin(page);
   await page.goto(`/admin/integraciones?tab=meta&metaRefresh=${randomUUID()}#meta-capi`);
   await expect(
-    page.getByRole("heading", { name: `Purchase · ${scenario.orderNumber}` }),
+    page.getByRole("heading", { name: `Compra · ${scenario.orderNumber}` }),
   ).toBeVisible();
   await expect(page.getByText("Resultado incierto", { exact: true })).toBeVisible();
   const eventItem = page.getByRole("listitem").filter({
-    has: page.getByRole("heading", { name: `Purchase · ${scenario.orderNumber}` }),
+    has: page.getByRole("heading", { name: `Compra · ${scenario.orderNumber}` }),
   });
+  await expect(eventItem.getByRole("button", { name: "Conciliar con MFA" })).toBeEnabled();
   await eventItem.getByLabel("Resolución").selectOption("RETRY");
   await eventItem.getByLabel("Referencia de conciliación").fill("EM-E2E-REVIEW-1");
   await eventItem.getByRole("button", { name: "Conciliar con MFA" }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Confirmar reintento", exact: true })
+    .click();
   await expect
     .poll(
       async () =>

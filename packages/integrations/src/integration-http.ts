@@ -56,18 +56,22 @@ export async function fetchWithLimit(options: {
     const reader = response.body.getReader();
     const chunks: Uint8Array[] = [];
     let size = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maximumBytes) {
-        await reader.cancel();
-        throw new IntegrationTransportError(
-          "Provider response exceeds the configured resource limit.",
-          "RESPONSE_TOO_LARGE",
-        );
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > maximumBytes) {
+          await reader.cancel();
+          throw new IntegrationTransportError(
+            "Provider response exceeds the configured resource limit.",
+            "RESPONSE_TOO_LARGE",
+          );
+        }
+        chunks.push(value);
       }
-      chunks.push(value);
+    } finally {
+      reader.releaseLock();
     }
     const merged = new Uint8Array(size);
     let offset = 0;

@@ -21,7 +21,7 @@ import {
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { actionError, actionSuccess, formEntries, type ActionState } from "@/lib/action-state";
+import { actionError, actionSuccess, closedFormObject, type ActionState } from "@/lib/action-state";
 import { getDatabase } from "@/lib/db";
 import { getPublicSiteUrl } from "@/lib/integrations";
 import { AdminAuthorizationError, getAdminSession } from "@/lib/security/admin-auth";
@@ -37,22 +37,18 @@ function assertNotConfiguredSchedulerActorViolation(
   nextStatus: "INVITED" | "ACTIVE" | "SUSPENDED",
 ): void {
   const configuredActors: ReadonlyArray<{
-    readonly envVar: "CMS_JOB_ACTOR_ID" | "CRM_JOB_ACTOR_ID" | "CHANNEL_JOB_ACTOR_ID";
     readonly configuredId: string | undefined;
     readonly permission: AdminPermission;
   }> = [
     {
-      envVar: "CMS_JOB_ACTOR_ID",
       configuredId: process.env.CMS_JOB_ACTOR_ID,
       permission: "content:write",
     },
     {
-      envVar: "CRM_JOB_ACTOR_ID",
       configuredId: process.env.CRM_JOB_ACTOR_ID,
       permission: "crm:suppress",
     },
     {
-      envVar: "CHANNEL_JOB_ACTOR_ID",
       configuredId: process.env.CHANNEL_JOB_ACTOR_ID,
       permission: "integrations:write",
     },
@@ -62,7 +58,7 @@ function assertNotConfiguredSchedulerActorViolation(
     if (!configuredId || configuredId.toLowerCase() !== targetId.toLowerCase()) continue;
     if (nextStatus !== "ACTIVE" || !hasAdminPermission(nextRole, requirement.permission)) {
       throw new OperationFailure(
-        `Esta cuenta está configurada como actor del scheduler (${requirement.envVar}). Rota primero esa variable de entorno antes de suspenderla o retirarle permisos.`,
+        "Esta cuenta está asignada a tareas automáticas del sistema y no puede suspenderse ni cambiar de rol desde aquí.",
       );
     }
   }
@@ -101,15 +97,6 @@ async function revokeAuthSessionsInDatabase(
   await tx.$executeRaw`DELETE FROM auth.sessions WHERE user_id = ${authUserId}::uuid`;
 }
 
-function formObject(formData: FormData): Record<string, string> | null {
-  const values: Record<string, string> = {};
-  for (const [key, value] of formEntries(formData)) {
-    if (typeof value !== "string" || Object.hasOwn(values, key)) return null;
-    values[key] = value;
-  }
-  return values;
-}
-
 function authorizationMessage(error: unknown): ActionState {
   if (error instanceof AdminOperationRateLimitError) {
     return actionError(
@@ -130,7 +117,8 @@ export async function inviteAdministratorAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const raw = formObject(formData);
+  const raw = closedFormObject(formData, ["email", "displayName", "role"]);
+  if (raw === null) return actionError("Revisa el correo, el nombre y el rol.");
   const parsed = z
     .object({
       email: z.string().trim().email().max(320),
@@ -225,7 +213,8 @@ export async function updateAdministratorAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const raw = formObject(formData);
+  const raw = closedFormObject(formData, ["targetId", "role", "status"]);
+  if (raw === null) return actionError("Los datos del administrador no son válidos.");
   const parsed = z
     .object({
       targetId: z.string().uuid(),

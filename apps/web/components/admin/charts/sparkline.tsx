@@ -40,7 +40,8 @@ export function Sparkline({
   const padY = size === "lg" ? 6 : 4;
   const padX = size === "lg" ? 4 : 2;
 
-  const series = values.length > 1 ? values : [0, values[0] ?? 0];
+  const sanitized = values.map((value) => (Number.isFinite(value) ? value : 0));
+  const series = sanitized.length > 1 ? sanitized : [0, sanitized[0] ?? 0];
   const min = Math.min(...series);
   const max = Math.max(...series);
   const span = max - min || 1;
@@ -57,7 +58,7 @@ export function Sparkline({
   const last = points[points.length - 1]!;
   const first = points[0]!;
   const areaPath = `${linePath} L${last.x.toFixed(1)},${height} L${first.x.toFixed(1)},${height} Z`;
-  const stroke = strokeVarByTone[tone];
+  const stroke = tone === "cyan" && !onDark ? "var(--primary)" : strokeVarByTone[tone];
   const approxLength = Math.ceil(
     points.reduce((sum, pt, idx) => {
       if (idx === 0) return 0;

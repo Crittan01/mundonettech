@@ -26,18 +26,20 @@ export async function reconcileMetaCapiAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  let values: Record<string, string> | undefined;
+  const raw = closedFormObject(formData, ["metaEventId", "resolution", "reference"]);
+  const reference =
+    raw !== null ? inputSchema.shape.reference.safeParse(raw.reference ?? "") : null;
+  const values: Record<string, string> | undefined = reference?.success
+    ? { reference: reference.data }
+    : undefined;
   try {
     const session = await getAdminSession({
       permission: "integrations:write",
       requireRecentMfa: true,
     });
-    const raw = closedFormObject(formData, ["metaEventId", "resolution", "reference"]);
-    if (!raw) {
+    if (raw === null) {
       return actionError("El formulario contiene campos inválidos o repetidos.");
     }
-    const reference = inputSchema.shape.reference.safeParse(raw.reference ?? "");
-    values = reference.success ? { reference: reference.data } : undefined;
     const input = inputSchema.parse({
       metaEventId: raw.metaEventId ?? "",
       resolution: raw.resolution ?? "",
@@ -105,7 +107,7 @@ export async function refreshMetaCatalogFeedAction(
       permission: "integrations:write",
       requireRecentMfa: true,
     });
-    if (formData && !closedFormObject(formData, [])) {
+    if (formData && closedFormObject(formData, []) === null) {
       return actionError("El formulario contiene campos inválidos o repetidos.");
     }
     const context = await getRequestSecurityContext();

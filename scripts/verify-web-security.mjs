@@ -551,6 +551,7 @@ export async function verifyWebSecurity(
     ["/admin/lifecycle", "/admin/login"],
     ["/admin/analitica-rfm", "/admin/login"],
     ["/admin/salud", "/admin/login"],
+    ["/admin/notificaciones", "/admin/login"],
     ["/admin/usuarios", "/admin/login"],
     ["/admin/seguridad", "/admin/login"],
     ["/admin/auditoria", "/admin/login"],
@@ -721,7 +722,7 @@ export async function verifyWebSecurity(
   const unsubscribeGet = await request(origin, unsubscribePath, {}, unsubscribeHeaderOptions);
   requireCondition(unsubscribeGet.status === 404, "Invalid unsubscribe GET must return 404.");
   verifyNoStoreNoIndexNosniff(unsubscribeGet, `GET ${unsubscribePath}`);
-  for (const method of ["HEAD", "PUT", "OPTIONS"]) {
+  for (const method of ["HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
     await requestMethodNotAllowed(
       origin,
       unsubscribePath,
@@ -864,7 +865,7 @@ export async function verifyWebSecurity(
 
   const oauthCallbackPath = "/api/channels/mercado-libre/oauth/callback";
   const oauthHeaderOptions = { expectedReferrerPolicy: "no-referrer" };
-  for (const method of ["HEAD", "POST", "OPTIONS"]) {
+  for (const method of ["HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
     await requestMethodNotAllowed(origin, oauthCallbackPath, method, "GET", oauthHeaderOptions);
   }
   const oauthReplay = await request(
@@ -931,6 +932,10 @@ export async function verifyWebSecurity(
       response.status >= 400 && response.status < 500,
       `${path}: unsigned webhook was not rejected.`,
     );
+    if (path === "/api/webhooks/mercado-libre") {
+      verifyNoStoreNoIndexNosniff(getMethod, `GET ${path}`);
+      verifyNoStoreNoIndexNosniff(response, `POST ${path} (unsigned)`);
+    }
   }
   const mlWrongType = await request(origin, "/api/webhooks/mercado-libre", {
     method: "POST",
@@ -938,21 +943,20 @@ export async function verifyWebSecurity(
     body: "{}",
   });
   requireCondition(
-    mlWrongType.status === 415 &&
-      (mlWrongType.headers.get("cache-control") ?? "").includes("no-store") &&
-      (mlWrongType.headers.get("x-robots-tag") ?? "").includes("noindex"),
-    "/api/webhooks/mercado-libre: non-JSON POST must return 415 with no-store and noindex.",
+    mlWrongType.status === 415,
+    "/api/webhooks/mercado-libre: non-JSON POST must return 415.",
   );
+  verifyNoStoreNoIndexNosniff(mlWrongType, "POST /api/webhooks/mercado-libre (415)");
   const mlOversized = await request(origin, "/api/webhooks/mercado-libre", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: `{"topic":"orders_v2","padding":"${"x".repeat(16_384)}"}`,
   });
   requireCondition(
-    mlOversized.status === 413 &&
-      (mlOversized.headers.get("cache-control") ?? "").includes("no-store"),
-    "/api/webhooks/mercado-libre: oversized POST must return 413 with no-store.",
+    mlOversized.status === 413,
+    "/api/webhooks/mercado-libre: oversized POST must return 413.",
   );
+  verifyNoStoreNoIndexNosniff(mlOversized, "POST /api/webhooks/mercado-libre (413)");
   const mlOversizedStream = new ReadableStream({
     start(controller) {
       controller.enqueue(new Uint8Array(16_385));
@@ -966,10 +970,10 @@ export async function verifyWebSecurity(
     duplex: "half",
   });
   requireCondition(
-    mlStreamed.status === 413 &&
-      (mlStreamed.headers.get("cache-control") ?? "").includes("no-store"),
-    "/api/webhooks/mercado-libre: chunked oversized POST must return 413 with no-store.",
+    mlStreamed.status === 413,
+    "/api/webhooks/mercado-libre: chunked oversized POST must return 413.",
   );
+  verifyNoStoreNoIndexNosniff(mlStreamed, "POST /api/webhooks/mercado-libre (chunked 413)");
   const mlDuplicateDataId = await request(
     origin,
     "/api/webhooks/mercado-libre?data.id=first&data.id=second",
@@ -980,9 +984,12 @@ export async function verifyWebSecurity(
     },
   );
   requireCondition(
-    mlDuplicateDataId.status === 400 &&
-      (mlDuplicateDataId.headers.get("cache-control") ?? "").includes("no-store"),
+    mlDuplicateDataId.status === 400,
     "/api/webhooks/mercado-libre: duplicate data.id query parameter must return 400.",
+  );
+  verifyNoStoreNoIndexNosniff(
+    mlDuplicateDataId,
+    "POST /api/webhooks/mercado-libre (duplicate 400)",
   );
 
   const funnelGet = await request(origin, "/api/metrics/funnel");
@@ -1032,7 +1039,7 @@ export async function verifyWebSecurity(
     ["/api/admin/catalog-media/upload", 101 * 1024 * 1024],
     ["/api/admin/cms-media/upload", 21 * 1024 * 1024],
   ]) {
-    for (const method of ["HEAD", "OPTIONS"]) {
+    for (const method of ["GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
       await requestMethodNotAllowed(origin, path, method, "POST");
     }
     for (const requestOrigin of [undefined, "https://evil.example"]) {
@@ -1096,6 +1103,17 @@ export async function verifyWebSecurity(
     });
     requireCondition(truncated.status === 400, "Truncated multipart must return 400.");
     verifyNoStoreNoIndexNosniff(truncated, "CMS media truncated multipart");
+
+    for (const invalidAdminPath of ["/admin/pedidos/not-a-uuid", "/admin/catalogo/not-a-uuid"]) {
+      const notFoundResponse = await request(origin, invalidAdminPath, {
+        headers: { Cookie: cookie },
+      });
+      requireCondition(
+        notFoundResponse.status === 404,
+        `GET ${invalidAdminPath}: invalid dynamic admin ID must return 404, got ${notFoundResponse.status}.`,
+      );
+      verifyNoStoreNoIndexNosniff(notFoundResponse, `GET ${invalidAdminPath}`);
+    }
   }, environment);
 
   const rmaBoundary = await request(origin, "/ingresar", {
@@ -1185,7 +1203,11 @@ export async function verifyWebSecurity(
     }
   }
 
-  for (const getOnlyPath of ["/api/cart/summary", "/api/catalog/quick-search"]) {
+  for (const getOnlyPath of [
+    "/api/cart/summary",
+    "/api/catalog/quick-search",
+    "/api/catalog/dane-municipalities",
+  ]) {
     for (const method of ["HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
       await requestMethodNotAllowed(origin, getOnlyPath, method, "GET");
     }
@@ -1194,6 +1216,18 @@ export async function verifyWebSecurity(
   const cartSummary = await request(origin, "/api/cart/summary");
   requireCondition(cartSummary.status === 200, "GET /api/cart/summary must return 200.");
   verifyNoStoreNoIndexNosniff(cartSummary, "GET /api/cart/summary");
+
+  const daneMunicipalities = await request(origin, "/api/catalog/dane-municipalities");
+  requireCondition(
+    daneMunicipalities.status === 200,
+    "GET /api/catalog/dane-municipalities must return 200.",
+  );
+  verifyNoStoreNoIndexNosniff(daneMunicipalities, "GET /api/catalog/dane-municipalities");
+  const danePayload = await daneMunicipalities.json();
+  requireCondition(
+    Array.isArray(danePayload?.municipalities),
+    "GET /api/catalog/dane-municipalities must return a municipalities array.",
+  );
 
   const quickSearch = await request(origin, "/api/catalog/quick-search?q=sony");
   requireCondition(quickSearch.status === 200, "GET /api/catalog/quick-search must return 200.");

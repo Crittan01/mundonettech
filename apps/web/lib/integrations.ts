@@ -77,13 +77,14 @@ export function getIntegrationCredentialVault(db?: PrismaClient): IntegrationCre
 export function getPublicSiteUrl(): string {
   const raw = (process.env.SITE_URL ?? storeConfig.url).trim();
   const url = new URL(raw);
-  const loopback = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(url.hostname);
-  const isProductionEnvironment =
-    process.env.INTEGRATION_ENVIRONMENT === IntegrationEnvironment.PRD ||
-    process.env.VERCEL_ENV === "production";
+  const loopback = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(url.hostname.toLowerCase());
+  const allowLoopbackHttp =
+    process.env.INTEGRATION_ENVIRONMENT === IntegrationEnvironment.LOCAL &&
+    process.env.VERCEL_ENV !== "production" &&
+    process.env.VERCEL_ENV !== "preview" &&
+    process.env.VERCEL !== "1";
   if (
-    (url.protocol !== "https:" &&
-      !(url.protocol === "http:" && loopback && !isProductionEnvironment)) ||
+    (url.protocol !== "https:" && !(url.protocol === "http:" && loopback && allowLoopbackHttp)) ||
     url.username ||
     url.password ||
     url.search ||
@@ -91,7 +92,7 @@ export function getPublicSiteUrl(): string {
     url.pathname !== "/"
   ) {
     throw new Error(
-      "SITE_URL requires a root HTTPS origin outside non-PRD loopback without credentials, query or fragment.",
+      "SITE_URL requires a root HTTPS origin outside LOCAL loopback without credentials, query or fragment.",
     );
   }
   return url.origin;

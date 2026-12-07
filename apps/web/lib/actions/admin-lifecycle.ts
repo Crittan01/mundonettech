@@ -14,7 +14,7 @@ import { z } from "zod";
 import {
   actionError,
   actionSuccess,
-  formEntries,
+  closedFormObject,
   formSnapshot,
   formString,
   type ActionState,
@@ -48,16 +48,9 @@ function safeSnapshot(formData: FormData): Record<string, string> {
 }
 
 function assertClosedForm(formData: FormData, allowedFields: readonly string[]): void {
-  const shape: Record<string, z.ZodOptional<z.ZodString>> = {};
-  const values: Record<string, string> = {};
-  for (const field of allowedFields) shape[field] = z.string().optional();
-  for (const [key, value] of formEntries(formData)) {
-    if (typeof value !== "string" || Object.hasOwn(values, key)) {
-      throw new TypeError("Form fields must be unique strings.");
-    }
-    values[key] = value;
+  if (closedFormObject(formData, allowedFields) === null) {
+    throw new TypeError("Form fields must be unique allowed strings.");
   }
-  z.object(shape).strict().parse(values);
 }
 
 async function audit() {
@@ -81,7 +74,7 @@ function failure(error: unknown, values: Record<string, string>): ActionState {
         mfaStale: true,
       };
     }
-    return actionError("Tu sesión no está autorizada para administrar lifecycle.", values);
+    return actionError("Tu sesión no está autorizada para administrar el ciclo de vida.", values);
   }
   if (error instanceof LifecycleError) {
     const messages = {
@@ -310,7 +303,7 @@ export async function refreshSegmentAction(_previous: ActionState, formData: For
 export async function createJourneyAction(_previous: ActionState, formData: FormData) {
   return execute(formData, journeyFields, async (auditContext) => {
     const journey = await lifecycleService().createJourney(journeyInput(formData), auditContext);
-    return { message: "Journey creado en borrador.", journeyId: journey.id };
+    return { message: "Recorrido creado en borrador.", journeyId: journey.id };
   });
 }
 
@@ -324,7 +317,7 @@ export async function updateJourneyAction(_previous: ActionState, formData: Form
         { journeyId, expectedVersion: version(formData), ...journeyInput(formData) },
         auditContext,
       );
-      return { message: "Journey actualizado con control de versión.", journeyId };
+      return { message: "Recorrido actualizado con control de versión.", journeyId };
     },
   );
 }
@@ -340,10 +333,10 @@ export async function transitionJourneyAction(_previous: ActionState, formData: 
       auditContext,
     );
     const messages = {
-      ACTIVATE: "Journey activado y sellado.",
-      PAUSE: "Journey pausado; los envíos quedan en espera.",
-      RESUME: "Journey reanudado.",
-      ARCHIVE: "Journey archivado y sus inscripciones pendientes canceladas.",
+      ACTIVATE: "Recorrido activado y sellado.",
+      PAUSE: "Recorrido pausado; los envíos quedan en espera.",
+      RESUME: "Recorrido reanudado.",
+      ARCHIVE: "Recorrido archivado y sus inscripciones pendientes canceladas.",
     } as const;
     return { message: messages[action], journeyId };
   });

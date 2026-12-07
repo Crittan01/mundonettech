@@ -58,7 +58,7 @@ describe("Obsidian Floating Studio — /admin UX/UI 10/10 contracts", () => {
       }),
     );
     expect(overflowHtml).toContain('aria-valuenow="100"');
-    expect(overflowHtml).toContain("100,0 %");
+    expect(overflowHtml).toContain("145,0 %");
   });
 
   it("renders Obsidian Hero KPI card with animated Sparkline and compact editorial AdminPageHeader", () => {

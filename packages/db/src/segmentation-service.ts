@@ -372,7 +372,13 @@ export class SegmentationService {
       lockedCustomerIds.length === 0
         ? []
         : await tx.$queryRaw<
-            Array<{ id: string; entryMembershipId: string; customerId: string; reason: string }>
+            Array<{
+              id: string;
+              entryMembershipId: string;
+              customerId: string;
+              reason: string;
+              suppressed: boolean;
+            }>
           >(Prisma.sql`
       ${customerRfmCte()}, ${ctes},
       latest AS (
@@ -411,8 +417,16 @@ export class SegmentationService {
           WHERE prior."segmentId" = "CustomerSegmentMembership"."segmentId"
             AND prior."customerId" = "CustomerSegmentMembership"."customerId"
             AND prior."sequence" = "CustomerSegmentMembership"."sequence" - 1
-        ) AS "entryMembershipId"
-      ) SELECT "id", "entryMembershipId", "customerId", "reason" FROM changes
+        ) AS "entryMembershipId",
+        EXISTS (
+          SELECT 1
+          FROM "Customer" exited_customer
+          JOIN "EmailSuppression" suppression
+            ON suppression."recipientHash" = digest(exited_customer."email"::text, 'sha256'::text)
+           AND suppression."topic" = 'lifecycle'
+          WHERE exited_customer."id" = "CustomerSegmentMembership"."customerId"
+        ) AS "suppressed"
+      ) SELECT "id", "entryMembershipId", "customerId", "reason", "suppressed" FROM changes
     `);
     const now = await databaseNow(tx);
     let cancelled = 0;
@@ -425,7 +439,9 @@ export class SegmentationService {
           ? "CONSENT_REVOKED"
           : change.reason === "CUSTOMER_INACTIVE"
             ? "CUSTOMER_INACTIVE"
-            : "SEGMENT_EXITED";
+            : change.suppressed
+              ? "SUPPRESSED"
+              : "SEGMENT_EXITED";
       const enrollments = await tx.lifecycleEnrollment.findMany({
         where: { entryMembershipId: change.entryMembershipId, status: "ACTIVE" },
         select: { id: true },
@@ -521,10 +537,16 @@ export class SegmentationService {
       take: limit + 1,
     });
     const page = segments.slice(0, limit);
-    const counts = await this.db.$queryRaw<Array<{ segmentId: string; members: number }>>`
+    const pageIds = page.map((segment) => segment.id);
+    const counts =
+      pageIds.length === 0
+        ? []
+        : await this.db.$queryRaw<Array<{ segmentId: string; members: number }>>`
       WITH latest AS (
-        SELECT DISTINCT ON (membership."segmentId", membership."customerId") membership.*
+        SELECT DISTINCT ON (membership."segmentId", membership."customerId")
+          membership."segmentId", membership."status"
         FROM "CustomerSegmentMembership" membership
+        WHERE membership."segmentId" = ANY(${pageIds}::uuid[])
         ORDER BY membership."segmentId", membership."customerId", membership."sequence" DESC
       ) SELECT latest."segmentId", count(*)::int AS members FROM latest WHERE latest."status" = 'ENTERED' GROUP BY latest."segmentId"
     `;

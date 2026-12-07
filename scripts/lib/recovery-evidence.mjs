@@ -3,7 +3,16 @@ import { randomUUID } from "node:crypto";
 import { createRecoveryPgClient, RecoveryError } from "./recovery-config.mjs";
 
 export async function acquireRecoveryLock(client, name) {
-  await client.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [name]);
+  const result = await client.query(
+    "SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS acquired",
+    [name],
+  );
+  if (result.rows[0]?.acquired !== true) {
+    throw new RecoveryError(
+      "CONCURRENT_RUN_ACTIVE",
+      "Another recovery run is already active for this environment.",
+    );
+  }
   return async () => {
     await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [name]);
   };

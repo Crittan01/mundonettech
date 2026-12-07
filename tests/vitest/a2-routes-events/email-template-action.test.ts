@@ -68,8 +68,24 @@ function createAction() {
           ...(values ? { values } : {}),
         }),
         actionSuccess: (message: string) => ({ status: "success", message }),
-        formEntries: (form: FormData) =>
-          [...form.entries()].filter(([key]) => !key.startsWith("$ACTION_")),
+        closedFormObject: (form: FormData, allowedFields: readonly string[]) => {
+          const allowed = new Set(allowedFields);
+          const forbidden = new Set(["__proto__", "constructor", "prototype"]);
+          const values = Object.create(null) as Record<string, string>;
+          for (const [key, value] of form.entries()) {
+            if (key.startsWith("$ACTION_")) continue;
+            if (
+              forbidden.has(key) ||
+              !allowed.has(key) ||
+              typeof value !== "string" ||
+              Object.hasOwn(values, key)
+            ) {
+              return null;
+            }
+            values[key] = value;
+          }
+          return values;
+        },
         formSnapshot: (form: FormData) =>
           Object.fromEntries(
             [...form.entries()].filter(

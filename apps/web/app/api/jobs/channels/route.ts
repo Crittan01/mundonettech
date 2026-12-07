@@ -66,11 +66,13 @@ function isForbiddenDomainError(error: unknown): boolean {
 }
 
 export async function POST(request: Request) {
-  const auth = verifyCronBearer(
-    request.headers.get("authorization"),
-    process.env.CHANNEL_CRON_SECRET,
-  );
+  const authorization = request.headers.get("authorization");
+  const auth = verifyCronBearer(authorization, process.env.CHANNEL_CRON_SECRET);
   if (auth === "UNCONFIGURED") {
+    console.error("Channel scheduler secret is not configured.");
+    if (!authorization) {
+      return Response.json({ error: "Unauthorized." }, { status: 401, headers });
+    }
     return Response.json(
       { error: "Channel scheduler is not configured." },
       { status: 503, headers },
@@ -134,7 +136,14 @@ export async function POST(request: Request) {
           { status: 403, headers },
         );
       }
-      errors.push({ stage: "refreshDueAccounts", code: stageErrorCode(error) });
+      const code = stageErrorCode(error);
+      console.error(
+        "Channel scheduler stage failed.",
+        "refreshDueAccounts",
+        code,
+        error instanceof Error ? error.name : "UnknownError",
+      );
+      errors.push({ stage: "refreshDueAccounts", code });
     }
 
     let ingestion: Awaited<
@@ -154,7 +163,14 @@ export async function POST(request: Request) {
           { status: 403, headers },
         );
       }
-      errors.push({ stage: "processResourceEvents", code: stageErrorCode(error) });
+      const code = stageErrorCode(error);
+      console.error(
+        "Channel scheduler stage failed.",
+        "processResourceEvents",
+        code,
+        error instanceof Error ? error.name : "UnknownError",
+      );
+      errors.push({ stage: "processResourceEvents", code });
     }
 
     let sync: Awaited<
@@ -186,7 +202,14 @@ export async function POST(request: Request) {
             { status: 403, headers },
           );
         }
-        errors.push({ stage: "processSyncJobs", code: stageErrorCode(error) });
+        const code = stageErrorCode(error);
+        console.error(
+          "Channel scheduler stage failed.",
+          "processSyncJobs",
+          code,
+          error instanceof Error ? error.name : "UnknownError",
+        );
+        errors.push({ stage: "processSyncJobs", code });
       }
     } else if (ingestion !== null) {
       errors.push({ stage: "processResourceEvents", code: "INGESTION_INCOMPLETE" });
@@ -197,7 +220,14 @@ export async function POST(request: Request) {
       await new OperationsService(db).synchronizeNotifications();
       notificationsSynchronized = true;
     } catch (error) {
-      errors.push({ stage: "synchronizeNotifications", code: stageErrorCode(error) });
+      const code = stageErrorCode(error);
+      console.error(
+        "Channel scheduler stage failed.",
+        "synchronizeNotifications",
+        code,
+        error instanceof Error ? error.name : "UnknownError",
+      );
+      errors.push({ stage: "synchronizeNotifications", code });
     }
 
     if (errors.length > 0) {
@@ -222,7 +252,11 @@ export async function POST(request: Request) {
       },
       { headers },
     );
-  } catch {
+  } catch (error) {
+    console.error(
+      "Channel scheduler execution failed.",
+      error instanceof Error ? error.name : "UnknownError",
+    );
     return Response.json(
       { error: "Channel scheduler execution failed." },
       { status: 500, headers },

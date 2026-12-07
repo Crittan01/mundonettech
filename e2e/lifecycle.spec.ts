@@ -154,8 +154,16 @@ test("admin creates, activates and executes a consented lifecycle journey end to
   });
   await page.goto(`/admin/segmentos?segmento=${segment.id}`);
   await page.getByRole("button", { name: "Activar y sellar" }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Confirmar activación", exact: true })
+    .click();
   await expect(page.getByText("Segmento activado y sellado.")).toBeVisible();
   await page.getByRole("button", { name: "Evaluar miembros ahora" }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Confirmar evaluación", exact: true })
+    .click();
   await expect(page.getByText(/Evaluación completada: 1 entradas, 0 salidas/)).toBeVisible();
   await expect(page.getByText("Cumple los criterios y tiene consentimiento")).toBeVisible();
   await expectAccessible(page);
@@ -166,11 +174,15 @@ test("admin creates, activates and executes a consented lifecycle journey end to
   await page.getByLabel("Segmento de entrada").selectOption(segment.id);
   await page.getByLabel("Objetivo del recorrido").fill("Presentar la cuenta y sus beneficios.");
   await page.getByRole("button", { name: "Crear recorrido", exact: true }).click();
-  await expect(page.getByText("Journey creado en borrador.")).toBeVisible();
+  await expect(page.getByText("Recorrido creado en borrador.")).toBeVisible();
   const journey = await db.lifecycleJourney.findFirstOrThrow({ where: { name: journeyName } });
   await page.goto(`/admin/lifecycle?journey=${journey.id}`);
   await page.getByRole("button", { name: "Activar y sellar" }).click();
-  await expect(page.getByText("Journey activado y sellado.")).toBeVisible();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Confirmar activación", exact: true })
+    .click();
+  await expect(page.getByText("Recorrido activado y sellado.")).toBeVisible();
 
   const response = await request.post("/api/jobs/orders", {
     headers: {

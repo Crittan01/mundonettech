@@ -58,7 +58,7 @@ function environment(
     NEXT_PUBLIC_SITE_URL: "https://shop.example.test",
     SITE_URL: "https://shop.example.test",
     TURNSTILE_EXPECTED_HOSTNAME: "shop.example.test",
-    DATABASE_URL: "postgresql://postgres.example.test/store",
+    DATABASE_URL: "postgresql://postgres.example.test/store?sslmode=verify-full",
     NEXT_PUBLIC_SUPABASE_URL: "https://supabase.example.test",
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_real_environment_key",
     SUPABASE_SERVICE_ROLE_KEY: "sb_secret_real_environment_key",
@@ -87,7 +87,7 @@ function environment(
     R2_BACKUP_SECRET_ACCESS_KEY: "backup-secret-key",
     R2_RECOVERY_BUCKETS: "shop-backups,shop-media",
     BACKUP_GPG_PASSPHRASE: "release-test-passphrase-with-more-than-32-bytes",
-    DR_DATABASE_URL: "postgresql://dr.example.test/postgres",
+    DR_DATABASE_URL: "postgresql://dr.example.test/postgres?sslmode=verify-full",
     NEXT_PUBLIC_MEDIA_BASE_URL: "https://media.example.test",
     ...Object.fromEntries(approvals.map((name) => [name, "YES"])),
     ...overrides,
@@ -167,7 +167,8 @@ describe("release configuration gate", () => {
         NEXT_PUBLIC_SITE_URL: "https://stg.example.test",
         SITE_URL: "https://stg.example.test",
         TURNSTILE_EXPECTED_HOSTNAME: "stg.example.test",
-        DATABASE_URL: "postgresql://postgres.prd-project@pooler.example.test/postgres",
+        DATABASE_URL:
+          "postgresql://postgres.prd-project@pooler.example.test/postgres?sslmode=verify-full",
         NEXT_PUBLIC_SUPABASE_URL: "https://prd-auth.example.test",
         R2_BUCKET: "shop-prd-media",
         INTEGRATION_CREDENTIAL_KEYS_PRD: undefined,
@@ -238,7 +239,7 @@ describe("release configuration gate", () => {
         R2_BACKUP_SECRET_ACCESS_KEY: "r2-secret-key",
         R2_RECOVERY_BUCKETS: "shop-media",
         BACKUP_GPG_PASSPHRASE: undefined,
-        DR_DATABASE_URL: "postgresql://postgres.example.test/store",
+        DR_DATABASE_URL: "postgresql://postgres.example.test/store?sslmode=verify-full",
       }),
     );
     expect(checks.filter((check) => !check.passed).map((check) => check.name)).toEqual(
@@ -287,7 +288,7 @@ describe("release configuration gate", () => {
         VERCEL_ENV: "preview",
         BANK_TRANSFER_INSTRUCTIONS: "REPLACE_WITH_VERIFIED_PUBLIC_TRANSFER_INSTRUCTIONS",
         DATABASE_URL: "postgresql://postgres.example.test/store?sslmode=disable",
-        DIRECT_URL: "postgresql://dr.example.test/store",
+        DIRECT_URL: "postgresql://dr.example.test/store?sslmode=verify-full",
         NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "REPLACE_WITH_ENVIRONMENT_PUBLISHABLE_KEY",
         SUPABASE_SERVICE_ROLE_KEY: "REPLACE_WITH_ENVIRONMENT_PUBLISHABLE_KEY",
         SESSION_TIMEOUT_SECRET: Buffer.alloc(32, 7).toString("base64"),
@@ -325,15 +326,171 @@ describe("release configuration gate", () => {
     );
     expect(stgPrdR2.find((check) => check.name === "release.r2Endpoint")?.passed).toBe(false);
   });
+
+  it("rejects omitted, duplicate, downgraded, or compat-bypassed sslmode and placeholder/control PG URLs", () => {
+    for (const badDatabaseUrl of [
+      "postgresql://postgres.example.test/store",
+      "postgresql://postgres.example.test/store?sslmode=require&sslmode=disable",
+      "postgresql://postgres.example.test/store?sslmode=require&SSLMODE=prefer",
+      "postgresql://postgres.example.test/store?sslmode=verify-full&ssl=false",
+      "postgresql://postgres.example.test/store?sslmode=verify-full&ssl=0",
+      "postgresql://postgres.example.test/store?sslmode=verify-full&ssl=no-verify",
+      "postgresql://postgres.example.test/store?sslmode=no-verify",
+      "postgresql://postgres.example.test/store?sslmode=require&uselibpqcompat=true",
+      "postgresql://postgres.example.test/store?sslmode=require&uselibpqcompat=1",
+      "postgresql://REPLACE_WITH_USER:pass@postgres.example.test/store?sslmode=verify-full",
+      "postgresql://postgres.example.test/store?sslmode=verify-full\n",
+    ]) {
+      const checks = validateReleaseConfiguration(environment({ DATABASE_URL: badDatabaseUrl }));
+      expect(
+        checks.find((check) => check.name === "release.database")?.passed,
+        badDatabaseUrl,
+      ).toBe(false);
+    }
+    for (const goodMode of ["require", "verify-ca", "verify-full"]) {
+      const checks = validateReleaseConfiguration(
+        environment({
+          DATABASE_URL: `postgresql://postgres.example.test/store?sslmode=${goodMode}`,
+        }),
+      );
+      expect(checks.find((check) => check.name === "release.database")?.passed, goodMode).toBe(
+        true,
+      );
+    }
+  });
+
+  it("rejects weak passphrases, reused secrets, untrimmed Turnstile test keys, bootstrap vars, and STG targeting mundonettech.co", () => {
+    for (const badPassphrase of [
+      " ".repeat(40),
+      "aaaaaaaabbbbbbbbccccccccdddddddd",
+      "   1234   1234   1234   1234   1234   ",
+    ]) {
+      const checks = validateReleaseConfiguration(
+        environment({ BACKUP_GPG_PASSPHRASE: badPassphrase }),
+      );
+      expect(
+        checks.find((check) => check.name === "release.backupGpgPassphrase")?.passed,
+        JSON.stringify(badPassphrase),
+      ).toBe(false);
+    }
+
+    const reusedPassphrase = validateReleaseConfiguration(
+      environment({ BACKUP_GPG_PASSPHRASE: sessionKey }),
+    );
+    expect(reusedPassphrase.find((check) => check.name === "release.distinctSecrets")?.passed).toBe(
+      false,
+    );
+
+    const reusedFilePassphrase = validateReleaseConfiguration(
+      environment({
+        BACKUP_GPG_PASSPHRASE: undefined,
+        BACKUP_GPG_PASSPHRASE_FILE: "/run/secrets/backup-gpg-passphrase",
+      }),
+      { backupGpgPassphraseFileValue: cmsCronKey },
+    );
+    expect(
+      reusedFilePassphrase.find((check) => check.name === "release.distinctSecrets")?.passed,
+    ).toBe(false);
+
+    const untrimmedTurnstile = validateReleaseConfiguration(
+      environment({
+        NEXT_PUBLIC_TURNSTILE_SITE_KEY: " 1x00000000000000000000AA ",
+        TURNSTILE_SECRET_KEY: " 2x0000000000000000000000000000000AA ",
+      }),
+    );
+    expect(
+      untrimmedTurnstile.find((check) => check.name === "release.turnstileSiteKey")?.passed,
+    ).toBe(false);
+    expect(
+      untrimmedTurnstile.find((check) => check.name === "release.turnstileSecretKey")?.passed,
+    ).toBe(false);
+
+    const identicalTurnstile = validateReleaseConfiguration(
+      environment({
+        NEXT_PUBLIC_TURNSTILE_SITE_KEY: "0x4-shared-turnstile-key",
+        TURNSTILE_SECRET_KEY: "0x4-shared-turnstile-key",
+      }),
+    );
+    expect(
+      identicalTurnstile.find((check) => check.name === "release.turnstileKeySeparation")?.passed,
+    ).toBe(false);
+
+    const stgProdDomain = validateReleaseConfiguration(
+      environment({
+        RELEASE_ENVIRONMENT: "STG",
+        INTEGRATION_ENVIRONMENT: "STG",
+        RELEASE_TARGET_URL: "https://mundonettech.co",
+        NEXT_PUBLIC_SITE_URL: "https://mundonettech.co",
+        SITE_URL: "https://mundonettech.co",
+        TURNSTILE_EXPECTED_HOSTNAME: "mundonettech.co",
+        INTEGRATION_CREDENTIAL_KEYS_PRD: undefined,
+        INTEGRATION_CREDENTIAL_ACTIVE_KEY_VERSION_PRD: undefined,
+        INTEGRATION_CREDENTIAL_KEYS_STG: JSON.stringify({ 1: stgRingKey }),
+        INTEGRATION_CREDENTIAL_ACTIVE_KEY_VERSION_STG: "1",
+      }),
+    );
+    expect(stgProdDomain.filter((check) => !check.passed).map((check) => check.name)).toEqual(
+      expect.arrayContaining([
+        "release.targetHttps",
+        "release.publicSiteUrl",
+        "release.serverSiteUrl",
+      ]),
+    );
+
+    const stgSubdomainOk = validateReleaseConfiguration(
+      environment({
+        RELEASE_ENVIRONMENT: "STG",
+        INTEGRATION_ENVIRONMENT: "STG",
+        RELEASE_TARGET_URL: "https://stg.mundonettech.co",
+        NEXT_PUBLIC_SITE_URL: "https://stg.mundonettech.co",
+        SITE_URL: "https://stg.mundonettech.co",
+        TURNSTILE_EXPECTED_HOSTNAME: "stg.mundonettech.co",
+        INTEGRATION_CREDENTIAL_KEYS_PRD: undefined,
+        INTEGRATION_CREDENTIAL_ACTIVE_KEY_VERSION_PRD: undefined,
+        INTEGRATION_CREDENTIAL_KEYS_STG: JSON.stringify({ 1: stgRingKey }),
+        INTEGRATION_CREDENTIAL_ACTIVE_KEY_VERSION_STG: "1",
+      }),
+    );
+    expect(stgSubdomainOk.filter((check) => !check.passed)).toEqual([]);
+
+    const extraBad = validateReleaseConfiguration(
+      environment({
+        VERCEL: "1",
+        VERCEL_ENV: undefined,
+        RECOVERY_POSTGRES_RUNNER: "podman",
+        BACKUP_RUN_TIMEOUT_MINUTES: "10",
+        DR_RUN_TIMEOUT_MINUTES: "2000",
+        R2_BUCKET: "REPLACE_WITH_MEDIA_BUCKET",
+        BOOTSTRAP_ADMIN_PASSWORD: "should-not-be-present",
+        BOOTSTRAP_ADMIN_LINK_EXISTING: "YES",
+        DATABASE_URL: "postgresql://[::ffff:127.0.0.1]:5432/store?sslmode=verify-full",
+      }),
+    );
+    expect(extraBad.filter((check) => !check.passed).map((check) => check.name)).toEqual(
+      expect.arrayContaining([
+        "release.vercelEnvParity",
+        "release.recoveryPostgresRunner",
+        "release.backupRunTimeoutMinutes",
+        "release.drRunTimeoutMinutes",
+        "release.r2Bucket",
+        "release.bootstrapSecretsUnset",
+        "release.database",
+      ]),
+    );
+  });
 });
 
 describe("release HTTP gate", () => {
   const headers = {
     "Content-Security-Policy":
-      "default-src 'self'; img-src 'self' https://media.example.test; media-src 'self' https://media.example.test; frame-ancestors 'none'",
+      "default-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; img-src 'self' https://media.example.test; media-src 'self' https://media.example.test; frame-ancestors 'none'",
     "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
   };
 
   it("requires live, ready, public, feed, admin redirect and scheduler authn responses", async () => {
@@ -354,6 +511,7 @@ describe("release HTTP gate", () => {
           status: 307,
           headers: {
             ...headers,
+            "Cache-Control": "private, no-store, max-age=0",
             Location: "https://shop.example.test/admin/login?reason=security",
           },
         });
@@ -406,5 +564,50 @@ describe("release HTTP gate", () => {
     expect(checks.find((check) => check.name === "http./api/jobs/orders.authn")?.passed).toBe(
       false,
     );
+  });
+
+  it("emits no duplicate check entries on malformed health JSON and fails admin redirects that lack no-store or set cookies", async () => {
+    const fetchImplementation = (async (input: string | URL | Request, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname;
+      if (path === "/api/health/live") {
+        return new Response("not-json", {
+          status: 200,
+          headers: { ...headers, "Cache-Control": "no-store" },
+        });
+      }
+      if (path === "/api/health/ready") {
+        return Response.json(
+          { status: "ready" },
+          { headers: { ...headers, "Cache-Control": "no-store" } },
+        );
+      }
+      if (path === "/admin") {
+        return new Response("redirecting", {
+          status: 307,
+          headers: {
+            ...headers,
+            "Cache-Control": "no-store",
+            "Set-Cookie": "leaked=1; HttpOnly",
+            Location: "https://shop.example.test/admin/login?reason=security",
+          },
+        });
+      }
+      if (path.startsWith("/api/jobs/") && init?.method === "POST") {
+        return Response.json(
+          { error: "Unauthorized." },
+          { status: 401, headers: { ...headers, "Cache-Control": "no-store" } },
+        );
+      }
+      return new Response("ok", { status: 200, headers });
+    }) as typeof fetch;
+    const checks = await verifyReleaseHttp("https://shop.example.test", fetchImplementation);
+    expect(checks.filter((check) => check.name === "http./api/health/live")).toEqual([
+      { name: "http./api/health/live", passed: false },
+    ]);
+    expect(checks.filter((check) => check.name === "http./api/health/live.payload")).toEqual([
+      { name: "http./api/health/live.payload", passed: false },
+    ]);
+    expect(checks.find((check) => check.name === "http./admin.redirect")?.passed).toBe(false);
+    expect(checks).toHaveLength(17);
   });
 });

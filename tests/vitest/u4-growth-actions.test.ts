@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   actionError,
   actionSuccess,
-  formEntries,
+  closedFormObject,
   formSnapshot,
   formString,
   initialActionState,
@@ -44,7 +44,7 @@ const { createSegmentAction } = loadActionModule<{
   "@/lib/action-state": {
     actionError,
     actionSuccess,
-    formEntries,
+    closedFormObject,
     formSnapshot,
     formString,
   },

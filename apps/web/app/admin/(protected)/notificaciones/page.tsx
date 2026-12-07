@@ -66,7 +66,7 @@ export default async function AdminNotificationsPage({
   const raw = await searchParams;
   const requestedPage = parsePositivePage(single(raw.pagina));
   const unreadOnly = single(raw.sinLeer)?.trim() === "1";
-  const rawSeverity = single(raw.severidad)?.trim() ?? "";
+  const rawSeverity = single(raw.severidad)?.trim().toUpperCase() ?? "";
   const severity: NotificationSeverityFilter | undefined = (
     allowedSeverities as readonly string[]
   ).includes(rawSeverity)
@@ -87,7 +87,7 @@ export default async function AdminNotificationsPage({
       <AdminPageHeader
         eyebrow="Centro de alertas"
         title="Notificaciones"
-        description="Alertas operativas filtradas por tu rol RBAC. Cada lectura queda auditada de forma individual sin afectar a otros operadores."
+        description="Alertas operativas filtradas por tu rol. Cada lectura queda auditada de forma individual sin afectar a otros operadores."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <MarkAllNotificationsReadForm unreadCount={totals.unreadNotifications} />
@@ -141,6 +141,7 @@ export default async function AdminNotificationsPage({
             defaultValue={unreadOnly ? "1" : ""}
             aria-label="Filtrar notificaciones por lectura"
             fullWidth={false}
+            className="w-full sm:w-auto"
           >
             <option value="">Todas las notificaciones</option>
             <option value="1">Solo sin leer</option>
@@ -150,6 +151,7 @@ export default async function AdminNotificationsPage({
             defaultValue={severity ?? ""}
             aria-label="Filtrar notificaciones por severidad"
             fullWidth={false}
+            className="w-full sm:w-auto"
           >
             <option value="">Todas las severidades</option>
             {allowedSeverities.map((level) => (
@@ -216,7 +218,8 @@ export default async function AdminNotificationsPage({
             className="flex flex-wrap items-center justify-between gap-3"
           >
             <span className="text-sm text-muted-foreground">
-              Página {notificationsPagination.page} de {notificationsPagination.totalPages} ·{" "}
+              Página {numberFormatter.format(notificationsPagination.page)} de{" "}
+              {numberFormatter.format(notificationsPagination.totalPages)} ·{" "}
               {numberFormatter.format(notificationsPagination.total)}{" "}
               {notificationsPagination.total === 1 ? "notificación" : "notificaciones"}
             </span>

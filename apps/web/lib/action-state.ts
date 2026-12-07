@@ -16,7 +16,7 @@ export function actionSuccess(message: string, values?: Record<string, string>):
   return values ? { status: "success", message, values } : { status: "success", message };
 }
 
-export function formEntries(formData: FormData): [string, FormDataEntryValue][] {
+function formEntries(formData: FormData): [string, FormDataEntryValue][] {
   return Array.from(formData.entries()).filter(([key]) => !key.startsWith("$ACTION_"));
 }
 
@@ -25,14 +25,23 @@ export function formString(formData: FormData, key: string): string {
   return typeof value === "string" ? value : "";
 }
 
+const forbiddenFormKeys = new Set(["__proto__", "constructor", "prototype"]);
+
 export function closedFormObject(
   formData: FormData,
   allowedFields: readonly string[],
 ): Record<string, string> | null {
   const allowed = new Set(allowedFields);
-  const values: Record<string, string> = {};
+  const values = Object.create(null) as Record<string, string>;
   for (const [key, value] of formEntries(formData)) {
-    if (!allowed.has(key) || typeof value !== "string" || Object.hasOwn(values, key)) return null;
+    if (
+      forbiddenFormKeys.has(key) ||
+      !allowed.has(key) ||
+      typeof value !== "string" ||
+      Object.hasOwn(values, key)
+    ) {
+      return null;
+    }
     values[key] = value;
   }
   return values;
@@ -45,6 +54,7 @@ export function formSnapshot(
   const allowed = allowedFields ? new Set(allowedFields) : null;
   const snapshot: Record<string, string> = {};
   for (const [key, value] of formEntries(formData)) {
+    if (forbiddenFormKeys.has(key)) continue;
     if (typeof value === "string" && (!allowed || allowed.has(key))) {
       snapshot[key] = value;
     }

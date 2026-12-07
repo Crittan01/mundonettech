@@ -31,11 +31,13 @@ export const DELETE = methodNotAllowed;
 export const OPTIONS = methodNotAllowed;
 
 export async function POST(request: Request) {
-  const auth = verifyCronBearer(
-    request.headers.get("authorization"),
-    process.env.HEALTH_CRON_SECRET,
-  );
+  const authorization = request.headers.get("authorization");
+  const auth = verifyCronBearer(authorization, process.env.HEALTH_CRON_SECRET);
   if (auth === "UNCONFIGURED") {
+    console.error("Health scheduler secret is not configured.");
+    if (!authorization) {
+      return Response.json({ error: "Unauthorized." }, { status: 401, headers });
+    }
     return Response.json(
       { error: "Health scheduler is not configured." },
       { status: 503, headers },
@@ -56,7 +58,11 @@ export async function POST(request: Request) {
       },
       { headers },
     );
-  } catch {
+  } catch (error) {
+    console.error(
+      "Health scheduler execution failed.",
+      error instanceof Error ? error.name : "UnknownError",
+    );
     return Response.json({ error: "Health scheduler execution failed." }, { status: 500, headers });
   }
 }

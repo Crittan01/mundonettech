@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { fetchWithLimit, IntegrationTransportError, parseHttpJson } from "./integration-http.js";
+import { isPrivateOrLocalHostname } from "./integration-utils.js";
 
 export const mercadoLibreAuthorizationUrl = "https://auth.mercadolibre.com.co/authorization";
 const mercadoLibreTokenUrl = "https://api.mercadolibre.com/oauth/token";
@@ -309,7 +310,7 @@ function tokenSetFromJson(value: Record<string, unknown>): MercadoLibreTokenSet 
   }
 }
 
-function redirectUri(value: string): string {
+function redirectUri(value: string, allowLoopback: boolean): string {
   let url: URL;
   try {
     url = new URL(value);
@@ -321,8 +322,12 @@ function redirectUri(value: string): string {
     );
   }
   const loopback = loopbackHosts.has(url.hostname.toLowerCase());
+  const protocolOk =
+    url.protocol === "https:" || (allowLoopback && url.protocol === "http:" && loopback);
+  const hostBlocked = isPrivateOrLocalHostname(url.hostname) && !(allowLoopback && loopback);
   if (
-    (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) ||
+    !protocolOk ||
+    hostBlocked ||
     url.pathname !== mercadoLibreCallbackPath ||
     url.username ||
     url.password ||
@@ -398,6 +403,7 @@ export function createMercadoLibreAuthorizationUrl(input: {
   readonly redirectUri: string;
   readonly state: string;
   readonly codeChallenge: string;
+  readonly allowLoopback?: boolean;
 }): string {
   if (
     !/^[A-Za-z0-9_-]{43}$/.test(input.state) ||
@@ -416,7 +422,10 @@ export function createMercadoLibreAuthorizationUrl(input: {
   const url = new URL(mercadoLibreAuthorizationUrl);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("client_id", client.clientId);
-  url.searchParams.set("redirect_uri", redirectUri(input.redirectUri));
+  url.searchParams.set(
+    "redirect_uri",
+    redirectUri(input.redirectUri, input.allowLoopback === true),
+  );
   url.searchParams.set("state", input.state);
   url.searchParams.set("code_challenge", input.codeChallenge);
   url.searchParams.set("code_challenge_method", "S256");
@@ -451,14 +460,13 @@ export class MercadoLibreOAuthClient {
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number;
   private readonly tokenUrl: string;
+  private readonly allowLoopback: boolean;
 
   constructor(options: MercadoLibreClientOptions = {}) {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.timeoutMs = options.timeoutMs ?? 10_000;
-    this.tokenUrl = tokenEndpoint(
-      options.tokenUrl ?? mercadoLibreTokenUrl,
-      options.allowLoopback === true,
-    );
+    this.allowLoopback = options.allowLoopback === true;
+    this.tokenUrl = tokenEndpoint(options.tokenUrl ?? mercadoLibreTokenUrl, this.allowLoopback);
   }
 
   private async request(body: URLSearchParams): Promise<MercadoLibreTokenSet> {
@@ -527,7 +535,7 @@ export class MercadoLibreOAuthClient {
         client_id: options.credential.clientId,
         client_secret: options.credential.clientSecret,
         code: authorizationCode(options.code),
-        redirect_uri: redirectUri(options.redirectUri),
+        redirect_uri: redirectUri(options.redirectUri, this.allowLoopback),
         code_verifier: options.credential.codeVerifier,
       }),
     );

@@ -41,13 +41,32 @@ export async function GET() {
             ) AS "appliedMigrations",
             (
               SELECT count(*)::int
-              FROM "_prisma_migrations"
-              WHERE "finished_at" IS NULL OR "rolled_back_at" IS NOT NULL
+              FROM "_prisma_migrations" AS m
+              WHERE (m."finished_at" IS NULL AND m."rolled_back_at" IS NULL)
+                 OR (m."finished_at" IS NOT NULL AND m."rolled_back_at" IS NOT NULL)
+                 OR (
+                   m."finished_at" IS NULL
+                   AND m."rolled_back_at" IS NOT NULL
+                   AND NOT EXISTS (
+                     SELECT 1
+                     FROM "_prisma_migrations" AS applied
+                     WHERE applied."migration_name" = m."migration_name"
+                       AND applied."finished_at" IS NOT NULL
+                       AND applied."rolled_back_at" IS NULL
+                   )
+                 )
             ) AS "unfinishedMigrations",
-            EXISTS (
-              SELECT 1
-              FROM pg_event_trigger
-              WHERE evtname = 'enforce_rls_on_new_table' AND evtenabled IN ('O', 'A')
+            (
+              EXISTS (
+                SELECT 1
+                FROM pg_event_trigger
+                WHERE evtname = 'enforce_rls_on_new_table' AND evtenabled IN ('O', 'A')
+              )
+              AND EXISTS (
+                SELECT 1
+                FROM pg_event_trigger
+                WHERE evtname = 'revoke_postgrest_on_new_function' AND evtenabled IN ('O', 'A')
+              )
             ) AS "rlsTriggerEnabled"
         `;
       },

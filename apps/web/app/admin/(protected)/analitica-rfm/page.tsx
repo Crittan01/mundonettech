@@ -36,6 +36,32 @@ const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   dateStyle: "medium",
   timeStyle: "short",
 });
+const numberFormatter = new Intl.NumberFormat("es-CO");
+const copFormatter = new Intl.NumberFormat("es-CO", {
+  style: "currency",
+  currency: "COP",
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
+});
+const minSignedBigInt = -9_223_372_036_854_775_808n;
+const maxSignedBigInt = 9_223_372_036_854_775_807n;
+
+function formatSummaryCopCents(value: string): string {
+  const cents = BigInt(value);
+  if (cents >= minSignedBigInt && cents <= maxSignedBigInt) {
+    return formatSignedCopCents(cents);
+  }
+  const negative = cents < 0n;
+  const absCents = negative ? -cents : cents;
+  const wholePesos = (absCents + 50n) / 100n;
+  const formatted = copFormatter.format(wholePesos);
+  return negative ? `-${formatted}` : formatted;
+}
+
+function rfmClassLabel(value: string): string {
+  return rfmClassLabels[value as keyof typeof rfmClassLabels] ?? "Clase desconocida";
+}
+
 const rfmClassSchema = z.enum(rfmClasses).optional();
 const minLtvCopSchema = z
   .string()
@@ -121,10 +147,10 @@ export default async function RfmAnalyticsPage({
 
   const chartRows = summary.map((row) => ({
     key: row.rfmClass,
-    label: rfmClassLabels[row.rfmClass],
+    label: rfmClassLabel(row.rfmClass),
     customers: row.customers,
-    ltvNumber: Number(row.ltvCents) / 100,
-    formattedLtv: formatSignedCopCents(row.ltvCents),
+    ltvCents: row.ltvCents,
+    formattedLtv: formatSummaryCopCents(row.ltvCents),
   }));
 
   const rfmColumns: AdminDataTableColumn[] = [
@@ -138,17 +164,23 @@ export default async function RfmAnalyticsPage({
   ];
 
   const rfmRows: AdminDataTableRow[] = report.items.map((row) => {
-    const classLabel = rfmClassLabels[row.rfmClass];
+    const classLabel = rfmClassLabel(row.rfmClass);
     const classTone = rfmToneByClass[row.rfmClass] ?? "neutral";
     const lastCapturedLabel = row.lastCapturedAt ? dateFormatter.format(row.lastCapturedAt) : "—";
+    const recencyLabel =
+      row.recencyDays === null
+        ? "Sin compra"
+        : row.recencyDays === 1
+          ? "1 día"
+          : `${numberFormatter.format(row.recencyDays)} días`;
     return {
       id: row.customerId,
       cells: {
         customer: row.customerEmail,
         rfmClass: <AdminStatusBadge tone={classTone} label={classLabel} />,
         scores: `${row.scores.recency} / ${row.scores.frequency} / ${row.scores.monetary}`,
-        recency: row.recencyDays === null ? "Sin compra" : `${row.recencyDays} días`,
-        frequency: row.frequency,
+        recency: recencyLabel,
+        frequency: numberFormatter.format(row.frequency),
         ltv: <span className="font-semibold">{formatSignedCopCents(row.ltvCents)}</span>,
         lastCapturedAt: lastCapturedLabel,
       },
@@ -171,7 +203,7 @@ export default async function RfmAnalyticsPage({
       <AdminPageHeader
         eyebrow="Inteligencia de clientes"
         title="Analítica RFM y LTV"
-        description="Recencia desde la primera captura de cada pedido, frecuencia de pedidos con recaudo y LTV neto de anulaciones y reembolsos completados. Los importes se calculan con precisión entera en pesos colombianos (COP)."
+        description="Recencia desde la primera captura de cada pedido con saldo neto positivo, frecuencia de pedidos con recaudo neto y LTV neto de anulaciones y reembolsos completados. Los importes se calculan con precisión entera en pesos colombianos (COP)."
         links={
           <>
             <Link
@@ -221,14 +253,14 @@ export default async function RfmAnalyticsPage({
           {summary.map((row) => (
             <AdminKpiCard
               key={row.rfmClass}
-              label={rfmClassLabels[row.rfmClass]}
-              value={row.customers}
+              label={rfmClassLabel(row.rfmClass)}
+              value={numberFormatter.format(row.customers)}
               tone={rfmToneByClass[row.rfmClass] ?? "neutral"}
               hint={
                 <>
-                  LTV {formatSignedCopCents(row.ltvCents)}
+                  LTV {formatSummaryCopCents(row.ltvCents)}
                   {BigInt(row.refundExcessCents) > 0n
-                    ? ` · Exceso de reembolsos ${formatSignedCopCents(row.refundExcessCents)}`
+                    ? ` · Exceso de reembolsos ${formatSummaryCopCents(row.refundExcessCents)}`
                     : ""}
                 </>
               }
@@ -245,15 +277,11 @@ export default async function RfmAnalyticsPage({
           action="/admin/analitica-rfm"
           formKey={`${validRfmClass ?? ""}|${validMinLtvCop ?? ""}`}
           clearHref={hasActiveFilters ? "/admin/analitica-rfm" : undefined}
+          gridClassName="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end"
         >
-          <div className="space-y-2">
+          <div className="flex w-full min-w-0 flex-col gap-2 sm:w-60">
             <Label htmlFor="rfm-class-filter">Clase RFM</Label>
-            <Select
-              id="rfm-class-filter"
-              name="rfmClass"
-              fullWidth={false}
-              defaultValue={validRfmClass ?? ""}
-            >
+            <Select id="rfm-class-filter" name="rfmClass" defaultValue={validRfmClass ?? ""}>
               <option value="">Todas</option>
               {rfmClasses.map((rfmClass) => (
                 <option key={rfmClass} value={rfmClass}>
@@ -262,7 +290,7 @@ export default async function RfmAnalyticsPage({
               ))}
             </Select>
           </div>
-          <div className="min-w-0">
+          <div className="w-full min-w-0 sm:w-60">
             <StrictIntegerInput
               id="rfm-min-ltv"
               name="minLtvCop"
@@ -273,7 +301,7 @@ export default async function RfmAnalyticsPage({
               suffix="COP"
             />
           </div>
-          <Button type="submit" variant="outline">
+          <Button type="submit" variant="outline" className="w-full sm:w-auto">
             Filtrar
           </Button>
         </AdminFilterBar>

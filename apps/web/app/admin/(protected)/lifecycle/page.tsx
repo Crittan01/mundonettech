@@ -34,7 +34,61 @@ const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   dateStyle: "medium",
   timeStyle: "short",
 });
-const uuidParamSchema = z.string().uuid().optional();
+const numberFormatter = new Intl.NumberFormat("es-CO");
+const canonicalUuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const uuidParamSchema = z.string().regex(canonicalUuidPattern).optional();
+
+function formatCount(value: number, singular: string, plural: string): string {
+  return value === 1 ? `1 ${singular}` : `${numberFormatter.format(value)} ${plural}`;
+}
+
+function segmentStatusLabel(status: string): string {
+  return (
+    customerSegmentStatusLabels[status as keyof typeof customerSegmentStatusLabels] ??
+    "Estado desconocido"
+  );
+}
+
+function journeyStatusLabel(status: string): string {
+  return (
+    lifecycleJourneyStatusLabels[status as keyof typeof lifecycleJourneyStatusLabels] ??
+    "Estado desconocido"
+  );
+}
+
+function enrollmentStatusLabel(status: string): string {
+  return (
+    lifecycleEnrollmentStatusLabels[status as keyof typeof lifecycleEnrollmentStatusLabels] ??
+    "Estado desconocido"
+  );
+}
+
+function messageStatusLabel(status: string): string {
+  return (
+    lifecycleMessageStatusLabels[status as keyof typeof lifecycleMessageStatusLabels] ??
+    "Estado desconocido"
+  );
+}
+
+const redundantEmailStatusesByMessageStatus: Readonly<Record<string, ReadonlySet<string>>> = {
+  QUEUED: new Set(["QUEUED"]),
+  SUPPRESSED: new Set(["SUPPRESSED"]),
+  CANCELLED: new Set(["CANCELLED"]),
+  FAILED: new Set(["FAILED"]),
+};
+
+function distinctEmailEventLabel(messageStatus: string, emailStatus: string): string | null {
+  if (redundantEmailStatusesByMessageStatus[messageStatus]?.has(emailStatus)) {
+    return null;
+  }
+  const messageLabel = messageStatusLabel(messageStatus).trim().toLowerCase();
+  const emailLabel = emailStatusLabels[emailStatus] ?? "Estado de correo no clasificado";
+  if (emailLabel.trim().toLowerCase() === messageLabel) {
+    return null;
+  }
+  return emailLabel;
+}
 const emailStatusLabels: Record<string, string> = {
   QUEUED: "Correo en cola",
   SENDING: "Enviando",
@@ -100,8 +154,9 @@ export default async function LifecyclePage({ searchParams }: PageProps<"/admin/
           })
           .catch((error: unknown) => {
             if (
-              error instanceof LifecycleError &&
-              (error.code === "NOT_FOUND" || error.code === "VALIDATION")
+              (error instanceof LifecycleError &&
+                (error.code === "NOT_FOUND" || error.code === "VALIDATION")) ||
+              error instanceof TypeError
             ) {
               invalidCursorFromDb = true;
               return { items: [], nextCursor: null };
@@ -109,14 +164,31 @@ export default async function LifecyclePage({ searchParams }: PageProps<"/admin/
             throw error;
           })
       : Promise.resolve({ items: [], nextCursor: null }),
-    segmentationService().listSegments(session.profile.id, { limit: 100 }),
+    segmentationService()
+      .listSegments(session.profile.id, { limit: 100 })
+      .catch((error: unknown) => {
+        if (
+          (error instanceof LifecycleError &&
+            (error.code === "NOT_FOUND" || error.code === "VALIDATION")) ||
+          error instanceof TypeError
+        ) {
+          return { items: [], nextCursor: null };
+        }
+        throw error;
+      }),
   ]);
   const detailResult = validJourney
     ? await lifecycle.getJourneyDetail(session.profile.id, validJourney).then(
-        (record) => ({ record, notFound: false }),
+        (record) => ({ record, notFound: false, invalid: false }),
         (error: unknown) => {
           if (error instanceof LifecycleError && error.code === "NOT_FOUND") {
-            return { record: null, notFound: true };
+            return { record: null, notFound: true, invalid: false };
+          }
+          if (
+            (error instanceof LifecycleError && error.code === "VALIDATION") ||
+            error instanceof TypeError
+          ) {
+            return { record: null, notFound: false, invalid: true };
           }
           throw error;
         },
@@ -124,7 +196,7 @@ export default async function LifecyclePage({ searchParams }: PageProps<"/admin/
     : null;
   const detail = detailResult?.record ?? null;
   const detailNotFound = detailResult?.notFound ?? false;
-  const queryInvalid = !paramsValid || invalidCursorFromDb;
+  const queryInvalid = !paramsValid || invalidCursorFromDb || Boolean(detailResult?.invalid);
   const canWrite = hasAdminPermission(session.profile.role, "crm:write");
   const canReadFinance = hasAdminPermission(session.profile.role, "finance:read");
 
@@ -149,6 +221,21 @@ export default async function LifecyclePage({ searchParams }: PageProps<"/admin/
   const activeJourneysCount = journeys.items.filter(
     (journey) => journey.status === "ACTIVE",
   ).length;
+  const availableSegmentsCount = segments.items.filter(
+    (segment) => segment.status !== "ARCHIVED",
+  ).length;
+  const segmentOptions = segments.items.map(({ id, name, status }) => ({ id, name, status }));
+  const detailSegmentOptions =
+    detail && !segmentOptions.some((segment) => segment.id === detail.segment.id)
+      ? [
+          {
+            id: detail.segment.id,
+            name: detail.segment.name,
+            status: detail.segment.status,
+          },
+          ...segmentOptions,
+        ]
+      : segmentOptions;
 
   return (
     <div className="space-y-8">
@@ -179,21 +266,21 @@ export default async function LifecyclePage({ searchParams }: PageProps<"/admin/
       <section aria-label="Resumen de recorridos" className="grid gap-4 sm:grid-cols-3">
         <AdminKpiCard
           label="Recorridos en vista"
-          value={journeys.items.length}
+          value={numberFormatter.format(journeys.items.length)}
           tone="primary"
           hint={journeys.nextCursor ? "Hay más páginas disponibles" : "Página completa"}
         />
         <AdminKpiCard
-          label="Recorridos activos"
-          value={activeJourneysCount}
+          label="Activos en vista"
+          value={numberFormatter.format(activeJourneysCount)}
           tone={activeJourneysCount > 0 ? "success" : "neutral"}
-          hint="En ejecución automática"
+          hint="En ejecución automática en esta página"
         />
         <AdminKpiCard
           label="Segmentos disponibles"
-          value={segments.items.length}
+          value={numberFormatter.format(availableSegmentsCount)}
           tone="info"
-          hint={detail ? `Abierto: ${detail.name}` : "Audiencias conectables"}
+          hint={detail ? `Abierto: ${detail.name}` : "Audiencias no archivadas conectables"}
         />
       </section>
 
@@ -223,13 +310,7 @@ export default async function LifecyclePage({ searchParams }: PageProps<"/admin/
                   label: "Nuevo recorrido",
                   content: (
                     <AdminCard headingId="journey-create" title="Nuevo recorrido">
-                      <JourneyEditorForm
-                        segments={segments.items.map(({ id, name, status }) => ({
-                          id,
-                          name,
-                          status,
-                        }))}
-                      />
+                      <JourneyEditorForm segments={segmentOptions} />
                     </AdminCard>
                   ),
                 },
@@ -282,13 +363,17 @@ export default async function LifecyclePage({ searchParams }: PageProps<"/admin/
                                 </h3>
                                 <AdminStatusBadge
                                   status={journey.status}
-                                  label={lifecycleJourneyStatusLabels[journey.status]}
+                                  label={journeyStatusLabel(journey.status)}
                                   dot
                                 />
                               </div>
                               <p className="text-sm text-muted-foreground">
-                                {journey._count.steps} pasos · {journey._count.enrollments}{" "}
-                                inscripciones
+                                {formatCount(journey._count.steps, "paso", "pasos")} ·{" "}
+                                {formatCount(
+                                  journey._count.enrollments,
+                                  "inscripción",
+                                  "inscripciones",
+                                )}
                               </p>
                             </div>
                             <Button asChild variant="outline" size="sm">
@@ -302,7 +387,7 @@ export default async function LifecyclePage({ searchParams }: PageProps<"/admin/
                           </p>
                           <p className="mt-2 text-xs text-muted-foreground">
                             Segmento: {journey.segment.name} (
-                            {customerSegmentStatusLabels[journey.segment.status]})
+                            {segmentStatusLabel(journey.segment.status)})
                           </p>
                         </article>
                       ))}
@@ -343,11 +428,11 @@ export default async function LifecyclePage({ searchParams }: PageProps<"/admin/
                 badge={
                   <AdminStatusBadge
                     status={detail.status}
-                    label={lifecycleJourneyStatusLabels[detail.status]}
+                    label={journeyStatusLabel(detail.status)}
                     dot
                   />
                 }
-                description={`${detail.segment.name} · versión ${detail.version}`}
+                description={`${detail.segment.name} · versión ${numberFormatter.format(detail.version)}`}
               >
                 <div className="space-y-5">
                   {canWrite ? (
@@ -359,7 +444,7 @@ export default async function LifecyclePage({ searchParams }: PageProps<"/admin/
                   {canWrite && detail.status === "DRAFT" ? (
                     <div className="rounded-xl border border-border bg-secondary/25 p-5">
                       <JourneyEditorForm
-                        key={`editor:${detail.id}`}
+                        key={`editor:${detail.id}:${detail.version}`}
                         journey={{
                           id: detail.id,
                           name: detail.name,
@@ -368,11 +453,7 @@ export default async function LifecyclePage({ searchParams }: PageProps<"/admin/
                           version: detail.version,
                           steps: detail.steps,
                         }}
-                        segments={segments.items.map(({ id, name, status }) => ({
-                          id,
-                          name,
-                          status,
-                        }))}
+                        segments={detailSegmentOptions}
                       />
                     </div>
                   ) : (
@@ -411,7 +492,7 @@ export default async function LifecyclePage({ searchParams }: PageProps<"/admin/
                               </h4>
                               <AdminStatusBadge
                                 tone={enrollmentTone(enrollment.status)}
-                                label={lifecycleEnrollmentStatusLabels[enrollment.status]}
+                                label={enrollmentStatusLabel(enrollment.status)}
                                 dot
                               />
                             </div>
@@ -421,34 +502,41 @@ export default async function LifecyclePage({ searchParams }: PageProps<"/admin/
                                 ? ` · ${
                                     lifecycleEnrollmentExitReasonLabels[
                                       enrollment.exitReason as keyof typeof lifecycleEnrollmentExitReasonLabels
-                                    ] ?? enrollment.exitReason
+                                    ] ?? "Motivo no clasificado"
                                   }`
                                 : ""}
                             </p>
                             <ul className="mt-3 space-y-2 text-sm">
-                              {enrollment.messages.map((message) => (
-                                <li
-                                  key={message.id}
-                                  className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2"
-                                >
-                                  <span>
-                                    Paso {message.step.position + 1} ·{" "}
-                                    {dateFormatter.format(message.scheduledAt)}
-                                  </span>
-                                  <span className="flex flex-wrap items-center gap-2">
-                                    <AdminStatusBadge
-                                      tone={messageTone(message.status)}
-                                      label={lifecycleMessageStatusLabels[message.status]}
-                                    />
-                                    {message.emailEvent ? (
-                                      <span className="text-xs text-muted-foreground">
-                                        {emailStatusLabels[message.emailEvent.status] ??
-                                          message.emailEvent.status}
-                                      </span>
-                                    ) : null}
-                                  </span>
-                                </li>
-                              ))}
+                              {enrollment.messages.map((message) => {
+                                const secondaryEmailLabel = message.emailEvent
+                                  ? distinctEmailEventLabel(
+                                      message.status,
+                                      message.emailEvent.status,
+                                    )
+                                  : null;
+                                return (
+                                  <li
+                                    key={message.id}
+                                    className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2"
+                                  >
+                                    <span>
+                                      Paso {message.step.position + 1} ·{" "}
+                                      {dateFormatter.format(message.scheduledAt)}
+                                    </span>
+                                    <span className="flex flex-wrap items-center gap-2">
+                                      <AdminStatusBadge
+                                        tone={messageTone(message.status)}
+                                        label={messageStatusLabel(message.status)}
+                                      />
+                                      {secondaryEmailLabel ? (
+                                        <span className="text-xs text-muted-foreground">
+                                          {secondaryEmailLabel}
+                                        </span>
+                                      ) : null}
+                                    </span>
+                                  </li>
+                                );
+                              })}
                             </ul>
                           </article>
                         ))}
