@@ -11,7 +11,7 @@
     }
   },
   "scripts": {
-    "build": "prisma generate && tsc -p tsconfig.json",
+    "build": "prisma generate --no-hints && tsc -p tsconfig.json",
     "db:migrate": "prisma migrate deploy",
     "db:validate": "prisma validate",
     "typecheck": "tsc -p tsconfig.json --noEmit",
