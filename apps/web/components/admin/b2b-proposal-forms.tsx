@@ -196,6 +196,7 @@ export function B2bProposalLifecycleForms({
     cancelB2bProposalAction,
     initialActionState,
   );
+  const [pendingCancelFormData, setPendingCancelFormData] = useState<FormData | null>(null);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-3">
@@ -224,9 +225,11 @@ export function B2bProposalLifecycleForms({
           <form
             method="post"
             noValidate
-            onSubmit={(event) =>
-              submitValidatedForm(event, cancelAction, cancelling, undefined, hydrated)
-            }
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!hydrated || cancelling) return;
+              setPendingCancelFormData(new FormData(event.currentTarget));
+            }}
             aria-busy={cancelling}
           >
             <input type="hidden" name="opportunityId" value={opportunityId} />
@@ -239,6 +242,23 @@ export function B2bProposalLifecycleForms({
             <Button type="submit" variant="outline" disabled={!hydrated || cancelling}>
               {cancelling ? "Cancelando…" : "Cancelar versión"}
             </Button>
+            <AdminConfirmDialog
+              open={pendingCancelFormData !== null}
+              onOpenChange={(nextOpen) => {
+                if (!nextOpen) setPendingCancelFormData(null);
+              }}
+              title="Confirmar cancelación de propuesta"
+              description="Se invalidará el enlace privado de esta versión y su carrito B2B aislado. El cliente ya no podrá aceptarla."
+              confirmLabel="Cancelar versión"
+              tone="destructive"
+              busy={cancelling}
+              onConfirm={() => {
+                if (!pendingCancelFormData || cancelling) return;
+                const nextFormData = pendingCancelFormData;
+                setPendingCancelFormData(null);
+                startTransition(() => cancelAction(nextFormData));
+              }}
+            />
           </form>
         ) : null}
       </div>

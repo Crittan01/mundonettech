@@ -262,7 +262,7 @@ export const helpArticles: readonly HelpArticle[] = [
         ],
         links: [
           { label: "Canal para empresas", href: "/empresas" },
-          { label: "Tratamiento de datos", href: "/legal/privacidad" },
+          { label: "Tratamiento de datos", href: "/legal/tratamiento-datos-personales" },
         ],
       },
       {

@@ -550,6 +550,13 @@ export class AccountService {
     }
     const audit = this.audit(auditInput);
     return inInventoryTransaction(this.db, async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('store-settings-default'))`;
+      const liveSettings = await tx.storeSettings.findUnique({
+        where: { key: "default" },
+        select: { privacyPolicyVersion: true },
+      });
+      const policyVersion =
+        liveSettings?.privacyPolicyVersion?.trim() || this.options.privacyPolicyVersion;
       const peekSegments = !values.marketingEmail
         ? await peekEnteredSegmentIds(tx, [customerId])
         : [];
@@ -637,7 +644,7 @@ export class AccountService {
             documentNumber: nextDocumentNumber,
             marketingEmail: values.marketingEmail,
             advertising: values.advertising,
-            policyVersion: this.options.privacyPolicyVersion,
+            policyVersion,
           }),
         )
         .digest();
@@ -659,7 +666,7 @@ export class AccountService {
               purpose: "MARKETING_EMAIL",
               status: "GRANTED",
               source: "customer-account",
-              policyVersion: this.options.privacyPolicyVersion,
+              policyVersion,
               proofHash,
               ipHash: audit.ipHash,
               userAgentHash: audit.userAgentHash,
@@ -674,7 +681,7 @@ export class AccountService {
                 purpose: "MARKETING_EMAIL",
                 status: "REVOKED",
                 source: "customer-account",
-                policyVersion: this.options.privacyPolicyVersion,
+                policyVersion,
                 proofHash,
                 ipHash: audit.ipHash,
                 userAgentHash: audit.userAgentHash,
@@ -687,7 +694,7 @@ export class AccountService {
       if (!values.marketingEmail && hasActiveAnonNewsletterGrant) {
         await revokeNewsletterConsentForEmailsInTransaction(tx, [customer.email], {
           source: "customer-account",
-          policyVersion: this.options.privacyPolicyVersion,
+          policyVersion,
           reason: "UNSUBSCRIBE",
           suppress: false,
           ipHash: audit.ipHash,
@@ -702,7 +709,7 @@ export class AccountService {
               purpose: "ADVERTISING",
               status: "GRANTED",
               source: "customer-account",
-              policyVersion: this.options.privacyPolicyVersion,
+              policyVersion,
               proofHash,
               ipHash: audit.ipHash,
               userAgentHash: audit.userAgentHash,
@@ -717,7 +724,7 @@ export class AccountService {
                 purpose: "ADVERTISING",
                 status: "REVOKED",
                 source: "customer-account",
-                policyVersion: this.options.privacyPolicyVersion,
+                policyVersion,
                 proofHash,
                 ipHash: audit.ipHash,
                 userAgentHash: audit.userAgentHash,
@@ -1159,9 +1166,17 @@ export class AccountService {
     assertUuid(customerId, "customerId");
     const audit = this.audit(auditInput);
     let customer: Customer | undefined;
+    let policyVersion = this.options.privacyPolicyVersion;
     if (options.alreadyLocked) {
       customer = (await tx.customer.findUnique({ where: { id: customerId } })) ?? undefined;
     } else {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('store-settings-default'))`;
+      const liveSettings = await tx.storeSettings.findUnique({
+        where: { key: "default" },
+        select: { privacyPolicyVersion: true },
+      });
+      policyVersion =
+        liveSettings?.privacyPolicyVersion?.trim() || this.options.privacyPolicyVersion;
       const peekScope = await peekCustomerAnonymizationScope(tx, [customerId]);
       const peekContactIds = options.skipCrmCascade
         ? []
@@ -1324,7 +1339,7 @@ export class AccountService {
     }
     if (!options.skipCrmCascade) {
       try {
-        await suppressCustomerCrmLineageInTransaction(tx, customerId, now);
+        await suppressCustomerCrmLineageInTransaction(tx, customerId, now, policyVersion);
       } catch (error) {
         if (error instanceof CrmError && error.code === "CONFLICT") {
           throw new AccountError("CONFLICT", error.message);
@@ -1351,7 +1366,7 @@ export class AccountService {
           purpose: consent.purpose,
           status: "REVOKED",
           source: "customer-anonymization",
-          policyVersion: this.options.privacyPolicyVersion,
+          policyVersion,
           proofHash: createHash("sha256").update(`anonymize:${customerId}:${consent.id}`).digest(),
           ipHash: audit.ipHash,
           userAgentHash: audit.userAgentHash,
@@ -1361,7 +1376,7 @@ export class AccountService {
     }
     await revokeNewsletterConsentForEmailsInTransaction(tx, [previousEmail], {
       source: "customer-anonymization",
-      policyVersion: this.options.privacyPolicyVersion,
+      policyVersion,
       reason: "UNSUBSCRIBE",
       suppress: true,
       ipHash: audit.ipHash,

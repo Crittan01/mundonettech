@@ -1,5 +1,6 @@
 import { helpArticles } from "@mundonettech/config/help";
 import { isReservedRedirectSource, refreshTimeoutToken } from "@mundonettech/core";
+import { requiredLegalSlugs } from "@mundonettech/legal-co";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -21,6 +22,11 @@ import {
 } from "@/lib/security/session-policy";
 
 const helpArticlePaths = new Set(helpArticles.map((article) => `/ayuda/${article.slug}`));
+const legalDocumentPaths = new Set(requiredLegalSlugs.map((slug) => `/legal/${slug}`));
+const strictDocumentCsp =
+  "default-src 'none'; style-src 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; manifest-src 'none'";
+const uuidSegmentPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const staticRedirectBypassPattern =
   /^\/(?:favicon\.ico|manifest\.webmanifest|apple-touch-icon(?:\.[^/]+)?|apple-icon(?:\.[^/]+)?|icon(?:\.[^/]+)?|opengraph-image(?:\.[^/]+)?|twitter-image(?:\.[^/]+)?)$|\.(?:ico|png|jpe?g|webp|avif|gif|svg|woff2?|css|js|mjs|map)$/i;
 
@@ -148,6 +154,20 @@ function isServerActionPost(request: NextRequest): boolean {
   return !hasPathPrefix(pathname, "/api") && !isNonApiRouteHandlerPath(pathname);
 }
 
+function requiresNoReferrer(pathname: string, searchParams: URLSearchParams): boolean {
+  return (
+    isCapabilityTokenPath(pathname) ||
+    hasProtectedPathPrefix(pathname, "/admin/invitacion") ||
+    hasProtectedPathPrefix(pathname, "/verificar-correo") ||
+    hasProtectedPathPrefix(pathname, "/recuperar") ||
+    (hasProtectedPathPrefix(pathname, "/mi-cuenta/beneficios") && searchParams.has("codigo")) ||
+    ((hasProtectedPathPrefix(pathname, "/ingresar") ||
+      hasProtectedPathPrefix(pathname, "/registro") ||
+      hasProtectedPathPrefix(pathname, "/admin/login")) &&
+      searchParams.has("next"))
+  );
+}
+
 export async function proxy(request: NextRequest) {
   const isDevelopment = process.env.NODE_ENV === "development";
   const isProduction = process.env.NODE_ENV === "production";
@@ -164,12 +184,24 @@ export async function proxy(request: NextRequest) {
       status: 403,
       headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow, noarchive" },
     });
-    applyHeaders(rejected, csp, isDevelopment);
+    applyHeaders(
+      rejected,
+      csp,
+      isDevelopment,
+      request.nextUrl.pathname,
+      requiresNoReferrer(request.nextUrl.pathname, request.nextUrl.searchParams)
+        ? "no-referrer"
+        : "strict-origin-when-cross-origin",
+    );
     return rejected;
   }
   const isSafeNavigationMethod = request.method === "GET" || request.method === "HEAD";
-  const helpPath = request.nextUrl.pathname.replace(/\/+$/, "");
-  if (isSafeNavigationMethod && helpPath.startsWith("/ayuda/") && !helpArticlePaths.has(helpPath)) {
+  const normalizedPath = request.nextUrl.pathname.replace(/\/+$/, "");
+  if (
+    isSafeNavigationMethod &&
+    ((normalizedPath.startsWith("/ayuda/") && !helpArticlePaths.has(normalizedPath)) ||
+      (normalizedPath.startsWith("/legal/") && !legalDocumentPaths.has(normalizedPath)))
+  ) {
     const notFoundUrl = request.nextUrl.clone();
     notFoundUrl.pathname = "/_not-found";
     notFoundUrl.search = "";
@@ -181,12 +213,13 @@ export async function proxy(request: NextRequest) {
   }
   const capabilityTokenInvalid = (() => {
     if (!isSafeNavigationMethod) return false;
-    const trimmed = request.nextUrl.pathname.replace(/\/+$/, "");
-    const pagarMatch = /^\/pagar\/([^/]+)$/.exec(trimmed);
+    const pagarMatch = /^\/pagar\/([^/]+)$/.exec(normalizedPath);
     if (pagarMatch) return !/^[A-Za-z0-9_-]{43}$/.test(pagarMatch[1]!);
-    const reciboMatch = /^\/recibo\/([^/]+)$/.exec(trimmed);
+    const reciboMatch = /^\/recibo\/([^/]+)$/.exec(normalizedPath);
     if (reciboMatch) return !/^[A-Za-z0-9_-]{43}$/.test(reciboMatch[1]!);
-    const pedidoMatch = /^\/pedido\/([^/]+)$/.exec(trimmed);
+    const propuestaMatch = /^\/propuesta\/([^/]+)$/.exec(normalizedPath);
+    if (propuestaMatch) return !/^[A-Za-z0-9_-]{43}$/.test(propuestaMatch[1]!);
+    const pedidoMatch = /^\/pedido\/([^/]+)$/.exec(normalizedPath);
     if (pedidoMatch) return !/^[A-Za-z0-9_-]{32,128}$/.test(pedidoMatch[1]!);
     return false;
   })();
@@ -434,11 +467,42 @@ export async function proxy(request: NextRequest) {
     }
   }
 
+  if (!redirectResponse && user && isSafeNavigationMethod && (isAdmin || isCustomer)) {
+    const malformedProtectedUuid = (() => {
+      const custOrder = /^\/mi-cuenta\/pedidos\/([^/]+)$/.exec(normalizedPath);
+      if (custOrder) return !uuidSegmentPattern.test(custOrder[1]!);
+      const adminCrm = /^\/admin\/crm\/([^/]+)$/.exec(normalizedPath);
+      if (adminCrm) return !uuidSegmentPattern.test(adminCrm[1]!);
+      const adminB2b = /^\/admin\/b2b\/([^/]+)$/.exec(normalizedPath);
+      if (adminB2b) return !uuidSegmentPattern.test(adminB2b[1]!);
+      const adminWholesale = /^\/admin\/mayorista\/([^/]+)$/.exec(normalizedPath);
+      if (adminWholesale && adminWholesale[1] !== "nuevo") {
+        return !uuidSegmentPattern.test(adminWholesale[1]!);
+      }
+      return false;
+    })();
+    if (malformedProtectedUuid) {
+      const notFoundUrl = request.nextUrl.clone();
+      notFoundUrl.pathname = "/_not-found";
+      notFoundUrl.search = "";
+      const notFound = NextResponse.rewrite(notFoundUrl, { status: 404 });
+      for (const cookie of response.cookies.getAll()) notFound.cookies.set(cookie);
+      notFound.headers.set("Cache-Control", "private, no-store, max-age=0");
+      notFound.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+      applyHeaders(notFound, csp, isDevelopment, pathname);
+      return notFound;
+    }
+  }
+
   if (redirectResponse) {
     for (const cookie of response.cookies.getAll()) redirectResponse.cookies.set(cookie);
     response = redirectResponse;
   }
-  applyHeaders(response, csp, isDevelopment, pathname);
+  const effectiveCsp =
+    hasPathPrefix(pathname, "/email/baja") || hasPathPrefix(pathname, "/referido")
+      ? strictDocumentCsp
+      : csp;
+  applyHeaders(response, effectiveCsp, isDevelopment, pathname);
   if (serverActionPost) {
     response.headers.set("Cache-Control", "no-store");
     response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
@@ -448,7 +512,12 @@ export async function proxy(request: NextRequest) {
   if (isOrderTrackingPath || hasLiveEditCookie) {
     response.headers.append("Vary", "Cookie");
   }
-  if (isPrivateNoStorePath(pathname) || isLiveEditRequest || hasGuestOrderTrackingSession) {
+  if (
+    isPrivateNoStorePath(pathname) ||
+    pathname === "/_not-found" ||
+    isLiveEditRequest ||
+    hasGuestOrderTrackingSession
+  ) {
     response.headers.set("Cache-Control", "private, no-store, max-age=0");
     response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
   } else {
@@ -457,7 +526,8 @@ export async function proxy(request: NextRequest) {
       pathname.startsWith("/categoria/") ||
       pathname.startsWith("/marca/");
     const isComparePath = pathname === "/comparar";
-    if (isComparePath) {
+    const isFilteredHelpPath = pathname === "/ayuda" && request.nextUrl.searchParams.size > 0;
+    if (isComparePath || isFilteredHelpPath) {
       response.headers.set("X-Robots-Tag", "noindex, follow");
     } else if (isPlpPath && request.nextUrl.searchParams.size > 0) {
       const keys = [...new Set(request.nextUrl.searchParams.keys())];
@@ -473,14 +543,9 @@ export async function proxy(request: NextRequest) {
     }
   }
   if (
-    isCapabilityTokenPath(pathname) ||
+    requiresNoReferrer(pathname, request.nextUrl.searchParams) ||
     (pathname === "/_not-found" && request.headers.get("x-mnt-no-referrer") === "1") ||
-    hasGuestOrderTrackingSession ||
-    (hasProtectedPathPrefix(pathname, "/admin/invitacion") &&
-      request.nextUrl.searchParams.has("email")) ||
-    ((hasProtectedPathPrefix(pathname, "/ingresar") ||
-      hasProtectedPathPrefix(pathname, "/registro")) &&
-      request.nextUrl.searchParams.has("next"))
+    hasGuestOrderTrackingSession
   ) {
     response.headers.set("Referrer-Policy", "no-referrer");
     if (hasProtectedPathPrefix(pathname, "/api/channels/mercado-libre/oauth/callback")) {

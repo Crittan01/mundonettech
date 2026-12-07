@@ -326,7 +326,7 @@ export function ColombianDocumentInput({
       error={combinedError}
       validMessage={validMessage}
     >
-      <div className="grid grid-cols-[minmax(7.5rem,0.4fr)_minmax(0,1fr)] gap-2">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(9.5rem,0.42fr)_minmax(0,1fr)]">
         <Select
           id={`${id}-type`}
           name={typeName}

@@ -194,6 +194,20 @@ export default async function BenefitsPage({ searchParams }: PageProps<"/mi-cuen
               </div>
             </div>
           </div>
+        ) : overview.referralCodeDisabled ? (
+          <div className="space-y-2 rounded-2xl border border-border bg-card p-5 shadow-xs">
+            <p className="text-sm font-medium text-foreground">
+              Tu código de referidos está desactivado
+            </p>
+            <p className="text-sm text-muted-foreground">
+              No admite nuevas atribuciones ni puede regenerarse desde esta pantalla. Si necesitas
+              revisión, radica una consulta en{" "}
+              <Link href="/mi-cuenta/soporte" className="text-primary underline underline-offset-4">
+                soporte y PQR
+              </Link>
+              .
+            </p>
+          </div>
         ) : (
           <div className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-xs">
             <p className="text-sm text-muted-foreground">

@@ -80,17 +80,21 @@ function hasValidOrigin(request: Request): boolean {
 function declaredBodyLength(request: Request): number | null {
   const value = request.headers.get("content-length");
   if (value === null) return null;
-  if (!/^[0-9]+$/.test(value)) throw new RangeError("Invalid body size.");
-  const declared = Number(value);
-  if (!Number.isSafeInteger(declared) || declared < 2 || declared > maximumBodyBytes) {
-    throw new RangeError("Invalid body size.");
+  const trimmed = value.trim();
+  if (!/^[0-9]+$/.test(trimmed)) throw new SyntaxError("Invalid content-length header.");
+  const declared = Number(trimmed);
+  if (!Number.isSafeInteger(declared) || declared > maximumBodyBytes) {
+    throw new RangeError("Payload too large.");
+  }
+  if (declared < 2) {
+    throw new SyntaxError("Invalid JSON body size.");
   }
   return declared;
 }
 
 async function readBody(request: Request): Promise<string> {
   declaredBodyLength(request);
-  if (!request.body) throw new RangeError("Invalid body size.");
+  if (!request.body) throw new SyntaxError("Empty request body.");
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -101,14 +105,14 @@ async function readBody(request: Request): Promise<string> {
       total += value.byteLength;
       if (total > maximumBodyBytes) {
         await reader.cancel().catch(() => undefined);
-        throw new RangeError("Invalid body size.");
+        throw new RangeError("Payload too large.");
       }
       chunks.push(value);
     }
   } finally {
     reader.releaseLock();
   }
-  if (total < 2) throw new RangeError("Invalid body size.");
+  if (total < 2) throw new SyntaxError("Invalid JSON body size.");
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, total));
   } catch {
@@ -148,7 +152,10 @@ export async function POST(request: Request) {
   }
   try {
     declaredBodyLength(request);
-  } catch {
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return Response.json({ error: "Invalid request payload." }, { status: 400, headers });
+    }
     return Response.json({ error: "Invalid payload size." }, { status: 413, headers });
   }
 
@@ -207,8 +214,12 @@ export async function POST(request: Request) {
       updatedAt: new Date().toISOString(),
       anonymousId: parsed.anonymousId,
     });
-    const isSecure =
-      request.url.startsWith("https://") || request.headers.get("x-forwarded-proto") === "https";
+    const forwardedProto = request.headers
+      .get("x-forwarded-proto")
+      ?.split(",", 1)[0]
+      ?.trim()
+      .toLowerCase();
+    const isSecure = request.url.startsWith("https://") || forwardedProto === "https";
     const responseHeaders = new Headers(headers);
     responseHeaders.append(
       "Set-Cookie",

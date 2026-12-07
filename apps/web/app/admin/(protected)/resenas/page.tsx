@@ -61,14 +61,19 @@ function reviewsHref(
   return qs ? `/admin/resenas?${qs}` : "/admin/resenas";
 }
 
-function resolveReviewVisibilityState(status: string): StorefrontVisibilityState {
-  if (status === "PUBLISHED") return "LIVE";
+function resolveReviewVisibilityState(
+  status: string,
+  productActive: boolean,
+): StorefrontVisibilityState {
+  if (status === "PUBLISHED") return productActive ? "LIVE" : "ARCHIVED";
   if (status === "PENDING") return "SCHEDULED";
   return "ARCHIVED";
 }
 
-function resolveReviewVisibilityLabel(status: string): string {
-  if (status === "PUBLISHED") return "Visible en tienda";
+function resolveReviewVisibilityLabel(status: string, productActive: boolean): string {
+  if (status === "PUBLISHED") {
+    return productActive ? "Visible en tienda" : "Oculta (producto inactivo)";
+  }
   if (status === "PENDING") return "Pendiente de publicación";
   return "Oculta en tienda";
 }
@@ -80,11 +85,11 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
     .replace(/[\u0000-\u001f\u007f]/g, "")
     .trim()
     .slice(0, 120);
-  const rawEstado = single(raw.estado) ?? "ALL";
+  const rawEstado = (single(raw.estado) ?? "ALL").trim().toUpperCase();
   const estado: ReviewFilterState = allowedStates.includes(rawEstado as ReviewFilterState)
     ? (rawEstado as ReviewFilterState)
     : "ALL";
-  const rawDestacada = single(raw.destacada) ?? "ALL";
+  const rawDestacada = (single(raw.destacada) ?? "ALL").trim().toUpperCase();
   const destacada: ReviewFeaturedFilter = allowedFeatured.includes(
     rawDestacada as ReviewFeaturedFilter,
   )
@@ -95,6 +100,7 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
   const canWrite = hasAdminPermission(session.profile.role, "reviews:write");
   const canReadOrders = hasAdminPermission(session.profile.role, "orders:read");
   const canReadCatalog = hasAdminPermission(session.profile.role, "catalog:read");
+  const canReadPostSale = hasAdminPermission(session.profile.role, "postsale:read");
 
   const service = new PostSaleAdminService(getDatabase());
   const firstResult = await service.reviewQueuePage(session.profile.id, {
@@ -125,6 +131,21 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
         eyebrow="Prueba social"
         title="Reseñas verificadas"
         description="Cada reseña está vinculada a una línea de pedido entregada. Publicar o rechazar exige MFA reciente y deja auditoría."
+        links={
+          canReadPostSale ? (
+            <>
+              <Button asChild variant="outline" size="sm">
+                <Link href="/admin/soporte">Soporte y PQR</Link>
+              </Button>
+              <Button asChild variant="outline" size="sm">
+                <Link href="/admin/retractos">Retractos y cambios</Link>
+              </Button>
+              <Button asChild variant="outline" size="sm">
+                <Link href="/admin/garantias">Garantías por serial</Link>
+              </Button>
+            </>
+          ) : undefined
+        }
       />
 
       {canWrite ? (
@@ -205,8 +226,10 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
         >
           <div className="space-y-4">
             {reviews.map((review) => {
-              const visibilityState = resolveReviewVisibilityState(review.status);
-              const visibilityLabel = resolveReviewVisibilityLabel(review.status);
+              const productActive =
+                review.product.status === "ACTIVE" && review.product.deletedAt === null;
+              const visibilityState = resolveReviewVisibilityState(review.status, productActive);
+              const visibilityLabel = resolveReviewVisibilityLabel(review.status, productActive);
               const statusLabel = reviewStatusLabels[review.status] ?? review.status;
               return (
                 <article
@@ -232,7 +255,7 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
                         state={visibilityState}
                         label={visibilityLabel}
                         publicHref={
-                          review.status === "PUBLISHED" && review.product.status === "ACTIVE"
+                          review.status === "PUBLISHED" && productActive
                             ? `/producto/${review.product.slug}#resenas`
                             : undefined
                         }
@@ -242,7 +265,7 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
                       ) : null}
                     </div>
                     <p className="mt-1.5 text-sm break-words text-muted-foreground">
-                      {review.product.status === "ACTIVE" ? (
+                      {productActive ? (
                         <Link
                           href={`/producto/${review.product.slug}`}
                           className="text-primary underline-offset-4 hover:underline"

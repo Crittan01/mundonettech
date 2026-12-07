@@ -47,7 +47,7 @@ const statusSchema = z
   .optional();
 const pageSchema = z.coerce.number().int().min(1).max(100_000);
 const listaSchema = z.string().uuid().optional();
-const tabSchema = z.enum(["oportunidades", "listas"]).optional();
+const tabSchema = z.enum(["oportunidades", "listas", "organizaciones"]).optional();
 const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   timeZone: "America/Bogota",
   dateStyle: "medium",
@@ -96,14 +96,15 @@ export default async function B2bPage({ searchParams }: PageProps<"/admin/b2b">)
     : ({ success: true, data: 1 } as const);
   const parsedLista = listaSchema.safeParse(rawLista);
   const parsedTab = tabSchema.safeParse(rawTab);
-  const paramsValid = parsedStatus.success && parsedPage.success && parsedLista.success;
+  const validTab = parsedTab.success ? parsedTab.data : undefined;
+  const activeTab: "oportunidades" | "listas" | "organizaciones" =
+    validTab ?? (parsedLista.success && parsedLista.data ? "listas" : "oportunidades");
+  const paramsValid =
+    parsedStatus.success && parsedPage.success && (activeTab !== "listas" || parsedLista.success);
 
   const validStatus = parsedStatus.success ? parsedStatus.data : undefined;
   const requestedPage = parsedPage.success ? parsedPage.data : 1;
   const validLista = parsedLista.success ? parsedLista.data : undefined;
-  const validTab = parsedTab.success ? parsedTab.data : undefined;
-  const activeTab: "oportunidades" | "listas" =
-    validTab ?? (validLista ? "listas" : "oportunidades");
 
   const db = getDatabase();
   const service = b2bService(db);
@@ -450,9 +451,14 @@ export default async function B2bPage({ searchParams }: PageProps<"/admin/b2b">)
                       </div>
 
                       {canWrite && selected.status === "DRAFT" ? (
-                        <B2bPriceListEditForm record={formView(selected)} />
+                        <B2bPriceListEditForm
+                          key={`${selected.id}:${selected.version}`}
+                          record={formView(selected)}
+                        />
                       ) : null}
-                      {canWrite ? <B2bPriceListStatusForms record={formView(selected)} /> : null}
+                      {canWrite ? (
+                        <B2bPriceListStatusForms key={selected.id} record={formView(selected)} />
+                      ) : null}
 
                       <div className="space-y-3">
                         <h4 className="font-semibold">Variantes ({selected.items.length})</h4>
@@ -486,6 +492,7 @@ export default async function B2bPage({ searchParams }: PageProps<"/admin/b2b">)
                         )}
                         {canWrite && selected.status === "DRAFT" ? (
                           <B2bPriceListItemForm
+                            key={selected.id}
                             priceListId={selected.id}
                             expectedVersion={selected.version}
                           />

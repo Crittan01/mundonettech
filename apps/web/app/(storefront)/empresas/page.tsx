@@ -1,5 +1,6 @@
 import { buildWhatsAppUrl } from "@mundonettech/cms";
 import { storeConfig } from "@mundonettech/config/store";
+import { buildBreadcrumbJsonLd } from "@mundonettech/core";
 import {
   Briefcase,
   CheckCircle2,
@@ -12,6 +13,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { B2bLeadForm } from "@/components/b2b/lead-form";
+import { JsonLd } from "@/components/seo/json-ld";
 import { defaultSocialImage } from "@/lib/brand-seo";
 import { getAuthPageSecurity } from "@/lib/security/auth-page";
 import { getStorefrontPublicSettings } from "@/lib/storefront";
@@ -48,8 +50,13 @@ export default async function BusinessPage() {
     storefrontSettings.whatsappE164,
     storefrontSettings.whatsapp.b2bMessage,
   );
+  const breadcrumbs = buildBreadcrumbJsonLd([
+    { name: "Inicio", url: storeConfig.url },
+    { name: "Ventas a empresas", url: canonical },
+  ]);
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-8">
+      <JsonLd data={breadcrumbs} />
       <header className="mnt-store-hero relative overflow-hidden rounded-[26px] border border-studio-frame-border p-7 text-brand-surface-foreground sm:p-10">
         <div className="relative max-w-3xl space-y-4">
           <p className="inline-flex items-center gap-2 rounded-full border border-studio-frame-border bg-studio-frame-elevated px-3.5 py-1 text-xs font-semibold tracking-widest text-brand-cyan uppercase">
@@ -125,8 +132,8 @@ export default async function BusinessPage() {
                 <div>
                   <p className="font-medium text-foreground">Inventario verificado al firmar</p>
                   <p className="mt-0.5 leading-5">
-                    Al aceptar la propuesta validamos disponibilidad real y convertimos al pedido al
-                    instante.
+                    Al aceptar la propuesta validamos disponibilidad real y la convertimos en pedido
+                    al instante.
                   </p>
                 </div>
               </li>

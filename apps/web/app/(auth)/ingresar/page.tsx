@@ -8,7 +8,6 @@ import { normalizeInternalNextPath } from "@/lib/security/customer-auth-request"
 
 export const metadata = {
   title: "Iniciar sesión",
-  robots: { index: false, follow: false },
 };
 
 function reasonMessage(reason: string | undefined): string | null {
@@ -33,18 +32,18 @@ async function CustomerLoginContent({ searchParams }: PageProps<"/ingresar">) {
       title="Inicia sesión"
       description="Recibe un código de un solo uso en tu correo. No necesitas recordar otra contraseña para acceder."
       footer={
-        <>
-          <Link className="text-primary underline" href="/recuperar">
+        <span className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+          <Link className="whitespace-nowrap text-primary underline" href="/recuperar">
             Recupera tu contraseña
           </Link>
-          <span className="mx-2">·</span>
+          <span aria-hidden="true">·</span>
           <Link
-            className="text-primary underline"
+            className="whitespace-nowrap text-primary underline"
             href={next ? `/registro?next=${encodeURIComponent(next)}` : "/registro"}
           >
             Crea una cuenta
           </Link>
-        </>
+        </span>
       }
     >
       {notice ? (
@@ -68,15 +67,15 @@ export default function CustomerLoginPage(props: PageProps<"/ingresar">) {
           title="Inicia sesión"
           description="Recibe un código de un solo uso en tu correo. No necesitas recordar otra contraseña para acceder."
           footer={
-            <>
-              <Link className="text-primary underline" href="/recuperar">
+            <span className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+              <Link className="whitespace-nowrap text-primary underline" href="/recuperar">
                 Recupera tu contraseña
               </Link>
-              <span className="mx-2">·</span>
-              <Link className="text-primary underline" href="/registro">
+              <span aria-hidden="true">·</span>
+              <Link className="whitespace-nowrap text-primary underline" href="/registro">
                 Crea una cuenta
               </Link>
-            </>
+            </span>
           }
         >
           <p role="status" className="text-sm text-muted-foreground">

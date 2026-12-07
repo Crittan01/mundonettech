@@ -100,7 +100,7 @@ export function B2bLeadForm({ siteKey, nonce }: { siteKey: string; nonce: string
             <CheckCircle2 className="size-5" aria-hidden="true" />
           </span>
           <div>
-            <h2 className="text-xl font-semibold">Solicitud registrada</h2>
+            <h3 className="text-xl font-semibold">Solicitud registrada</h3>
             <p className="mt-2 leading-6 text-muted-foreground">{state.message}</p>
             <Link
               href="/productos"

@@ -54,6 +54,7 @@ function harness(options: { marketingGranted?: boolean; advertisingGranted?: boo
       if (sql.includes("CURRENT_TIMESTAMP")) return [{ now }];
       throw new TypeError(`Unexpected query: ${sql}`);
     }),
+    storeSettings: { findUnique: vi.fn(async () => null) },
     customer: { update: customerUpdate },
     consent: {
       findMany: vi.fn(async ({ where }: { where: { purpose: string } }) => {

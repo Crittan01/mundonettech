@@ -19,6 +19,7 @@ import { z } from "zod";
 import {
   actionError,
   actionSuccess,
+  closedFormObject,
   formSnapshot,
   formString,
   type ActionState,
@@ -192,6 +193,18 @@ export async function saveWholesaleTierAction(
   let createdId: string;
   try {
     const audit = await auditContext();
+    if (
+      closedFormObject(formData, [
+        "id",
+        "scope",
+        "target",
+        "minimumQuantity",
+        "unitPriceCents",
+        "active",
+      ]) === null
+    ) {
+      return actionError("Revisa los campos enviados en la escala mayorista.", values);
+    }
     const id = formString(formData, "id");
     const minimumQuantity = integer(formString(formData, "minimumQuantity"));
     const scope = formString(formData, "scope");
@@ -231,6 +244,27 @@ export async function saveCouponAction(
   let createdId: string;
   try {
     const audit = await auditContext();
+    if (
+      closedFormObject(formData, [
+        "id",
+        "code",
+        "name",
+        "discountType",
+        "status",
+        "percentageBps",
+        "amountCents",
+        "maximumDiscountCents",
+        "minimumSubtotalCents",
+        "startsAt",
+        "endsAt",
+        "maximumUsages",
+        "perCustomerUsages",
+        "productSlugs",
+        "categorySlugs",
+      ]) === null
+    ) {
+      return actionError("Revisa los campos enviados en el cupón.", values);
+    }
     const id = formString(formData, "id");
     const discountType = formString(formData, "discountType");
     const status = formString(formData, "status");
@@ -295,6 +329,20 @@ export async function saveBundleAction(
   let createdId: string;
   try {
     const audit = await auditContext();
+    if (
+      closedFormObject(formData, [
+        "id",
+        "slug",
+        "name",
+        "description",
+        "status",
+        "priceCents",
+        "discountCents",
+        "items",
+      ]) === null
+    ) {
+      return actionError("Revisa los campos enviados en el paquete.", values);
+    }
     const id = formString(formData, "id");
     const status = formString(formData, "status");
     const items = bundleItems(formString(formData, "items"));
@@ -338,6 +386,9 @@ export async function archivePricingAction(
   let destination: string;
   try {
     const audit = await auditContext();
+    if (closedFormObject(formData, ["id", "kind"]) === null) {
+      return actionError("El registro que intentas archivar no es válido.", values);
+    }
     const id = formString(formData, "id");
     const kind = formString(formData, "kind");
     if (!idSchema.safeParse(id).success || !["mayoristas", "cupones", "bundles"].includes(kind)) {

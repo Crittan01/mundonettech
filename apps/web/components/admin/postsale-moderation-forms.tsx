@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { startTransition, useActionState, useState, type FormEvent } from "react";
 
+import { AdminConfirmDialog } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -186,6 +188,8 @@ export function ReturnModerationForm({
   hasLinkedRefund = false,
   canRefund,
   transitions,
+  blockedHint,
+  orderHref,
 }: {
   readonly id: string;
   readonly version: number;
@@ -193,6 +197,8 @@ export function ReturnModerationForm({
   readonly hasLinkedRefund?: boolean;
   readonly canRefund: boolean;
   readonly transitions: readonly ReturnTransition[];
+  readonly blockedHint?: string | undefined;
+  readonly orderHref?: string | undefined;
 }) {
   const hydrated = useHydrated();
   const available = transitions.filter(
@@ -205,6 +211,10 @@ export function ReturnModerationForm({
   );
   const [note, setNote] = useState("");
   const [noteTouched, setNoteTouched] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    readonly formData: FormData;
+    readonly transition: ReturnTransition;
+  } | null>(null);
   const activeTransition =
     selectedTransition && available.includes(selectedTransition)
       ? selectedTransition
@@ -220,16 +230,55 @@ export function ReturnModerationForm({
     },
     initialActionState,
   );
-  if (available.length === 0) return null;
+  if (available.length === 0) {
+    if (!blockedHint) return null;
+    return (
+      <p
+        role="status"
+        className="rounded-xl border border-border bg-card px-4 py-3 text-xs text-muted-foreground"
+      >
+        {blockedHint}{" "}
+        {orderHref ? (
+          <Link href={orderHref} className="font-medium text-primary underline underline-offset-4">
+            Abrir pedido
+          </Link>
+        ) : null}
+      </p>
+    );
+  }
   const noteRequired = activeTransition === "COMPLETE";
   const noteError = moderationNoteError(note, noteRequired);
   const noteId = `return-note-${id}`;
+  const labelForTransition = (transition: ReturnTransition) =>
+    transition === "APPROVE" && kind === "EXCHANGE"
+      ? "Aprobar cambio"
+      : returnTransitionLabels[transition];
+  const needsConfirm = (transition: ReturnTransition) =>
+    transition === "REJECT" ||
+    transition === "CANCEL" ||
+    transition === "COMPLETE" ||
+    (transition === "APPROVE" && kind === "REFUND");
   return (
     <form
+      method="post"
       noValidate
-      onSubmit={(event) =>
-        submitIfValid(event, pending, noteError, () => setNoteTouched(true), noteId, action)
-      }
+      onSubmit={(event) => {
+        if (activeTransition && needsConfirm(activeTransition)) {
+          event.preventDefault();
+          if (!hydrated || pending) return;
+          if (noteError) {
+            setNoteTouched(true);
+            document.getElementById(noteId)?.focus();
+            return;
+          }
+          setPendingConfirm({
+            formData: new FormData(event.currentTarget),
+            transition: activeTransition,
+          });
+          return;
+        }
+        submitIfValid(event, pending, noteError, () => setNoteTouched(true), noteId, action);
+      }}
       aria-busy={pending}
       aria-label="Moderar devolución o cambio"
       className="space-y-4 rounded-xl border border-border bg-card p-4"
@@ -258,7 +307,7 @@ export function ReturnModerationForm({
           >
             {available.map((transition) => (
               <option key={transition} value={transition}>
-                {returnTransitionLabels[transition]}
+                {labelForTransition(transition)}
               </option>
             ))}
           </Select>
@@ -291,6 +340,39 @@ export function ReturnModerationForm({
         {pending ? "Aplicando…" : "Aplicar transición"}
       </Button>
       <FormMessage state={state} />
+      <AdminConfirmDialog
+        open={pendingConfirm !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPendingConfirm(null);
+        }}
+        title={
+          pendingConfirm
+            ? `Confirmar: ${labelForTransition(pendingConfirm.transition)}`
+            : "Confirmar transición"
+        }
+        description={
+          pendingConfirm?.transition === "APPROVE"
+            ? "Esta acción aprueba la devolución y genera el reembolso vinculado en la misma transacción con auditoría y MFA."
+            : pendingConfirm?.transition === "CANCEL"
+              ? "Se cancelará la solicitud de forma irreversible y, si existe un reembolso pendiente sin procesar, también se cancelará."
+              : pendingConfirm?.transition === "REJECT"
+                ? "Se rechazará la solicitud de forma definitiva con registro de auditoría."
+                : "Se cerrará definitivamente el caso de devolución o cambio."
+        }
+        confirmLabel={pendingConfirm ? labelForTransition(pendingConfirm.transition) : "Confirmar"}
+        tone={
+          pendingConfirm?.transition === "REJECT" || pendingConfirm?.transition === "CANCEL"
+            ? "destructive"
+            : "primary"
+        }
+        busy={pending}
+        onConfirm={() => {
+          if (!pendingConfirm || pending) return;
+          const nextFormData = pendingConfirm.formData;
+          setPendingConfirm(null);
+          startTransition(() => action(nextFormData));
+        }}
+      />
     </form>
   );
 }
@@ -302,6 +384,8 @@ export function WarrantyModerationForm({
   hasLinkedRefund = false,
   canRefund,
   transitions,
+  blockedHint,
+  orderHref,
 }: {
   readonly id: string;
   readonly version: number;
@@ -309,6 +393,8 @@ export function WarrantyModerationForm({
   readonly hasLinkedRefund?: boolean;
   readonly canRefund: boolean;
   readonly transitions: readonly WarrantyTransition[];
+  readonly blockedHint?: string | undefined;
+  readonly orderHref?: string | undefined;
 }) {
   const hydrated = useHydrated();
   const available = transitions.filter(
@@ -321,6 +407,10 @@ export function WarrantyModerationForm({
   );
   const [note, setNote] = useState("");
   const [noteTouched, setNoteTouched] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    readonly formData: FormData;
+    readonly transition: WarrantyTransition;
+  } | null>(null);
   const activeTransition =
     selectedTransition && available.includes(selectedTransition)
       ? selectedTransition
@@ -336,16 +426,51 @@ export function WarrantyModerationForm({
     },
     initialActionState,
   );
-  if (available.length === 0) return null;
+  if (available.length === 0) {
+    if (!blockedHint) return null;
+    return (
+      <p
+        role="status"
+        className="rounded-xl border border-border bg-card px-4 py-3 text-xs text-muted-foreground"
+      >
+        {blockedHint}{" "}
+        {orderHref ? (
+          <Link href={orderHref} className="font-medium text-primary underline underline-offset-4">
+            Abrir pedido
+          </Link>
+        ) : null}
+      </p>
+    );
+  }
   const noteRequired = activeTransition === "RESOLVE";
   const noteError = moderationNoteError(note, noteRequired);
   const noteId = `warranty-note-${id}`;
+  const needsConfirm = (transition: WarrantyTransition) =>
+    transition === "REJECT" ||
+    transition === "CANCEL" ||
+    transition === "RESOLVE" ||
+    (transition === "APPROVE" && remedy === "REFUND");
   return (
     <form
+      method="post"
       noValidate
-      onSubmit={(event) =>
-        submitIfValid(event, pending, noteError, () => setNoteTouched(true), noteId, action)
-      }
+      onSubmit={(event) => {
+        if (activeTransition && needsConfirm(activeTransition)) {
+          event.preventDefault();
+          if (!hydrated || pending) return;
+          if (noteError) {
+            setNoteTouched(true);
+            document.getElementById(noteId)?.focus();
+            return;
+          }
+          setPendingConfirm({
+            formData: new FormData(event.currentTarget),
+            transition: activeTransition,
+          });
+          return;
+        }
+        submitIfValid(event, pending, noteError, () => setNoteTouched(true), noteId, action);
+      }}
       aria-busy={pending}
       aria-label="Moderar garantía"
       className="space-y-4 rounded-xl border border-border bg-card p-4"
@@ -407,6 +532,41 @@ export function WarrantyModerationForm({
         {pending ? "Aplicando…" : "Aplicar transición"}
       </Button>
       <FormMessage state={state} />
+      <AdminConfirmDialog
+        open={pendingConfirm !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPendingConfirm(null);
+        }}
+        title={
+          pendingConfirm
+            ? `Confirmar: ${warrantyTransitionLabels[pendingConfirm.transition]}`
+            : "Confirmar transición"
+        }
+        description={
+          pendingConfirm?.transition === "APPROVE"
+            ? "Se aprobará la garantía y se creará el reembolso vinculado en la misma transacción con auditoría y MFA."
+            : pendingConfirm?.transition === "CANCEL"
+              ? "Se cancelará la reclamación de forma irreversible y cualquier reembolso pendiente sin procesar."
+              : pendingConfirm?.transition === "REJECT"
+                ? "Se rechazará la reclamación de garantía de forma definitiva."
+                : "Se cerrará la garantía de forma definitiva y, si aplica reemplazo o reembolso, el serial pasará a devuelto."
+        }
+        confirmLabel={
+          pendingConfirm ? warrantyTransitionLabels[pendingConfirm.transition] : "Confirmar"
+        }
+        tone={
+          pendingConfirm?.transition === "REJECT" || pendingConfirm?.transition === "CANCEL"
+            ? "destructive"
+            : "primary"
+        }
+        busy={pending}
+        onConfirm={() => {
+          if (!pendingConfirm || pending) return;
+          const nextFormData = pendingConfirm.formData;
+          setPendingConfirm(null);
+          startTransition(() => action(nextFormData));
+        }}
+      />
     </form>
   );
 }
@@ -446,6 +606,7 @@ export function SupportAdminForm({
     closeSupportAdminAction,
     initialActionState,
   );
+  const [pendingCloseFormData, setPendingCloseFormData] = useState<FormData | null>(null);
   if (!canReply && !canClose) return null;
   const bodyError = supportReplyError(body);
   const replyId = `admin-reply-${id}`;
@@ -453,6 +614,7 @@ export function SupportAdminForm({
     <div className="space-y-4 rounded-xl border border-border bg-card p-4">
       {canReply ? (
         <form
+          method="post"
           noValidate
           onSubmit={(event) =>
             submitIfValid(event, pending, bodyError, () => setBodyTouched(true), replyId, action)
@@ -506,11 +668,11 @@ export function SupportAdminForm({
       ) : null}
       {canClose ? (
         <form
+          method="post"
           onSubmit={(event) => {
             event.preventDefault();
-            if (closePending) return;
-            const formData = new FormData(event.currentTarget);
-            startTransition(() => closeAction(formData));
+            if (!hydrated || closePending) return;
+            setPendingCloseFormData(new FormData(event.currentTarget));
           }}
           aria-busy={closePending}
           className="space-y-2"
@@ -521,6 +683,23 @@ export function SupportAdminForm({
             {closePending ? "Cerrando…" : "Cerrar PQR resuelta"}
           </Button>
           <FormMessage state={closeState} />
+          <AdminConfirmDialog
+            open={pendingCloseFormData !== null}
+            onOpenChange={(nextOpen) => {
+              if (!nextOpen) setPendingCloseFormData(null);
+            }}
+            title="Confirmar cierre definitivo de PQR"
+            description="Una vez cerrada, la PQR queda inmutable y no admitirá más respuestas del cliente ni del equipo de soporte."
+            confirmLabel="Cerrar PQR definitivamente"
+            tone="destructive"
+            busy={closePending}
+            onConfirm={() => {
+              if (!pendingCloseFormData || closePending) return;
+              const nextFormData = pendingCloseFormData;
+              setPendingCloseFormData(null);
+              startTransition(() => closeAction(nextFormData));
+            }}
+          />
         </form>
       ) : null}
     </div>
@@ -563,6 +742,7 @@ export function ReviewModerationForm({
     toggleReviewFeaturedAction,
     initialActionState,
   );
+  const [pendingRejectFormData, setPendingRejectFormData] = useState<FormData | null>(null);
   const noteRequired = status === "REJECTED";
   const noteError = moderationNoteError(note, noteRequired);
   const noteId = `review-note-${id}`;
@@ -571,6 +751,7 @@ export function ReviewModerationForm({
     <div className="space-y-4">
       {currentStatus === "PUBLISHED" ? (
         <form
+          method="post"
           onSubmit={(event) => {
             event.preventDefault();
             if (interactionPending) return;
@@ -608,8 +789,20 @@ export function ReviewModerationForm({
       ) : null}
 
       <form
+        method="post"
         noValidate
-        onSubmit={(event) =>
+        onSubmit={(event) => {
+          if (status === "REJECTED") {
+            event.preventDefault();
+            if (!hydrated || interactionPending) return;
+            if (noteError) {
+              setNoteTouched(true);
+              document.getElementById(noteId)?.focus();
+              return;
+            }
+            setPendingRejectFormData(new FormData(event.currentTarget));
+            return;
+          }
           submitIfValid(
             event,
             interactionPending,
@@ -617,8 +810,8 @@ export function ReviewModerationForm({
             () => setNoteTouched(true),
             noteId,
             action,
-          )
-        }
+          );
+        }}
         aria-busy={interactionPending}
         aria-label="Moderar reseña"
         className="space-y-4 rounded-xl border border-border bg-card p-4"
@@ -697,6 +890,23 @@ export function ReviewModerationForm({
           {pending ? "Moderando…" : "Aplicar decisión"}
         </Button>
         <FormMessage state={state} />
+        <AdminConfirmDialog
+          open={pendingRejectFormData !== null}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setPendingRejectFormData(null);
+          }}
+          title="Confirmar rechazo de reseña"
+          description="La reseña dejará de mostrarse en la ficha del producto, en el Home y en la calificación agregada."
+          confirmLabel="Rechazar reseña"
+          tone="destructive"
+          busy={pending}
+          onConfirm={() => {
+            if (!pendingRejectFormData || interactionPending) return;
+            const nextFormData = pendingRejectFormData;
+            setPendingRejectFormData(null);
+            startTransition(() => action(nextFormData));
+          }}
+        />
       </form>
     </div>
   );

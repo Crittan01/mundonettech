@@ -24,26 +24,52 @@ const CookiePreferencesModal = dynamic(
   { ssr: false },
 );
 
-function persistCookieAudit(
+type CookieConsentSource = "cookie-banner" | "cookie-modal" | "cookie-legal-page";
+
+async function persistCookieAudit(
   record: CookieConsentRecord,
-  source: "cookie-banner" | "cookie-modal",
-): void {
-  void fetch("/api/consent/cookies", {
-    method: "POST",
-    credentials: "same-origin",
-    keepalive: true,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      policyVersion: record.policyVersion,
-      anonymousId: record.anonymousId,
-      functional: record.functional,
-      analytics: record.analytics,
-      marketing: record.marketing,
-      source,
-    }),
-  })
-    .then((response) => response.arrayBuffer())
-    .catch(() => undefined);
+  source: CookieConsentSource,
+): Promise<
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: "mismatch"; readonly policyVersion: string }
+  | { readonly ok: false; readonly reason: "error" }
+> {
+  try {
+    const response = await fetch("/api/consent/cookies", {
+      method: "POST",
+      credentials: "same-origin",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        policyVersion: record.policyVersion,
+        anonymousId: record.anonymousId,
+        functional: record.functional,
+        analytics: record.analytics,
+        marketing: record.marketing,
+        source,
+      }),
+    });
+    if (response.ok) {
+      await response.arrayBuffer().catch(() => undefined);
+      return { ok: true };
+    }
+    if (response.status === 409) {
+      const payload = (await response.json().catch(() => null)) as {
+        readonly policyVersion?: unknown;
+      } | null;
+      if (typeof payload?.policyVersion === "string" && payload.policyVersion.trim().length > 0) {
+        return {
+          ok: false,
+          reason: "mismatch",
+          policyVersion: payload.policyVersion.trim(),
+        };
+      }
+    }
+    await response.arrayBuffer().catch(() => undefined);
+    return { ok: false, reason: "error" };
+  } catch {
+    return { ok: false, reason: "error" };
+  }
 }
 
 export function CookieConsentManager({
@@ -54,8 +80,18 @@ export function CookieConsentManager({
   const pathname = usePathname() ?? "/";
   const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
   const [isClient, setIsClient] = useState(false);
+  const [policyVersionOverride, setPolicyVersionOverride] = useState<{
+    readonly base: string;
+    readonly value: string;
+  } | null>(null);
+  const [auditError, setAuditError] = useState<string | null>(null);
   const [, setVersionTick] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
+
+  const effectivePolicyVersion =
+    policyVersionOverride?.base === privacyPolicyVersion
+      ? policyVersionOverride.value
+      : privacyPolicyVersion;
   const [modalInitialPrefs, setModalInitialPrefs] = useState<CookieConsentPreferences>({
     functional: false,
     analytics: false,
@@ -78,21 +114,21 @@ export function CookieConsentManager({
     return subscribeCookieConsent(() => setVersionTick((value) => value + 1));
   }, []);
 
-  const currentConsent = isClient ? readStoredCookieConsent(privacyPolicyVersion) : null;
+  const currentConsent = isClient ? readStoredCookieConsent(effectivePolicyVersion) : null;
   const priorConsent = isClient ? readAnyCookieConsent() : null;
   const requiresReconsent =
-    priorConsent !== null && priorConsent.policyVersion !== privacyPolicyVersion;
+    priorConsent !== null && priorConsent.policyVersion !== effectivePolicyVersion;
   const showBanner = isClient && !isAdminRoute && currentConsent === null && !modalOpen;
 
   useEffect(() => {
     if (!isClient) return;
     const w = window as Window & { __mntConsent?: CookieConsentRecord | null };
     w.__mntConsent = currentConsent;
-    document.documentElement.dataset.privacyPolicyVersion = privacyPolicyVersion;
-    document.documentElement.dataset.marketingConsent = hasMarketingConsent(privacyPolicyVersion)
+    document.documentElement.dataset.privacyPolicyVersion = effectivePolicyVersion;
+    document.documentElement.dataset.marketingConsent = hasMarketingConsent(effectivePolicyVersion)
       ? "1"
       : "0";
-  }, [isClient, currentConsent, privacyPolicyVersion]);
+  }, [isClient, currentConsent, effectivePolicyVersion]);
 
   useEffect(() => {
     if (!isClient) return;
@@ -121,7 +157,7 @@ export function CookieConsentManager({
   const openModal = useCallback(() => {
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const base = readStoredCookieConsent(privacyPolicyVersion);
+    const base = readStoredCookieConsent(effectivePolicyVersion);
     setModalInitialPrefs({
       functional: base?.functional ?? false,
       analytics: base?.analytics ?? false,
@@ -129,7 +165,7 @@ export function CookieConsentManager({
     });
     setIsClient(true);
     setModalOpen(true);
-  }, [privacyPolicyVersion]);
+  }, [effectivePolicyVersion]);
 
   const closeModal = useCallback(() => {
     setModalOpen(false);
@@ -147,9 +183,11 @@ export function CookieConsentManager({
   }, [isAdminRoute, openModal]);
 
   const savePreferences = useCallback(
-    (preferences: CookieConsentPreferences, source: "cookie-banner" | "cookie-modal") => {
-      const record = writeCookieConsent(preferences, privacyPolicyVersion);
-      persistCookieAudit(record, source);
+    (preferences: CookieConsentPreferences, source: CookieConsentSource) => {
+      const requestedOptional =
+        preferences.functional || preferences.analytics || preferences.marketing;
+      setAuditError(null);
+      const record = writeCookieConsent(preferences, effectivePolicyVersion);
       setModalOpen(false);
       setVersionTick((value) => value + 1);
       const target = previousFocusRef.current;
@@ -157,8 +195,35 @@ export function CookieConsentManager({
       if (target && target.isConnected) {
         window.requestAnimationFrame(() => target.focus());
       }
+      void persistCookieAudit(record, source).then((result) => {
+        if (result.ok) return;
+        if (result.reason === "mismatch") {
+          if (requestedOptional) {
+            writeCookieConsent(
+              { functional: false, analytics: false, marketing: false },
+              effectivePolicyVersion,
+            );
+          }
+          setPolicyVersionOverride({
+            base: privacyPolicyVersion,
+            value: result.policyVersion,
+          });
+          setAuditError(
+            `Actualizamos la política de privacidad a la versión ${result.policyVersion}. Confirma nuevamente tus preferencias.`,
+          );
+          setVersionTick((value) => value + 1);
+          return;
+        }
+        if (requestedOptional) {
+          writeCookieConsent(
+            { functional: false, analytics: false, marketing: false },
+            effectivePolicyVersion,
+          );
+          setVersionTick((value) => value + 1);
+        }
+      });
     },
-    [privacyPolicyVersion],
+    [effectivePolicyVersion, privacyPolicyVersion],
   );
 
   if (!isClient || isAdminRoute) return null;
@@ -181,12 +246,12 @@ export function CookieConsentManager({
                   <div className="min-w-0 space-y-0.5 text-xs leading-4">
                     <p className="font-semibold text-foreground">
                       {requiresReconsent
-                        ? `Actualizamos nuestra política de privacidad (v${privacyPolicyVersion})`
+                        ? `Actualizamos nuestra política de privacidad (v${effectivePolicyVersion})`
                         : "Tu privacidad y cookies (Ley 1581)"}
                     </p>
                     <p className="text-muted-foreground">
-                      Solo cookies necesarias activas por defecto; analíticas y marketing requieren
-                      tu permiso.
+                      {auditError ??
+                        "Solo cookies necesarias activas por defecto; analíticas y marketing requieren tu permiso."}
                     </p>
                     <div className="flex flex-wrap items-center gap-x-2 text-muted-foreground">
                       <Link
@@ -254,9 +319,14 @@ export function CookieConsentManager({
 
       {modalOpen ? (
         <CookiePreferencesModal
-          privacyPolicyVersion={privacyPolicyVersion}
+          privacyPolicyVersion={effectivePolicyVersion}
           initialPreferences={modalInitialPrefs}
-          onSave={(prefs) => savePreferences(prefs, "cookie-modal")}
+          onSave={(prefs) =>
+            savePreferences(
+              prefs,
+              pathname === "/legal/cookies" ? "cookie-legal-page" : "cookie-modal",
+            )
+          }
           onClose={closeModal}
         />
       ) : null}

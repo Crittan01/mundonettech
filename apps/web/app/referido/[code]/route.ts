@@ -96,13 +96,25 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         },
       );
     }
+    if (error instanceof TypeError) {
+      return new Response(
+        referralStatusHtml(
+          "Enlace de referido no disponible",
+          "El código de referido no existe, venció o ya no se encuentra activo.",
+        ),
+        {
+          status: 404,
+          headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
+        },
+      );
+    }
     return new Response(
       referralStatusHtml(
-        "Enlace de referido no disponible",
-        "El código de referido no existe, venció o ya no se encuentra activo.",
+        "Servicio no disponible",
+        "No pudimos validar tu enlace de referido en este momento. Inténtalo nuevamente en unos minutos.",
       ),
       {
-        status: 404,
+        status: 503,
         headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
       },
     );

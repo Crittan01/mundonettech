@@ -1,8 +1,13 @@
 import { storeConfig } from "@mundonettech/config/store";
 import { themeConfig } from "@mundonettech/config/theme";
-import { NewsletterError } from "@mundonettech/db";
+import {
+  consumeOperationRateLimit,
+  NewsletterError,
+  OperationRateLimitError,
+} from "@mundonettech/db";
 import { EmailNotFoundError, EmailValidationError } from "@mundonettech/integrations";
 
+import { getDatabase } from "@/lib/db";
 import { emailService } from "@/lib/integrations";
 import { newsletterService } from "@/lib/newsletter";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
@@ -74,9 +79,34 @@ function headMethodNotAllowed(): Response {
   return new Response(null, { status: 405, headers: { ...headers, Allow: "GET, POST" } });
 }
 
+function rateLimitPage(retryAfterSeconds: number): Response {
+  return new Response(
+    errorPage(
+      "Demasiadas solicitudes",
+      "Espera unos instantes antes de volver a abrir o confirmar este enlace de baja.",
+    ),
+    {
+      status: 429,
+      headers: {
+        ...headers,
+        "Content-Type": "text/html; charset=utf-8",
+        "Retry-After": String(retryAfterSeconds),
+      },
+    },
+  );
+}
+
 export async function GET(_request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   try {
+    const security = await getRequestSecurityContext();
+    await consumeOperationRateLimit(getDatabase(), {
+      operation: "email.unsubscribe.inspect",
+      subject: { type: "IP" },
+      ipHash: security.ipHash,
+      limit: 60,
+      windowSeconds: 300,
+    });
     const topic = token.startsWith("nl.")
       ? (await newsletterService().inspectUnsubscribeToken(token)).topic
       : await emailService().unsubscribeTopic(token);
@@ -84,6 +114,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
       headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
     });
   } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return rateLimitPage(error.retryAfterSeconds);
+    }
     if (
       error instanceof EmailValidationError ||
       error instanceof EmailNotFoundError ||
@@ -183,17 +216,25 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   }
   const { token } = await params;
   try {
+    const security = await getRequestSecurityContext();
+    await consumeOperationRateLimit(getDatabase(), {
+      operation: "email.unsubscribe.confirm",
+      subject: { type: "IP" },
+      ipHash: security.ipHash,
+      limit: 60,
+      windowSeconds: 300,
+    });
     const result = token.startsWith("nl.")
-      ? await newsletterService().unsubscribeByToken(
-          token,
-          await getRequestSecurityContext().catch(() => ({ ipHash: null, userAgentHash: null })),
-        )
+      ? await newsletterService().unsubscribeByToken(token, security)
       : await emailService().unsubscribe(token);
     return new Response(page(token, result.topic, true), {
       status: 200,
       headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
     });
   } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return rateLimitPage(error.retryAfterSeconds);
+    }
     if (
       error instanceof EmailValidationError ||
       error instanceof EmailNotFoundError ||

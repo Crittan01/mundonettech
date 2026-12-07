@@ -3,39 +3,30 @@
 import { randomUUID } from "node:crypto";
 
 import type { AdminPermission } from "@mundonettech/core";
-import { PostSaleAdminService, PostSaleError, RefundConflictError } from "@mundonettech/db";
+import {
+  PostSaleAdminService,
+  PostSaleError,
+  RefundConflictError,
+  RefundNotFoundError,
+  RefundValidationError,
+} from "@mundonettech/db";
 import { revalidatePath, updateTag } from "next/cache";
 import { z } from "zod";
 
 import {
   actionError,
   actionSuccess,
-  formEntries,
+  closedFormObject,
   formSnapshot,
   formString,
   type ActionState,
 } from "@/lib/action-state";
+import { returnStatusLabels, warrantyStatusLabels } from "@/lib/admin-presenters";
 import { getDatabase } from "@/lib/db";
 import { AdminAuthorizationError, getAdminSession } from "@/lib/security/admin-auth";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
 
 const snapshotFields = new Set(["transition", "status"]);
-const returnStatusLabels: Record<string, string> = {
-  REQUESTED: "Solicitada",
-  AWAITING_RETURN: "Esperando devolución",
-  RECEIVED: "Recibida en bodega",
-  COMPLETED: "Completada",
-  REJECTED: "Rechazada",
-  CANCELLED: "Cancelada",
-};
-const warrantyStatusLabels: Record<string, string> = {
-  REQUESTED: "Solicitada",
-  UNDER_REVIEW: "En revisión técnica",
-  APPROVED: "Aprobada",
-  RESOLVED: "Resuelta",
-  REJECTED: "Rechazada",
-  CANCELLED: "Cancelada",
-};
 function safeSnapshot(formData: FormData): Record<string, string> {
   return Object.fromEntries(
     Object.entries(formSnapshot(formData)).filter(
@@ -44,26 +35,15 @@ function safeSnapshot(formData: FormData): Record<string, string> {
   );
 }
 
-function assertClosedForm(formData: FormData, allowedFields: readonly string[]): void {
-  const shape: Record<string, z.ZodOptional<z.ZodString>> = {};
-  const values: Record<string, string> = {};
-  for (const field of allowedFields) shape[field] = z.string().optional();
-  for (const [key, value] of formEntries(formData)) {
-    if (typeof value !== "string" || Object.hasOwn(values, key)) {
-      throw new TypeError("Form fields must be unique strings.");
-    }
-    values[key] = value;
-  }
-  z.object(shape).strict().parse(values);
-}
-
 async function audit(
   permission: AdminPermission,
   formData: FormData,
   allowedFields: readonly string[],
 ) {
   const session = await getAdminSession({ permission, requireRecentMfa: true });
-  assertClosedForm(formData, allowedFields);
+  if (closedFormObject(formData, allowedFields) === null) {
+    throw new TypeError("Form fields must match the allowed schema.");
+  }
   const context = await getRequestSecurityContext();
   return {
     actorAdminUserId: session.profile.id,
@@ -92,8 +72,23 @@ function failure(error: unknown, values: Record<string, string>): ActionState {
     return actionError("Tu sesión no está autorizada para moderar posventa.", values);
   }
   if (error instanceof RefundConflictError) {
+    const isCancel = values.transition === "CANCEL";
     return actionError(
-      "La aprobación del reembolso requiere un rol financiero y saldo disponible.",
+      isCancel
+        ? "No podemos cancelar este caso porque el reembolso vinculado ya está en proceso o completado."
+        : "La aprobación del reembolso requiere un rol financiero y saldo reembolsable disponible.",
+      values,
+    );
+  }
+  if (error instanceof RefundNotFoundError) {
+    return actionError(
+      "El reembolso vinculado ya no está disponible. Recarga antes de moderar.",
+      values,
+    );
+  }
+  if (error instanceof RefundValidationError) {
+    return actionError(
+      "Revisa la nota y el saldo elegible del reembolso vinculado antes de moderar.",
       values,
     );
   }

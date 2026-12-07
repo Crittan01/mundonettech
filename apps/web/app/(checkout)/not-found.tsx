@@ -12,7 +12,7 @@ export default function CheckoutNotFound() {
     >
       <div className="mnt-store-hero w-full rounded-[28px] border border-studio-frame-border px-6 py-10 text-brand-surface-foreground sm:px-10 sm:py-14">
         <div className="mx-auto mb-5 flex size-14 items-center justify-center rounded-2xl border border-studio-frame-border bg-studio-frame-elevated">
-          <BrandMark className="size-8" />
+          <BrandMark variant="on-dark" className="size-8" />
         </div>
         <p className="inline-flex rounded-full border border-studio-frame-border bg-studio-frame-elevated px-3.5 py-1 font-mono text-xs font-semibold tracking-widest text-brand-cyan uppercase">
           Error 404

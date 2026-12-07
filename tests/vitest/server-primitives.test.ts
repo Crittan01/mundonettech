@@ -99,6 +99,18 @@ function loadProxy(cookieOptions: Record<string, unknown> = {}) {
   };
   const mocks: Record<string, unknown> = {
     "@mundonettech/config/help": { helpArticles: [] },
+    "@mundonettech/legal-co": {
+      requiredLegalSlugs: [
+        "terminos-y-condiciones",
+        "privacidad",
+        "tratamiento-datos-personales",
+        "cookies",
+        "retracto-y-devoluciones",
+        "garantias",
+        "envios-y-entregas",
+        "pqrs",
+      ],
+    },
     "@mundonettech/core": {
       isReservedRedirectSource: () => true,
       refreshTimeoutToken: (input: unknown) => ({ token: input, refreshed: false }),

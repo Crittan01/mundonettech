@@ -7,6 +7,7 @@ import { z } from "zod";
 import { actionError, actionSuccess, closedFormObject, type ActionState } from "@/lib/action-state";
 import { transferGuestCartToCustomer } from "@/lib/cart";
 import { getDatabase } from "@/lib/db";
+import { getPublicSiteUrl } from "@/lib/integrations";
 import {
   clearActivityCookies,
   clearCustomerCartCookie,
@@ -124,7 +125,7 @@ export async function registerCustomerAction(
       email,
       password: parsed.data.password,
       options: {
-        emailRedirectTo: `${process.env.NEXT_PUBLIC_SITE_URL ?? "http://127.0.0.1:4010"}/verificar-correo`,
+        emailRedirectTo: `${getPublicSiteUrl()}/verificar-correo`,
       },
     });
   }
@@ -182,7 +183,7 @@ export async function requestCustomerRecoveryAction(
   if (!isServerOutboundEmailDisabled()) {
     const supabase = await createSupabaseServerClient();
     await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL ?? "http://127.0.0.1:4010"}/recuperar?code=1`,
+      redirectTo: `${getPublicSiteUrl()}/recuperar?code=1`,
     });
   }
   await establishCustomerAuthRequest("recovery", email);

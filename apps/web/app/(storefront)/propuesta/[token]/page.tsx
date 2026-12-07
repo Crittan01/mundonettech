@@ -34,7 +34,10 @@ const dateFormatter = new Intl.DateTimeFormat("es-CO", {
 });
 
 export async function generateMetadata() {
-  return { title: "Propuesta comercial", robots: { index: false, follow: false, nocache: true } };
+  return {
+    title: "Propuesta comercial",
+    robots: { index: false, follow: false, nocache: true, noarchive: true },
+  };
 }
 
 export default async function ProposalPage({ params }: PageProps<"/propuesta/[token]">) {
@@ -75,6 +78,10 @@ export default async function ProposalPage({ params }: PageProps<"/propuesta/[to
   );
   const totalDiscountCents = BigInt(proposal.discountCents);
   const effectiveStatus = proposal.unavailableReason ?? proposal.status;
+  const heroStatusLabel =
+    proposal.available && !preview && effectiveStatus === "SENT"
+      ? "No disponible para aceptación"
+      : opportunityProposalStatusLabels[effectiveStatus];
   const expiryDateText = dateFormatter.format(new Date(proposal.expiresAt));
   const expirySummary =
     effectiveStatus === "EXPIRED"
@@ -101,33 +108,36 @@ export default async function ProposalPage({ params }: PageProps<"/propuesta/[to
 
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-8">
-      <header className="mnt-store-hero relative overflow-hidden rounded-[26px] border border-studio-frame-border p-7 text-brand-surface-foreground sm:p-10">
+      <header className="mnt-store-hero relative overflow-hidden rounded-[26px] border border-studio-frame-border p-7 text-brand-surface-foreground sm:p-10 print:border-border print:bg-background print:bg-none print:text-foreground">
         <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-          <div className="space-y-3">
+          <div className="min-w-0 space-y-3">
             <div className="flex flex-wrap items-center gap-2.5">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-surface-border bg-brand-cyan-muted px-3 py-1 text-xs font-semibold tracking-wider text-brand-cyan uppercase tabular-nums">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-surface-border bg-brand-cyan-muted px-3 py-1 text-xs font-semibold tracking-wider text-brand-cyan uppercase tabular-nums print:border-border print:bg-transparent print:text-foreground">
                 <FileText className="size-3.5" aria-hidden="true" />
                 <span>Propuesta comercial · versión {proposal.version}</span>
               </span>
-              <span className="inline-flex items-center rounded-full border border-brand-surface-border bg-brand-surface-elevated px-3 py-1 text-xs font-medium text-brand-surface-foreground">
-                Estado: {opportunityProposalStatusLabels[effectiveStatus]}
+              <span className="inline-flex items-center rounded-full border border-brand-surface-border bg-brand-surface-elevated px-3 py-1 text-xs font-medium text-brand-surface-foreground print:border-border print:bg-transparent print:text-foreground">
+                Estado: {heroStatusLabel}
               </span>
             </div>
-            <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+            <h1 className="text-3xl font-bold tracking-tight break-words sm:text-4xl">
               {proposal.organizationName}
             </h1>
-            <p className="inline-flex items-center gap-2 text-sm text-brand-surface-muted">
-              <CalendarClock className="size-4 shrink-0 text-brand-cyan" aria-hidden="true" />
+            <p className="inline-flex items-center gap-2 text-sm text-brand-surface-muted print:text-muted-foreground">
+              <CalendarClock
+                className="size-4 shrink-0 text-brand-cyan print:text-foreground"
+                aria-hidden="true"
+              />
               <span>{expirySummary}</span>
             </p>
           </div>
 
           <div className="flex flex-col items-start gap-3 lg:items-end">
-            <div className="rounded-2xl border border-brand-surface-border bg-brand-surface-elevated px-5 py-3.5">
-              <p className="text-xs font-medium tracking-wider text-brand-surface-muted uppercase">
+            <div className="rounded-2xl border border-brand-surface-border bg-brand-surface-elevated px-5 py-3.5 print:border-border print:bg-transparent">
+              <p className="text-xs font-medium tracking-wider text-brand-surface-muted uppercase print:text-muted-foreground">
                 Total de la propuesta
               </p>
-              <p className="mt-1 text-2xl font-bold text-brand-surface-foreground tabular-nums sm:text-3xl">
+              <p className="mt-1 text-2xl font-bold text-brand-surface-foreground tabular-nums sm:text-3xl print:text-foreground">
                 {formatCopCents(proposal.totalCents)}
               </p>
             </div>
@@ -136,7 +146,7 @@ export default async function ProposalPage({ params }: PageProps<"/propuesta/[to
                 href={whatsappB2bHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-10 items-center gap-2 rounded-full border border-brand-cyan/45 bg-brand-cyan-muted px-4 text-xs font-semibold text-brand-cyan outline-hidden transition-colors hover:border-brand-cyan hover:bg-brand-cyan hover:text-brand-cyan-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan"
+                className="inline-flex min-h-10 items-center gap-2 rounded-full border border-brand-cyan/45 bg-brand-cyan-muted px-4 text-xs font-semibold text-brand-cyan outline-hidden transition-colors hover:border-brand-cyan hover:bg-brand-cyan hover:text-brand-cyan-foreground focus-visible:ring-2 focus-visible:ring-brand-cyan print:hidden"
               >
                 <MessageCircle className="size-3.5 shrink-0" aria-hidden="true" />
                 <span>Consultar con asesoría B2B por WhatsApp</span>
@@ -147,11 +157,11 @@ export default async function ProposalPage({ params }: PageProps<"/propuesta/[to
         </div>
       </header>
 
-      <div className="grid gap-8 lg:grid-cols-12 lg:items-start">
+      <div className="grid gap-8 lg:grid-cols-12 lg:items-start print:block">
         <div className="min-w-0 space-y-6 lg:col-span-7">
           <section
             aria-labelledby="proposal-lines"
-            className="overflow-hidden rounded-2xl border border-border bg-card shadow-xs"
+            className="overflow-hidden rounded-2xl border border-border bg-card shadow-xs print:overflow-visible print:shadow-none"
           >
             <div className="border-b border-border px-5 py-4 sm:px-6">
               <h2 id="proposal-lines" className="text-lg font-semibold">
@@ -162,7 +172,7 @@ export default async function ProposalPage({ params }: PageProps<"/propuesta/[to
               tabIndex={0}
               role="region"
               aria-label="Tabla de ítems de la propuesta"
-              className="overflow-x-auto outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              className="overflow-x-auto outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset print:overflow-visible"
             >
               <table className="w-full min-w-[540px] border-collapse text-left text-sm">
                 <thead>
@@ -187,10 +197,11 @@ export default async function ProposalPage({ params }: PageProps<"/propuesta/[to
                 <tbody className="divide-y divide-border">
                   {proposal.items.map((item) => {
                     const itemDiscount = BigInt(item.discountCents);
+                    const lineGrossTotalCents = BigInt(item.lineTotalCents) + BigInt(item.taxCents);
                     return (
                       <tr key={item.variantId} className="align-top">
                         <td className="px-5 py-4 sm:px-6">
-                          <p className="font-semibold text-foreground">{item.title}</p>
+                          <p className="font-semibold break-words text-foreground">{item.title}</p>
                           <p className="mt-1 font-mono text-xs text-muted-foreground">{item.sku}</p>
                           {itemDiscount > 0n ? (
                             <p className="mt-1 text-xs font-medium text-success tabular-nums">
@@ -202,13 +213,20 @@ export default async function ProposalPage({ params }: PageProps<"/propuesta/[to
                           {item.quantity}
                         </td>
                         <td className="px-4 py-4 text-right text-muted-foreground tabular-nums">
-                          {formatCopCents(item.unitPriceCents)}
+                          {itemDiscount > 0n ? (
+                            <span className="block text-xs text-muted-foreground line-through">
+                              {formatCopCents(item.catalogUnitPriceCents)}
+                            </span>
+                          ) : null}
+                          <span className="text-foreground">
+                            {formatCopCents(item.unitPriceCents)}
+                          </span>
                         </td>
                         <td className="px-4 py-4 text-right text-muted-foreground tabular-nums">
                           {formatCopCents(item.taxCents)}
                         </td>
                         <td className="px-5 py-4 text-right font-semibold text-foreground tabular-nums sm:px-6">
-                          {formatCopCents(item.lineTotalCents)}
+                          {formatCopCents(lineGrossTotalCents)}
                         </td>
                       </tr>
                     );
@@ -272,13 +290,13 @@ export default async function ProposalPage({ params }: PageProps<"/propuesta/[to
                 Condiciones comerciales
               </h2>
               <div className="cms-markdown mt-2 text-sm">
-                <p className="whitespace-pre-wrap">{proposal.commercialNotes}</p>
+                <p className="break-words whitespace-pre-wrap">{proposal.commercialNotes}</p>
               </div>
             </section>
           ) : null}
         </div>
 
-        <div className="min-w-0 lg:sticky lg:top-28 lg:col-span-5">
+        <div className="min-w-0 lg:sticky lg:top-28 lg:col-span-5 print:hidden">
           {proposal.status === "CONVERTED" ? (
             <section className="rounded-2xl border border-success bg-card p-6 shadow-xs sm:p-8">
               <div className="flex items-start gap-3">
@@ -440,11 +458,11 @@ export default async function ProposalPage({ params }: PageProps<"/propuesta/[to
                     Aceptación y firma de propuesta
                   </h2>
                 </div>
-                <div className="rounded-xl border border-border bg-secondary/40 p-3.5 text-xs text-muted-foreground">
-                  <p>
+                <div className="rounded-xl border border-border bg-secondary/40 p-3.5 text-xs break-words text-muted-foreground">
+                  <p className="break-words">
                     Contacto registrado: {maskedContactName} · {maskedEmail} · {maskedPhone}
                   </p>
-                  <p className="mt-1">Documento fiscal de la empresa: {maskedTaxId}</p>
+                  <p className="mt-1 break-words">Documento fiscal de la empresa: {maskedTaxId}</p>
                 </div>
               </div>
               <ProposalAcceptanceForm

@@ -130,7 +130,8 @@ export async function PricingListView({
       : "";
   const allowedStates = resource === "mayorista" ? ["ACTIVE", "INACTIVE"] : ["ACTIVE", "DRAFT"];
   const estado = allowedStates.includes(String(query.estado)) ? String(query.estado) : "";
-  const requestedPage = Number.parseInt(String(query.pagina ?? "1"), 10) || 1;
+  const rawPage = typeof query.pagina === "string" ? query.pagina.trim() : "";
+  const requestedPage = /^[1-9]\d{0,5}$/.test(rawPage) ? Number(rawPage) : 1;
   const page = Math.max(1, Math.min(10_000, requestedPage));
   const pageSize = 20;
   const db = getDatabase();

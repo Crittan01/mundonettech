@@ -154,6 +154,7 @@ function CouponValidityFields({
 }
 
 export function WholesaleTierForm({ defaults }: { defaults: WholesaleDefaults }) {
+  const hydrated = useHydrated();
   const [scopeOverride, setScopeOverride] = useState<string | null>(null);
   const [state, action, pending] = useActionState(async (prev: ActionState, formData: FormData) => {
     const result = await saveWholesaleTierAction(prev, formData);
@@ -168,9 +169,10 @@ export function WholesaleTierForm({ defaults }: { defaults: WholesaleDefaults })
   const isGlobal = scope === "GLOBAL";
   return (
     <form
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (!hydrated || pending) return;
         const formData = new FormData(event.currentTarget);
         startTransition(() => action(formData));
       }}
@@ -213,6 +215,7 @@ export function WholesaleTierForm({ defaults }: { defaults: WholesaleDefaults })
           required
           disabled={pending}
           min={1}
+          max={1_000_000}
           suffix="unidades"
         />
         <CopCurrencyInput
@@ -242,7 +245,7 @@ export function WholesaleTierForm({ defaults }: { defaults: WholesaleDefaults })
         Precedencia: variante, producto, categoría y global. Las cantidades se suman entre variantes
         del mismo producto, excepto para una escala específica de variante.
       </p>
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={!hydrated || pending}>
         {pending ? "Guardando…" : defaults.id ? "Guardar escala" : "Crear escala"}
       </Button>
       <FormMessage state={state} />
@@ -251,6 +254,7 @@ export function WholesaleTierForm({ defaults }: { defaults: WholesaleDefaults })
 }
 
 export function CouponForm({ defaults }: { defaults: CouponDefaults }) {
+  const hydrated = useHydrated();
   const [discountTypeOverride, setDiscountTypeOverride] = useState<string | null>(null);
   const [discountValueOverrides, setDiscountValueOverrides] = useState<{
     readonly percentageBps: string | null;
@@ -479,7 +483,7 @@ export function CouponForm({ defaults }: { defaults: CouponDefaults }) {
         categorías forman una unión. El porcentaje se calcula después de descuentos mayoristas y de
         paquetes.
       </p>
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={!hydrated || pending}>
         {pending ? "Guardando…" : defaults.id ? "Guardar cupón" : "Crear cupón"}
       </Button>
       <FormMessage state={state} />
@@ -488,6 +492,7 @@ export function CouponForm({ defaults }: { defaults: CouponDefaults }) {
 }
 
 export function BundleForm({ defaults }: { defaults: BundleDefaults }) {
+  const hydrated = useHydrated();
   const [priceOverride, setPriceOverride] = useState<string | null>(null);
   const [discountOverride, setDiscountOverride] = useState<string | null>(null);
   const [state, action, pending] = useActionState(async (prev: ActionState, formData: FormData) => {
@@ -606,7 +611,7 @@ export function BundleForm({ defaults }: { defaults: BundleDefaults }) {
         La composición queda bloqueada frente a cambios cuando hay carritos activos. Para sustituir
         componentes, archiva este paquete y crea uno nuevo.
       </p>
-      <Button type="submit" disabled={pending || Boolean(discountValidationError)}>
+      <Button type="submit" disabled={!hydrated || pending || Boolean(discountValidationError)}>
         {pending ? "Guardando…" : defaults.id ? "Guardar bundle" : "Crear bundle"}
       </Button>
       <FormMessage state={state} />

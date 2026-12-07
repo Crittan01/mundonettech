@@ -30,6 +30,7 @@ import {
   warrantyStatusLabels,
 } from "@/lib/admin-presenters";
 import { single } from "@/lib/admin-search-params";
+import { getDatabaseClock } from "@/lib/database-clock";
 import { getDatabase } from "@/lib/db";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 
@@ -39,6 +40,14 @@ const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   timeStyle: "short",
 });
 const numberFormatter = new Intl.NumberFormat("es-CO");
+
+const supportTicketKindLabels: Record<string, string> = {
+  QUERY: "Petición / consulta (10 días hábiles)",
+  COMPLAINT: "Queja (15 días hábiles)",
+  CLAIM: "Reclamo (15 días hábiles)",
+  APPEAL: "Recurso (15 días hábiles)",
+  SUGGESTION: "Sugerencia (15 días hábiles)",
+};
 
 const allowedStates = ["ALL", "OPEN", "CLOSED"] as const;
 type QueueState = (typeof allowedStates)[number];
@@ -139,20 +148,24 @@ export async function PostSaleQueueView({
     .replace(/[\u0000-\u001f\u007f]/g, "")
     .trim()
     .slice(0, 120);
-  const rawEstado = single(raw.estado) ?? "ALL";
+  const rawEstado = (single(raw.estado) ?? "ALL").trim().toUpperCase();
   const estado: QueueState = allowedStates.includes(rawEstado as QueueState)
     ? (rawEstado as QueueState)
     : "ALL";
   const requestedPage = parsePositivePage(single(raw.pagina) ?? single(raw.page));
 
-  const service = new PostSaleAdminService(getDatabase());
-  const firstQueue = await service.queue(session.profile.id, {
-    ...(q ? { q } : {}),
-    status: estado,
-    kind,
-    skip: (requestedPage - 1) * pageSize,
-    take: pageSize,
-  });
+  const db = getDatabase();
+  const service = new PostSaleAdminService(db);
+  const [firstQueue, dbNow] = await Promise.all([
+    service.queue(session.profile.id, {
+      ...(q ? { q } : {}),
+      status: estado,
+      kind,
+      skip: (requestedPage - 1) * pageSize,
+      take: pageSize,
+    }),
+    getDatabaseClock(db),
+  ]);
   const activeTotal =
     kind === "RETURNS"
       ? firstQueue.totals.returns
@@ -176,6 +189,7 @@ export async function PostSaleQueueView({
   const canRefund = hasAdminPermission(session.profile.role, "payments:write");
   const canReadOrders = hasAdminPermission(session.profile.role, "orders:read");
   const canReadReviews = hasAdminPermission(session.profile.role, "reviews:read");
+  const nowMs = dbNow.getTime();
   const hasFilters = Boolean(q || estado !== "ALL");
   const shownCount =
     kind === "RETURNS"
@@ -229,13 +243,13 @@ export async function PostSaleQueueView({
           label="Soporte y PQR"
           value={numberFormatter.format(queue.totals.tickets)}
           tone={kind === "TICKETS" ? "primary" : queue.totals.tickets > 0 ? "info" : "neutral"}
-          hint={kind === "TICKETS" ? "Cola activa" : "Ver en /admin/soporte"}
+          hint={kind === "TICKETS" ? "Cola activa" : "Peticiones, quejas y reclamos"}
         />
         <AdminKpiCard
           label="Retractos y cambios"
           value={numberFormatter.format(queue.totals.returns)}
           tone={kind === "RETURNS" ? "primary" : queue.totals.returns > 0 ? "warning" : "neutral"}
-          hint={kind === "RETURNS" ? "Cola activa" : "Ver en /admin/retractos"}
+          hint={kind === "RETURNS" ? "Cola activa" : "Ley 1480 y cambios por variante"}
         />
         <AdminKpiCard
           label="Garantías por serial"
@@ -243,7 +257,7 @@ export async function PostSaleQueueView({
           tone={
             kind === "WARRANTIES" ? "primary" : queue.totals.warranties > 0 ? "info" : "neutral"
           }
-          hint={kind === "WARRANTIES" ? "Cola activa" : "Ver en /admin/garantias"}
+          hint={kind === "WARRANTIES" ? "Cola activa" : "Revisión por serial e IMEI"}
         />
       </section>
 
@@ -323,14 +337,31 @@ export async function PostSaleQueueView({
                         (request.kind === "EXCHANGE" || request.refund?.status === "COMPLETED")
                       ? (["COMPLETE"] as const)
                       : [];
+              const refundOverdue =
+                Boolean(request.retractRefundDueAt) &&
+                ["REQUESTED", "AWAITING_RETURN", "RECEIVED"].includes(request.status) &&
+                request.refund?.status !== "COMPLETED" &&
+                request.retractRefundDueAt!.getTime() < nowMs;
+              const returnBlockedHint =
+                request.status === "RECEIVED" &&
+                request.kind === "REFUND" &&
+                request.refund?.status !== "COMPLETED"
+                  ? "Completa primero el reembolso vinculado desde el pedido para poder cerrar este retracto."
+                  : !canRefund && request.kind === "REFUND" && request.status === "REQUESTED"
+                    ? "La aprobación con reembolso requiere un rol con permiso de pagos."
+                    : undefined;
               return (
                 <article
                   key={request.id}
+                  aria-labelledby={`return-heading-${request.id}`}
                   className="min-w-0 space-y-4 rounded-xl border border-border bg-secondary/20 p-4 sm:p-5"
                 >
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-semibold text-foreground">
+                      <h3
+                        id={`return-heading-${request.id}`}
+                        className="font-semibold text-foreground"
+                      >
                         {canReadOrders ? (
                           <Link
                             href={`/admin/pedidos/${request.order.id}`}
@@ -351,6 +382,13 @@ export async function PostSaleQueueView({
                         label={returnStatusLabels[request.status] ?? request.status}
                         dot
                       />
+                      {refundOverdue ? (
+                        <AdminStatusBadge
+                          tone="destructive"
+                          label="Plazo de reembolso vencido"
+                          dot
+                        />
+                      ) : null}
                     </div>
                     <p className="text-sm break-words text-muted-foreground">
                       <span className="break-all">{request.order.emailSnapshot}</span> ·{" "}
@@ -363,6 +401,12 @@ export async function PostSaleQueueView({
                   <p className="text-sm break-words whitespace-pre-wrap text-foreground">
                     {request.reason}
                   </p>
+                  {request.resolutionNote ? (
+                    <p className="rounded-lg border border-border bg-card px-3 py-2 text-xs break-words whitespace-pre-wrap text-muted-foreground">
+                      <strong className="text-foreground">Nota previa:</strong>{" "}
+                      {request.resolutionNote}
+                    </p>
+                  ) : null}
                   <ul className="grid gap-2 text-sm sm:grid-cols-2">
                     {request.items.map((item) => (
                       <li
@@ -385,7 +429,13 @@ export async function PostSaleQueueView({
                         ) : null}
                         {item.units.length ? (
                           <span className="block font-mono text-xs break-all text-muted-foreground">
-                            {item.units.map((unit) => unit.serializedUnit.serial).join(", ")}
+                            {item.units
+                              .map((unit) =>
+                                unit.serializedUnit.imei
+                                  ? `${unit.serializedUnit.serial} (IMEI ${unit.serializedUnit.imei})`
+                                  : unit.serializedUnit.serial,
+                              )
+                              .join(", ")}
                           </span>
                         ) : null}
                       </li>
@@ -412,6 +462,8 @@ export async function PostSaleQueueView({
                       hasLinkedRefund={Boolean(request.refund)}
                       canRefund={canRefund}
                       transitions={transitions}
+                      blockedHint={returnBlockedHint}
+                      orderHref={canReadOrders ? `/admin/pedidos/${request.order.id}` : undefined}
                     />
                   ) : null}
                 </article>
@@ -436,14 +488,28 @@ export async function PostSaleQueueView({
                           ...(canCancelLinked ? (["CANCEL"] as const) : []),
                         ]
                       : [];
+              const warrantyBlockedHint =
+                claim.status === "APPROVED" &&
+                claim.remedy === "REFUND" &&
+                claim.refund?.status !== "COMPLETED"
+                  ? "Completa primero el reembolso vinculado desde el pedido para poder resolver esta garantía."
+                  : !canRefund &&
+                      claim.remedy === "REFUND" &&
+                      ["REQUESTED", "UNDER_REVIEW"].includes(claim.status)
+                    ? "La aprobación con reembolso requiere un rol con permiso de pagos."
+                    : undefined;
               return (
                 <article
                   key={claim.id}
+                  aria-labelledby={`warranty-heading-${claim.id}`}
                   className="min-w-0 space-y-4 rounded-xl border border-border bg-secondary/20 p-4 sm:p-5"
                 >
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-semibold text-foreground">
+                      <h3
+                        id={`warranty-heading-${claim.id}`}
+                        className="font-semibold text-foreground"
+                      >
                         {canReadOrders ? (
                           <Link
                             href={`/admin/pedidos/${claim.order.id}`}
@@ -481,6 +547,12 @@ export async function PostSaleQueueView({
                   <p className="text-sm break-words whitespace-pre-wrap text-foreground">
                     {claim.issueDescription}
                   </p>
+                  {claim.resolutionNote ? (
+                    <p className="rounded-lg border border-border bg-card px-3 py-2 text-xs break-words whitespace-pre-wrap text-muted-foreground">
+                      <strong className="text-foreground">Nota previa:</strong>{" "}
+                      {claim.resolutionNote}
+                    </p>
+                  ) : null}
                   {claim.refund ? (
                     <div className="flex flex-wrap items-center gap-2 text-sm">
                       <span className="text-muted-foreground">Reembolso:</span>
@@ -502,6 +574,8 @@ export async function PostSaleQueueView({
                       hasLinkedRefund={Boolean(claim.refund)}
                       canRefund={canRefund}
                       transitions={transitions}
+                      blockedHint={warrantyBlockedHint}
+                      orderHref={canReadOrders ? `/admin/pedidos/${claim.order.id}` : undefined}
                     />
                   ) : null}
                 </article>
@@ -510,65 +584,88 @@ export async function PostSaleQueueView({
           </div>
         ) : (
           <div className="space-y-4">
-            {queue.tickets.map((ticket) => (
-              <article
-                key={ticket.id}
-                className="min-w-0 space-y-4 rounded-xl border border-border bg-secondary/20 p-4 sm:p-5"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="font-semibold text-foreground">{ticket.ticketNumber}</h3>
-                    <AdminStatusBadge
-                      status={ticket.status}
-                      label={supportTicketStatusLabels[ticket.status] ?? ticket.status}
-                      dot
-                    />
-                    {ticket.order ? (
-                      <span className="text-sm font-medium text-muted-foreground">
-                        {canReadOrders ? (
-                          <Link
-                            href={`/admin/pedidos/${ticket.order.id}`}
-                            className="text-primary underline-offset-4 hover:underline"
-                          >
-                            {ticket.order.orderNumber}
-                          </Link>
-                        ) : (
-                          ticket.order.orderNumber
-                        )}
-                      </span>
-                    ) : null}
+            {queue.tickets.map((ticket) => {
+              const slaOverdue =
+                !["RESOLVED", "CLOSED"].includes(ticket.status) &&
+                ticket.slaDueAt.getTime() < nowMs;
+              return (
+                <article
+                  key={ticket.id}
+                  aria-labelledby={`ticket-heading-${ticket.id}`}
+                  className="min-w-0 space-y-4 rounded-xl border border-border bg-secondary/20 p-4 sm:p-5"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3
+                        id={`ticket-heading-${ticket.id}`}
+                        className="min-w-0 font-mono text-sm font-semibold break-all text-foreground sm:text-base"
+                      >
+                        {ticket.ticketNumber}
+                      </h3>
+                      <AdminStatusBadge
+                        label={supportTicketKindLabels[ticket.kind] ?? ticket.kind}
+                        tone="neutral"
+                      />
+                      <AdminStatusBadge
+                        status={ticket.status}
+                        label={supportTicketStatusLabels[ticket.status] ?? ticket.status}
+                        dot
+                      />
+                      {slaOverdue ? (
+                        <AdminStatusBadge tone="destructive" label="SLA vencido" dot />
+                      ) : null}
+                      {ticket.order ? (
+                        <span className="text-sm font-medium text-muted-foreground">
+                          {canReadOrders ? (
+                            <Link
+                              href={`/admin/pedidos/${ticket.order.id}`}
+                              className="text-primary underline-offset-4 hover:underline"
+                            >
+                              {ticket.order.orderNumber}
+                            </Link>
+                          ) : (
+                            ticket.order.orderNumber
+                          )}
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="text-sm break-words text-muted-foreground">
+                      {ticket.subject} ·{" "}
+                      <span className="break-all">{ticket.contactEmailSnapshot}</span> · SLA{" "}
+                      {dateFormatter.format(ticket.slaDueAt)} ·{" "}
+                      {ticket.assignedTo
+                        ? `Asignada a ${ticket.assignedTo.displayName}`
+                        : "Sin asignar"}
+                    </p>
                   </div>
-                  <p className="text-sm break-words text-muted-foreground">
-                    {ticket.subject} ·{" "}
-                    <span className="break-all">{ticket.contactEmailSnapshot}</span> · SLA{" "}
-                    {dateFormatter.format(ticket.slaDueAt)} ·{" "}
-                    {ticket.assignedTo
-                      ? `Asignada a ${ticket.assignedTo.displayName}`
-                      : "Sin asignar"}
-                  </p>
-                </div>
-                <ol className="space-y-2">
-                  {ticket.messages.map((message) => (
-                    <li
-                      key={message.id}
-                      className="rounded-lg border border-border bg-card p-3 text-sm"
-                    >
-                      <strong>{message.authorType === "ADMIN" ? "Soporte" : "Cliente"}:</strong>{" "}
-                      <span className="break-words whitespace-pre-wrap">{message.body}</span>
-                    </li>
-                  ))}
-                </ol>
-                {canWrite && ticket.status !== "CLOSED" ? (
-                  <SupportAdminForm
-                    id={ticket.id}
-                    version={ticket.version}
-                    idempotencyKey={randomUUID()}
-                    canReply={ticket.status !== "RESOLVED"}
-                    canClose={ticket.status === "RESOLVED"}
-                  />
-                ) : null}
-              </article>
-            ))}
+                  <ol className="space-y-2">
+                    {ticket.messages.map((message) => (
+                      <li
+                        key={message.id}
+                        className="rounded-lg border border-border bg-card p-3 text-sm"
+                      >
+                        <p className="mb-1 text-xs text-muted-foreground tabular-nums">
+                          <strong className="text-foreground">
+                            {message.authorType === "ADMIN" ? "Soporte" : "Cliente"}
+                          </strong>{" "}
+                          · {dateFormatter.format(message.createdAt)}
+                        </p>
+                        <p className="break-words whitespace-pre-wrap">{message.body}</p>
+                      </li>
+                    ))}
+                  </ol>
+                  {canWrite && ticket.status !== "CLOSED" ? (
+                    <SupportAdminForm
+                      id={ticket.id}
+                      version={ticket.version}
+                      idempotencyKey={randomUUID()}
+                      canReply={ticket.status !== "RESOLVED"}
+                      canClose={ticket.status === "RESOLVED"}
+                    />
+                  ) : null}
+                </article>
+              );
+            })}
           </div>
         )}
       </AdminCard>

@@ -358,12 +358,14 @@ export function OrderPostSaleView({
                   {returnStatusLabels[request.status]}
                 </p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Radicada {dateFormatter.format(request.createdAt)} ·{" "}
-                  {request.items.reduce((sum, item) => sum + item.quantity, 0)} unidades
+                  {(() => {
+                    const totalQty = request.items.reduce((sum, item) => sum + item.quantity, 0);
+                    return `Radicada ${dateFormatter.format(request.createdAt)} · ${totalQty} ${totalQty === 1 ? "unidad" : "unidades"}`;
+                  })()}
                 </p>
-                <p className="mt-3 text-sm whitespace-pre-wrap">{request.reason}</p>
+                <p className="mt-3 text-sm break-words whitespace-pre-wrap">{request.reason}</p>
                 {request.resolutionNote ? (
-                  <p className="mt-2 text-sm">Resolución: {request.resolutionNote}</p>
+                  <p className="mt-2 text-sm break-words">Resolución: {request.resolutionNote}</p>
                 ) : null}
               </li>
             ))}
@@ -404,9 +406,11 @@ export function OrderPostSaleView({
                     Vigencia calculada hasta {dateFormatter.format(claim.warrantyDueAt)} · Remedio:{" "}
                     {remedyLabels[claim.remedy]}
                   </p>
-                  <p className="mt-3 text-sm whitespace-pre-wrap">{claim.issueDescription}</p>
+                  <p className="mt-3 text-sm break-words whitespace-pre-wrap">
+                    {claim.issueDescription}
+                  </p>
                   {claim.resolutionNote ? (
-                    <p className="mt-2 text-sm">Resolución: {claim.resolutionNote}</p>
+                    <p className="mt-2 text-sm break-words">Resolución: {claim.resolutionNote}</p>
                   ) : null}
                 </li>
               );
@@ -457,7 +461,7 @@ export function OrderPostSaleView({
                   <p className="font-semibold">
                     {review.title} · {review.rating}/5 · {reviewStatusLabels[review.status]}
                   </p>
-                  <p className="mt-2 text-sm whitespace-pre-wrap">{review.body}</p>
+                  <p className="mt-2 text-sm break-words whitespace-pre-wrap">{review.body}</p>
                   {review.moderationNote ? (
                     <p className="mt-2 text-sm text-muted-foreground">
                       Moderación: {review.moderationNote}
@@ -488,11 +492,11 @@ export function OrderPostSaleView({
             key={ticket.id}
             className="mnt-store-surface space-y-4 rounded-[22px] border border-border/80 p-5"
           >
-            <div>
-              <h3 className="font-semibold">
+            <div className="min-w-0">
+              <h3 className="font-semibold break-all">
                 {ticket.ticketNumber} · {ticketStatusLabels[ticket.status]}
               </h3>
-              <p className="mt-1 text-sm text-muted-foreground">
+              <p className="mt-1 text-sm break-words text-muted-foreground">
                 {ticket.subject} · Responder antes de {dateFormatter.format(ticket.slaDueAt)}
               </p>
             </div>
@@ -503,7 +507,7 @@ export function OrderPostSaleView({
                     {message.authorType === "ADMIN" ? "Soporte" : "Tú"} ·{" "}
                     {dateFormatter.format(message.createdAt)}
                   </p>
-                  <p className="mt-1 whitespace-pre-wrap">{message.body}</p>
+                  <p className="mt-1 break-words whitespace-pre-wrap">{message.body}</p>
                 </li>
               ))}
             </ol>

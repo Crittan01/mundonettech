@@ -114,6 +114,7 @@ export default async function CrmPage({ searchParams }: PageProps<"/admin/crm">)
   const rawTasks = single(raw.tasks) || undefined;
   const rawCursor = single(raw.cursor) || undefined;
   const rawTareasPagina = single(raw.tareasPagina) || undefined;
+  const rawTab = single(raw.tab)?.trim().toLowerCase() || undefined;
   const requestedTasksPage = parsePositivePage(rawTareasPagina);
 
   const parsedQ = qSchema.safeParse(rawQ);
@@ -178,7 +179,12 @@ export default async function CrmPage({ searchParams }: PageProps<"/admin/crm">)
     Boolean(rawCursor) ||
     !filterValid;
   const hasTaskFilters = query.tasks === "mine" || Boolean(rawTareasPagina);
-  const activeTab = rawTasks || rawTareasPagina ? "tareas" : "contactos";
+  const activeTab =
+    rawTab === "tareas" || rawTab === "contactos" || rawTab === "gestion" || rawTab === "duplicados"
+      ? rawTab
+      : rawTasks || rawTareasPagina
+        ? "tareas"
+        : "contactos";
 
   const reversibleMerges = merged.filter((candidate) => candidate.reversible);
 

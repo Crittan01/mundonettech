@@ -29,6 +29,7 @@ const successStatuses = new Set([
   "SUCCEEDED",
   "VERIFIED",
   "WITHIN_LIMIT",
+  "WON",
 ]);
 
 const warningStatuses = new Set([
@@ -95,10 +96,14 @@ const infoStatuses = new Set([
   "IN_PROGRESS",
   "IN_TRANSIT",
   "ISSUED",
+  "NEW",
   "OPEN",
   "ORDERED",
   "PACKED",
+  "PROPOSAL_SENT",
+  "QUALIFYING",
   "SEALED",
+  "SENT",
   "SHIPPED",
   "SOLD",
   "TRANSMITTING",

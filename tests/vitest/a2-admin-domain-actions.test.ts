@@ -236,6 +236,7 @@ const mocks: Record<string, unknown> = {
     }),
     emailService: () => ({ saveTemplate: effects.saveTemplate }),
   },
+  "@/lib/admin-presenters": await import("../../apps/web/lib/admin-presenters"),
   "@/lib/crm": {
     crmService: () => crm,
     crmMergeService: () => merges,

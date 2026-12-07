@@ -1,3 +1,4 @@
+import { calculateColombianNitVerificationDigit } from "@mundonettech/core";
 import { z } from "zod";
 
 if (typeof globalThis !== "undefined" && "document" in globalThis) {
@@ -293,6 +294,17 @@ const optionalPlainText = (max: number, label: string) =>
 
 const taxIdPattern = /^[0-9][0-9.\- ]{4,28}[0-9]$/;
 
+function isValidColombianTaxId(value: string): boolean {
+  if (!taxIdPattern.test(value)) return false;
+  const compact = value.replace(/[.\s]/g, "");
+  const nitMatch = /^([0-9]{5,15})-([0-9])$/.exec(compact);
+  if (nitMatch) {
+    const expectedDv = calculateColombianNitVerificationDigit(nitMatch[1]!);
+    return expectedDv !== null && expectedDv === nitMatch[2];
+  }
+  return /^[0-9]{5,15}$/.test(compact);
+}
+
 const legalIdentitySchema = z
   .object({
     entityType: z.enum(["NATURAL_PERSON", "LEGAL_ENTITY"]).optional(),
@@ -303,8 +315,9 @@ const legalIdentitySchema = z
           .string()
           .trim()
           .max(40)
-          .refine((value) => value === "" || taxIdPattern.test(value), {
-            message: "Tax ID (NIT / CC-DV) must contain only digits, dots, spaces, or hyphen.",
+          .refine((value) => value === "" || isValidColombianTaxId(value), {
+            message:
+              "Tax ID (NIT / CC-DV) must be valid and match DIAN Modulo 11 verification digit.",
           }),
         z.null(),
       ])

@@ -407,13 +407,14 @@ export function ProposalAcceptanceForm({
               id="proposal-buyer-document-type"
               name="buyerDocumentType"
               value={values.buyerDocumentType}
-              onChange={(event) =>
-                setValues((current) => ({ ...current, buyerDocumentType: event.target.value }))
-              }
+              onChange={(event) => {
+                markEdited("buyerDocumentType");
+                setValues((current) => ({ ...current, buyerDocumentType: event.target.value }));
+              }}
               required
-              aria-invalid={state.fieldErrors?.buyerDocumentType ? true : undefined}
+              aria-invalid={serverFieldError("buyerDocumentType") ? true : undefined}
               aria-describedby={
-                state.fieldErrors?.buyerDocumentType
+                serverFieldError("buyerDocumentType")
                   ? "proposal-buyer-document-type-error"
                   : undefined
               }
@@ -427,7 +428,11 @@ export function ProposalAcceptanceForm({
             </Select>
             <FieldErrors
               id="proposal-buyer-document-type-error"
-              messages={state.fieldErrors?.buyerDocumentType}
+              messages={
+                serverFieldError("buyerDocumentType")
+                  ? [serverFieldError("buyerDocumentType")!]
+                  : undefined
+              }
             />
           </div>
           <div className="min-w-0 space-y-2 sm:col-span-2">
@@ -436,13 +441,14 @@ export function ProposalAcceptanceForm({
               id="proposal-tax-regime"
               name="buyerTaxRegime"
               value={values.buyerTaxRegime}
-              onChange={(event) =>
-                setValues((current) => ({ ...current, buyerTaxRegime: event.target.value }))
-              }
+              onChange={(event) => {
+                markEdited("buyerTaxRegime");
+                setValues((current) => ({ ...current, buyerTaxRegime: event.target.value }));
+              }}
               required
-              aria-invalid={state.fieldErrors?.buyerTaxRegime ? true : undefined}
+              aria-invalid={serverFieldError("buyerTaxRegime") ? true : undefined}
               aria-describedby={
-                state.fieldErrors?.buyerTaxRegime ? "proposal-tax-regime-error" : undefined
+                serverFieldError("buyerTaxRegime") ? "proposal-tax-regime-error" : undefined
               }
             >
               <option value="NO_RESPONSABLE_IVA">No responsable de IVA</option>
@@ -450,7 +456,11 @@ export function ProposalAcceptanceForm({
             </Select>
             <FieldErrors
               id="proposal-tax-regime-error"
-              messages={state.fieldErrors?.buyerTaxRegime}
+              messages={
+                serverFieldError("buyerTaxRegime")
+                  ? [serverFieldError("buyerTaxRegime")!]
+                  : undefined
+              }
             />
           </div>
         </div>

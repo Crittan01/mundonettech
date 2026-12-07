@@ -247,7 +247,7 @@ export function ProductReviews({
                     </p>
                   </div>
                 </div>
-                <p className="mt-2.5 text-sm leading-6 whitespace-pre-wrap text-foreground">
+                <p className="mt-2.5 text-sm leading-6 break-words whitespace-pre-wrap text-foreground">
                   {review.body}
                 </p>
                 <footer className="mt-auto pt-3.5 text-xs text-muted-foreground">

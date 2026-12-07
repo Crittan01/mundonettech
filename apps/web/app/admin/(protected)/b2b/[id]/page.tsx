@@ -58,16 +58,14 @@ const dateFormatter = new Intl.DateTimeFormat("es-CO", {
 });
 
 const copilotFailureLabels: Record<string, string> = {
-  CREDENTIAL_NOT_FOUND: "La credencial seleccionada no existe o no pertenece a este ambiente",
-  CREDENTIAL_REVOKED: "La credencial seleccionada fue revocada",
-  CREDENTIAL_INVALID: "La credencial de Google Gemini no tiene un formato válido",
-  PROVIDER_TIMEOUT: "Google Gemini superó el tiempo máximo de respuesta",
-  PROVIDER_RATE_LIMITED: "Límite de solicitudes alcanzado en Google Gemini",
-  PROVIDER_REJECTED: "Google Gemini rechazó la solicitud",
-  PROVIDER_ERROR: "Error temporal en Google Gemini",
-  INVALID_OUTPUT: "La respuesta del modelo no cumplió el contrato estructurado",
-  NETWORK_ERROR: "Error de red al consultar Google Gemini",
-  UNAUTHORIZED: "Google Gemini rechazó la autenticación de la llave API",
+  INVALID_CREDENTIALS: "La credencial de Google Gemini es inválida, falta o fue revocada",
+  INVALID_INPUT: "El resumen numérico de la oportunidad no cumplió las validaciones esperadas",
+  HTTP_ERROR: "Google Gemini devolvió un error HTTP al evaluar la oportunidad",
+  NETWORK_UNCERTAIN: "Error de red o tiempo de espera agotado al consultar Google Gemini",
+  INVALID_RESPONSE: "La respuesta del modelo no cumplió el contrato estructurado",
+  BLOCKED: "La solicitud fue bloqueada por las políticas de seguridad de Google Gemini",
+  ACTOR_REVOKED: "La cuenta administrativa perdió autorización durante la ejecución",
+  PROVIDER_FAILURE: "Error temporal al consultar el proveedor de IA",
 };
 
 const proposalItemColumns: readonly AdminDataTableColumn[] = [
@@ -334,8 +332,7 @@ export default async function B2bOpportunityPage({ params }: PageProps<"/admin/b
                             <div className="space-y-1">
                               <div className="flex flex-wrap items-center gap-2">
                                 <h3 className="text-lg font-semibold">
-                                  Versión {proposal.version} ·{" "}
-                                  {opportunityProposalStatusLabels[proposal.status]}
+                                  Versión {proposal.version}
                                 </h3>
                                 <AdminStatusBadge
                                   status={proposal.status}
@@ -516,8 +513,8 @@ export default async function B2bOpportunityPage({ params }: PageProps<"/admin/b
                             className="rounded-xl border border-border bg-secondary/25 p-4 text-sm"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <p className="font-medium">
-                                {runLabel} · <span className="font-mono text-xs">{run.model}</span>
+                              <p className="font-mono text-xs font-medium text-foreground">
+                                {run.model}
                               </p>
                               <AdminStatusBadge
                                 tone={copilotRunTone(run.status)}

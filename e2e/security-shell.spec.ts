@@ -70,7 +70,11 @@ for (const route of publicRoutes) {
 
     expect(headers["x-content-type-options"]).toBe("nosniff");
     expect(headers["x-frame-options"]).toBe("DENY");
-    expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+    const expectedReferrerPolicy =
+      route === "/recuperar" || route === "/verificar-correo" || route === "/admin/invitacion"
+        ? "no-referrer"
+        : "strict-origin-when-cross-origin";
+    expect(headers["referrer-policy"]).toBe(expectedReferrerPolicy);
     expect(headers["cross-origin-opener-policy"]).toBe("same-origin");
     expect(headers["cross-origin-resource-policy"]).toBe("same-origin");
     expect(headers["strict-transport-security"]).toContain("max-age=63072000");

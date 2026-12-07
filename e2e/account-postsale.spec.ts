@@ -449,6 +449,7 @@ test("admin moderates RMA, reviews and support with recent MFA and publishes onl
   await transitionSelect.selectOption("APPROVE");
   await page.locator(`#return-note-${rmaId}`).fill("Retracto aprobado dentro de la ventana legal.");
   await returnForm.getByRole("button", { name: "Aplicar transición" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Aprobar devolución" }).click();
   await expect(page.getByText("Esperando devolución").first()).toBeVisible();
   await transitionSelect.selectOption("RECEIVE");
   await page.locator(`#return-note-${rmaId}`).fill("Unidad recibida y serial verificado.");
