@@ -61,17 +61,17 @@ async function CachedLegalArticle({ document }: { document: LegalDocument }) {
   return (
     <article className="mx-auto w-full max-w-4xl space-y-10">
       <JsonLd data={breadcrumbs} />
-      <header className="mnt-store-hero relative overflow-hidden rounded-[26px] border border-studio-frame-border p-7 text-brand-surface-foreground sm:p-10">
+      <header className="mnt-store-hero relative overflow-hidden rounded-[26px] border border-studio-frame-border p-7 text-brand-surface-foreground sm:p-10 print:border-border print:bg-background print:bg-none print:text-foreground">
         <div className="relative space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Link
               href="/legal"
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-brand-surface-border bg-brand-surface-elevated px-3.5 text-xs font-medium text-brand-surface-foreground outline-hidden transition-colors hover:border-brand-cyan hover:text-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-brand-surface-border bg-brand-surface-elevated px-3.5 text-xs font-medium text-brand-surface-foreground outline-hidden transition-colors hover:border-brand-cyan hover:text-brand-cyan focus-visible:ring-2 focus-visible:ring-brand-cyan print:hidden"
             >
               <ArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
               <span>Volver al centro legal</span>
             </Link>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-surface-border bg-brand-cyan-muted px-3 py-1 text-xs font-semibold text-brand-cyan">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-surface-border bg-brand-cyan-muted px-3 py-1 text-xs font-semibold text-brand-cyan print:border-border print:bg-transparent print:text-foreground">
               <Scale className="size-3.5" aria-hidden="true" />
               <span>Documento legal</span>
             </span>
@@ -79,11 +79,14 @@ async function CachedLegalArticle({ document }: { document: LegalDocument }) {
           <h1 className="text-3xl font-bold tracking-tight text-balance sm:text-4xl">
             {document.title}
           </h1>
-          <p className="max-w-3xl text-base leading-7 text-brand-surface-muted sm:text-lg sm:leading-8">
+          <p className="max-w-3xl text-base leading-7 text-brand-surface-muted sm:text-lg sm:leading-8 print:text-muted-foreground">
             {document.summary}
           </p>
-          <p className="inline-flex items-center gap-2 rounded-full border border-brand-surface-border bg-brand-surface-elevated px-3.5 py-1.5 text-xs font-medium text-brand-surface-muted tabular-nums">
-            <CalendarCheck2 className="size-3.5 text-brand-cyan" aria-hidden="true" />
+          <p className="inline-flex items-center gap-2 rounded-full border border-brand-surface-border bg-brand-surface-elevated px-3.5 py-1.5 text-xs font-medium text-brand-surface-muted tabular-nums print:border-border print:bg-transparent print:text-foreground">
+            <CalendarCheck2
+              className="size-3.5 text-brand-cyan print:text-foreground"
+              aria-hidden="true"
+            />
             <span>
               Versión {document.version} · Vigente desde {document.effectiveDate}
             </span>
@@ -93,7 +96,7 @@ async function CachedLegalArticle({ document }: { document: LegalDocument }) {
 
       <nav
         aria-label="Contenido del documento"
-        className="rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-6"
+        className="rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-6 print:hidden"
       >
         <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
           <ListOrdered className="size-4 text-primary" aria-hidden="true" />
@@ -122,7 +125,7 @@ async function CachedLegalArticle({ document }: { document: LegalDocument }) {
             key={section.id}
             id={section.id}
             aria-labelledby={`${section.id}-title`}
-            className="scroll-mt-28 rounded-2xl border border-border bg-card p-6 shadow-xs sm:p-8"
+            className="scroll-mt-28 rounded-2xl border border-border bg-card p-6 shadow-xs sm:p-8 print:break-inside-avoid print:shadow-none"
           >
             <h2 id={`${section.id}-title`} className="text-2xl font-bold">
               {section.title}
@@ -173,7 +176,7 @@ async function CachedLegalArticle({ document }: { document: LegalDocument }) {
       {document.slug === "cookies" ? (
         <aside
           aria-labelledby="cookie-preferences-section"
-          className="flex flex-col gap-4 rounded-2xl border border-border bg-secondary/50 p-6 sm:flex-row sm:items-center sm:justify-between"
+          className="flex flex-col gap-4 rounded-2xl border border-border bg-secondary/50 p-6 sm:flex-row sm:items-center sm:justify-between print:hidden"
         >
           <div className="space-y-1">
             <h2 id="cookie-preferences-section" className="text-lg font-bold">

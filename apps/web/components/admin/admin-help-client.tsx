@@ -393,7 +393,7 @@ export function AdminHelpClient({
                 className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground"
               >
                 <Eye className="size-3.5 text-primary" aria-hidden="true" />
-                <span>Simular vista de rol (SUPERADMIN)</span>
+                <span>Simular vista de rol (Superadministrador)</span>
               </label>
               <Select
                 id="admin-help-role-simulator"
@@ -421,6 +421,7 @@ export function AdminHelpClient({
       </AdminCard>
 
       <AdminTabs
+        key={initialTab}
         ariaLabel="Secciones del centro de ayuda"
         defaultTabId={initialTab}
         tabs={[
@@ -475,7 +476,6 @@ export function AdminHelpClient({
                     <AdminCard
                       key={block.id}
                       title={block.title}
-                      description={block.windowLabel}
                       badge={<AdminStatusBadge tone="info" label={block.windowLabel} />}
                     >
                       <ul className="space-y-2.5">

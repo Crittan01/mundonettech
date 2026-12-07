@@ -363,6 +363,7 @@ test("U3 post-sale tabs block invalid notes and persist exact real transitions",
   await expect(returnNote).toHaveValue("Retracto aprobado dentro de la ventana legal.");
 
   await returnForm.getByRole("button", { name: "Aplicar transición", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Aprobar devolución" }).click();
   await expect
     .poll(
       async () =>
@@ -394,6 +395,7 @@ test("U3 post-sale tabs block invalid notes and persist exact real transitions",
   await returnForm.locator('select[name="transition"]').selectOption("CANCEL");
   await returnNote.fill("Cancelación de limpieza con reverso atómico del reembolso.");
   await returnForm.getByRole("button", { name: "Aplicar transición", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancelar solicitud" }).click();
   await expect
     .poll(
       async () =>
@@ -434,6 +436,10 @@ test("U3 post-sale tabs block invalid notes and persist exact real transitions",
     await db.supportTicketMessage.count({ where: { ticketId: ticket.id, body: replyBody } }),
   ).toBe(1);
   await page.getByRole("button", { name: "Cerrar PQR resuelta", exact: true }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Cerrar PQR definitivamente" })
+    .click();
   await expect
     .poll(
       async () => (await db.supportTicket.findUniqueOrThrow({ where: { id: ticket.id } })).status,
@@ -476,6 +482,10 @@ test("U3 post-sale tabs block invalid notes and persist exact real transitions",
     `${resolution.length} de 500 caracteres`,
   );
   await warrantyForm.getByRole("button", { name: "Aplicar transición" }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Resolver y cerrar garantía" })
+    .click();
   await expect
     .poll(
       async () => (await db.warrantyClaim.findUniqueOrThrow({ where: { id: warranty.id } })).status,
@@ -564,6 +574,7 @@ test("U3 review moderation validates without mutation and publishes verified con
     .locator(`#review-note-${review.id}`)
     .fill("Retiro la reseña de prueba después de verificar su publicación real.");
   await cleanupSubmit.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Rechazar reseña" }).click();
   await expect
     .poll(async () => (await db.review.findUniqueOrThrow({ where: { id: review.id } })).status)
     .toBe("REJECTED");

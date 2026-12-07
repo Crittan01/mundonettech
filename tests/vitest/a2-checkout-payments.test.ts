@@ -609,6 +609,8 @@ describe("A5 — normalized B2B phone capture", () => {
       "next/cache": { revalidatePath: mocks.revalidatePath, updateTag: mocks.updateTag },
       "next/navigation": { redirect: mocks.redirect },
       "@/lib/action-state": { actionError, actionSuccess, formString },
+      "@mundonettech/config/store": { storeConfig: { modules: { wholesale: true } } },
+      "@mundonettech/core": await import("../../packages/core/dist/index.js"),
       "@/lib/db": { getDatabase: () => ({}) },
       "@/lib/b2b": {
         b2bService: () => ({ captureOpportunity }),
@@ -635,7 +637,7 @@ describe("A5 — normalized B2B phone capture", () => {
     form.set("submissionId", submissionId);
     form.set("legalName", "Empresa de pruebas");
     form.set("commercialName", "");
-    form.set("taxId", "9010000001");
+    form.set("taxId", "901000000-9");
     form.set("givenName", "Nombre");
     form.set("familyName", "Apellido");
     form.set("email", "compras@example.test");

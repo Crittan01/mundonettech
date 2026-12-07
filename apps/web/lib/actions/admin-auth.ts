@@ -82,6 +82,14 @@ async function safeRecordAdminEvent(eventType: string, adminUserId?: string): Pr
 
 async function enrollTotp(): Promise<MfaState> {
   const session = await getAdminSession({ requireAal2: false, permission: "security:write_own" });
+  const preContext = await getRequestSecurityContext();
+  await consumeAdminOperationRateLimit(getDatabase(), {
+    operation: "admin.auth.mfa.enroll",
+    actorAdminUserId: session.profile.id,
+    ipHash: preContext.ipHash,
+    limit: 10,
+    windowSeconds: 300,
+  });
   const factors = await session.supabase.auth.mfa.listFactors();
   if (factors.error) return mfaError("No pudimos consultar tus factores de seguridad.");
   if (factors.data.totp.some((factor) => factor.status === "verified")) {
@@ -184,6 +192,11 @@ export async function startAdminEnrollmentAction(): Promise<MfaState> {
   try {
     return await enrollTotp();
   } catch (error) {
+    if (error instanceof AdminOperationRateLimitError) {
+      return mfaError(
+        `Demasiados intentos. Espera ${error.retryAfterSeconds} segundos e inténtalo de nuevo.`,
+      );
+    }
     if (error instanceof AdminAuthorizationError)
       return mfaError("Tu sesión expiró. Vuelve a iniciar sesión.");
     return mfaError("No pudimos iniciar la configuración. Inténtalo de nuevo.");

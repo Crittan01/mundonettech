@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import vm from "node:vm";
 
 import * as core from "../packages/core/dist/index.js";
+import * as legalCo from "../packages/legal-co/dist/index.js";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
@@ -224,6 +225,7 @@ function proxyHarness(options = {}) {
         };
       },
     },
+    "@mundonettech/legal-co": legalCo,
     "@supabase/ssr": {
       createServerClient: (_url, _key, clientOptions) => {
         cookieAdapter = clientOptions.cookies;

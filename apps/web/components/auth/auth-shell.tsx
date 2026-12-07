@@ -37,7 +37,8 @@ const adminAuthHighlights = [
   {
     icon: Lock,
     title: "Auditoría inmutable y bóveda AES-256-GCM",
-    description: "Trazabilidad completa de mutaciones administrativas y control anti-selfDealing.",
+    description:
+      "Trazabilidad completa de mutaciones administrativas y control contra auto-operaciones.",
   },
 ] as const;
 

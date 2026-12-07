@@ -164,8 +164,8 @@ test("admin creates, activates and executes a consented lifecycle journey end to
   await page.goto("/admin/lifecycle");
   await page.locator("#journey-new-name").fill(journeyName);
   await page.getByLabel("Segmento de entrada").selectOption(segment.id);
-  await page.getByLabel("Objetivo del journey").fill("Presentar la cuenta y sus beneficios.");
-  await page.getByRole("button", { name: "Crear journey", exact: true }).click();
+  await page.getByLabel("Objetivo del recorrido").fill("Presentar la cuenta y sus beneficios.");
+  await page.getByRole("button", { name: "Crear recorrido", exact: true }).click();
   await expect(page.getByText("Journey creado en borrador.")).toBeVisible();
   const journey = await db.lifecycleJourney.findFirstOrThrow({ where: { name: journeyName } });
   await page.goto(`/admin/lifecycle?journey=${journey.id}`);

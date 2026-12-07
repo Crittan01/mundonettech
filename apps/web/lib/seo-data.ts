@@ -62,8 +62,9 @@ async function readSitemapEntries(): Promise<SitemapXmlEntry[]> {
       changeFrequency: "daily",
       priority: 0.9,
     },
-    { url: absolute("/rastrear"), changeFrequency: "monthly", priority: 0.5 },
-    { url: absolute("/empresas"), changeFrequency: "monthly", priority: 0.6 },
+    ...(storeConfig.modules.wholesale
+      ? [{ url: absolute("/empresas"), changeFrequency: "monthly" as const, priority: 0.6 }]
+      : []),
     { url: absolute("/legal"), changeFrequency: "yearly", priority: 0.4 },
     { url: absolute("/ayuda"), changeFrequency: "monthly", priority: 0.6 },
     ...helpArticles.map((article) => ({

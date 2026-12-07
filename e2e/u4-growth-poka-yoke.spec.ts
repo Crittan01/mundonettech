@@ -245,7 +245,7 @@ test("U4 lifecycle inserts canonical tokens at the selection, blocks invalid ste
   await expect(subject).toHaveValue("Hola {{storeName}}");
   await expect(subject).toBeFocused();
 
-  const create = page.getByRole("button", { name: "Crear journey", exact: true });
+  const create = page.getByRole("button", { name: "Crear recorrido", exact: true });
   await subject.fill("{{unknownToken}}");
   await create.click();
   await expect(page.locator("#journey-new-step-0-subject-error")).toContainText("no está admitido");

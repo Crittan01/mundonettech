@@ -195,7 +195,7 @@ export class PostSaleAdminService {
           moderationNote: true,
           createdAt: true,
           updatedAt: true,
-          product: { select: { id: true, name: true, slug: true, status: true } },
+          product: { select: { id: true, name: true, slug: true, status: true, deletedAt: true } },
           orderItem: {
             select: {
               titleSnapshot: true,
@@ -335,6 +335,7 @@ export class PostSaleAdminService {
                 kind: true,
                 status: true,
                 reason: true,
+                resolutionNote: true,
                 retractRefundDueAt: true,
                 version: true,
                 createdAt: true,
@@ -375,6 +376,7 @@ export class PostSaleAdminService {
                 remedy: true,
                 status: true,
                 issueDescription: true,
+                resolutionNote: true,
                 warrantyDueAt: true,
                 version: true,
                 createdAt: true,
@@ -395,6 +397,7 @@ export class PostSaleAdminService {
               select: {
                 id: true,
                 ticketNumber: true,
+                kind: true,
                 status: true,
                 subject: true,
                 contactEmailSnapshot: true,
@@ -462,7 +465,7 @@ export class PostSaleAdminService {
       });
       if (!peek) throw new PostSaleError("NOT_FOUND", "Return request not found.");
       await acquireOperationLocks(tx, [
-        ...(input.transition === "CANCEL" ? [`order-payment:${peek.orderId}`] : []),
+        `order-payment:${peek.orderId}`,
         `order-refund:${peek.orderId}`,
         `postsale:${peek.orderId}`,
         `return:${input.returnRequestId}`,
@@ -471,7 +474,17 @@ export class PostSaleAdminService {
         where: { id: input.returnRequestId },
         include: {
           order: { select: { customerId: true, emailSnapshot: true } },
-          items: { include: { units: true } },
+          items: {
+            include: {
+              units: true,
+              orderItem: {
+                select: {
+                  variantId: true,
+                  variant: { select: { productId: true, priceCents: true } },
+                },
+              },
+            },
+          },
           refund: true,
         },
       });
@@ -519,6 +532,73 @@ export class PostSaleAdminService {
         });
         refundId = refund.id;
       }
+      if (input.transition === "APPROVE" && current.kind === "EXCHANGE") {
+        const requiredByReplacement = new Map<string, number>();
+        for (const item of current.items) {
+          if (
+            !item.replacementVariantId ||
+            item.replacementVariantId === item.orderItem.variantId
+          ) {
+            throw new PostSaleError(
+              "CONFLICT",
+              "The exchange replacement variant is no longer valid.",
+            );
+          }
+          requiredByReplacement.set(
+            item.replacementVariantId,
+            (requiredByReplacement.get(item.replacementVariantId) ?? 0) + item.quantity,
+          );
+        }
+        const replacementIds = [...requiredByReplacement.keys()].sort();
+        const replacements = await tx.productVariant.findMany({
+          where: {
+            id: { in: replacementIds },
+            status: "ACTIVE",
+            deletedAt: null,
+            product: {
+              status: "ACTIVE",
+              deletedAt: null,
+              brand: { deletedAt: null },
+              category: { deletedAt: null },
+            },
+          },
+          include: {
+            stockLevels: {
+              where: {
+                location: { deletedAt: null, type: { notIn: ["QUARANTINE", "MELI_FULL"] } },
+              },
+              select: { onHand: true, committed: true, safetyStock: true },
+            },
+          },
+        });
+        const replacementById = new Map(replacements.map((variant) => [variant.id, variant]));
+        for (const item of current.items) {
+          const replacement = replacementById.get(item.replacementVariantId!);
+          if (
+            !replacement ||
+            replacement.productId !== item.orderItem.variant.productId ||
+            replacement.priceCents !== item.orderItem.variant.priceCents
+          ) {
+            throw new PostSaleError(
+              "CONFLICT",
+              "The replacement variant is no longer active or no longer matches the original price.",
+            );
+          }
+        }
+        for (const [replacementId, requiredQty] of requiredByReplacement) {
+          const replacement = replacementById.get(replacementId)!;
+          const sellable = replacement.stockLevels.reduce(
+            (sum, level) => sum + Math.max(0, level.onHand - level.committed - level.safetyStock),
+            0,
+          );
+          if (sellable < requiredQty) {
+            throw new PostSaleError(
+              "CONFLICT",
+              "The replacement variant does not have enough sellable inventory.",
+            );
+          }
+        }
+      }
       if (input.transition === "CANCEL" && current.refund) {
         if (["PROCESSING", "COMPLETED"].includes(current.refund.status)) {
           throw new PostSaleError(
@@ -527,9 +607,12 @@ export class PostSaleAdminService {
           );
         }
         if (["REQUESTED", "APPROVED", "FAILED"].includes(current.refund.status)) {
+          const refundCancelNote = resolutionNote
+            ? resolutionNote.replace(/[\r\n\t]+/g, " ").trim()
+            : null;
           await new OrderRefundService(this.db).cancelInTransaction(tx, {
             refundId: current.refund.id,
-            ...(resolutionNote ? { note: resolutionNote } : {}),
+            ...(refundCancelNote ? { note: refundCancelNote } : {}),
             audit: input.audit,
             allowLinkedPostSale: true,
           });
@@ -562,9 +645,9 @@ export class PostSaleAdminService {
         where: { id: current.id },
         data: {
           status: target,
-          resolutionNote,
+          resolutionNote: resolutionNote ?? current.resolutionNote,
           refundId,
-          reviewedByAdminUserId: input.audit.actorAdminUserId,
+          reviewedByAdminUserId: current.reviewedByAdminUserId ?? input.audit.actorAdminUserId,
           reviewedAt: current.reviewedAt ?? now,
           receivedAt: input.transition === "RECEIVE" ? now : current.receivedAt,
           completedAt: input.transition === "COMPLETE" ? now : current.completedAt,
@@ -621,7 +704,7 @@ export class PostSaleAdminService {
       });
       if (!peek) throw new PostSaleError("NOT_FOUND", "Warranty claim not found.");
       await acquireOperationLocks(tx, [
-        ...(input.transition === "CANCEL" ? [`order-payment:${peek.orderId}`] : []),
+        `order-payment:${peek.orderId}`,
         `order-refund:${peek.orderId}`,
         `postsale:${peek.orderId}`,
         `warranty:${input.warrantyClaimId}`,
@@ -683,9 +766,12 @@ export class PostSaleAdminService {
           );
         }
         if (["REQUESTED", "APPROVED", "FAILED"].includes(current.refund.status)) {
+          const refundCancelNote = resolutionNote
+            ? resolutionNote.replace(/[\r\n\t]+/g, " ").trim()
+            : null;
           await new OrderRefundService(this.db).cancelInTransaction(tx, {
             refundId: current.refund.id,
-            ...(resolutionNote ? { note: resolutionNote } : {}),
+            ...(refundCancelNote ? { note: refundCancelNote } : {}),
             audit: input.audit,
             allowLinkedPostSale: true,
           });
@@ -717,9 +803,9 @@ export class PostSaleAdminService {
         where: { id: current.id },
         data: {
           status: target,
-          resolutionNote,
+          resolutionNote: resolutionNote ?? current.resolutionNote,
           refundId,
-          reviewedByAdminUserId: input.audit.actorAdminUserId,
+          reviewedByAdminUserId: current.reviewedByAdminUserId ?? input.audit.actorAdminUserId,
           reviewedAt: current.reviewedAt ?? now,
           resolvedAt: input.transition === "RESOLVE" ? now : current.resolvedAt,
           version: { increment: 1 },
@@ -783,7 +869,22 @@ export class PostSaleAdminService {
     const idempotencyKey = normalizeOperationKey(input.idempotencyKey, "idempotencyKey");
     return inInventoryTransaction(this.db, async (tx) => {
       const actor = await this.actor(tx, input.audit.actorAdminUserId, "postsale:write");
-      await acquireOperationLocks(tx, [`support:${input.ticketId}`]);
+      const peek = await tx.supportTicket.findUnique({
+        where: { id: input.ticketId },
+        select: { orderId: true },
+      });
+      if (!peek) throw new PostSaleError("NOT_FOUND", "Support ticket not found.");
+      await acquireOperationLocks(
+        tx,
+        peek.orderId
+          ? [
+              `order-payment:${peek.orderId}`,
+              `order-refund:${peek.orderId}`,
+              `postsale:${peek.orderId}`,
+              `support:${input.ticketId}`,
+            ]
+          : [`support:${input.ticketId}`],
+      );
       const current = await tx.supportTicket.findUnique({
         where: { id: input.ticketId },
         include: { order: { select: { customerId: true, emailSnapshot: true } } },
@@ -877,7 +978,22 @@ export class PostSaleAdminService {
     const expectedVersion = version(input.expectedVersion);
     return inInventoryTransaction(this.db, async (tx) => {
       const actor = await this.actor(tx, input.audit.actorAdminUserId, "postsale:write");
-      await acquireOperationLocks(tx, [`support:${input.ticketId}`]);
+      const peek = await tx.supportTicket.findUnique({
+        where: { id: input.ticketId },
+        select: { orderId: true },
+      });
+      if (!peek) throw new PostSaleError("NOT_FOUND", "Support ticket not found.");
+      await acquireOperationLocks(
+        tx,
+        peek.orderId
+          ? [
+              `order-payment:${peek.orderId}`,
+              `order-refund:${peek.orderId}`,
+              `postsale:${peek.orderId}`,
+              `support:${input.ticketId}`,
+            ]
+          : [`support:${input.ticketId}`],
+      );
       const current = await tx.supportTicket.findUnique({
         where: { id: input.ticketId },
         include: { order: { select: { customerId: true, emailSnapshot: true } } },
@@ -968,7 +1084,8 @@ export class PostSaleAdminService {
       if (
         current.status === input.status &&
         current.featured === nextFeatured &&
-        current.moderatedByAdminUserId === input.audit.actorAdminUserId
+        current.moderatedByAdminUserId === input.audit.actorAdminUserId &&
+        (moderationNote === null || current.moderationNote === moderationNote)
       ) {
         return {
           id: current.id,

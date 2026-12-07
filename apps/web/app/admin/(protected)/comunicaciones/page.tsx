@@ -222,7 +222,21 @@ export default async function CommunicationsPage({
         attempts: event.attemptCount,
         status: statusBadge,
         error: event.lastError ? (
-          <span className="text-xs break-words text-muted-foreground">{event.lastError}</span>
+          <span className="text-xs break-words text-muted-foreground">
+            {(
+              {
+                EMAIL_SEND_DISABLED: "Envío externo deshabilitado en este ambiente",
+                SUPPRESSED: "Destinatario dado de baja o suprimido",
+                NO_CONSENT: "Sin consentimiento vigente (Ley 1581)",
+                BOUNCED: "Rebotado por el servidor de destino",
+                COMPLAINED: "Reportado como spam por el destinatario",
+                NETWORK_UNCERTAIN: "Error de red o respuesta incierta del proveedor",
+                HTTP_ERROR: "Rechazo HTTP del proveedor de correo",
+                RATE_LIMITED: "Límite de envíos alcanzado en el proveedor",
+                CREDENTIAL_MISSING: "Credencial de correo no configurada",
+              } as Record<string, string>
+            )[event.lastError] ?? event.lastError}
+          </span>
         ) : (
           "—"
         ),

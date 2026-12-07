@@ -154,7 +154,18 @@ export default async function AdminNewsletterPage({
         consent: (
           <div className="text-xs text-muted-foreground">
             <p>
-              Origen: <span className="font-mono text-foreground">{subscriber.source}</span>
+              Origen:{" "}
+              <span className="font-medium text-foreground">
+                {subscriber.source === "footer"
+                  ? "Pie de página"
+                  : subscriber.source === "checkout"
+                    ? "Checkout"
+                    : subscriber.source === "account" || subscriber.source === "customer-account"
+                      ? "Mi cuenta"
+                      : subscriber.source === "popup"
+                        ? "Ventana emergente"
+                        : subscriber.source.replaceAll("_", " ").replaceAll("-", " ")}
+              </span>
             </p>
             {subscriber.policyVersion ? <p>Ley 1581 v{subscriber.policyVersion}</p> : null}
           </div>

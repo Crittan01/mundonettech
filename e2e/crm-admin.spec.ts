@@ -272,6 +272,7 @@ test("CRM 360 works end to end with MFA, reversible merge, retention and accessi
     .getByLabel("Justificación obligatoria")
     .fill("Identidad revisada documentalmente en E2E.");
   await firstMerge.getByRole("button", { name: "Fusionar con MFA" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Confirmar fusión" }).click();
   await expect(page.getByRole("heading", { name: "Fusiones reversibles" })).toBeVisible();
 
   await page.goto("/admin/crm");
@@ -282,6 +283,7 @@ test("CRM 360 works end to end with MFA, reversible merge, retention and accessi
     .getByLabel("Justificación obligatoria")
     .fill("Reversión funcional verificada en E2E.");
   await reversal.getByRole("button", { name: "Revertir fusión con MFA" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Confirmar reversa" }).click();
   await expect
     .poll(
       async () =>
@@ -297,6 +299,7 @@ test("CRM 360 works end to end with MFA, reversible merge, retention and accessi
     .getByLabel("Justificación obligatoria")
     .fill("Nueva revisión para conservar la fusión definitiva.");
   await secondMerge.getByRole("button", { name: "Fusionar con MFA" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Confirmar fusión" }).click();
   await expect(page.getByRole("heading", { name: "Fusiones reversibles" })).toBeVisible();
 
   const candidate = await crmCandidate("MERGED");
@@ -329,9 +332,12 @@ test("CRM 360 works end to end with MFA, reversible merge, retention and accessi
   await manageTask.locator("summary").click();
   await manageTask.getByLabel("Estado", { exact: true }).selectOption("COMPLETED");
   await manageTask.getByRole("button", { name: "Actualizar tarea" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Revisión CRM E2E · Completada · Normal" }),
-  ).toBeVisible();
+  const completedTaskCard = page
+    .locator("article")
+    .filter({ has: page.getByRole("heading", { name: "Revisión CRM E2E", exact: true }) })
+    .first();
+  await expect(completedTaskCard).toContainText("Completada");
+  await expect(completedTaskCard).toContainText("Normal");
 
   const privateName = `Nombre CRM privado ${randomUUID().slice(0, 8)}`;
   const reviewFixture = await createCustomerReview(candidate.targetContactId, privateName);

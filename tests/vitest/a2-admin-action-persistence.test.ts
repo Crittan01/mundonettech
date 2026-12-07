@@ -259,6 +259,7 @@ beforeAll(async () => {
   });
   adminPostSale = loadActionModule<ActionModule>("admin-postsale", {
     ...common,
+    "@/lib/admin-presenters": await import("../../apps/web/lib/admin-presenters"),
     "@mundonettech/db": {
       ...dbPackage,
       PostSaleAdminService: class {

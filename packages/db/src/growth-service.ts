@@ -134,53 +134,73 @@ async function hasSharedReferralIdentity(
   );
   if (referrerPhone && referredPhones.has(referrerPhone)) return true;
 
+  const canonicalDoc = (value: string | null | undefined): string | null => {
+    const normalized = safeNormalizedDocument(value);
+    return normalized ? normalized.replace(/[.-]/g, "") : null;
+  };
+  const referrerDoc = canonicalDoc(referrer.documentNumber);
+  const referredDocs = new Set(
+    [
+      canonicalDoc(referred.documentNumber),
+      canonicalDoc(order?.buyerDocumentNumberSnapshot),
+    ].filter((value): value is string => value !== null),
+  );
+  if (referrerDoc && referredDocs.has(referrerDoc)) return true;
+
   const referrerLineage = await findCustomerCrmLineageIds(tx, [referrer.id]);
   const referredLineage = await findCustomerCrmLineageIds(tx, [referred.id]);
+  const referrerIdentities =
+    referrerLineage.length > 0
+      ? await tx.contactIdentity.findMany({
+          where: { contactId: { in: referrerLineage }, retiredAt: null },
+          select: { kind: true, normalizedValue: true },
+        })
+      : [];
+  const identityKey = (identity: { readonly kind: string; readonly normalizedValue: string }) =>
+    identity.kind === "DOCUMENT"
+      ? `DOCUMENT:${identity.normalizedValue.replace(/[.-]/g, "")}`
+      : `${identity.kind}:${identity.normalizedValue}`;
+  const referrerKeys = new Set(referrerIdentities.map(identityKey));
   if (referrerLineage.length > 0 && referredLineage.length > 0) {
     const referrerLineageSet = new Set(referrerLineage);
     if (referredLineage.some((id) => referrerLineageSet.has(id))) return true;
-    const referrerIdentities = await tx.contactIdentity.findMany({
-      where: { contactId: { in: referrerLineage }, retiredAt: null },
-      select: { kind: true, normalizedValue: true },
-    });
     const referredIdentities = await tx.contactIdentity.findMany({
       where: { contactId: { in: referredLineage }, retiredAt: null },
       select: { kind: true, normalizedValue: true },
     });
-    const referrerKeys = new Set(
-      referrerIdentities.map((identity) => `${identity.kind}:${identity.normalizedValue}`),
-    );
-    if (
-      referredIdentities.some((identity) =>
-        referrerKeys.has(`${identity.kind}:${identity.normalizedValue}`),
-      )
-    ) {
+    if (referredIdentities.some((identity) => referrerKeys.has(identityKey(identity)))) {
       return true;
     }
+  }
+  if (referrerKeys.size > 0) {
     for (const phone of referredPhones) {
       if (referrerKeys.has(`PHONE:${phone}`)) return true;
     }
-    const orderDoc = safeNormalizedDocument(order?.buyerDocumentNumberSnapshot);
-    if (orderDoc && referrerKeys.has(`DOCUMENT:${orderDoc}`)) return true;
+    for (const doc of referredDocs) {
+      if (referrerKeys.has(`DOCUMENT:${doc}`)) return true;
+    }
+  }
+  if (referredLineage.length > 0 && (referrerPhone || referrerDoc)) {
+    const referredIdentities = await tx.contactIdentity.findMany({
+      where: { contactId: { in: referredLineage }, retiredAt: null },
+      select: { kind: true, normalizedValue: true },
+    });
+    const referredKeys = new Set(referredIdentities.map(identityKey));
+    if (referrerPhone && referredKeys.has(`PHONE:${referrerPhone}`)) return true;
+    if (referrerDoc && referredKeys.has(`DOCUMENT:${referrerDoc}`)) return true;
   }
 
-  const orderDoc = safeNormalizedDocument(order?.buyerDocumentNumberSnapshot);
-  if (orderDoc) {
-    const referrerOrders = await tx.order.findMany({
-      where: {
-        customerId: referrer.id,
-        buyerDocumentNumberSnapshot: { not: null },
-      },
-      select: { buyerDocumentNumberSnapshot: true },
-      take: 20,
-    });
-    if (
-      referrerOrders.some(
-        (item) => safeNormalizedDocument(item.buyerDocumentNumberSnapshot) === orderDoc,
-      )
-    ) {
-      return true;
-    }
+  if (referredDocs.size > 0) {
+    const candidateDocs = [...referredDocs];
+    const matchedOrder = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id"
+      FROM "Order"
+      WHERE "customerId" = ${referrer.id}::uuid
+        AND "buyerDocumentNumberSnapshot" IS NOT NULL
+        AND upper(replace(replace(btrim("buyerDocumentNumberSnapshot"), '.', ''), '-', '')) = ANY(${candidateDocs}::text[])
+      LIMIT 1
+    `;
+    if (matchedOrder.length > 0) return true;
   }
   return false;
 }
@@ -769,6 +789,7 @@ export class GrowthService {
       referralCode: customer.referralCode?.disabledAt
         ? null
         : (customer.referralCode?.code ?? null),
+      referralCodeDisabled: Boolean(customer.referralCode?.disabledAt),
       ledger: loyaltyTxns.map((entry) => ({
         id: entry.id,
         type: entry.type,

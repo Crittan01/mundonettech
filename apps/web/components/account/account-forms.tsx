@@ -593,7 +593,7 @@ export function AddressForm({
       onSubmit={(event) => submitValidatedForm(event, pending, errors, action, markTouched)}
       aria-busy={pending}
       className={
-        initial
+        initial?.id
           ? "space-y-5 border-t border-border/70 pt-5"
           : "mnt-store-surface space-y-5 rounded-[24px] border border-border/80 p-5 sm:p-6"
       }
@@ -633,7 +633,7 @@ export function AddressForm({
             error={firstServerError(state, "recipientName", recipientName)}
           />
           <ColombianPhoneInput
-            key={`${formId}-${identityRevision}`}
+            key={`phone-${formId}-${identityRevision}`}
             id={ids.phone}
             name="phoneE164"
             label="Teléfono"
@@ -688,7 +688,7 @@ export function AddressForm({
             />
           </div>
           <DaneCombobox
-            key={`${formId}-${identityRevision}`}
+            key={`dane-${formId}-${identityRevision}`}
             id={ids.municipality}
             name="municipalityCode"
             label="Municipio o área"
@@ -821,12 +821,47 @@ export function AddressForm({
 
 export function DeleteAddressForm({ addressId }: { readonly addressId: string }) {
   const [state, action, pending] = useActionState(deleteAddressAction, initialActionState);
+  const [confirming, setConfirming] = useState(false);
   return (
-    <form action={action} className="space-y-2" aria-busy={pending}>
+    <form method="post" action={action} className="space-y-2" aria-busy={pending}>
       <input type="hidden" name="addressId" value={addressId} />
-      <Button type="submit" variant="destructive" size="sm" disabled={pending} aria-busy={pending}>
-        {pending ? "Eliminando…" : "Eliminar dirección"}
-      </Button>
+      {confirming ? (
+        <div
+          role="group"
+          aria-label="Confirmar eliminación de dirección"
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm"
+        >
+          <span className="text-foreground">¿Eliminar esta dirección de forma permanente?</span>
+          <Button
+            type="submit"
+            variant="destructive"
+            size="sm"
+            disabled={pending}
+            aria-busy={pending}
+          >
+            {pending ? "Eliminando…" : "Confirmar eliminación"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={pending}
+            onClick={() => setConfirming(false)}
+          >
+            Cancelar
+          </Button>
+        </div>
+      ) : (
+        <Button
+          type="button"
+          variant="destructive"
+          size="sm"
+          disabled={pending}
+          onClick={() => setConfirming(true)}
+        >
+          Eliminar dirección
+        </Button>
+      )}
       <FormMessage state={state} />
     </form>
   );

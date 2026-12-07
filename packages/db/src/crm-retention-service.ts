@@ -88,6 +88,13 @@ export class CrmRetentionService {
     }
     return inInventoryTransaction(this.db, async (tx) => {
       await crmActor(tx, audit, "crm:suppress");
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('store-settings-default'))`;
+      const liveSettings = await tx.storeSettings.findUnique({
+        where: { key: "default" },
+        select: { privacyPolicyVersion: true },
+      });
+      const policyVersion =
+        liveSettings?.privacyPolicyVersion?.trim() || input.privacyPolicyVersion;
       const peekRequested = await tx.contact.findUnique({
         where: { id: input.contactId },
         select: { id: true },
@@ -210,7 +217,7 @@ export class CrmRetentionService {
         );
       }
       const accounts = new AccountService(this.db, {
-        privacyPolicyVersion: input.privacyPolicyVersion,
+        privacyPolicyVersion: policyVersion,
       });
       if (input.reason === "RETENTION_EXPIRED" && customerIds.length > 0) {
         const openSupport = await tx.supportTicket.findFirst({
@@ -281,7 +288,7 @@ export class CrmRetentionService {
       ];
       await revokeNewsletterConsentForEmailsInTransaction(tx, lineageEmails, {
         source: "crm-retention-suppression",
-        policyVersion: "1.1.0",
+        policyVersion,
         reason: "MANUAL",
         suppress: true,
         ipHash: Uint8Array.from(audit.ipHash),

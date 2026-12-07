@@ -7,6 +7,7 @@ import * as dbModule from "../../packages/db/dist/index.js";
 import {
   actionError,
   actionSuccess,
+  closedFormObject,
   formSnapshot,
   formString,
   type ActionState,
@@ -252,7 +253,13 @@ describe("U2 coupon validity", () => {
       Record<string, (previous: ActionState, formData: FormData) => Promise<ActionState>>
     >("admin-pricing", {
       "@mundonettech/db": { ...dbModule, PricingService: FakePricingService },
-      "@/lib/action-state": { actionError, actionSuccess, formSnapshot, formString },
+      "@/lib/action-state": {
+        actionError,
+        actionSuccess,
+        closedFormObject,
+        formSnapshot,
+        formString,
+      },
       "@/lib/admin-pricing-presenters": { bogotaInputValue },
       "@/lib/db": { getDatabase: () => ({}) },
       "@/lib/security/admin-auth": {

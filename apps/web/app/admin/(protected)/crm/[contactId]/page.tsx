@@ -329,8 +329,7 @@ export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <h3 className="font-semibold">
-                            {crmActivityKindLabels[activity.kind]} ·{" "}
-                            {activity.subject ?? "Sin asunto"}
+                            {activity.subject ?? crmActivityKindLabels[activity.kind]}
                           </h3>
                           <AdminStatusBadge
                             tone={activity.redactedAt ? "warning" : "neutral"}
@@ -376,10 +375,7 @@ export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[
                           className="rounded-xl border border-border bg-card p-4"
                         >
                           <div className="flex flex-wrap items-start justify-between gap-2">
-                            <h3 className="font-semibold">
-                              {task.title} · {crmTaskStatusLabels[task.status]} ·{" "}
-                              {crmTaskPriorityLabels[task.priority]}
-                            </h3>
+                            <h3 className="font-semibold">{task.title}</h3>
                             <div className="flex flex-wrap items-center gap-1.5">
                               <AdminStatusBadge
                                 status={task.status}

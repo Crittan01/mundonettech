@@ -98,7 +98,7 @@ function failure(error: unknown, values?: Record<string, string>): ActionState {
 function revalidate(orderId: string, token?: string): void {
   revalidatePath("/mi-cuenta");
   revalidatePath("/mi-cuenta/pedidos");
-  revalidatePath(`/mi-cuenta/pedidos/${orderId}`);
+  if (orderId) revalidatePath(`/mi-cuenta/pedidos/${orderId}`);
   revalidatePath("/mi-cuenta/soporte");
   revalidatePath("/rastrear");
   if (token) revalidatePath(`/pedido/${token}`);

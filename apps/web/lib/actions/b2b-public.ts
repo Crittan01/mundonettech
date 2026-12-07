@@ -1,7 +1,10 @@
 "use server";
 
+import { storeConfig } from "@mundonettech/config/store";
+import { calculateColombianNitVerificationDigit } from "@mundonettech/core";
 import {
   B2bError,
+  CheckoutConflictError,
   consumeOperationRateLimit,
   CrmError,
   OperationRateLimitError,
@@ -31,7 +34,24 @@ const leadSchema = z.object({
   taxId: z
     .string()
     .trim()
-    .regex(/^[A-Za-z0-9.-]{5,30}$/),
+    .transform((value) => value.replace(/[.\s]/g, ""))
+    .superRefine((value, ctx) => {
+      const match = /^(\d{6,10})-(\d)$/.exec(value);
+      if (!match?.[1] || !match[2]) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Ingresa un NIT de 6 a 10 dígitos y su dígito de verificación.",
+        });
+        return;
+      }
+      const expectedDigit = calculateColombianNitVerificationDigit(match[1]);
+      if (expectedDigit !== match[2]) {
+        ctx.addIssue({
+          code: "custom",
+          message: `El dígito de verificación esperado es ${expectedDigit}.`,
+        });
+      }
+    }),
   givenName: z.string().trim().min(2).max(100),
   familyName: z.string().trim().min(2).max(100),
   email: z.string().trim().email().max(320),
@@ -55,31 +75,80 @@ const leadSchema = z.object({
   website: z.string().max(0),
 });
 
-const acceptanceSchema = z.object({
-  submissionId: z.string().uuid(),
-  proposalId: z.string().uuid(),
-  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-  reviewFingerprint: z.string().regex(/^[0-9a-f]{64}$/),
-  recipientName: z.string().trim().min(2).max(200),
-  signerName: z.string().trim().min(2).max(200),
-  signerDocumentType: z.enum(["11", "12", "13", "21", "22", "31", "41", "42", "50", "91"]),
-  signerDocumentNumber: z
-    .string()
-    .trim()
-    .regex(/^[A-Za-z0-9.-]{3,30}$/),
-  buyerDocumentType: z.enum(["11", "12", "13", "21", "22", "31", "41", "42", "50", "91"]),
-  buyerTaxRegime: z.enum(["NO_RESPONSABLE_IVA", "RESPONSABLE_IVA"]),
-  departmentCode: z.string().regex(/^[0-9]{2}$/),
-  municipalityCode: z.string().regex(/^[0-9]{5}$/),
-  addressLine1: z.string().trim().min(5).max(200),
-  addressLine2: optionalText(200),
-  neighborhood: optionalText(120),
-  postalCode: z.union([z.string().regex(/^[0-9]{6}$/), z.literal("")]),
-  deliveryNotes: optionalText(500),
-  termsAccepted: z.literal("true"),
-  dataProcessingAccepted: z.literal("true"),
-  signatureAccepted: z.literal("true"),
-});
+const acceptanceSchema = z
+  .object({
+    submissionId: z.string().uuid(),
+    proposalId: z.string().uuid(),
+    token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    reviewFingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+    recipientName: z.string().trim().min(2).max(200),
+    signerName: z.string().trim().min(2).max(200),
+    signerDocumentType: z.enum(["11", "12", "13", "21", "22", "31", "41", "42", "50", "91"]),
+    signerDocumentNumber: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9.-]{3,30}$/),
+    buyerDocumentType: z.enum(["11", "12", "13", "21", "22", "31", "41", "42", "50", "91"]),
+    buyerTaxRegime: z.enum(["NO_RESPONSABLE_IVA", "RESPONSABLE_IVA"]),
+    departmentCode: z.string().regex(/^[0-9]{2}$/),
+    municipalityCode: z.string().regex(/^[0-9]{5}$/),
+    addressLine1: z.string().trim().min(5).max(200),
+    addressLine2: optionalText(200),
+    neighborhood: optionalText(120),
+    postalCode: z.union([z.string().regex(/^[0-9]{6}$/), z.literal("")]),
+    deliveryNotes: z
+      .string()
+      .optional()
+      .transform((value) => {
+        const normalized = (value ?? "").replace(/[\r\n\t]+/g, " ").trim();
+        return normalized.length === 0 ? null : normalized;
+      })
+      .refine(
+        (value) => value === null || (value.length <= 500 && !/[\u0000-\u001f\u007f]/.test(value)),
+        "Indicaciones inválidas.",
+      ),
+    termsAccepted: z.literal("true"),
+    dataProcessingAccepted: z.literal("true"),
+    signatureAccepted: z.literal("true"),
+  })
+  .superRefine((value, ctx) => {
+    const compact = value.signerDocumentNumber.trim();
+    if (value.signerDocumentType === "12" || value.signerDocumentType === "13") {
+      if (!/^\d{6,10}$/.test(compact)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["signerDocumentNumber"],
+          message: "Ingresa entre 6 y 10 dígitos, sin espacios ni símbolos.",
+        });
+      }
+    } else if (value.signerDocumentType === "31") {
+      const match = /^(\d{6,10})-(\d)$/.exec(compact.replace(/[.\s]/g, ""));
+      if (!match?.[1] || !match[2]) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["signerDocumentNumber"],
+          message: "Ingresa un NIT de 6 a 10 dígitos y su dígito de verificación.",
+        });
+      } else {
+        const expectedDigit = calculateColombianNitVerificationDigit(match[1]);
+        if (expectedDigit !== match[2]) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["signerDocumentNumber"],
+            message: `El dígito de verificación esperado es ${expectedDigit}.`,
+          });
+        }
+      }
+    } else if (value.signerDocumentType === "22" || value.signerDocumentType === "41") {
+      if (!/^[A-Za-z0-9]{3,30}$/.test(compact)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["signerDocumentNumber"],
+          message: "Usa de 3 a 30 letras o números, sin espacios ni símbolos.",
+        });
+      }
+    }
+  });
 
 const publicValueSchemas = { submissionId: z.string().uuid() } as const;
 const validationFields = new Set([
@@ -148,7 +217,16 @@ export async function captureB2bOpportunityAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  if (!storeConfig.modules.wholesale) {
+    return actionError("El canal empresarial no está habilitado en este momento.");
+  }
   const values = publicValues(formData);
+  const honeypot = formString(formData, "website");
+  if (honeypot.trim().length > 0) {
+    return actionSuccess(
+      "Recibimos tu solicitud. Un asesor revisará tu necesidad y preparará una propuesta comercial.",
+    );
+  }
   const parsed = leadSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
     return validationFailure(
@@ -159,18 +237,6 @@ export async function captureB2bOpportunityAction(
   }
   const input = parsed.data;
   try {
-    await verifyTurnstileToken(input.turnstileToken, { expectedAction: "b2b_lead" });
-  } catch (error) {
-    return actionError(
-      error instanceof Error ? error.message : "No pudimos validar el desafío de seguridad.",
-      values,
-    );
-  }
-  try {
-    const [privacy, dataProcessing] = await Promise.all([
-      legalDocument("privacidad"),
-      legalDocument("tratamiento-datos-personales"),
-    ]);
     const security = await getRequestSecurityContext();
     await consumeOperationRateLimit(getDatabase(), {
       operation: "b2b.opportunity.capture",
@@ -179,6 +245,18 @@ export async function captureB2bOpportunityAction(
       limit: 10,
       windowSeconds: 900,
     });
+    try {
+      await verifyTurnstileToken(input.turnstileToken, { expectedAction: "b2b_lead" });
+    } catch (error) {
+      return actionError(
+        error instanceof Error ? error.message : "No pudimos validar el desafío de seguridad.",
+        values,
+      );
+    }
+    const [privacy, dataProcessing] = await Promise.all([
+      legalDocument("privacidad"),
+      legalDocument("tratamiento-datos-personales"),
+    ]);
     const acceptanceProofHash = sha256(
       JSON.stringify({
         legalName: input.legalName,
@@ -246,7 +324,17 @@ export async function acceptB2bProposalAction(
       windowSeconds: 900,
     });
     const proposal = await b2bService().getPublicProposal(hashProposalToken(input.token));
-    if (!proposal || proposal.id !== input.proposalId || !proposal.available || !proposal.cartId) {
+    const canReplayConverted =
+      proposal !== null &&
+      proposal.id === input.proposalId &&
+      Boolean(proposal.cartId) &&
+      proposal.status === "CONVERTED";
+    if (
+      !proposal ||
+      proposal.id !== input.proposalId ||
+      !proposal.cartId ||
+      (!proposal.available && !canReplayConverted)
+    ) {
       return actionError(
         "Esta propuesta ya no está vigente o fue reemplazada. Solicita una nueva versión.",
         values,
@@ -274,55 +362,66 @@ export async function acceptB2bProposalAction(
       }),
     );
     const receiptToken = receiptTokenForProposal(input.token);
-    const checkout = await orderService().checkout({
-      cart: { cartId: proposal.cartId },
-      contact: {
-        email: proposal.contact.email,
-        givenName: proposal.contact.givenName,
-        familyName: proposal.contact.familyName,
-        recipientName: input.recipientName,
-        phoneE164: proposal.contact.phoneE164,
-        buyerDocumentType: input.buyerDocumentType,
-        buyerDocumentNumber: proposal.contact.documentNumber,
-        buyerTaxRegime: input.buyerTaxRegime,
-        termsVersion: terms.version,
-        privacyPolicyVersion: dataProcessing.version,
-        acceptanceProofHash,
-        acceptanceIpHash: security.ipHash,
-        acceptanceUserAgentHash: security.userAgentHash,
-      },
-      fulfillment: {
-        method: "HOME_DELIVERY",
-        departmentCode: input.departmentCode,
-        municipalityCode: input.municipalityCode,
-        addressLine1: input.addressLine1,
-        addressLine2: input.addressLine2,
-        neighborhood: input.neighborhood,
-        postalCode: input.postalCode || null,
-        deliveryNotes: input.deliveryNotes,
-      },
-      idempotency: {
-        keyHash: sha256(input.submissionId),
-        subjectHash: sha256(input.token),
-        requestHash: sha256(
-          JSON.stringify({
-            input,
-            termsVersion: terms.version,
-            privacyPolicyVersion: dataProcessing.version,
-          }),
-        ),
-        expiresAt: new Date(Date.now() + 24 * 3_600_000),
-      },
-      receiptAccessTokenHash: sha256(receiptToken),
-      receiptDeliveryReference: input.submissionId,
-      b2bAcceptance: {
-        proposalId: proposal.id,
-        signerName: input.signerName,
-        signerDocumentType: input.signerDocumentType,
-        signerDocumentNumber: input.signerDocumentNumber,
-      },
-      expectedReviewFingerprint: input.reviewFingerprint,
-    });
+    let checkout: Awaited<ReturnType<ReturnType<typeof orderService>["checkout"]>>;
+    try {
+      checkout = await orderService().checkout({
+        cart: { cartId: proposal.cartId },
+        contact: {
+          email: proposal.contact.email,
+          givenName: proposal.contact.givenName,
+          familyName: proposal.contact.familyName,
+          recipientName: input.recipientName,
+          phoneE164: proposal.contact.phoneE164,
+          buyerDocumentType: input.buyerDocumentType,
+          buyerDocumentNumber: proposal.contact.documentNumber,
+          buyerTaxRegime: input.buyerTaxRegime,
+          termsVersion: terms.version,
+          privacyPolicyVersion: dataProcessing.version,
+          acceptanceProofHash,
+          acceptanceIpHash: security.ipHash,
+          acceptanceUserAgentHash: security.userAgentHash,
+        },
+        fulfillment: {
+          method: "HOME_DELIVERY",
+          departmentCode: input.departmentCode,
+          municipalityCode: input.municipalityCode,
+          addressLine1: input.addressLine1,
+          addressLine2: input.addressLine2,
+          neighborhood: input.neighborhood,
+          postalCode: input.postalCode || null,
+          deliveryNotes: input.deliveryNotes,
+        },
+        idempotency: {
+          keyHash: sha256(input.submissionId),
+          subjectHash: sha256(input.token),
+          requestHash: sha256(
+            JSON.stringify({
+              input,
+              termsVersion: terms.version,
+              privacyPolicyVersion: dataProcessing.version,
+            }),
+          ),
+          expiresAt: new Date(Date.now() + 24 * 3_600_000),
+        },
+        receiptAccessTokenHash: sha256(receiptToken),
+        receiptDeliveryReference: input.submissionId,
+        b2bAcceptance: {
+          proposalId: proposal.id,
+          signerName: input.signerName,
+          signerDocumentType: input.signerDocumentType,
+          signerDocumentNumber: input.signerDocumentNumber,
+        },
+        expectedReviewFingerprint: input.reviewFingerprint,
+      });
+    } catch (checkoutError) {
+      if (canReplayConverted && checkoutError instanceof CheckoutConflictError) {
+        return actionError(
+          "Esta propuesta ya fue aceptada y convertida en pedido. Recarga la página para abrir tu recibo.",
+          values,
+        );
+      }
+      throw checkoutError;
+    }
     updateTag("catalog:inventory");
     revalidatePath(`/propuesta/${input.token}`);
     revalidatePath(`/admin/b2b/${proposal.opportunityId}`);

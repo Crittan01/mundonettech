@@ -146,7 +146,7 @@ describe("referral route", () => {
   it("fails without exposing storage or configuration details", async () => {
     mocks.findReferral.mockRejectedValue(new Error("database password=secret"));
     const response = await referralRequest(validCode);
-    expect(response.status).toBe(404);
+    expect(response.status).toBe(503);
     expect(await response.text()).not.toContain("secret");
   });
 
@@ -502,5 +502,19 @@ describe("newsletter subscribe route (POST /api/newsletter/subscribe)", () => {
         expect(await response.text()).toBe("");
       }
     }
+  });
+
+  it("enforces IP rate limiting with 429 and Retry-After on GET and POST /email/baja/[token]", async () => {
+    mocks.consumeOperationRateLimit.mockRejectedValueOnce(new OperationRateLimitError(120, 0));
+    const getRes = await unsubscribeGet(validToken);
+    expect(getRes.status).toBe(429);
+    expect(getRes.headers.get("retry-after")).toBe("120");
+    expectNoStoreNoIndex(getRes);
+
+    mocks.consumeOperationRateLimit.mockRejectedValueOnce(new OperationRateLimitError(90, 0));
+    const postRes = await unsubscribePost("List-Unsubscribe=One-Click");
+    expect(postRes.status).toBe(429);
+    expect(postRes.headers.get("retry-after")).toBe("90");
+    expectNoStoreNoIndex(postRes);
   });
 });

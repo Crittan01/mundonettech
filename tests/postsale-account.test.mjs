@@ -2000,4 +2000,186 @@ describe("A6 — post-sale boundary regressions", () => {
     }
     assert.deepEqual(warnings, []);
   });
+
+  it("Corte 4 — supports multi-admin return & warranty handoff without trigger 55000, preserves resolutionNote, accepts multiline CANCEL note & stamps live privacyPolicyVersion", async () => {
+    const secondAdminId = randomUUID();
+    await sql.query(
+      `INSERT INTO "AdminUser" ("id", "authUserId", "email", "displayName", "role", "status")
+       VALUES ($1, $2, $3, 'Segundo Operador', 'SUPERADMIN', 'ACTIVE')`,
+      [secondAdminId, randomUUID(), `admin2-${randomUUID()}@example.test`],
+    );
+    const firstAudit = () => ({
+      actorAdminUserId: adminId,
+      ipHash: bytes(),
+      userAgentHash: bytes(),
+      requestId: randomUUID(),
+    });
+    const secondAudit = () => ({
+      actorAdminUserId: secondAdminId,
+      ipHash: bytes(),
+      userAgentHash: bytes(),
+      requestId: randomUUID(),
+    });
+
+    // 1. Multi-admin ReturnRequest handoff + multiline CANCEL note on linked refund
+    const retOrder = await createDeliveredOrder();
+    const retReq = await postsale.requestReturn(
+      { kind: "CUSTOMER", customerId: catalog.customerId },
+      {
+        orderId: retOrder.orderId,
+        kind: "REFUND",
+        reason: "Retracto multi-operador dentro del plazo legal",
+        idempotencyKey: `c4-ret-${randomUUID()}`,
+        items: [
+          {
+            shipmentItemId: retOrder.shipmentItemId,
+            quantity: 1,
+            serializedUnitIds: [retOrder.serializedUnitIds[0]],
+          },
+        ],
+      },
+    );
+    await admin.transitionReturn({
+      returnRequestId: retReq.id,
+      transition: "APPROVE",
+      expectedVersion: 0,
+      note: "Nota inicial del primer operador",
+      audit: firstAudit(),
+    });
+    // Second operator cancels with multiline note (also verifies OrderRefundService.cancelInTransaction)
+    await admin.transitionReturn({
+      returnRequestId: retReq.id,
+      transition: "CANCEL",
+      expectedVersion: 1,
+      note: "Cancelación línea 1\nLínea 2\tcon tabulación",
+      audit: secondAudit(),
+    });
+    const finalRet = await db.returnRequest.findUniqueOrThrow({ where: { id: retReq.id } });
+    assert.equal(finalRet.status, "CANCELLED");
+    assert.equal(finalRet.reviewedByAdminUserId, adminId);
+
+    // 2. Multi-admin ReturnRequest preserving prior resolutionNote when omitted on RECEIVE
+    const retOrder2 = await createDeliveredOrder();
+    const retReq2 = await postsale.requestReturn(
+      { kind: "CUSTOMER", customerId: catalog.customerId },
+      {
+        orderId: retOrder2.orderId,
+        kind: "REFUND",
+        reason: "Retracto preserva nota previa en recepción",
+        idempotencyKey: `c4-ret2-${randomUUID()}`,
+        items: [
+          {
+            shipmentItemId: retOrder2.shipmentItemId,
+            quantity: 1,
+            serializedUnitIds: [retOrder2.serializedUnitIds[0]],
+          },
+        ],
+      },
+    );
+    await admin.transitionReturn({
+      returnRequestId: retReq2.id,
+      transition: "APPROVE",
+      expectedVersion: 0,
+      note: "Nota diagnóstica inicial que debe conservarse",
+      audit: firstAudit(),
+    });
+    await admin.transitionReturn({
+      returnRequestId: retReq2.id,
+      transition: "RECEIVE",
+      expectedVersion: 1,
+      note: "",
+      audit: secondAudit(),
+    });
+    const afterReceive = await db.returnRequest.findUniqueOrThrow({ where: { id: retReq2.id } });
+    assert.equal(afterReceive.status, "RECEIVED");
+    assert.equal(afterReceive.reviewedByAdminUserId, adminId);
+    assert.equal(afterReceive.resolutionNote, "Nota diagnóstica inicial que debe conservarse");
+
+    // 3. Multi-admin WarrantyClaim handoff (UNDER_REVIEW by admin 1 -> APPROVE by admin 2)
+    const warOrder = await createDeliveredOrder();
+    const claim = await postsale.requestWarranty(
+      { kind: "CUSTOMER", customerId: catalog.customerId },
+      {
+        orderId: warOrder.orderId,
+        serializedUnitId: warOrder.serializedUnitIds[0],
+        issueDescription: "Falla intermitente de encendido tras la entrega",
+        remedy: "REFUND",
+        idempotencyKey: `c4-war-${randomUUID()}`,
+      },
+    );
+    await admin.transitionWarranty({
+      warrantyClaimId: claim.id,
+      transition: "UNDER_REVIEW",
+      expectedVersion: 0,
+      note: "Ingreso a diagnóstico técnico",
+      audit: firstAudit(),
+    });
+    await admin.transitionWarranty({
+      warrantyClaimId: claim.id,
+      transition: "APPROVE",
+      expectedVersion: 1,
+      note: "",
+      audit: secondAudit(),
+    });
+    const afterWarApprove = await db.warrantyClaim.findUniqueOrThrow({ where: { id: claim.id } });
+    assert.equal(afterWarApprove.status, "APPROVED");
+    assert.equal(afterWarApprove.reviewedByAdminUserId, adminId);
+    assert.equal(afterWarApprove.resolutionNote, "Ingreso a diagnóstico técnico");
+
+    // 4. Live StoreSettings.privacyPolicyVersion stamped on customer consent mutation
+    const prevSettings = await db.storeSettings.findUnique({
+      where: { key: "default" },
+      select: { privacyPolicyVersion: true },
+    });
+    const bumpedVersion = "9.4.0-c4";
+    if (prevSettings) {
+      await db.storeSettings.update({
+        where: { key: "default" },
+        data: { privacyPolicyVersion: bumpedVersion },
+      });
+    } else {
+      await db.storeSettings.create({
+        data: {
+          key: "default",
+          taxRegime: "NO_RESPONSABLE_IVA",
+          annualRevenueAlertUvt: 3500,
+          currency: "COP",
+          timeZone: "America/Bogota",
+          orderNumberPrefix: "MNT-",
+          orderNumberPadding: 6,
+          privacyPolicyVersion: bumpedVersion,
+        },
+      });
+    }
+    try {
+      const cust = await db.customer.findUniqueOrThrow({ where: { id: catalog.customerId } });
+      const profileBefore = await accounts.getProfile(catalog.customerId);
+      await accounts.updateProfile(
+        catalog.customerId,
+        {
+          givenName: cust.givenName ?? "Cliente",
+          familyName: cust.familyName ?? "Prueba",
+          phoneE164: cust.phoneE164 ?? "+573001234567",
+          marketingEmail: !profileBefore.marketingEmailGranted,
+          advertising: profileBefore.advertisingGranted,
+        },
+        cust.updatedAt,
+        { ipHash: bytes(), userAgentHash: bytes() },
+      );
+      const latestConsent = await db.consent.findFirstOrThrow({
+        where: { customerId: catalog.customerId, purpose: "MARKETING_EMAIL" },
+        orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+      });
+      assert.equal(latestConsent.policyVersion, bumpedVersion);
+    } finally {
+      if (prevSettings) {
+        await db.storeSettings.update({
+          where: { key: "default" },
+          data: { privacyPolicyVersion: prevSettings.privacyPolicyVersion },
+        });
+      } else {
+        await db.storeSettings.deleteMany({ where: { key: "default" } });
+      }
+    }
+  });
 });

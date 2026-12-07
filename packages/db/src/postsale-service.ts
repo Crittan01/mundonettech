@@ -545,6 +545,35 @@ export class PostSaleService {
             serials: requested.serials,
           });
         }
+        if (input.kind === "EXCHANGE") {
+          const aggregatedReplacementQty = new Map<string, number>();
+          for (const entry of createdItems) {
+            if (!entry.replacementVariantId) continue;
+            aggregatedReplacementQty.set(
+              entry.replacementVariantId,
+              (aggregatedReplacementQty.get(entry.replacementVariantId) ?? 0) + entry.quantity,
+            );
+          }
+          for (const [replacementVariantId, totalQty] of aggregatedReplacementQty) {
+            const levels = await tx.stockLevel.findMany({
+              where: {
+                variantId: replacementVariantId,
+                location: { deletedAt: null, type: { notIn: ["QUARANTINE", "MELI_FULL"] } },
+              },
+              select: { onHand: true, committed: true, safetyStock: true },
+            });
+            const sellableTotal = levels.reduce(
+              (sum, level) => sum + Math.max(0, level.onHand - level.committed - level.safetyStock),
+              0,
+            );
+            if (sellableTotal < totalQty) {
+              throw new PostSaleError(
+                "CONFLICT",
+                "The replacement variant does not have enough sellable inventory.",
+              );
+            }
+          }
+        }
         const requester = actorIds(actor);
         const created = await tx.returnRequest.create({
           data: {
@@ -836,77 +865,103 @@ export class PostSaleService {
     if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 0) {
       throw new PostSaleError("VALIDATION", "expectedVersion must be nonnegative.");
     }
-    return inInventoryTransaction(this.db, async (tx) => {
-      const peek = await tx.supportTicket.findUnique({
-        where: { id: input.ticketId },
-        select: { id: true, orderId: true, requesterCustomerId: true },
-      });
-      if (!peek) throw new PostSaleError("NOT_FOUND", "Support ticket not found.");
-      if (!peek.orderId) {
-        if (actor.kind !== "CUSTOMER" || peek.requesterCustomerId !== actor.customerId) {
-          throw new PostSaleError("FORBIDDEN", "The customer does not own this ticket.");
-        }
-        await acquireOperationLocks(tx, [
-          `customer-account:${actor.customerId}`,
-          `support:${peek.id}`,
-        ]);
-        const customer = await tx.customer.findFirst({
-          where: { id: actor.customerId, status: "ACTIVE", deletedAt: null },
-          select: { id: true },
+    try {
+      return await inInventoryTransaction(this.db, async (tx) => {
+        const peek = await tx.supportTicket.findUnique({
+          where: { id: input.ticketId },
+          select: { id: true, orderId: true, requesterCustomerId: true },
         });
-        if (!customer) throw new PostSaleError("FORBIDDEN", "The customer account is not active.");
-      } else {
-        await this.lockOrderActor(tx, peek.orderId, actor);
-        await acquireOperationLocks(tx, [`support:${peek.id}`]);
-      }
-      const lockedTickets = await tx.$queryRaw<SupportTicket[]>`
-        SELECT * FROM "SupportTicket" WHERE "id" = ${input.ticketId}::uuid FOR UPDATE
-      `;
-      const ticket = lockedTickets[0];
-      if (!ticket) throw new PostSaleError("NOT_FOUND", "Support ticket not found.");
-      const existing = await tx.supportTicketMessage.findUnique({ where: { idempotencyKey } });
-      if (existing) {
-        const ids = actorIds(actor);
-        if (
-          existing.ticketId === ticket.id &&
-          existing.body === body &&
-          existing.authorType === actor.kind &&
-          existing.authorCustomerId === ids.customerId &&
-          existing.authorGuestSessionId === ids.guestSessionId
-        ) {
-          return { id: existing.id, ticketId: ticket.id, replayed: true };
+        if (!peek) throw new PostSaleError("NOT_FOUND", "Support ticket not found.");
+        if (!peek.orderId) {
+          if (actor.kind !== "CUSTOMER" || peek.requesterCustomerId !== actor.customerId) {
+            throw new PostSaleError("FORBIDDEN", "The customer does not own this ticket.");
+          }
+          await acquireOperationLocks(tx, [
+            `customer-account:${actor.customerId}`,
+            `support:${peek.id}`,
+          ]);
+          const customer = await tx.customer.findFirst({
+            where: { id: actor.customerId, status: "ACTIVE", deletedAt: null },
+            select: { id: true },
+          });
+          if (!customer)
+            throw new PostSaleError("FORBIDDEN", "The customer account is not active.");
+        } else {
+          await this.lockOrderActor(tx, peek.orderId, actor);
+          await acquireOperationLocks(tx, [`support:${peek.id}`]);
         }
-        throw new PostSaleError(
-          "CONFLICT",
-          "The message idempotency key belongs to another message.",
-        );
-      }
-      if (["RESOLVED", "CLOSED"].includes(ticket.status)) {
-        throw new PostSaleError("CONFLICT", "The support ticket is not accepting replies.");
-      }
-      if (ticket.version !== input.expectedVersion) {
-        throw new PostSaleError("CONFLICT", "The support ticket changed in another session.");
-      }
-      const ids = actorIds(actor);
-      const message = await tx.supportTicketMessage.create({
-        data: {
-          ticketId: ticket.id,
-          idempotencyKey,
-          authorType: actor.kind,
-          authorCustomerId: ids.customerId,
-          authorGuestSessionId: ids.guestSessionId,
-          body,
-        },
+        const lockedTickets = await tx.$queryRaw<SupportTicket[]>`
+          SELECT * FROM "SupportTicket" WHERE "id" = ${input.ticketId}::uuid FOR UPDATE
+        `;
+        const ticket = lockedTickets[0];
+        if (!ticket) throw new PostSaleError("NOT_FOUND", "Support ticket not found.");
+        const existing = await tx.supportTicketMessage.findUnique({ where: { idempotencyKey } });
+        if (existing) {
+          const ids = actorIds(actor);
+          if (
+            existing.ticketId === ticket.id &&
+            existing.body === body &&
+            existing.authorType === actor.kind &&
+            existing.authorCustomerId === ids.customerId &&
+            existing.authorGuestSessionId === ids.guestSessionId
+          ) {
+            return { id: existing.id, ticketId: ticket.id, replayed: true };
+          }
+          throw new PostSaleError(
+            "CONFLICT",
+            "The message idempotency key belongs to another message.",
+          );
+        }
+        if (["RESOLVED", "CLOSED"].includes(ticket.status)) {
+          throw new PostSaleError("CONFLICT", "The support ticket is not accepting replies.");
+        }
+        if (ticket.version !== input.expectedVersion) {
+          throw new PostSaleError("CONFLICT", "The support ticket changed in another session.");
+        }
+        const ids = actorIds(actor);
+        const message = await tx.supportTicketMessage.create({
+          data: {
+            ticketId: ticket.id,
+            idempotencyKey,
+            authorType: actor.kind,
+            authorCustomerId: ids.customerId,
+            authorGuestSessionId: ids.guestSessionId,
+            body,
+          },
+        });
+        const updated = await tx.supportTicket.updateMany({
+          where: { id: ticket.id, version: input.expectedVersion },
+          data: { status: "OPEN", version: { increment: 1 }, resolvedAt: null },
+        });
+        if (updated.count !== 1) {
+          throw new PostSaleError("CONFLICT", "The support ticket changed in another session.");
+        }
+        return { id: message.id, ticketId: ticket.id, replayed: false };
       });
-      const updated = await tx.supportTicket.updateMany({
-        where: { id: ticket.id, version: input.expectedVersion },
-        data: { status: "OPEN", version: { increment: 1 }, resolvedAt: null },
-      });
-      if (updated.count !== 1) {
-        throw new PostSaleError("CONFLICT", "The support ticket changed in another session.");
+    } catch (error) {
+      if (hasUniqueViolation(error)) {
+        const existing = await this.db.supportTicketMessage.findUnique({
+          where: { idempotencyKey },
+        });
+        if (existing) {
+          const ids = actorIds(actor);
+          if (
+            existing.ticketId === input.ticketId &&
+            existing.body === body &&
+            existing.authorType === actor.kind &&
+            existing.authorCustomerId === ids.customerId &&
+            existing.authorGuestSessionId === ids.guestSessionId
+          ) {
+            return { id: existing.id, ticketId: input.ticketId, replayed: true };
+          }
+          throw new PostSaleError(
+            "CONFLICT",
+            "The message idempotency key belongs to another message.",
+          );
+        }
       }
-      return { id: message.id, ticketId: ticket.id, replayed: false };
-    });
+      throw error;
+    }
   }
 
   async listSupportTickets(actor: PostSaleActor, orderId?: string) {
@@ -1002,52 +1057,72 @@ export class PostSaleService {
       actor: actorHash(actor),
       input: { ...input, title, body, authorDisplayName, idempotencyKey },
     });
-    return inInventoryTransaction(this.db, async (tx) => {
-      const { order } = await this.lockOrderActor(tx, input.orderId, actor);
-      const existing = await tx.review.findUnique({ where: { idempotencyKey } });
-      if (existing) {
-        if (!sameHash(existing.requestHash, expectedHash)) {
+    try {
+      return await inInventoryTransaction(this.db, async (tx) => {
+        const { order } = await this.lockOrderActor(tx, input.orderId, actor);
+        const existing = await tx.review.findUnique({ where: { idempotencyKey } });
+        if (existing) {
+          if (!sameHash(existing.requestHash, expectedHash)) {
+            throw new PostSaleError(
+              "CONFLICT",
+              "The review idempotency key belongs to another request.",
+            );
+          }
+          return { id: existing.id, status: existing.status, replayed: true };
+        }
+        const item = await tx.orderItem.findFirst({
+          where: { id: input.orderItemId, orderId: order.id },
+          include: { variant: true, shipmentItems: { include: { shipment: true } } },
+        });
+        if (
+          !item ||
+          !item.shipmentItems.some(
+            (entry) => entry.shipment.status === "DELIVERED" && entry.shipment.deliveredAt,
+          )
+        ) {
+          throw new PostSaleError("CONFLICT", "Reviews require a delivered order item.");
+        }
+        const duplicate = await tx.review.findUnique({
+          where: { orderItemId: item.id },
+          select: { id: true },
+        });
+        if (duplicate) throw new PostSaleError("CONFLICT", "This order item already has a review.");
+        const requester = actorIds(actor);
+        const created = await tx.review.create({
+          data: {
+            orderItemId: item.id,
+            productId: item.variant.productId,
+            requesterCustomerId: requester.customerId,
+            requesterGuestSessionId: requester.guestSessionId,
+            idempotencyKey,
+            requestHash: expectedHash,
+            rating: input.rating,
+            title,
+            body,
+            authorDisplayName,
+          },
+        });
+        return { id: created.id, status: created.status, replayed: false };
+      });
+    } catch (error) {
+      if (hasUniqueViolation(error)) {
+        const existing = await this.db.review.findUnique({ where: { idempotencyKey } });
+        if (existing) {
+          if (
+            existing.orderItemId === input.orderItemId &&
+            sameHash(existing.requestHash, expectedHash)
+          ) {
+            return { id: existing.id, status: existing.status, replayed: true };
+          }
           throw new PostSaleError(
             "CONFLICT",
             "The review idempotency key belongs to another request.",
           );
         }
-        return { id: existing.id, status: existing.status, replayed: true };
+        throw new PostSaleError("CONFLICT", "This order item already has a review.");
       }
-      const item = await tx.orderItem.findFirst({
-        where: { id: input.orderItemId, orderId: order.id },
-        include: { variant: true, shipmentItems: { include: { shipment: true } } },
-      });
-      if (
-        !item ||
-        !item.shipmentItems.some(
-          (entry) => entry.shipment.status === "DELIVERED" && entry.shipment.deliveredAt,
-        )
-      ) {
-        throw new PostSaleError("CONFLICT", "Reviews require a delivered order item.");
-      }
-      const duplicate = await tx.review.findUnique({
-        where: { orderItemId: item.id },
-        select: { id: true },
-      });
-      if (duplicate) throw new PostSaleError("CONFLICT", "This order item already has a review.");
-      const requester = actorIds(actor);
-      const created = await tx.review.create({
-        data: {
-          orderItemId: item.id,
-          productId: item.variant.productId,
-          requesterCustomerId: requester.customerId,
-          requesterGuestSessionId: requester.guestSessionId,
-          idempotencyKey,
-          requestHash: expectedHash,
-          rating: input.rating,
-          title,
-          body,
-          authorDisplayName,
-        },
-      });
-      return { id: created.id, status: created.status, replayed: false };
-    });
+      throw error;
+    }
   }
 
   async publicReviews(productSlug: string, options: { cursor?: string; limit?: number } = {}) {

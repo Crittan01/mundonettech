@@ -31,7 +31,7 @@ export const adminRoleOnboardings: Readonly<Record<AdminRoleValue, AdminRoleOnbo
       "Cuando la vigilancia fiscal alcance el 80 % de 3.500 UVT para coordinar transición contable.",
     ],
     dontTouch: [
-      "No uses la cuenta SUPERADMIN para compartir sesiones ni otorgues Anillo 1 a roles operativos.",
+      "No uses la cuenta de Superadministrador para compartir sesiones ni otorgues Anillo 1 a roles operativos.",
       "No revoques una credencial de bóveda con envíos o cobros activos pendientes sin rotarla primero.",
     ],
     routineBlocks: [
@@ -58,7 +58,7 @@ export const adminRoleOnboardings: Readonly<Record<AdminRoleValue, AdminRoleOnbo
         title: "Gobierno RBAC, bóveda y vigilancia fiscal",
         items: [
           {
-            label: "Auditar cambios sensibles y selfDealing",
+            label: "Auditar cambios sensibles y auto-operaciones",
             detail: "Revisa mutaciones de usuarios, bóveda y configuración en Auditoría.",
             route: "/admin/auditoria",
           },

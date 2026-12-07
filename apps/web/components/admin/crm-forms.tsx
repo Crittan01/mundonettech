@@ -1,12 +1,13 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
 import {
   InlineField,
   InlineTextarea,
   submitValidatedForm,
 } from "@/components/admin/crm-b2b-fields";
+import { AdminConfirmDialog } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
 import {
   ColombianNitInput,
@@ -244,6 +245,7 @@ function OrganizationEditor({
   );
   const [clearTaxId, setClearTaxId] = useState(false);
   const [taxInputKey, setTaxInputKey] = useState(0);
+  const [pendingOrgArchive, setPendingOrgArchive] = useState<FormData | null>(null);
   const handledSuccess = useRef<ActionState | null>(null);
   useEffect(() => {
     if (state.status === "success" && handledSuccess.current !== state) {
@@ -336,7 +338,11 @@ function OrganizationEditor({
       <form
         method="post"
         noValidate
-        onSubmit={(event) => submitWithTransition(event, archiveAction, archiving, hydrated)}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!hydrated || archiving) return;
+          setPendingOrgArchive(new FormData(event.currentTarget));
+        }}
         aria-busy={archiving}
         className="mt-3"
       >
@@ -346,6 +352,23 @@ function OrganizationEditor({
           {archiving ? "Archivando…" : "Archivar si no tiene contactos activos"}
         </Button>
         <FormMessage state={archiveState} />
+        <AdminConfirmDialog
+          open={pendingOrgArchive !== null}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setPendingOrgArchive(null);
+          }}
+          title="Confirmar archivo de organización"
+          description="La organización dejará de estar activa si no tiene contactos activos vinculados."
+          confirmLabel="Archivar organización"
+          tone="destructive"
+          busy={archiving}
+          onConfirm={() => {
+            if (!pendingOrgArchive || archiving) return;
+            const nextFormData = pendingOrgArchive;
+            setPendingOrgArchive(null);
+            startTransition(() => archiveAction(nextFormData));
+          }}
+        />
       </form>
     </details>
   );
@@ -725,6 +748,10 @@ export function CrmMergeForm({
     initialActionState,
   );
   const [lastIntent, setLastIntent] = useState<"primary" | "reject">("primary");
+  const [pendingMergeConfirm, setPendingMergeConfirm] = useState<{
+    readonly formData: FormData;
+    readonly intent: "merge" | "reverse" | "reject";
+  } | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const state = status === "PENDING" ? mergeState : reverseState;
   useResetOnSuccess(state, formRef);
@@ -738,15 +765,24 @@ export function CrmMergeForm({
         method="post"
         noValidate
         onSubmit={(event) => {
+          event.preventDefault();
+          if (!hydrated || busy) return;
+          const form = event.currentTarget;
+          if (!form.checkValidity()) {
+            const firstInvalid = form.querySelector<HTMLElement>(
+              "input:invalid, select:invalid, textarea:invalid",
+            );
+            firstInvalid?.focus();
+            form.reportValidity();
+            return;
+          }
           const submitter = (event.nativeEvent as SubmitEvent).submitter;
           const isReject = submitter?.getAttribute("data-intent") === "reject";
           setLastIntent(isReject ? "reject" : "primary");
-          submitWithTransition(
-            event,
-            isReject ? rejectAction : status === "PENDING" ? mergeAction : reverseAction,
-            busy,
-            hydrated,
-          );
+          setPendingMergeConfirm({
+            formData: new FormData(form),
+            intent: isReject ? "reject" : status === "PENDING" ? "merge" : "reverse",
+          });
         }}
         aria-busy={busy}
         className="space-y-3"
@@ -788,6 +824,43 @@ export function CrmMergeForm({
           ) : null}
         </div>
         <FormMessage state={activeMessageState} />
+        <AdminConfirmDialog
+          open={pendingMergeConfirm !== null}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setPendingMergeConfirm(null);
+          }}
+          title={
+            pendingMergeConfirm?.intent === "merge"
+              ? "Confirmar fusión de contactos"
+              : pendingMergeConfirm?.intent === "reverse"
+                ? "Confirmar reversa de fusión"
+                : "Confirmar rechazo de candidata"
+          }
+          description={
+            pendingMergeConfirm?.intent === "merge"
+              ? "Se consolidarán las identidades, actividades y tareas del contacto origen en el contacto destino conservando instantánea reversible y auditoría Anillo 1."
+              : pendingMergeConfirm?.intent === "reverse"
+                ? "Se restaurará el linaje anterior usando la instantánea sellada y las versiones optimistas actuales."
+                : "La candidata de duplicado quedará marcada como rechazada con tu justificación."
+          }
+          confirmLabel={
+            pendingMergeConfirm?.intent === "merge"
+              ? "Confirmar fusión"
+              : pendingMergeConfirm?.intent === "reverse"
+                ? "Confirmar reversa"
+                : "Rechazar candidata"
+          }
+          tone={pendingMergeConfirm?.intent === "reject" ? "destructive" : "primary"}
+          busy={busy}
+          onConfirm={() => {
+            if (!pendingMergeConfirm || busy) return;
+            const { formData, intent } = pendingMergeConfirm;
+            setPendingMergeConfirm(null);
+            const nextAction =
+              intent === "reject" ? rejectAction : intent === "merge" ? mergeAction : reverseAction;
+            startTransition(() => nextAction(formData));
+          }}
+        />
       </form>
     </div>
   );

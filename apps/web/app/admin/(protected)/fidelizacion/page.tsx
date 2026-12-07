@@ -141,33 +141,45 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
     : "ALL";
   const canReadFinance = hasAdminPermission(session.profile.role, "finance:read");
   const service = growthService();
-  const useSingleAllQuery = seccion === "ALL" || requestedPage === 1;
+  const useSingleAllQuery = requestedPage === 1;
   const overview = await service.getAdminOverview(session.profile.id, {
-    tab: useSingleAllQuery ? "ALL" : seccion,
+    tab: useSingleAllQuery ? "ALL" : seccion === "ALL" ? "LOYALTY" : seccion,
     page: requestedPage,
     pageSize: 20,
   });
   const missingTabs: Array<Exclude<GrowthSection, "ALL">> = useSingleAllQuery
     ? []
-    : (["LOYALTY", "REFERRALS"] as const).filter((candidate) => {
-        if (candidate === seccion) return false;
-        if (candidate === "LOYALTY") return overview.totals.loyaltyTxns > 0;
-        return overview.totals.totalReferrals > 0;
-      });
+    : seccion === "ALL"
+      ? ["REFERRALS"]
+      : (["LOYALTY", "REFERRALS"] as const).filter((candidate) => {
+          if (candidate === seccion) return false;
+          if (candidate === "LOYALTY") return overview.totals.loyaltyTxns > 0;
+          return overview.totals.totalReferrals > 0;
+        });
   const [singleMissingTab] = missingTabs;
   const supplemental =
     missingTabs.length === 0
       ? null
       : await service.getAdminOverview(session.profile.id, {
           tab: missingTabs.length === 1 && singleMissingTab ? singleMissingTab : "ALL",
-          page: 1,
+          page: seccion === "ALL" ? requestedPage : 1,
           pageSize: 20,
         });
   const { pagination } = overview;
   const loyaltyTotalPages = Math.max(1, Math.ceil(overview.totals.loyaltyTxns / 20));
   const referralTotalPages = Math.max(1, Math.ceil(overview.totals.totalReferrals / 20));
+  const loyaltyPage =
+    useSingleAllQuery || seccion === "LOYALTY" || seccion === "ALL" ? pagination.page : 1;
+  const referralPage =
+    useSingleAllQuery || seccion === "REFERRALS"
+      ? pagination.page
+      : seccion === "ALL"
+        ? (supplemental?.pagination.page ?? 1)
+        : 1;
   const ledger =
-    useSingleAllQuery || seccion === "LOYALTY" ? overview.ledger : (supplemental?.ledger ?? []);
+    useSingleAllQuery || seccion === "LOYALTY" || seccion === "ALL"
+      ? overview.ledger
+      : (supplemental?.ledger ?? []);
   const referrals =
     useSingleAllQuery || seccion === "REFERRALS"
       ? overview.referrals
@@ -180,7 +192,7 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
       points: entry.points,
       balanceAfter: entry.balanceAfter,
     },
-    mobileTitle: entry.customerEmail,
+    mobileTitle: <span className="break-all">{entry.customerEmail}</span>,
     mobileSubtitle: dateFormatter.format(entry.createdAt),
     mobileBadge: (
       <AdminStatusBadge
@@ -190,7 +202,7 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
     ),
     cells: {
       createdAt: dateFormatter.format(entry.createdAt),
-      customerEmail: entry.customerEmail,
+      customerEmail: <span className="break-all">{entry.customerEmail}</span>,
       orderNumber: entry.orderNumber,
       type: (
         <AdminStatusBadge
@@ -198,8 +210,8 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
           label={loyaltyTxnTypeLabels[entry.type]}
         />
       ),
-      points: `${entry.points > 0 ? "+" : ""}${entry.points}`,
-      balanceAfter: entry.balanceAfter,
+      points: `${entry.points > 0 ? "+" : ""}${numberFormatter.format(entry.points)}`,
+      balanceAfter: numberFormatter.format(entry.balanceAfter),
     },
   }));
 
@@ -218,8 +230,8 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
       mobileBadge: badge,
       cells: {
         code: <span className="font-medium">{referral.code}</span>,
-        referrerEmail: referral.referrerEmail,
-        referredEmail: referral.referredEmail,
+        referrerEmail: <span className="break-all">{referral.referrerEmail}</span>,
+        referredEmail: <span className="break-all">{referral.referredEmail}</span>,
         status: badge,
         orderNumber: referral.orderNumber ?? "—",
         createdAt: dateFormatter.format(referral.createdAt),
@@ -304,7 +316,7 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
                       title="Sin movimientos de lealtad"
                       description={
                         overview.totals.loyaltyTxns > 0
-                          ? `No hay más movimientos de lealtad en la página ${pagination.page} (${numberFormatter.format(overview.totals.loyaltyTxns)} en total).`
+                          ? `No hay más movimientos de lealtad en la página ${loyaltyPage} (${numberFormatter.format(overview.totals.loyaltyTxns)} en total).`
                           : "No hay movimientos de lealtad registrados todavía."
                       }
                     />
@@ -320,13 +332,7 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
                   <GrowthPagination
                     section="LOYALTY"
                     label="movimientos de lealtad"
-                    page={
-                      seccion === "LOYALTY"
-                        ? pagination.page
-                        : seccion === "ALL"
-                          ? Math.min(pagination.page, loyaltyTotalPages)
-                          : 1
-                    }
+                    page={Math.min(loyaltyPage, loyaltyTotalPages)}
                     totalPages={loyaltyTotalPages}
                     total={overview.totals.loyaltyTxns}
                   />
@@ -359,7 +365,7 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
                       title="Sin referidos"
                       description={
                         overview.totals.totalReferrals > 0
-                          ? `No hay más referidos en la página ${pagination.page} (${numberFormatter.format(overview.totals.totalReferrals)} en total).`
+                          ? `No hay más referidos en la página ${referralPage} (${numberFormatter.format(overview.totals.totalReferrals)} en total).`
                           : "No hay atribuciones de referidos registradas."
                       }
                     />
@@ -375,13 +381,7 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
                   <GrowthPagination
                     section="REFERRALS"
                     label="referidos"
-                    page={
-                      seccion === "REFERRALS"
-                        ? pagination.page
-                        : seccion === "ALL"
-                          ? Math.min(pagination.page, referralTotalPages)
-                          : 1
-                    }
+                    page={Math.min(referralPage, referralTotalPages)}
                     totalPages={referralTotalPages}
                     total={overview.totals.totalReferrals}
                   />

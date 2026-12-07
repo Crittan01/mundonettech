@@ -38,6 +38,7 @@ import { saveStoreSettingsAction } from "@/lib/actions/admin-cms";
 import { useHydrated } from "@/lib/use-hydrated";
 
 import { AdminCard } from "./ui/admin-card";
+import { AdminConfirmDialog } from "./ui/admin-confirm-dialog";
 import { AdminTabs } from "./ui/admin-tabs";
 import {
   buildOrderNumberPreview,
@@ -485,7 +486,7 @@ function FiscalOperationsPanel({
             >
               <span className="font-medium">Equivalencia de la alerta: </span>
               {equivalence
-                ? `${threshold} UVT equivalen a ${equivalence.formattedCop}.`
+                ? `${/^\d+$/.test(threshold.trim()) ? Number(threshold.trim()).toLocaleString("es-CO") : threshold} UVT equivalen a ${equivalence.formattedCop}.`
                 : "Ingresa una alerta y una UVT válidas para calcular la equivalencia en COP."}
             </output>
           </div>
@@ -1032,8 +1033,8 @@ function StoreCampaignsPanel({ settings, values, pending }: SettingsPanelProps) 
         ? "Usa una ruta local que inicie con / (sin //) o una URL https:// válida."
         : undefined;
   const promoContentError =
-    promoEnabled && !promoCmsSlug.trim() && !promoTitle.trim() && !promoBody.trim()
-      ? "Agrega una página CMS, un título o una descripción para activar el banner."
+    promoEnabled && !promoCmsSlug.trim() && !promoTitle.trim()
+      ? "Agrega un título o una página CMS para activar el banner promocional."
       : undefined;
   const promoCtaLabelError =
     promoCtaHref.trim() && !promoCtaLabel.trim()
@@ -1462,6 +1463,10 @@ export function StoreSettingsForm({
   const hydrated = useHydrated();
   const formRef = useRef<HTMLFormElement>(null);
   const submissionLock = useRef(false);
+  const [pendingRegimeChange, setPendingRegimeChange] = useState<{
+    readonly formData: FormData;
+    readonly nextRegime: string;
+  } | null>(null);
   const [revisionState, setRevisionState] = useState({
     actionState: state,
     valuesRevision: "initial",
@@ -1536,8 +1541,13 @@ export function StoreSettingsForm({
           }
           return;
         }
-        submissionLock.current = true;
         const formData = new FormData(form);
+        const nextRegime = String(formData.get("taxRegime") ?? settings.taxRegime);
+        if (nextRegime !== settings.taxRegime) {
+          setPendingRegimeChange({ formData, nextRegime });
+          return;
+        }
+        submissionLock.current = true;
         startTransition(() => run(formData));
       }}
     >
@@ -1608,6 +1618,28 @@ export function StoreSettingsForm({
         </Button>
       </div>
       <FormMessage state={state} />
+      <AdminConfirmDialog
+        open={pendingRegimeChange !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPendingRegimeChange(null);
+        }}
+        title="Confirmar cambio de régimen tributario"
+        description={
+          pendingRegimeChange?.nextRegime === "RESPONSABLE_IVA"
+            ? "Vas a cambiar la tienda a Responsable de IVA. Esto afecta el cálculo de impuestos en checkout, propuestas B2B, facturación electrónica DIAN y documentos legales."
+            : "Vas a cambiar la tienda a No responsable de IVA. Verifica que cumples el tope legal de ingresos (3.500 UVT) antes de confirmar."
+        }
+        confirmLabel="Confirmar cambio y guardar"
+        tone="destructive"
+        busy={pending}
+        onConfirm={() => {
+          if (!pendingRegimeChange || pending || submissionLock.current) return;
+          const nextFormData = pendingRegimeChange.formData;
+          setPendingRegimeChange(null);
+          submissionLock.current = true;
+          startTransition(() => run(nextFormData));
+        }}
+      />
     </form>
   );
 }

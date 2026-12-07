@@ -777,7 +777,7 @@ export async function saveStoreSettingsAction(
   } catch (error) {
     if (error instanceof CmsValidationError || error instanceof z.ZodError) {
       return actionError(
-        "Revisa los parámetros de configuración: versión de privacidad válida, montos en pesos colombianos y barra de anuncios con mensaje y enlaces locales o HTTPS sin HTML.",
+        "Revisa los parámetros de configuración: versión de privacidad válida, NIT con dígito de verificación DIAN, montos en pesos colombianos, barra de anuncios con mensaje y banner promocional con título o página CMS y enlaces locales o HTTPS sin HTML.",
         values,
       );
     }

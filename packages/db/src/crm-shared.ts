@@ -484,6 +484,7 @@ export async function suppressCustomerCrmLineageInTransaction(
   tx: Prisma.TransactionClient,
   customerId: string,
   now: Date,
+  privacyPolicyVersion: string,
 ): Promise<string[]> {
   assertUuid(customerId, "customerId");
   const lineageIds = await findCustomerCrmLineageIds(tx, [customerId]);
@@ -570,7 +571,7 @@ export async function suppressCustomerCrmLineageInTransaction(
   ];
   await revokeNewsletterConsentForEmailsInTransaction(tx, lineageEmails, {
     source: "customer-anonymization",
-    policyVersion: "1.1.0",
+    policyVersion: privacyPolicyVersion,
     reason: "UNSUBSCRIBE",
     suppress: true,
   });

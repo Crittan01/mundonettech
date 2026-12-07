@@ -268,7 +268,7 @@ export function JourneyEditorForm({
       <GrowthTextArea
         id={`${prefix}-description`}
         name="description"
-        label="Objetivo del journey"
+        label="Objetivo del recorrido"
         value={description}
         onChange={setDescription}
         onBlur={() => setDescription((current) => current.trim())}
@@ -440,7 +440,7 @@ export function JourneyEditorForm({
         </Button>
       </div>
       <Button type="submit" disabled={!hydrated || pending || !hasAvailableSegment}>
-        {pending ? "Guardando…" : journey ? "Actualizar borrador" : "Crear journey"}
+        {pending ? "Guardando…" : journey ? "Actualizar borrador" : "Crear recorrido"}
       </Button>
       <FormMessage state={state} />
     </form>

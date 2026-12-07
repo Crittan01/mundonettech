@@ -301,7 +301,7 @@ test("U1 smart controls validate, serialize and preserve state across all four t
   await uvt.blur();
   await expect(uvt).toHaveValue("52.374");
   await page.locator("#settings-threshold").fill("3500");
-  await expect(page.getByText(/3500 UVT equivalen a \$ 183\.309\.000 COP\./)).toBeVisible();
+  await expect(page.getByText(/3\.500 UVT equivalen a \$ 183\.309\.000 COP\./)).toBeVisible();
 
   const currentBogotaYear = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Bogota",

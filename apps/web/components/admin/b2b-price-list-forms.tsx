@@ -1,13 +1,14 @@
 "use client";
 
 import { formatCopCents } from "@mundonettech/core";
-import { useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
 import {
   InlineField,
   InlineTextarea,
   submitValidatedForm,
 } from "@/components/admin/crm-b2b-fields";
+import { AdminConfirmDialog } from "@/components/admin/ui";
 import { FormMessage } from "@/components/auth/form-message";
 import { CopCurrencyInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
@@ -187,6 +188,7 @@ export function B2bPriceListStatusForms({ record }: { readonly record: B2bPriceL
     archiveB2bPriceListAction,
     initialActionState,
   );
+  const [pendingArchiveFormData, setPendingArchiveFormData] = useState<FormData | null>(null);
   return (
     <div className="space-y-3">
       {record.status === "DRAFT" ? (
@@ -208,7 +210,11 @@ export function B2bPriceListStatusForms({ record }: { readonly record: B2bPriceL
         <form
           method="post"
           noValidate
-          onSubmit={(event) => submitWithTransition(event, archiveAction, archiving, hydrated)}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!hydrated || archiving) return;
+            setPendingArchiveFormData(new FormData(event.currentTarget));
+          }}
           aria-busy={archiving}
         >
           <input type="hidden" name="priceListId" value={record.id} />
@@ -217,6 +223,23 @@ export function B2bPriceListStatusForms({ record }: { readonly record: B2bPriceL
             {archiving ? "Archivando…" : "Archivar si no tiene organizaciones"}
           </Button>
           <FormMessage state={archiveState} />
+          <AdminConfirmDialog
+            open={pendingArchiveFormData !== null}
+            onOpenChange={(nextOpen) => {
+              if (!nextOpen) setPendingArchiveFormData(null);
+            }}
+            title="Confirmar archivo de lista de precios"
+            description="La lista quedará archivada y no podrá asignarse a nuevas organizaciones ni editarse."
+            confirmLabel="Archivar lista"
+            tone="destructive"
+            busy={archiving}
+            onConfirm={() => {
+              if (!pendingArchiveFormData || archiving) return;
+              const nextFormData = pendingArchiveFormData;
+              setPendingArchiveFormData(null);
+              startTransition(() => archiveAction(nextFormData));
+            }}
+          />
         </form>
       ) : null}
     </div>

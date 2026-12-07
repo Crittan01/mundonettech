@@ -13,11 +13,13 @@ export default async function LegacyPostSaleRedirectPage({
   const tipo = (single(raw.tipo) ?? "").trim().toUpperCase();
   const tab = (single(raw.tab) ?? "").trim().toLowerCase();
   const target =
-    tipo === "TICKETS" || tab === "pqr"
-      ? "/admin/soporte"
-      : tipo === "WARRANTIES" || tab === "garantias"
-        ? "/admin/garantias"
-        : "/admin/retractos";
+    tipo === "REVIEWS" || tab === "resenas"
+      ? "/admin/resenas"
+      : tipo === "TICKETS" || tab === "pqr" || tab === "soporte" || tab === "tickets"
+        ? "/admin/soporte"
+        : tipo === "WARRANTIES" || tab === "garantias"
+          ? "/admin/garantias"
+          : "/admin/retractos";
 
   const params = new URLSearchParams();
   const q = single(raw.q)?.trim();

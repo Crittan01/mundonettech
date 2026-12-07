@@ -88,7 +88,9 @@ const moduleMocks: Record<string, unknown> = {
     transferGuestCartToCustomer: vi.fn(async () => undefined),
   },
   "@/lib/cart-errors": { cartMutationMessage: () => "No pudimos actualizar el carrito." },
+  "@mundonettech/config/store": { storeConfig: { modules: { wholesale: true } } },
   "@/lib/db": { getDatabase: () => ({}) },
+  "@/lib/integrations": { getPublicSiteUrl: () => "https://mundonettech.co" },
   "@/lib/engagement": {
     catalogEngagementService: () => ({
       toggleWishlistItem: mocks.toggleWishlistItem,
@@ -807,7 +809,7 @@ describe("A2 — canal público B2B", () => {
     form.set("submissionId", submissionId);
     form.set("legalName", "Empresa Ejemplo SAS");
     form.set("commercialName", "Ejemplo");
-    form.set("taxId", "900123456");
+    form.set("taxId", "900123456-8");
     form.set("givenName", "Contacto");
     form.set("familyName", "Comercial");
     form.set("email", "contacto@empresa.co");
@@ -865,7 +867,7 @@ describe("A2 — canal público B2B", () => {
     form.set("recipientName", "Recepción Servidor");
     form.set("signerName", "Firmante Autorizado");
     form.set("signerDocumentType", "13");
-    form.set("signerDocumentNumber", "123");
+    form.set("signerDocumentNumber", "12345678");
     form.set("buyerDocumentType", "31");
     form.set("buyerTaxRegime", "NO_RESPONSABLE_IVA");
     form.set("departmentCode", "05");
@@ -898,7 +900,7 @@ describe("A2 — canal público B2B", () => {
           proposalId,
           signerName: "Firmante Autorizado",
           signerDocumentType: "13",
-          signerDocumentNumber: "123",
+          signerDocumentNumber: "12345678",
         },
       }),
     );
@@ -914,7 +916,7 @@ describe("A2 — canal público B2B", () => {
     form.set("recipientName", "Recepción Servidor");
     form.set("signerName", "Firmante Autorizado");
     form.set("signerDocumentType", "13");
-    form.set("signerDocumentNumber", "123");
+    form.set("signerDocumentNumber", "12345678");
     form.set("buyerDocumentType", "31");
     form.set("buyerTaxRegime", "NO_RESPONSABLE_IVA");
     form.set("departmentCode", "05");

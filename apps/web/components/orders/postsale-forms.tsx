@@ -474,7 +474,8 @@ export function ReturnRequestForm({
                   id={`quantity-help-${delivery.shipmentItemId}`}
                   className="text-xs break-words text-muted-foreground"
                 >
-                  {delivery.sku} · hasta {delivery.maximum} unidades en esta entrega
+                  {delivery.sku} · hasta {delivery.maximum}{" "}
+                  {delivery.maximum === 1 ? "unidad" : "unidades"} en esta entrega
                   {kind === "EXCHANGE" && !canExchange
                     ? " · sin variantes alternas para cambio"
                     : ""}
