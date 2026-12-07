@@ -62,11 +62,13 @@ function applyHeaders(
   csp: string,
   isDevelopment: boolean,
   pathname = "/",
+  referrerPolicy:
+    "strict-origin-when-cross-origin" | "no-referrer" = "strict-origin-when-cross-origin",
 ): void {
   response.headers.set("Content-Security-Policy", csp);
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("X-Frame-Options", "DENY");
-  response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  response.headers.set("Referrer-Policy", referrerPolicy);
   const geolocationPolicy = pathname === "/checkout" || pathname === "/checkout/" ? "(self)" : "()";
   response.headers.set(
     "Permissions-Policy",
@@ -192,11 +194,15 @@ export async function proxy(request: NextRequest) {
     const notFoundUrl = request.nextUrl.clone();
     notFoundUrl.pathname = "/_not-found";
     notFoundUrl.search = "";
-    const notFound = NextResponse.rewrite(notFoundUrl, { status: 404 });
+    const reqHeaders = new Headers(request.headers);
+    reqHeaders.set("x-mnt-no-referrer", "1");
+    const notFound = NextResponse.rewrite(notFoundUrl, {
+      status: 404,
+      request: { headers: reqHeaders },
+    });
     notFound.headers.set("Cache-Control", "private, no-store, max-age=0");
     notFound.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-    applyHeaders(notFound, csp, isDevelopment);
-    notFound.headers.set("Referrer-Policy", "no-referrer");
+    applyHeaders(notFound, csp, isDevelopment, request.nextUrl.pathname, "no-referrer");
     return notFound;
   }
   const hasCookie = (name: string): boolean =>
@@ -468,6 +474,7 @@ export async function proxy(request: NextRequest) {
   }
   if (
     isCapabilityTokenPath(pathname) ||
+    (pathname === "/_not-found" && request.headers.get("x-mnt-no-referrer") === "1") ||
     hasGuestOrderTrackingSession ||
     (hasProtectedPathPrefix(pathname, "/admin/invitacion") &&
       request.nextUrl.searchParams.has("email")) ||

@@ -370,7 +370,7 @@ test("operations, serialized dispatch, completed refund and finance work end to 
   expect(schedulerBody.fiscalWatch.status).toBe("WITHIN_LIMIT");
   await page.goto("/admin/finanzas");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Finanzas");
-  await expect(page.getByText("Vigilancia anual 3500 UVT")).toBeVisible();
+  await expect(page.getByText("Vigilancia anual 3.500 UVT")).toBeVisible();
   await expectAccessible(page);
   const year = Number(
     new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota", year: "numeric" }).format(
