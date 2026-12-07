@@ -323,6 +323,7 @@ test("operations, serialized dispatch, completed refund and finance work end to 
   await page.getByRole("button", { name: "Solicitar reembolso con MFA" }).click();
   await expect(page.getByRole("button", { name: "Aprobar y ejecutar reembolso" })).toBeVisible();
   await page.getByRole("button", { name: "Aprobar y ejecutar reembolso" }).click();
+  await page.getByRole("button", { name: "Sí, aprobar y ejecutar" }).click();
   await expect
     .poll(async () =>
       db.paymentTransaction.count({

@@ -153,7 +153,7 @@ export function calculateOrderTaxes(
           throw new TypeError("The rate above a UVT threshold must be positive.");
         const thresholdCents = BigInt(line.uvtLimit) * context.uvtValueCents;
         assertMoney(thresholdCents, "uvtThresholdCents", true);
-        if (unitValueCents <= thresholdCents) {
+        if (line.netCents <= thresholdCents * BigInt(line.quantity)) {
           responsibleRule = "UVT_EXCLUDED_WITHIN_LIMIT";
         } else {
           responsibleRule = "UVT_STANDARD_ABOVE_LIMIT";

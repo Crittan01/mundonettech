@@ -11,6 +11,7 @@ import { getRequestSecurityContext } from "@/lib/security/request-context";
 
 const baseHeaders = {
   "Cache-Control": "private, no-store, max-age=0",
+  "Content-Security-Policy": "default-src 'none'; sandbox",
   "X-Content-Type-Options": "nosniff",
   "X-Robots-Tag": "noindex, nofollow, noarchive",
   "Referrer-Policy": "no-referrer",

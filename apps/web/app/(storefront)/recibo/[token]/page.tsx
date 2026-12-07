@@ -91,15 +91,23 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
   }
   if (!receipt) notFound();
   const confirmed = query.confirmado === "1";
+  const cityLabel =
+    !receipt.departmentNameSnapshot ||
+    receipt.municipalityNameSnapshot.trim().toLocaleLowerCase("es-CO") ===
+      receipt.departmentNameSnapshot.trim().toLocaleLowerCase("es-CO")
+      ? receipt.municipalityNameSnapshot
+      : `${receipt.municipalityNameSnapshot}, ${receipt.departmentNameSnapshot}`;
   const address = [
     receipt.addressLine1Snapshot,
     receipt.addressLine2Snapshot,
     receipt.neighborhoodSnapshot,
-    `${receipt.municipalityNameSnapshot}, ${receipt.departmentNameSnapshot}`,
+    cityLabel,
     receipt.postalCodeSnapshot,
   ]
     .filter(Boolean)
     .join(" · ");
+  const formatSentenceDate = (value: string | Date) =>
+    dateFormatter.format(new Date(value)).replace(/\.+$/, "");
   const [
     attempts,
     rawAttempts,
@@ -322,7 +330,7 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
           ) : null}
           <p className="mt-2 text-sm break-words text-muted-foreground">{address}</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Promesa máxima: {dateFormatter.format(new Date(receipt.deliveryPromiseAt))}.
+            Promesa máxima: {formatSentenceDate(receipt.deliveryPromiseAt)}.
           </p>
         </div>
         <div className="min-w-0">
@@ -334,7 +342,7 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
           <p className="mt-1 text-sm text-muted-foreground">
             {receipt.paymentStatus === "UNPAID" || receipt.paymentStatus === "FAILED"
               ? "Este documento no acredita ningún cobro."
-              : "Consulta el detalle transaccional asociado a la orden."}
+              : "Consulta el detalle de pagos asociado a tu orden."}
           </p>
         </div>
         <div className="min-w-0">
@@ -357,12 +365,16 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <h2 className="font-semibold">{item.titleSnapshot}</h2>
-                  <p className="mt-1 font-mono text-xs text-muted-foreground">{item.skuSnapshot}</p>
+                  <p className="mt-1 font-mono text-xs text-muted-foreground">
+                    Ref. {item.skuSnapshot}
+                  </p>
                   <p className="mt-2 text-sm text-muted-foreground tabular-nums">
                     {item.quantity} × {formatCopCents(item.unitPriceCents)}
                   </p>
                 </div>
-                <p className="font-semibold tabular-nums">{formatCopCents(item.totalCents)}</p>
+                <p className="shrink-0 font-semibold whitespace-nowrap tabular-nums">
+                  {formatCopCents(item.totalCents)}
+                </p>
               </div>
               {BigInt(item.discountCents) > 0n ? (
                 <p className="mt-2 text-sm text-success tabular-nums">
@@ -383,30 +395,34 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
           ))}
         </ul>
         <dl className="space-y-3 border-t border-border bg-secondary/30 p-5 text-sm tabular-nums">
-          <div className="flex justify-between gap-4">
+          <div className="flex items-baseline justify-between gap-4">
             <dt>Subtotal</dt>
-            <dd>{formatCopCents(receipt.subtotalCents)}</dd>
+            <dd className="shrink-0 whitespace-nowrap">{formatCopCents(receipt.subtotalCents)}</dd>
           </div>
           {BigInt(receipt.discountCents) > 0n ? (
-            <div className="flex justify-between gap-4 text-success">
+            <div className="flex items-baseline justify-between gap-4 text-success">
               <dt>
                 Descuentos
                 {receipt.couponCodeSnapshot ? ` (cupón ${receipt.couponCodeSnapshot})` : ""}
               </dt>
-              <dd>−{formatCopCents(receipt.discountCents)}</dd>
+              <dd className="shrink-0 whitespace-nowrap">
+                −{formatCopCents(receipt.discountCents)}
+              </dd>
             </div>
           ) : null}
-          <div className="flex justify-between gap-4">
+          <div className="flex items-baseline justify-between gap-4">
             <dt>IVA</dt>
-            <dd>{formatCopCents(receipt.taxCents)}</dd>
+            <dd className="shrink-0 whitespace-nowrap">{formatCopCents(receipt.taxCents)}</dd>
           </div>
-          <div className="flex justify-between gap-4">
+          <div className="flex items-baseline justify-between gap-4">
             <dt>Entrega</dt>
-            <dd>{formatCopCents(receipt.shippingCents)}</dd>
+            <dd className="shrink-0 whitespace-nowrap">{formatCopCents(receipt.shippingCents)}</dd>
           </div>
-          <div className="flex justify-between gap-4 border-t border-border pt-3 text-xl font-bold">
-            <dt>Total del pedido</dt>
-            <dd>{formatCopCents(receipt.totalCents)}</dd>
+          <div className="flex items-baseline justify-between gap-4 border-t border-border pt-3 text-lg font-bold sm:text-xl">
+            <dt className="min-w-0">Total del pedido</dt>
+            <dd className="shrink-0 whitespace-nowrap tabular-nums">
+              {formatCopCents(receipt.totalCents)}
+            </dd>
           </div>
         </dl>
       </section>
@@ -460,7 +476,7 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
         <p className="mt-2">
           Documento emitido como constancia de la orden y sus condiciones comerciales. No es factura
           electrónica de venta ni documento equivalente de facturación DIAN. Los valores fueron
-          verificados contra registros inmutables y el hash de emisión. Para compras a distancia
+          verificados contra los registros oficiales de tu compra. Para compras a distancia
           elegibles cuentas con 5 días hábiles desde la entrega para ejercer el derecho de retracto
           (Ley 1480 de 2011).
         </p>
@@ -468,11 +484,11 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
           <p className="mt-2">Notas registradas: {receipt.deliveryNotesSnapshot}</p>
         ) : null}
       </section>
-      <div className="flex flex-wrap items-center gap-5 text-sm font-medium print:hidden">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm font-medium print:hidden">
         {customerId && order?.customerId === customerId ? (
           <Link
             href={`/mi-cuenta/pedidos/${receipt.orderId}`}
-            className="text-primary hover:underline"
+            className="inline-flex min-h-11 items-center text-primary sm:min-h-0 hover-fine:underline"
           >
             Ver seguimiento y posventa del pedido
           </Link>
@@ -480,18 +496,27 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
           <Link
             href={`/pedido/${encodeURIComponent(token)}`}
             prefetch={false}
-            className="text-primary hover:underline"
+            className="inline-flex min-h-11 items-center text-primary sm:min-h-0 hover-fine:underline"
           >
             Seguimiento y posventa del pedido
           </Link>
         )}
-        <Link href="/legal/retracto-y-devoluciones" className="text-primary hover:underline">
+        <Link
+          href="/legal/retracto-y-devoluciones"
+          className="inline-flex min-h-11 items-center text-primary sm:min-h-0 hover-fine:underline"
+        >
           Retracto y devoluciones
         </Link>
-        <Link href="/productos" className="text-primary hover:underline">
+        <Link
+          href="/productos"
+          className="inline-flex min-h-11 items-center text-primary sm:min-h-0 hover-fine:underline"
+        >
           Seguir comprando
         </Link>
-        <Link href="/ayuda" className="text-primary hover:underline">
+        <Link
+          href="/ayuda"
+          className="inline-flex min-h-11 items-center text-primary sm:min-h-0 hover-fine:underline"
+        >
           Centro de ayuda
         </Link>
       </div>

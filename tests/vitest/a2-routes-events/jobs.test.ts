@@ -347,7 +347,7 @@ describe("A2 orders scheduler", () => {
       error: "Order scheduler execution failed.",
     });
     expect(releaseFailure.revalidateTag).toHaveBeenCalledWith("catalog:inventory", { expire: 0 });
-    expect(releaseFailure.refreshFiscalWatch).not.toHaveBeenCalled();
+    expect(releaseFailure.refreshFiscalWatch).toHaveBeenCalledTimes(1);
 
     const retentionFailure = createOrdersRoute();
     retentionFailure.runDue.mockRejectedValue(new Error("private lineage"));

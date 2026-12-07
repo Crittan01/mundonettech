@@ -209,7 +209,6 @@ function receiptPaymentForm(paymentMethod: string): FormData {
   form.set("operationId", operationId);
   form.set("paymentMethod", paymentMethod);
   form.set("wompiCredentialId", "");
-  form.set("amountCents", "1");
   return form;
 }
 
@@ -248,6 +247,10 @@ beforeEach(() => {
 });
 
 describe("A2 — identidades COD y autoridad de checkout", () => {
+  beforeEach(() => {
+    mocks.getReceiptByToken.mockResolvedValue(null);
+  });
+
   it("normaliza CE de tres caracteres en ambos controles y nunca acepta montos del navegador", async () => {
     await expect(confirmCheckoutAction(idle, checkoutForm())).rejects.toMatchObject({
       digest: expect.stringContaining("NEXT_REDIRECT"),
@@ -377,6 +380,39 @@ describe("A2 — identidades COD y autoridad de checkout", () => {
     expect(mocks.checkout).toHaveBeenCalledTimes(1);
     expect(mocks.paymentStart).toHaveBeenCalledTimes(1);
   });
+
+  it("permite reintento idempotente con STORE_CREDIT agotado reutilizando el intento existente", async () => {
+    mocks.getReceiptByToken.mockResolvedValueOnce({
+      orderId,
+      orderStatus: "CONFIRMED",
+      paymentStatus: "PAID",
+      totalCents: "10000",
+      emailSnapshot: "cliente@example.co",
+      phoneE164Snapshot: "+573001234567",
+    });
+    mocks.creditGet.mockResolvedValueOnce({ active: true, availableCents: "0" });
+    mocks.checkout.mockResolvedValueOnce({
+      orderId,
+      orderNumber: "MNT-2026-0001",
+      receiptNumber: "R-MNT-2026-0001",
+      totalCents: "10000",
+      paymentStatus: "PAID",
+      replayed: true,
+    });
+    mocks.attemptFindFirst.mockResolvedValueOnce({
+      id: paymentAttemptId,
+      provider: PaymentProvider.STORE_CREDIT,
+      status: "SUCCEEDED",
+      amountCents: 10000n,
+    });
+
+    const replayForm = checkoutForm();
+    replayForm.set("paymentMethod", "STORE_CREDIT");
+    await expect(confirmCheckoutAction(idle, replayForm)).rejects.toMatchObject({
+      digest: expect.stringContaining("NEXT_REDIRECT"),
+    });
+    expect(mocks.paymentStart).not.toHaveBeenCalled();
+  });
 });
 
 describe("A2 — pagos desde comprobante y titularidad", () => {
@@ -411,6 +447,14 @@ describe("A2 — pagos desde comprobante y titularidad", () => {
       }),
     );
     expect(mocks.paymentStart.mock.calls[0]?.[0]).not.toHaveProperty("amountCents");
+
+    mocks.paymentStart.mockClear();
+    const tampered = receiptPaymentForm("COD");
+    tampered.set("amountCents", "1");
+    const rejected = await startReceiptPaymentAction(idle, tampered);
+    expect(rejected.status).toBe("error");
+    expect(rejected.message).toContain("campos no permitidos");
+    expect(mocks.paymentStart).not.toHaveBeenCalled();
   });
 
   it("rechaza crédito de otra cuenta y limita el débito al saldo leído en servidor", async () => {
@@ -458,7 +502,7 @@ describe("A2 — pagos desde comprobante y titularidad", () => {
       credentialId,
       expectedOrderId: orderId,
     });
-    expect(mocks.consumeRateLimit).toHaveBeenCalledTimes(3);
+    expect(mocks.consumeRateLimit).toHaveBeenCalledTimes(4);
     expect(Math.max(...mocks.consumeRateLimit.mock.invocationCallOrder)).toBeLessThan(
       mocks.synchronize.mock.invocationCallOrder[0]!,
     );

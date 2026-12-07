@@ -92,11 +92,11 @@ export function HeaderCartBadge() {
   if (count <= 0) return null;
 
   return (
-    <span
-      aria-label={`${count} ${count === 1 ? "producto en el carrito" : "productos en el carrito"}`}
-      className="inline-flex min-w-5 items-center justify-center rounded-full bg-brand-cyan px-1.5 py-0.5 font-mono text-[11px] leading-none font-bold text-brand-cyan-foreground tabular-nums"
-    >
-      {count > 99 ? "99+" : count}
+    <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-brand-cyan px-1.5 py-0.5 font-mono text-[11px] leading-none font-bold text-brand-cyan-foreground tabular-nums">
+      <span aria-hidden="true">{count > 99 ? "99+" : count}</span>
+      <span className="sr-only">
+        {`${count} ${count === 1 ? "producto en el carrito" : "productos en el carrito"}`}
+      </span>
     </span>
   );
 }

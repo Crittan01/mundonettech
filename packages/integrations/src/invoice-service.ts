@@ -347,6 +347,9 @@ export class InvoiceService {
         buyerDocumentNumber: customer.documentNumber,
         buyerDocumentType: customer.documentType,
         softwarePin: credentials.softwarePin,
+        ...(credentials.invoiceTechnicalKey
+          ? { technicalKey: credentials.invoiceTechnicalKey }
+          : {}),
         production: this.options.environment === IntegrationEnvironment.PRD,
       });
       const unsignedXml = buildInvoiceUbl(
@@ -517,6 +520,9 @@ export class InvoiceService {
         buyerDocumentNumber: customer.documentNumber,
         buyerDocumentType: customer.documentType,
         softwarePin: credentials.softwarePin,
+        ...(credentials.invoiceTechnicalKey
+          ? { technicalKey: credentials.invoiceTechnicalKey }
+          : {}),
         production: this.options.environment === IntegrationEnvironment.PRD,
       });
       const reasonCode = { RETRACT: 1, WARRANTY: 5, ADJUSTMENT: 4, CUSTOMER_SUPPORT: 5 }[

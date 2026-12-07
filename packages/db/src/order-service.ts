@@ -1374,8 +1374,6 @@ export class OrderService {
           throw new CheckoutReviewRequiredError();
         }
 
-        const allocation = await this.planStock(tx, cart, locationId);
-
         let customerId = locked.customerId;
         if (customerId) {
           await acquireOperationLocks(tx, [
@@ -1468,6 +1466,8 @@ export class OrderService {
             ]);
           }
         }
+        // Acquire StockLevel locks after growth-customer:<id> to match PaymentService/CodReconciliationService (ADR-048).
+        const allocation = await this.planStock(tx, cart, locationId);
         await new CrmService(this.db).syncCustomerContactInTransaction(tx, customerId, {
           ...(b2bProposal ? { preferredContactId: b2bProposal.opportunity.contactId } : {}),
         });
@@ -1568,6 +1568,11 @@ export class OrderService {
         const merchandiseTotal = BigInt(cart.totalCents) + taxCents;
         const totalCents = merchandiseTotal + shippingCents;
         assertMoney(totalCents, "totalCents");
+        if (totalCents === 0n) {
+          throw new OrderValidationError(
+            "Order total must be greater than zero COP to initiate payment.",
+          );
+        }
         const reservationExpiresAt = new Date(now.getTime() + settings.reservationMinutes * 60_000);
         const created = await tx.order.create({
           data: {
@@ -1799,17 +1804,9 @@ export class OrderService {
           data: { status: "CONVERTED", customerId },
         });
         if (cart.kind !== "B2B") {
-          await tx.abandonedCart.upsert({
-            where: { cartId: cart.id },
-            create: {
-              cartId: cart.id,
-              customerId,
-              contactEmail: contact.email,
-              status: "RECOVERED",
-              lastActivityAt: cart.revalidatedAt ? new Date(cart.revalidatedAt) : now,
-              recoveredAt: now,
-            },
-            update: {
+          await tx.abandonedCart.updateMany({
+            where: { cartId: cart.id, status: { in: ["DETECTED", "EXPIRED"] } },
+            data: {
               customerId,
               contactEmail: contact.email,
               status: "RECOVERED",
@@ -1986,7 +1983,7 @@ export class OrderService {
       FROM "StockLevel" level
       JOIN "StockLocation" location ON location."id" = level."locationId"
       WHERE level."variantId" = ANY(${variantIds}::uuid[])
-        AND location."deletedAt" IS NULL AND location."type" <> 'QUARANTINE'
+        AND location."deletedAt" IS NULL AND location."type" NOT IN ('QUARANTINE', 'MELI_FULL')
         AND (${pickupLocationId}::uuid IS NULL OR level."locationId" = ${pickupLocationId}::uuid)
       ORDER BY level."variantId" ASC, level."locationId" ASC
       FOR UPDATE OF level

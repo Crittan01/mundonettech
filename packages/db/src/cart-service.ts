@@ -360,7 +360,7 @@ async function availabilityFor(
     FROM "StockLevel" level
     JOIN "StockLocation" location ON location."id" = level."locationId"
     WHERE level."variantId" = ANY(${[...new Set(variantIds)]}::uuid[])
-      AND location."deletedAt" IS NULL AND location."type" <> 'QUARANTINE'
+      AND location."deletedAt" IS NULL AND location."type" NOT IN ('QUARANTINE', 'MELI_FULL')
     GROUP BY level."variantId"
   `;
   return new Map(
@@ -865,18 +865,25 @@ export class CartService {
     }
 
     if (cart.coupon) {
-      const discountedSubtotal =
-        pricing.subtotalCents - pricing.wholesaleDiscountCents - pricing.bundleDiscountCents;
-      if (discountedSubtotal < cart.coupon.minimumSubtotalCents) {
-        issues.push({ code: "COUPON_MINIMUM_NOT_MET" });
-      } else if (
-        (cart.coupon.products.length > 0 || cart.coupon.categories.length > 0) &&
-        pricing.eligibleCouponSubtotalCents === 0n
-      ) {
+      if (cart.items.length === 0) {
         issues.push({ code: "COUPON_INVALID" });
         await releaseCoupon(tx, cart.id, now, cart.coupon.id);
         await tx.cart.update({ where: { id: cart.id }, data: { couponId: null } });
         cart = { ...cart, coupon: null };
+      } else {
+        const discountedSubtotal =
+          pricing.subtotalCents - pricing.wholesaleDiscountCents - pricing.bundleDiscountCents;
+        if (discountedSubtotal < cart.coupon.minimumSubtotalCents) {
+          issues.push({ code: "COUPON_MINIMUM_NOT_MET" });
+        } else if (
+          (cart.coupon.products.length > 0 || cart.coupon.categories.length > 0) &&
+          pricing.eligibleCouponSubtotalCents === 0n
+        ) {
+          issues.push({ code: "COUPON_INVALID" });
+          await releaseCoupon(tx, cart.id, now, cart.coupon.id);
+          await tx.cart.update({ where: { id: cart.id }, data: { couponId: null } });
+          cart = { ...cart, coupon: null };
+        }
       }
     }
     const priceChanged =
@@ -1143,6 +1150,9 @@ export class CartService {
   }> {
     if (items.length === 0) {
       throw new CartValidationError("At least one variant is required.");
+    }
+    if (items.length > maxCartLines * 4) {
+      throw new CartValidationError(`At most ${maxCartLines * 4} variants can be batched at once.`);
     }
     const maxLineQuantity = 1_000_000;
     for (const item of items) {

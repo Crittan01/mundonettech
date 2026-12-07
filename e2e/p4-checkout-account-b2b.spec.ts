@@ -430,7 +430,7 @@ test("P4 Cart 2+1 steppers, real cross-sell, focused Checkout (COD + Ley 1480 re
   await page.getByLabel("Dirección").fill("Calle 100 # 15-20");
 
   await page.getByRole("button", { name: "Continuar al paso 2" }).click();
-  await expect(page.getByText(/Destino DANE:/)).toBeVisible();
+  await expect(page.getByText(/Destino:/)).toBeVisible();
 
   await page.getByRole("button", { name: "Continuar al paso 3" }).click();
   const retractoNotice = page.getByTestId("checkout-retracto-notice");

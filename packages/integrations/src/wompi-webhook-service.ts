@@ -179,28 +179,38 @@ export class WompiWebhookService {
       known.status === "SUCCEEDED" &&
       known.attempt.status === "SUCCEEDED"
     ) {
-      const processed = await this.db.paymentWebhookEvent.findFirst({
+      const pendingVoid = await this.db.paymentTransaction.findFirst({
         where: {
-          provider: PaymentProvider.WOMPI,
-          transactionExternalId: options.externalId,
-          status: { in: ["PROCESSED", "IGNORED"] },
+          attemptId: known.attempt.id,
+          kind: "VOID",
+          status: { in: ["PENDING", "PROCESSING"] },
         },
-        select: { eventKey: true, status: true, attemptId: true },
+        select: { id: true },
       });
-      return {
-        eventKey:
-          processed?.eventKey ??
-          Buffer.from(
-            paymentDigest({
-              source: "WOMPI_API_TERMINAL_REPLAY",
-              externalId: options.externalId,
-              attemptId: known.attempt.id,
-            }),
-          ).toString("hex"),
-        status: processed?.status === "IGNORED" ? "IGNORED" : "PROCESSED",
-        attemptId: known.attempt.id,
-        replayed: true,
-      };
+      if (!pendingVoid) {
+        const processed = await this.db.paymentWebhookEvent.findFirst({
+          where: {
+            provider: PaymentProvider.WOMPI,
+            transactionExternalId: options.externalId,
+            status: { in: ["PROCESSED", "IGNORED"] },
+          },
+          select: { eventKey: true, status: true, attemptId: true },
+        });
+        return {
+          eventKey:
+            processed?.eventKey ??
+            Buffer.from(
+              paymentDigest({
+                source: "WOMPI_API_TERMINAL_REPLAY",
+                externalId: options.externalId,
+                attemptId: known.attempt.id,
+              }),
+            ).toString("hex"),
+          status: processed?.status === "IGNORED" ? "IGNORED" : "PROCESSED",
+          attemptId: known.attempt.id,
+          replayed: true,
+        };
+      }
     }
     if (options.expectedOrderId) {
       const candidate = await this.db.paymentAttempt.findFirst({
@@ -443,6 +453,32 @@ export class WompiWebhookService {
           return finish("IGNORED", "STALE_EVENT");
         }
         if (order.orderStatus === "CANCELLED") {
+          if (transaction.status === "APPROVED") {
+            await writePaymentOutbox(tx, {
+              eventType: "payment.late-review-required.v1",
+              aggregateType: "PaymentAttempt",
+              aggregateId: attempt.id,
+              deduplicationKey: `payment-webhook:${event.eventKey}:late-review:v1`,
+              payload: {
+                attemptId: attempt.id,
+                orderId: order.id,
+                providerStatus: transaction.status,
+                externalId: transaction.id,
+              },
+            });
+            return finish("IGNORED", "ORDER_CANCELLED_REVIEW");
+          }
+          return finish("IGNORED", "ORDER_CANCELLED");
+        }
+        let capture = await tx.paymentTransaction.findFirst({
+          where: { attemptId: attempt.id, kind: "CAPTURE" },
+        });
+        // Wompi Web Checkout lets shoppers retry another payment method under the same reference after DECLINED/FAILED.
+        if (
+          transaction.status === "APPROVED" &&
+          ["FAILED", "CANCELLED", "EXPIRED"].includes(attempt.status) &&
+          capture?.status !== "SUCCEEDED"
+        ) {
           await writePaymentOutbox(tx, {
             eventType: "payment.late-review-required.v1",
             aggregateType: "PaymentAttempt",
@@ -452,13 +488,11 @@ export class WompiWebhookService {
               attemptId: attempt.id,
               orderId: order.id,
               providerStatus: transaction.status,
+              externalId: transaction.id,
             },
           });
-          return finish("IGNORED", "ORDER_CANCELLED_REVIEW");
+          return finish("IGNORED", "LATE_APPROVAL_REVIEW");
         }
-        let capture = await tx.paymentTransaction.findFirst({
-          where: { attemptId: attempt.id, kind: "CAPTURE" },
-        });
         if (capture?.externalId && capture.externalId !== transaction.id) {
           throw new PaymentConflictError(
             "A different Wompi capture is already linked to this attempt.",
@@ -587,6 +621,29 @@ export class WompiWebhookService {
                   orderId: order.id,
                   providerStatus: transaction.status,
                   localVoidStatus: existingVoid.status,
+                },
+              });
+              return finish("IGNORED", "VOID_STATE_REVIEW");
+            }
+            const existingRefund = await tx.paymentTransaction.findFirst({
+              where: {
+                attemptId: attempt.id,
+                kind: "REFUND",
+                status: { in: ["PENDING", "PROCESSING", "SUCCEEDED"] },
+              },
+              select: { id: true, status: true },
+            });
+            if (existingRefund) {
+              await writePaymentOutbox(tx, {
+                eventType: "payment.late-review-required.v1",
+                aggregateType: "PaymentAttempt",
+                aggregateId: attempt.id,
+                deduplicationKey: `payment-webhook:${event.eventKey}:late-review:v1`,
+                payload: {
+                  attemptId: attempt.id,
+                  orderId: order.id,
+                  providerStatus: transaction.status,
+                  existingRefundStatus: existingRefund.status,
                 },
               });
               return finish("IGNORED", "VOID_STATE_REVIEW");

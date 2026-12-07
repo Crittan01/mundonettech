@@ -142,8 +142,23 @@ export class DomainEventWorker {
 
   private id(event: DomainOutbox, field: string): string {
     const value = this.payload(event)[field];
-    if (typeof value !== "string" || !/^[0-9a-f-]{36}$/i.test(value))
+    if (
+      typeof value !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+    )
       throw new EmailValidationError(`Domain event ${field} must be a UUID.`);
+    return value;
+  }
+
+  private optionalId(event: DomainOutbox, field: string): string | null {
+    const value = this.payload(event)[field];
+    if (value === undefined || value === null) return null;
+    if (
+      typeof value !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+    ) {
+      throw new EmailValidationError(`Domain event ${field} must be a UUID.`);
+    }
     return value;
   }
 
@@ -551,12 +566,25 @@ export class DomainEventWorker {
           orderId: this.id(event, "orderId"),
         });
         return;
-      case "order.receipt.emission_blocked.v1":
-        await new OperationsService(this.db).openOrderReceiptAlert({
-          orderId: this.id(event, "orderId"),
-          kind: "emission_blocked",
-        });
+      case "order.receipt.emission_blocked.v1": {
+        const orderId = this.optionalId(event, "orderId");
+        if (orderId) {
+          await new OperationsService(this.db).openOrderReceiptAlert({
+            orderId,
+            kind: "emission_blocked",
+          });
+        } else {
+          const payload = event.payload as Record<string, unknown> | null;
+          const submissionKeyHash =
+            payload && typeof payload.submissionKeyHash === "string"
+              ? payload.submissionKeyHash
+              : event.aggregateId;
+          await new OperationsService(this.db).openCheckoutReceiptBlockedAlert({
+            submissionKeyHash,
+          });
+        }
         return;
+      }
       case "order.receipt.integrity_failed.v1":
         await new OperationsService(this.db).openOrderReceiptAlert({
           orderId: this.id(event, "orderId"),
@@ -599,11 +627,14 @@ export class DomainEventWorker {
       }
       case "shipping.label.requested.v1": {
         try {
-          const result = await this.options.shipping.processLabel(
-            this.id(event, "packageId"),
-            this.options.workerId,
-          );
+          const packageId = this.id(event, "packageId");
+          const result = await this.options.shipping.processLabel(packageId, this.options.workerId);
           if (result.status === "RECONCILING") return;
+          if (result.status === "SEALED") {
+            throw new ShippingConflictError(
+              `Shipping label request for package ${packageId} was rejected and returned to SEALED.`,
+            );
+          }
           return;
         } catch (error) {
           if (error instanceof ShippingConflictError && error.code === "SIBLING_CLAIM_ACTIVE") {

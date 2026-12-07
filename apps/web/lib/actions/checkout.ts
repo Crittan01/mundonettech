@@ -18,7 +18,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { actionError, closedFormObject, formSnapshot, type ActionState } from "@/lib/action-state";
-import { clearCartAccessToken, optionalCustomerId } from "@/lib/cart";
+import { clearCartAccessToken, existingCartReference, optionalCustomerId } from "@/lib/cart";
 import { orderService, readCheckoutCartReference, receiptTokenForSubmission } from "@/lib/checkout";
 import { checkoutMutationMessage } from "@/lib/checkout-errors";
 import { getDatabase } from "@/lib/db";
@@ -201,8 +201,15 @@ const submissionSchema = z
       .max(24, "La longitud de entrega propia en Bogotá no es válida."),
     deliveryNotes: z
       .string()
-      .trim()
-      .max(500, "Las notas de entrega no pueden superar 500 caracteres.")
+      .transform((value) => value.replace(/[\r\n\t]+/g, " ").trim())
+      .refine(
+        (value) => !/[\u0000-\u001f\u007f]/.test(value),
+        "Las notas de entrega contienen caracteres no permitidos.",
+      )
+      .refine(
+        (value) => value.length <= 500,
+        "Las notas de entrega no pueden superar 500 caracteres.",
+      )
       .transform((value) => value || null),
     termsAccepted: z.literal("true", {
       error: "Debes aceptar los términos y condiciones para confirmar tu pedido.",
@@ -472,10 +479,18 @@ export async function confirmCheckoutAction(
         recipientName: input.recipientName,
       }),
     );
+    const receiptToken = receiptTokenForSubmission(input.submissionId);
+    const idempotencyKeyHash = digest(input.submissionId);
+    const existingReceipt = await orderService()
+      .getReceiptByToken(digest(receiptToken))
+      .catch(() => null);
+    const isLikelyReplay = existingReceipt !== null;
+
     const creditCustomerId =
       input.paymentMethod === "STORE_CREDIT" ? await optionalCustomerId() : null;
     const credit = creditCustomerId ? await storeCreditService().get(creditCustomerId) : null;
     if (
+      !isLikelyReplay &&
       input.paymentMethod === "STORE_CREDIT" &&
       (!creditCustomerId || !credit?.active || BigInt(credit.availableCents) <= 0n)
     ) {
@@ -484,13 +499,17 @@ export async function confirmCheckoutAction(
         values,
       );
     }
-    if (input.paymentMethod === "BANK_TRANSFER" && getBankTransferInstructions() === null) {
+    if (
+      !isLikelyReplay &&
+      input.paymentMethod === "BANK_TRANSFER" &&
+      getBankTransferInstructions() === null
+    ) {
       return actionError(
         "La transferencia bancaria no está disponible en este momento. Elige otro método de pago.",
         values,
       );
     }
-    if (input.paymentMethod === "COD") {
+    if (!isLikelyReplay && input.paymentMethod === "COD") {
       const storedSettings = await getDatabase().storeSettings.findUnique({
         where: { key: "default" },
         select: { codEnabled: true },
@@ -513,13 +532,17 @@ export async function confirmCheckoutAction(
               : {}),
           }
         : undefined;
-    if (codIdentityHashes && (await blockedIdentityService().isBlocked(codIdentityHashes))) {
+    if (
+      !isLikelyReplay &&
+      codIdentityHashes &&
+      (await blockedIdentityService().isBlocked(codIdentityHashes))
+    ) {
       return actionError(
         "El pago contraentrega no está disponible para tus datos de contacto. Elige otro método de pago antes de confirmar.",
         values,
       );
     }
-    if (input.paymentMethod === "WOMPI") {
+    if (!isLikelyReplay && input.paymentMethod === "WOMPI") {
       const credentials = await getIntegrationCredentialVault()
         .forSystemProvider("wompi")
         .list({ limit: 100 });
@@ -536,7 +559,6 @@ export async function confirmCheckoutAction(
         );
       }
     }
-    const receiptToken = receiptTokenForSubmission(input.submissionId);
     const checkout = await orderService().checkout({
       cart: reference,
       contact: {
@@ -562,7 +584,7 @@ export async function confirmCheckoutAction(
       },
       fulfillment,
       idempotency: {
-        keyHash: digest(input.submissionId),
+        keyHash: idempotencyKeyHash,
         subjectHash,
         requestHash,
         expiresAt: new Date(Date.now() + 24 * 3_600_000),
@@ -573,36 +595,62 @@ export async function confirmCheckoutAction(
     });
     updateTag("catalog:inventory");
     try {
-      const payment = await paymentService().start({
-        orderId: checkout.orderId,
-        provider: PaymentProvider[input.paymentMethod],
-        environment: getIntegrationEnvironment(),
-        idempotencyKey: `checkout:${input.submissionId}`,
-        ...(input.paymentMethod === "STORE_CREDIT" && credit
-          ? {
-              amountCents:
-                BigInt(credit.availableCents) < BigInt(checkout.totalCents)
-                  ? BigInt(credit.availableCents)
-                  : BigInt(checkout.totalCents),
-            }
-          : {}),
-        ...(input.paymentMethod === "WOMPI" && input.wompiCredentialId
-          ? { credentialId: input.wompiCredentialId }
-          : {}),
-        ...(input.paymentMethod === "WOMPI"
-          ? { returnUrl: `${getPublicSiteUrl()}/recibo/${receiptToken}` }
-          : {}),
-        ...(codIdentityHashes ? { identityHashes: codIdentityHashes } : {}),
-      });
-      await clearCartAccessToken();
-      revalidatePath("/carrito");
-      if (input.paymentMethod === "WOMPI" && !payment.checkoutUrl && !payment.replayed) {
-        throw new PaymentValidationError("Wompi did not produce its signed checkout URL.");
+      const paymentIdempotencyKey = `checkout:${input.submissionId}`;
+      const existingAttempt = checkout.replayed
+        ? await getDatabase().paymentAttempt.findFirst({
+            where: { orderId: checkout.orderId, idempotencyKey: paymentIdempotencyKey },
+            select: { id: true, provider: true, status: true, amountCents: true },
+          })
+        : null;
+      if (existingAttempt) {
+        await clearCartAccessToken();
+        revalidatePath("/carrito");
+        if (
+          input.paymentMethod === "WOMPI" &&
+          existingAttempt.provider === PaymentProvider.WOMPI &&
+          ["REQUIRES_ACTION", "PENDING"].includes(existingAttempt.status)
+        ) {
+          const resumed = await paymentService().resumeWompiCheckout({
+            paymentAttemptId: existingAttempt.id,
+            orderId: checkout.orderId,
+            returnUrl: `${getPublicSiteUrl()}/recibo/${receiptToken}`,
+          });
+          receiptUrl = resumed.checkoutUrl ?? `/recibo/${receiptToken}?confirmado=1`;
+        } else {
+          receiptUrl = `/recibo/${receiptToken}?confirmado=1`;
+        }
+      } else {
+        const payment = await paymentService().start({
+          orderId: checkout.orderId,
+          provider: PaymentProvider[input.paymentMethod],
+          environment: getIntegrationEnvironment(),
+          idempotencyKey: paymentIdempotencyKey,
+          ...(input.paymentMethod === "STORE_CREDIT" && credit
+            ? {
+                amountCents:
+                  BigInt(credit.availableCents) < BigInt(checkout.totalCents)
+                    ? BigInt(credit.availableCents)
+                    : BigInt(checkout.totalCents),
+              }
+            : {}),
+          ...(input.paymentMethod === "WOMPI" && input.wompiCredentialId
+            ? { credentialId: input.wompiCredentialId }
+            : {}),
+          ...(input.paymentMethod === "WOMPI"
+            ? { returnUrl: `${getPublicSiteUrl()}/recibo/${receiptToken}` }
+            : {}),
+          ...(codIdentityHashes ? { identityHashes: codIdentityHashes } : {}),
+        });
+        await clearCartAccessToken();
+        revalidatePath("/carrito");
+        if (input.paymentMethod === "WOMPI" && !payment.checkoutUrl && !payment.replayed) {
+          throw new PaymentValidationError("Wompi did not produce its signed checkout URL.");
+        }
+        receiptUrl =
+          input.paymentMethod === "WOMPI" && payment.checkoutUrl
+            ? payment.checkoutUrl
+            : `/recibo/${receiptToken}?confirmado=1`;
       }
-      receiptUrl =
-        input.paymentMethod === "WOMPI" && payment.checkoutUrl
-          ? payment.checkoutUrl
-          : `/recibo/${receiptToken}?confirmado=1`;
     } catch {
       await clearCartAccessToken();
       revalidatePath("/carrito");
@@ -618,6 +666,7 @@ interface LocalDeliveryQuoteActionState {
   readonly status: "idle" | "success" | "error";
   readonly message: string;
   readonly quotes: readonly LocalDeliveryQuoteSnapshot[];
+  readonly quotedKey?: string;
 }
 
 export async function quoteLocalDeliveryAction(
@@ -633,7 +682,7 @@ export async function quoteLocalDeliveryAction(
         quotes: [],
       };
     }
-    const reference = await readCheckoutCartReference();
+    const reference = await existingCartReference();
     if (!reference)
       return { status: "error", message: "Tu carrito ya no está disponible.", quotes: [] };
     const municipalityCode = (raw.municipalityCode ?? "").trim();
@@ -644,19 +693,18 @@ export async function quoteLocalDeliveryAction(
         quotes: [],
       };
     }
+    const rawLat = (raw.deliveryLatitude ?? "").trim();
+    const rawLng = (raw.deliveryLongitude ?? "").trim();
+    if (rawLat.length > 24 || rawLng.length > 24) {
+      return {
+        status: "error",
+        message: "Las coordenadas de entrega no son válidas.",
+        quotes: [],
+      };
+    }
     const point = {
-      latitudeE6: coordinateE6(
-        (raw.deliveryLatitude ?? "").trim(),
-        "deliveryLatitude",
-        -90_000_000,
-        90_000_000,
-      ),
-      longitudeE6: coordinateE6(
-        (raw.deliveryLongitude ?? "").trim(),
-        "deliveryLongitude",
-        -180_000_000,
-        180_000_000,
-      ),
+      latitudeE6: coordinateE6(rawLat, "deliveryLatitude", -90_000_000, 90_000_000),
+      longitudeE6: coordinateE6(rawLng, "deliveryLongitude", -180_000_000, 180_000_000),
     };
     const quotes = await orderService().localDeliveryQuotes(reference, { municipalityCode, point });
     return {
@@ -665,6 +713,7 @@ export async function quoteLocalDeliveryAction(
         ? "Cotizaciones de entrega propia actualizadas."
         : "No hay cobertura de entrega propia activa para estas coordenadas.",
       quotes,
+      quotedKey: `${municipalityCode}:${point.latitudeE6}:${point.longitudeE6}`,
     };
   } catch {
     return {

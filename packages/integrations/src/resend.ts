@@ -41,6 +41,18 @@ function email(value: string): string {
   return value;
 }
 
+function decodeBase64SecretBytes(raw: string): Buffer | null {
+  if (!/^[A-Za-z0-9+/=_-]+$/.test(raw)) return null;
+  const normalized = raw.replaceAll("-", "+").replaceAll("_", "/");
+  const remainder = normalized.length % 4;
+  if (remainder === 1) return null;
+  const padded = remainder === 0 ? normalized : `${normalized}${"=".repeat(4 - remainder)}`;
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(padded)) {
+    return null;
+  }
+  return Buffer.from(padded, "base64");
+}
+
 export function parseEmailCredentials(
   plaintext: Uint8Array,
   environment: IntegrationEnvironment = IntegrationEnvironment.PRD,
@@ -51,10 +63,18 @@ export function parseEmailCredentials(
     const apiKey = text(record, "apiKey", 255, 20);
     const svixSecret = text(record, "svixSecret", 255, 20);
     const unsubscribeSecret = text(record, "unsubscribeSecret", 255, 32);
+    const svixBytes = svixSecret.startsWith("whsec_")
+      ? decodeBase64SecretBytes(svixSecret.slice(6))
+      : null;
+    const unsubscribeBytes = decodeBase64SecretBytes(unsubscribeSecret);
     if (
       !apiKey.startsWith("re_") ||
       !svixSecret.startsWith("whsec_") ||
-      !/^[A-Za-z0-9+/=_-]{32,255}$/.test(unsubscribeSecret)
+      !svixBytes ||
+      svixBytes.length < 16 ||
+      svixBytes.length > 128 ||
+      !unsubscribeBytes ||
+      unsubscribeBytes.length < 32
     ) {
       throw new EmailProviderError("Resend credential formats are invalid.", "INVALID_CREDENTIAL");
     }

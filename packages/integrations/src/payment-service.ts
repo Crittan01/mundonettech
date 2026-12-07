@@ -522,7 +522,12 @@ export class PaymentService {
     audit: PaymentAuditContext;
   }): Promise<PaymentAttemptSnapshot> {
     assertPaymentUuid(options.paymentAttemptId, "paymentAttemptId");
-    const externalReference = paymentText(options.externalReference, "externalReference", 120, 6);
+    const externalReference = paymentText(
+      options.externalReference,
+      "externalReference",
+      120,
+      6,
+    ).toUpperCase();
     if (!/^[A-Za-z0-9._:-]+$/.test(externalReference)) {
       throw new PaymentValidationError("Bank reference contains unsupported characters.");
     }

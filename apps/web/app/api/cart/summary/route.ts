@@ -77,10 +77,11 @@ export async function GET(request: Request) {
         request.url.startsWith("https://") ||
         request.headers.get("x-forwarded-proto") === "https" ||
         process.env.NODE_ENV === "production";
-      responseHeaders.append(
-        "Set-Cookie",
-        `${cartQtyHintCookie}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax${isSecure ? "; Secure" : ""}`,
-      );
+      const cookieHeader =
+        itemCount > 0
+          ? `${cartQtyHintCookie}=${itemCount}; Path=/; Max-Age=${30 * 24 * 60 * 60}; SameSite=Lax${isSecure ? "; Secure" : ""}`
+          : `${cartQtyHintCookie}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax${isSecure ? "; Secure" : ""}`;
+      responseHeaders.append("Set-Cookie", cookieHeader);
     }
     return Response.json({ itemCount }, { status: 200, headers: responseHeaders });
   } catch {

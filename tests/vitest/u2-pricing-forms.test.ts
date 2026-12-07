@@ -24,7 +24,9 @@ import {
 } from "../../apps/web/lib/admin-pricing-validation";
 import { loadActionModule } from "./a2-action-loader";
 
+vi.mock("@/components/admin/ui/admin-confirm-dialog", () => ({ AdminConfirmDialog: () => null }));
 vi.mock("@/components/auth/form-message", () => ({ FormMessage: () => null }));
+vi.mock("@/lib/use-hydrated", () => ({ useHydrated: () => true }));
 vi.mock("@/components/forms", async () => {
   const { CopCurrencyInput, PercentageBpsInput, StrictIntegerInput } =
     await import("../../apps/web/components/forms/numeric-inputs");

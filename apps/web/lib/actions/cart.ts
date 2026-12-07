@@ -1,17 +1,11 @@
 "use server";
 
-import { CartNotFoundError, CartService } from "@mundonettech/db";
+import { CartNotFoundError, CartService, CartStateError, CartStockError } from "@mundonettech/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import {
-  actionError,
-  actionSuccess,
-  formSnapshot,
-  formString,
-  type ActionState,
-} from "@/lib/action-state";
+import { actionError, actionSuccess, closedFormObject, type ActionState } from "@/lib/action-state";
 import {
   cartForMutation,
   claimAssistedCart,
@@ -27,9 +21,21 @@ const quantitySchema = z
   .transform(Number)
   .pipe(z.number().int().min(0).max(1_000_000));
 const uuidSchema = z.string().uuid();
+const couponCodeSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(64)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$/);
 
 function service(): CartService {
   return new CartService(getDatabase());
+}
+
+function boundedValues(entries: Record<string, string>, maxLen = 64): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(entries).map(([key, value]) => [key, value.slice(0, maxLen)]),
+  );
 }
 
 async function perform(
@@ -57,7 +63,14 @@ async function perform(
     revalidatePath("/carrito");
     return actionSuccess(success);
   } catch (error) {
-    return actionError(cartMutationMessage(error, "customer"), values);
+    if (
+      error instanceof CartStockError ||
+      error instanceof CartStateError ||
+      error instanceof CartNotFoundError
+    ) {
+      revalidatePath("/carrito");
+    }
+    return actionError(cartMutationMessage(error, "customer"), boundedValues(values));
   }
 }
 
@@ -65,10 +78,15 @@ export async function addCartVariantAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const values = formSnapshot(formData);
+  const raw = closedFormObject(formData, ["variantId", "quantity"]);
+  if (!raw) return actionError("La solicitud contiene campos no permitidos.");
+  const values = boundedValues({
+    variantId: raw.variantId ?? "",
+    quantity: raw.quantity ?? "1",
+  });
   const parsed = z.object({ variantId: uuidSchema, quantity: quantitySchema }).safeParse({
-    variantId: formString(formData, "variantId"),
-    quantity: formString(formData, "quantity") || "1",
+    variantId: raw.variantId ?? "",
+    quantity: raw.quantity || "1",
   });
   if (!parsed.success || parsed.data.quantity < 1)
     return actionError("Selecciona una variante y una cantidad válida.", values);
@@ -78,7 +96,7 @@ export async function addCartVariantAction(
       const reference = await cartForMutation();
       return service().addVariant(reference, parsed.data.variantId, parsed.data.quantity);
     },
-    "Producto añadido. Precio y stock se recalcularon en el servidor.",
+    "Producto añadido a tu carrito con precio y disponibilidad vigentes.",
   );
 }
 
@@ -86,10 +104,15 @@ export async function addCartBundleAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const values = formSnapshot(formData);
+  const raw = closedFormObject(formData, ["bundleId", "quantity"]);
+  if (!raw) return actionError("La solicitud contiene campos no permitidos.");
+  const values = boundedValues({
+    bundleId: raw.bundleId ?? "",
+    quantity: raw.quantity ?? "1",
+  });
   const parsed = z.object({ bundleId: uuidSchema, quantity: quantitySchema }).safeParse({
-    bundleId: formString(formData, "bundleId"),
-    quantity: formString(formData, "quantity") || "1",
+    bundleId: raw.bundleId ?? "",
+    quantity: raw.quantity || "1",
   });
   if (!parsed.success || parsed.data.quantity < 1)
     return actionError("Selecciona un paquete y una cantidad válida.", values);
@@ -113,7 +136,13 @@ export async function updateCartQuantityAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const values = formSnapshot(formData);
+  const raw = closedFormObject(formData, ["itemId", "bundleId", "quantity"]);
+  if (!raw) return actionError("La solicitud contiene campos no permitidos.");
+  const values = boundedValues({
+    itemId: raw.itemId ?? "",
+    bundleId: raw.bundleId ?? "",
+    quantity: raw.quantity ?? "",
+  });
   const parsed = z
     .object({
       itemId: uuidSchema,
@@ -121,9 +150,9 @@ export async function updateCartQuantityAction(
       quantity: quantitySchema,
     })
     .safeParse({
-      itemId: formString(formData, "itemId"),
-      bundleId: formString(formData, "bundleId"),
-      quantity: formString(formData, "quantity"),
+      itemId: raw.itemId ?? "",
+      bundleId: raw.bundleId ?? "",
+      quantity: raw.quantity ?? "",
     });
   if (!parsed.success) return actionError("Ingresa una cantidad entera válida.", values);
   return perform(
@@ -143,8 +172,10 @@ export async function removeCartItemAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const values = formSnapshot(formData);
-  const parsed = uuidSchema.safeParse(formString(formData, "itemId"));
+  const raw = closedFormObject(formData, ["itemId"]);
+  if (!raw) return actionError("La solicitud contiene campos no permitidos.");
+  const values = boundedValues({ itemId: raw.itemId ?? "" });
+  const parsed = uuidSchema.safeParse(raw.itemId ?? "");
   if (!parsed.success) return actionError("La línea del carrito no es válida.", values);
   return perform(
     values,
@@ -157,11 +188,12 @@ export async function clearCartAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const values = formSnapshot(formData);
+  const raw = closedFormObject(formData, []);
+  if (!raw) return actionError("La solicitud contiene campos no permitidos.");
   return perform(
-    values,
+    {},
     async () => service().clear(await requiredCartReference()),
-    "Carrito vaciado y reserva de cupón liberada.",
+    "Carrito vaciado y cupón liberado.",
   );
 }
 
@@ -169,12 +201,21 @@ export async function applyCartCouponAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const values = formSnapshot(formData);
-  const code = formString(formData, "code");
+  const raw = closedFormObject(formData, ["code"]);
+  if (!raw) return actionError("La solicitud contiene campos no permitidos.");
+  const code = (raw.code ?? "").trim();
+  const values = boundedValues({ code }, 64);
+  const parsed = couponCodeSchema.safeParse(code);
+  if (!parsed.success) {
+    return actionError(
+      "Ingresa un código de cupón válido (entre 2 y 64 letras, números o guiones).",
+      values,
+    );
+  }
   return perform(
     values,
-    async () => service().applyCoupon(await requiredCartReference(), code),
-    "Cupón aplicado y descuento distribuido exactamente por línea.",
+    async () => service().applyCoupon(await requiredCartReference(), parsed.data),
+    "Cupón aplicado y descuento actualizado en tu resumen.",
   );
 }
 
@@ -182,11 +223,12 @@ export async function removeCartCouponAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const values = formSnapshot(formData);
+  const raw = closedFormObject(formData, []);
+  if (!raw) return actionError("La solicitud contiene campos no permitidos.");
   return perform(
-    values,
+    {},
     async () => service().removeCoupon(await requiredCartReference()),
-    "Cupón retirado y su reserva liberada.",
+    "Cupón retirado de tu carrito.",
   );
 }
 
@@ -194,9 +236,10 @@ export async function claimAssistedCartAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const values = formSnapshot(formData);
-  delete values.token;
-  const token = formString(formData, "token");
+  const raw = closedFormObject(formData, ["token", "origin"]);
+  if (!raw) return actionError("La solicitud contiene campos no permitidos.");
+  const values = raw.origin !== undefined ? boundedValues({ origin: raw.origin }, 64) : {};
+  const token = raw.token ?? "";
   try {
     await claimAssistedCart(token);
   } catch (error) {

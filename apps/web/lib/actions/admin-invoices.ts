@@ -90,6 +90,14 @@ function failure(error: unknown, values: Record<string, string>): ActionState {
   );
 }
 
+function revalidateFiscalViews() {
+  revalidatePath("/admin", "layout");
+  revalidatePath("/admin/facturacion");
+  revalidatePath("/admin/hoy");
+  revalidatePath("/admin/finanzas");
+  revalidatePath("/admin/pedidos");
+}
+
 export async function prepareInvoiceAction(
   _previous: ActionState,
   formData: FormData,
@@ -102,7 +110,7 @@ export async function prepareInvoiceAction(
       undefined,
       audit,
     );
-    revalidatePath("/admin/facturacion");
+    revalidateFiscalViews();
     return actionSuccess(`Factura ${result.fullNumber} preparada con CUFE sellado.`);
   } catch (error) {
     return failure(error, values);
@@ -114,14 +122,16 @@ export async function transmitInvoiceAction(
   formData: FormData,
 ): Promise<ActionState> {
   const values = safeSnapshot();
+  let authorized = false;
   try {
     const audit = await authorize(formData, ["invoiceId"]);
+    authorized = true;
     const result = await invoiceService().transmitInvoice(
       z.string().uuid().parse(formString(formData, "invoiceId")),
       `admin:${audit.actorAdminUserId}`,
       audit,
     );
-    revalidatePath("/admin/facturacion");
+    revalidateFiscalViews();
     if (result.status !== "ACCEPTED") {
       return actionError(
         result.status === "UNCERTAIN"
@@ -132,6 +142,7 @@ export async function transmitInvoiceAction(
     }
     return actionSuccess(`Factura ${result.fullNumber}: aceptada.`);
   } catch (error) {
+    if (authorized) revalidateFiscalViews();
     return failure(error, values);
   }
 }
@@ -147,7 +158,7 @@ export async function prepareCreditNoteAction(
       z.string().uuid().parse(formString(formData, "refundId")),
       audit,
     );
-    revalidatePath("/admin/facturacion");
+    revalidateFiscalViews();
     return actionSuccess(`Nota crédito ${result.fullNumber} preparada con CUDE sellado.`);
   } catch (error) {
     return failure(error, values);
@@ -159,14 +170,16 @@ export async function transmitCreditNoteAction(
   formData: FormData,
 ): Promise<ActionState> {
   const values = safeSnapshot();
+  let authorized = false;
   try {
     const audit = await authorize(formData, ["creditNoteId"]);
+    authorized = true;
     const result = await invoiceService().transmitCreditNote(
       z.string().uuid().parse(formString(formData, "creditNoteId")),
       `admin:${audit.actorAdminUserId}`,
       audit,
     );
-    revalidatePath("/admin/facturacion");
+    revalidateFiscalViews();
     if (result.status !== "ACCEPTED") {
       return actionError(
         result.status === "UNCERTAIN"
@@ -177,6 +190,7 @@ export async function transmitCreditNoteAction(
     }
     return actionSuccess(`Nota crédito ${result.fullNumber}: aceptada.`);
   } catch (error) {
+    if (authorized) revalidateFiscalViews();
     return failure(error, values);
   }
 }

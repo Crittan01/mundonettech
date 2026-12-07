@@ -78,70 +78,101 @@ export async function POST(request: Request) {
     }
     const security = await getRequestSecurityContext();
     const service = new OrderLifecycleService(db);
-    const abandoned = await service.captureAbandonedCarts();
-    let reservations: Awaited<ReturnType<OrderLifecycleService["releaseExpiredOrderReservations"]>>;
-    try {
-      reservations = await service.releaseExpiredOrderReservations();
-      if (reservations.releasedOrders > 0) revalidateTag("catalog:inventory", { expire: 0 });
-    } catch (error) {
-      revalidateTag("catalog:inventory", { expire: 0 });
-      throw error;
-    }
-    const partialPaymentReviews = await service.flagExpiredPartialPaymentReviews();
-    const fiscalWatch = await financeService().refreshFiscalWatch();
-    const expiredProposals = await b2bService(db).expireDueProposals();
-    const lifecycle = await lifecycleService(db).runScheduledWork(100);
-    let crmRetention: Awaited<ReturnType<ReturnType<typeof crmRetentionService>["runDue"]>>;
-    try {
-      crmRetention = await crmRetentionService(db).runDue(
-        { privacyPolicyVersion: crmPrivacyPolicyVersion! },
-        {
-          actorAdminUserId: actor.id,
-          requestId: randomUUID(),
-          ipHash: security.ipHash,
-          userAgentHash: security.userAgentHash,
-        },
-      );
-      if (crmRetention.suppressed.length > 0) {
+    const failedSteps: string[] = [];
+    const runStep = async <T>(name: string, fn: () => Promise<T>): Promise<T | null> => {
+      try {
+        return await fn();
+      } catch {
+        failedSteps.push(name);
+        return null;
+      }
+    };
+    const abandoned = await runStep("abandonedCarts", () => service.captureAbandonedCarts());
+    const reservations = await runStep("expiredReservations", async () => {
+      try {
+        const result = await service.releaseExpiredOrderReservations();
+        if (result.releasedOrders > 0) revalidateTag("catalog:inventory", { expire: 0 });
+        return result;
+      } catch (error) {
+        revalidateTag("catalog:inventory", { expire: 0 });
+        throw error;
+      }
+    });
+    const partialPaymentReviews = await runStep("partialPaymentReviews", () =>
+      service.flagExpiredPartialPaymentReviews(),
+    );
+    const fiscalWatch = await runStep("fiscalWatch", () => financeService().refreshFiscalWatch());
+    const expiredProposals = await runStep("expiredProposals", () =>
+      b2bService(db).expireDueProposals(),
+    );
+    const lifecycle = await runStep("lifecycle", () => lifecycleService(db).runScheduledWork(100));
+    const crmRetention = await runStep("crmRetention", async () => {
+      try {
+        const result = await crmRetentionService(db).runDue(
+          { privacyPolicyVersion: crmPrivacyPolicyVersion! },
+          {
+            actorAdminUserId: actor.id,
+            requestId: randomUUID(),
+            ipHash: security.ipHash,
+            userAgentHash: security.userAgentHash,
+          },
+        );
+        if (result.suppressed.length > 0) {
+          revalidateTag("reviews", { expire: 0 });
+          revalidateTag("storefront:reviews", { expire: 0 });
+          revalidateTag("storefront:home", { expire: 0 });
+          for (const slug of result.affectedReviewProductSlugs ?? []) {
+            revalidateTag(`reviews:${slug}`, { expire: 0 });
+            revalidatePath(`/producto/${slug}`);
+          }
+        }
+        return result;
+      } catch (error) {
         revalidateTag("reviews", { expire: 0 });
         revalidateTag("storefront:reviews", { expire: 0 });
         revalidateTag("storefront:home", { expire: 0 });
-        for (const slug of crmRetention.affectedReviewProductSlugs ?? []) {
-          revalidateTag(`reviews:${slug}`, { expire: 0 });
-          revalidatePath(`/producto/${slug}`);
-        }
+        throw error;
       }
-    } catch (error) {
-      revalidateTag("reviews", { expire: 0 });
-      revalidateTag("storefront:reviews", { expire: 0 });
-      revalidateTag("storefront:home", { expire: 0 });
-      throw error;
-    }
-    const purgedIdempotencyKeys = await purgeExpiredIdempotencyKeys(db, { limit: 500 });
-    const purgedRateLimits = await purgeExpiredOperationRateLimits(db, 500);
-    await new OperationsService(db).synchronizeNotifications();
-    return Response.json(
-      {
-        abandonedCarts: abandoned,
-        expiredReservations: reservations,
-        partialPaymentReviews,
-        expiredProposals,
-        lifecycle,
-        purgedIdempotencyKeys,
-        purgedRateLimits,
-        crmRetention: {
-          scanned: crmRetention.scanned,
-          suppressed: crmRetention.suppressed.length,
-          deferred: crmRetention.deferred.length,
-        },
-        fiscalWatch: {
-          fiscalYear: fiscalWatch.fiscalYear,
-          snapshotDate: fiscalWatch.snapshotDate,
-          status: fiscalWatch.status,
-        },
-      },
-      { headers: noStoreHeaders },
+    });
+    const purgedIdempotencyKeys = await runStep("purgedIdempotencyKeys", () =>
+      purgeExpiredIdempotencyKeys(db, { limit: 500 }),
     );
+    const purgedRateLimits = await runStep("purgedRateLimits", () =>
+      purgeExpiredOperationRateLimits(db, 500),
+    );
+    await runStep("notifications", () => new OperationsService(db).synchronizeNotifications());
+    if (failedSteps.length > 0) {
+      return Response.json(
+        { error: "Order scheduler execution failed." },
+        { status: 500, headers: noStoreHeaders },
+      );
+    }
+    const payload = {
+      abandonedCarts: abandoned,
+      expiredReservations: reservations,
+      partialPaymentReviews,
+      expiredProposals,
+      lifecycle,
+      purgedIdempotencyKeys,
+      purgedRateLimits,
+      crmRetention: crmRetention
+        ? {
+            scanned: crmRetention.scanned,
+            suppressed: crmRetention.suppressed.length,
+            deferred: crmRetention.deferred.length,
+          }
+        : null,
+      fiscalWatch: fiscalWatch
+        ? {
+            fiscalYear: fiscalWatch.fiscalYear,
+            snapshotDate: fiscalWatch.snapshotDate,
+            status: fiscalWatch.status,
+          }
+        : null,
+    };
+    return Response.json(payload, {
+      headers: noStoreHeaders,
+    });
   } catch {
     return Response.json(
       { error: "Order scheduler execution failed." },

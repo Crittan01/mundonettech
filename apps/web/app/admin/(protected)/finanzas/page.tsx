@@ -396,7 +396,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
       {/* Precision Fiscal Watch Monitor (Zero Cartoonish Gauges) */}
       <AdminCard
         headingId="fiscal-watch"
-        title={`Vigilancia anual ${watch.thresholdUvt} UVT`}
+        title={`Vigilancia anual ${new Intl.NumberFormat("es-CO").format(watch.thresholdUvt)} UVT`}
         description={`UVT ${watch.uvtYear}: ${formatCopCents(watch.uvtValueCents)} · Umbral ${formatCopCents(watch.thresholdCents)} · Corte ${dateFormatter.format(new Date(`${watch.snapshotDate}T12:00:00-05:00`))}`}
         badge={
           <AdminStatusBadge

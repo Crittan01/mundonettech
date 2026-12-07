@@ -10,21 +10,21 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "mnt-btn-primary bg-primary text-primary-foreground hover:bg-primary/92 motion-safe:hover:-translate-y-px",
+          "mnt-btn-primary bg-primary text-primary-foreground hover-fine:bg-primary/92 motion-safe:hover-fine:-translate-y-px",
         destructive:
-          "mnt-btn-destructive bg-destructive text-destructive-foreground hover:bg-destructive/92 motion-safe:hover:-translate-y-px",
+          "mnt-btn-destructive bg-destructive text-destructive-foreground hover-fine:bg-destructive/92 motion-safe:hover-fine:-translate-y-px",
         outline:
-          "border border-border bg-card text-foreground shadow-2xs hover:border-primary/50 hover:bg-accent/75 hover:text-accent-foreground hover:shadow-xs motion-safe:hover:-translate-y-px",
+          "border border-border bg-card text-foreground shadow-2xs hover-fine:border-primary/50 hover-fine:bg-accent/75 hover-fine:text-accent-foreground hover-fine:shadow-xs motion-safe:hover-fine:-translate-y-px",
         secondary:
-          "border border-border/75 bg-secondary text-secondary-foreground shadow-2xs hover:border-primary/40 hover:bg-secondary/85 motion-safe:hover:-translate-y-px",
-        ghost: "hover:bg-accent/75 hover:text-accent-foreground",
-        link: "rounded-sm text-primary underline-offset-4 hover:underline",
+          "border border-border/75 bg-secondary text-secondary-foreground shadow-2xs hover-fine:border-primary/40 hover-fine:bg-secondary/85 motion-safe:hover-fine:-translate-y-px",
+        ghost: "hover-fine:bg-accent/75 hover-fine:text-accent-foreground",
+        link: "rounded-sm text-primary underline-offset-4 hover-fine:underline",
       },
       size: {
-        default: "min-h-10 px-5 py-2",
-        sm: "min-h-9 px-3.5 py-1.5 text-xs",
+        default: "min-h-11 px-5 py-2 sm:min-h-10",
+        sm: "min-h-11 px-3.5 py-1.5 text-xs sm:min-h-9",
         lg: "min-h-11 px-7 py-2.5",
-        icon: "size-10 shrink-0",
+        icon: "size-11 shrink-0 sm:size-10",
       },
     },
     defaultVariants: {

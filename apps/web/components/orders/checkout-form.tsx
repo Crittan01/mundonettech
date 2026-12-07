@@ -505,10 +505,7 @@ export function CheckoutForm({
       const errorKeys = Object.keys(state.fieldErrors ?? {});
       const hasStepOneFieldError = errorKeys.some((key) => stepOneFieldKeys.has(key));
       const hasStepTwoFieldError = errorKeys.some((key) => stepTwoFieldKeys.has(key));
-      const mentionsStepOne =
-        /correo|teléfono|documento|dirección|departamento|municipio|cuenta registrada|inicia sesión/i.test(
-          state.message,
-        );
+      const mentionsStepOne = /cuenta registrada|inicia sesión/i.test(state.message);
       if (hasStepOneFieldError || mentionsStepOne) {
         setStep(1);
       } else if (hasStepTwoFieldError) {
@@ -533,7 +530,14 @@ export function CheckoutForm({
     }
     if (lastStepRef.current !== step) {
       lastStepRef.current = step;
-      stepHeadingRefs.current[step]?.focus();
+      const heading = stepHeadingRefs.current[step];
+      heading?.focus({ preventScroll: true });
+      if (typeof window !== "undefined") {
+        const formTop = checkoutForm.current?.getBoundingClientRect().top;
+        if (formTop !== undefined && formTop < 88) {
+          window.scrollTo({ top: Math.max(0, window.scrollY + formTop - 88), behavior: "auto" });
+        }
+      }
     }
   }, [state, step]);
 
@@ -562,9 +566,10 @@ export function CheckoutForm({
   const selectedZoneId = flexQuotes.some((quote) => quote.zoneId === flexZoneId)
     ? flexZoneId
     : (flexQuotes[0]?.zoneId ?? "");
-  const selectedFlexQuote = quotesStale
-    ? undefined
-    : flexQuotes.find((quote) => quote.zoneId === selectedZoneId);
+  const selectedFlexQuote =
+    quotesStale || quotePending || quoteState.status !== "success"
+      ? undefined
+      : flexQuotes.find((quote) => quote.zoneId === selectedZoneId);
   const taxCents = preview.taxLines.reduce((sum, line) => sum + BigInt(line.taxCents), 0n);
   const shippingCents =
     method === "HOME_DELIVERY"
@@ -654,12 +659,14 @@ export function CheckoutForm({
     ) {
       return;
     }
-    setQuotesStale(false);
     const quotePayload = new FormData();
     quotePayload.set("municipalityCode", municipalityCode);
     quotePayload.set("deliveryLatitude", deliveryLatitude);
     quotePayload.set("deliveryLongitude", deliveryLongitude);
-    startTransition(() => quoteAction(quotePayload));
+    startTransition(() => {
+      setQuotesStale(false);
+      quoteAction(quotePayload);
+    });
   }
 
   function locateForFlex() {
@@ -881,6 +888,41 @@ export function CheckoutForm({
             <input type="hidden" name="deliveryLongitude" value="" />
           </>
         ) : null}
+        <details className="mnt-store-surface group rounded-2xl border border-border/80 bg-card lg:hidden">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold">
+            <span>
+              Tu pedido ({preview.cart.items.reduce((sum, item) => sum + item.quantity, 0)}{" "}
+              {preview.cart.items.reduce((sum, item) => sum + item.quantity, 0) === 1
+                ? "unidad"
+                : "unidades"}
+              )
+            </span>
+            <span className="shrink-0 font-bold whitespace-nowrap text-primary tabular-nums">
+              {formatCopCents(totalCents)}
+            </span>
+          </summary>
+          <div className="space-y-3 border-t border-border px-4 py-3 text-xs tabular-nums">
+            <ul className="space-y-2">
+              {preview.cart.items.map((item) => {
+                const tax = preview.taxLines.find((line) => line.lineId === item.id);
+                return (
+                  <li key={item.id} className="flex items-start justify-between gap-3">
+                    <span className="min-w-0 text-foreground">
+                      {item.quantity} × {item.productName}
+                    </span>
+                    <span className="shrink-0 font-medium whitespace-nowrap">
+                      {formatCopCents(BigInt(item.lineTotalCents) + BigInt(tax?.taxCents ?? "0"))}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="flex justify-between gap-3 border-t border-border/70 pt-2 text-muted-foreground">
+              <span>Entrega</span>
+              <span className="shrink-0 whitespace-nowrap">{formatCopCents(shippingCents)}</span>
+            </div>
+          </div>
+        </details>
         <ol aria-label="Progreso de la compra" className="grid gap-3 sm:grid-cols-3">
           {steps.map((item) => {
             const isCompleted = item.number < step;
@@ -895,7 +937,7 @@ export function CheckoutForm({
                     isCurrent
                       ? "border-studio-frame bg-studio-frame text-brand-surface-foreground shadow-md"
                       : isCompleted
-                        ? "cursor-pointer border-success/40 bg-card text-foreground hover:border-primary/50 hover:bg-studio-canvas"
+                        ? "cursor-pointer border-success/40 bg-card text-foreground hover-fine:border-primary/50 hover-fine:bg-studio-canvas"
                         : "border-border bg-studio-canvas text-muted-foreground"
                   }`.trim()}
                 >
@@ -1329,10 +1371,15 @@ export function CheckoutForm({
                 <MapPin className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
                 <div>
                   <p className="font-medium text-foreground">
-                    Destino DANE:{" "}
-                    {[selectedMunicipalityName, selectedDepartmentName]
-                      .filter(Boolean)
-                      .join(", ") || "Por definir"}
+                    Destino:{" "}
+                    {selectedMunicipalityName &&
+                    selectedDepartmentName &&
+                    selectedMunicipalityName.trim().toLocaleLowerCase("es-CO") ===
+                      selectedDepartmentName.trim().toLocaleLowerCase("es-CO")
+                      ? selectedMunicipalityName
+                      : [selectedMunicipalityName, selectedDepartmentName]
+                          .filter(Boolean)
+                          .join(", ") || "Por definir"}
                   </p>
                   {addressLine1 ? <p className="text-muted-foreground">{addressLine1}</p> : null}
                 </div>
@@ -1694,7 +1741,8 @@ export function CheckoutForm({
               Revisa y confirma
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Volveremos a validar precio, cupón, impuestos, DANE y stock antes de crear la orden.
+              Verificaremos nuevamente precio, cupón, impuestos, cobertura y disponibilidad antes de
+              registrar tu pedido.
             </p>
           </div>
           <fieldset className="space-y-3 border-t border-border pt-5">
@@ -1713,8 +1761,8 @@ export function CheckoutForm({
                 <span>
                   <span className="block font-semibold">Wompi</span>
                   <span className="mt-1 block text-sm text-muted-foreground">
-                    Continúa en el pago seguro de Wompi. La orden se marca pagada solo tras un
-                    evento firmado o una consulta verificada en servidor.
+                    Continúa en el pago seguro de Wompi. Tu pedido se acredita automáticamente una
+                    vez confirmemos la transacción oficial.
                   </span>
                 </span>
               </label>
@@ -1785,8 +1833,8 @@ export function CheckoutForm({
                 <span>
                   <span className="block font-semibold">Transferencia bancaria</span>
                   <span className="mt-1 block text-sm text-muted-foreground">
-                    Verás las instrucciones configuradas al registrar la orden. Finanzas confirmará
-                    la referencia bancaria con MFA antes de acreditar el pago.
+                    Verás los datos bancarios al registrar tu pedido. Nuestro equipo de finanzas
+                    verificará la referencia de transferencia antes de acreditar el pago.
                   </span>
                 </span>
               </label>
@@ -1994,8 +2042,12 @@ export function CheckoutForm({
             Anterior
           </Button>
           {step < 3 ? (
-            <Button key="continue" type="submit" disabled={!hydrated || pending}>
-              Continuar al paso {step + 1}
+            <Button
+              key="continue"
+              type="submit"
+              disabled={!hydrated || pending || (step === 2 && quotePending)}
+            >
+              {step === 2 && quotePending ? "Cotizando envío…" : `Continuar al paso ${step + 1}`}
             </Button>
           ) : (
             <Button
@@ -2032,11 +2084,11 @@ export function CheckoutForm({
             return (
               <li key={item.id} className="border-b border-border pb-3 last:border-0">
                 <p className="font-medium">{item.productName}</p>
-                <p className="mt-1 font-mono text-xs text-muted-foreground">{item.sku}</p>
+                <p className="mt-1 font-mono text-xs text-muted-foreground">Ref. {item.sku}</p>
                 <p className="mt-1 text-sm text-muted-foreground tabular-nums">
                   {item.quantity} × {formatCopCents(item.unitPriceCents)}
                 </p>
-                <p className="mt-1 text-sm font-semibold tabular-nums">
+                <p className="mt-1 text-sm font-semibold whitespace-nowrap tabular-nums">
                   {formatCopCents(BigInt(item.lineTotalCents) + BigInt(tax?.taxCents ?? "0"))}
                 </p>
               </li>
@@ -2072,17 +2124,17 @@ export function CheckoutForm({
               <dd>−{formatCopCents(totalDiscountCents)}</dd>
             </div>
           ) : null}
-          <div className="flex justify-between gap-4">
+          <div className="flex items-baseline justify-between gap-4">
             <dt className="text-muted-foreground">IVA</dt>
-            <dd>{formatCopCents(taxCents)}</dd>
+            <dd className="shrink-0 whitespace-nowrap">{formatCopCents(taxCents)}</dd>
           </div>
-          <div className="flex justify-between gap-4">
+          <div className="flex items-baseline justify-between gap-4">
             <dt className="text-muted-foreground">Entrega</dt>
-            <dd>{formatCopCents(shippingCents)}</dd>
+            <dd className="shrink-0 whitespace-nowrap">{formatCopCents(shippingCents)}</dd>
           </div>
-          <div className="flex justify-between gap-4 border-t border-border pt-3 text-lg font-bold">
+          <div className="flex items-baseline justify-between gap-4 border-t border-border pt-3 text-lg font-bold">
             <dt>Total</dt>
-            <dd>{formatCopCents(totalCents)}</dd>
+            <dd className="shrink-0 whitespace-nowrap">{formatCopCents(totalCents)}</dd>
           </div>
         </dl>
         <p className="text-xs leading-5 text-muted-foreground">

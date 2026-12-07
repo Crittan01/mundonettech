@@ -105,7 +105,7 @@ function safeUrl(value: string): URL {
   } catch {
     throw new PaymentValidationError("returnUrl must be an absolute URL.");
   }
-  const loopback = ["127.0.0.1", "localhost", "::1"].includes(parsed.hostname);
+  const loopback = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(parsed.hostname);
   if (
     (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && loopback)) ||
     parsed.username ||

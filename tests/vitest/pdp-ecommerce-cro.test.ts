@@ -582,7 +582,8 @@ describe("PDP E-commerce CRO — renderizado SSR y contratos UI sin duplicidades
         embedded: true,
       }),
     );
-    expect(errorHtml).toContain("No pudimos cargar las ciudades. Recarga para intentar de nuevo.");
+    expect(errorHtml).toContain("No pudimos cargar las ciudades. Intenta nuevamente.");
+    expect(errorHtml).toContain("Reintentar carga de ciudades");
     expect(errorHtml).not.toContain("DANE");
   });
 

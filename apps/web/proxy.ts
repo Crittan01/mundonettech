@@ -107,6 +107,7 @@ function isPrivateNoStorePath(pathname: string): boolean {
     hasProtectedPathPrefix(pathname, "/email/baja") ||
     hasProtectedPathPrefix(pathname, "/carrito") ||
     hasProtectedPathPrefix(pathname, "/checkout") ||
+    hasProtectedPathPrefix(pathname, "/rastrear") ||
     hasProtectedPathPrefix(pathname, "/ingresar") ||
     hasProtectedPathPrefix(pathname, "/registro") ||
     hasProtectedPathPrefix(pathname, "/recuperar") ||
@@ -174,6 +175,28 @@ export async function proxy(request: NextRequest) {
     notFound.headers.set("Cache-Control", "no-store");
     notFound.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
     applyHeaders(notFound, csp, isDevelopment);
+    return notFound;
+  }
+  const capabilityTokenInvalid = (() => {
+    if (!isSafeNavigationMethod) return false;
+    const trimmed = request.nextUrl.pathname.replace(/\/+$/, "");
+    const pagarMatch = /^\/pagar\/([^/]+)$/.exec(trimmed);
+    if (pagarMatch) return !/^[A-Za-z0-9_-]{43}$/.test(pagarMatch[1]!);
+    const reciboMatch = /^\/recibo\/([^/]+)$/.exec(trimmed);
+    if (reciboMatch) return !/^[A-Za-z0-9_-]{43}$/.test(reciboMatch[1]!);
+    const pedidoMatch = /^\/pedido\/([^/]+)$/.exec(trimmed);
+    if (pedidoMatch) return !/^[A-Za-z0-9_-]{32,128}$/.test(pedidoMatch[1]!);
+    return false;
+  })();
+  if (capabilityTokenInvalid) {
+    const notFoundUrl = request.nextUrl.clone();
+    notFoundUrl.pathname = "/_not-found";
+    notFoundUrl.search = "";
+    const notFound = NextResponse.rewrite(notFoundUrl, { status: 404 });
+    notFound.headers.set("Cache-Control", "private, no-store, max-age=0");
+    notFound.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    applyHeaders(notFound, csp, isDevelopment);
+    notFound.headers.set("Referrer-Policy", "no-referrer");
     return notFound;
   }
   const hasCookie = (name: string): boolean =>

@@ -103,11 +103,9 @@ function failure(error: unknown, values: Record<string, string>): ActionState {
   return actionError("No pudimos completar la operación. Recarga e inténtalo de nuevo.", values);
 }
 
-function revalidate(segmentId?: string, journeyId?: string): void {
+function revalidate(): void {
   revalidatePath("/admin/segmentos");
   revalidatePath("/admin/lifecycle");
-  if (segmentId) revalidatePath(`/admin/segmentos?segmento=${segmentId}`);
-  if (journeyId) revalidatePath(`/admin/lifecycle?journey=${journeyId}`);
 }
 
 async function execute(
@@ -134,7 +132,7 @@ async function execute(
     }
     assertClosedForm(formData, allowedFields);
     const result = await operation(auditContext);
-    revalidate(result.segmentId, result.journeyId);
+    revalidate();
     return actionSuccess(result.message);
   } catch (error) {
     if (error instanceof AdminOperationRateLimitError) {

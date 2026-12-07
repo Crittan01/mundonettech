@@ -220,6 +220,35 @@ export class OperationsService {
     });
   }
 
+  async openCheckoutReceiptBlockedAlert(input: { submissionKeyHash: string }): Promise<void> {
+    if (!/^[0-9a-f]{64}$/i.test(input.submissionKeyHash)) {
+      throw new TypeError("submissionKeyHash must be a 64-character hex digest.");
+    }
+    const normalized = input.submissionKeyHash.toLowerCase();
+    const shortKey = normalized.slice(0, 12);
+    await inInventoryTransaction(this.db, async (tx) => {
+      await acquireOperationLocks(tx, [
+        `checkout-submission:${normalized}`,
+        "operations-notifications",
+      ]);
+      const values = {
+        category: "orders.receipt",
+        severity: "CRITICAL",
+        title: `Emisión de recibo bloqueada (${shortKey})`,
+        message:
+          "Un intento de compra fue revertido antes de crear el pedido porque falló la verificación aritmética del comprobante.",
+        href: "/admin/pedidos",
+        entityType: "CheckoutSubmission",
+        entityId: normalized,
+      } as const;
+      await tx.notification.upsert({
+        where: { deduplicationKey: `checkout-receipt-blocked:${normalized}` },
+        create: { deduplicationKey: `checkout-receipt-blocked:${normalized}`, ...values },
+        update: { resolvedAt: null },
+      });
+    });
+  }
+
   async openOrderReceiptAlert(input: {
     orderId: string;
     kind: "emission_blocked" | "integrity_failed";

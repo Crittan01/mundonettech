@@ -224,9 +224,11 @@ describe("receipt text download", () => {
     expect(response.headers.get("content-disposition")).toBe(
       'attachment; filename="R-MNT-2026-0001.txt"',
     );
+    expect(response.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
     const body = await response.text();
     expect(body).toContain("COMPROBANTE DE COMPRA NO FISCAL");
-    expect(body).toContain("Pago pendiente (UNPAID)");
+    expect(body).toContain("Estado del pago: Pago pendiente");
+    expect(body).not.toContain("(UNPAID)");
     expect(body).toContain("alice@example.test");
     expect(body).not.toContain("987654321");
   });
@@ -270,7 +272,7 @@ describe("receipt text download", () => {
     expect(response.status).toBe(409);
     expectNoStoreNoIndex(response);
     expect(await response.json()).toEqual({
-      error: "Receipt verification failed and was blocked for operational review.",
+      error: "La verificación del comprobante falló y quedó en revisión operativa.",
     });
   });
 

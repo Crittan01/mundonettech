@@ -62,6 +62,7 @@ export interface DianCredentials {
   readonly issuerPhoneE164: string;
   readonly softwareId: string;
   readonly softwarePin: string;
+  readonly invoiceTechnicalKey?: string | null;
   readonly signatureTrustAnchorPem: string | null;
   readonly invoicePrefix: string;
   readonly invoiceResolutionNumber: string;

@@ -148,10 +148,15 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
     ? (rawProveedor as ShippingProviderCode)
     : "";
   const rawTab = single(raw.tab) ?? "";
+  const rawPage = single(raw.page)?.trim() ?? "";
+  const hasDispatchFilter = Boolean(
+    (single(raw.q)?.trim() ?? "") || rawEstado || rawProveedor || rawPage,
+  );
   const defaultTab: LogisticsTab = (allowedTabs as readonly string[]).includes(rawTab)
     ? (rawTab as LogisticsTab)
-    : "zonas";
-  const rawPage = single(raw.page)?.trim() ?? "";
+    : hasDispatchFilter
+      ? "despachos"
+      : "zonas";
   const parsedPage = /^[1-9]\d*$/.test(rawPage) ? Number.parseInt(rawPage, 10) : 1;
   const requestedPage = Math.max(
     1,

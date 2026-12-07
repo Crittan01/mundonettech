@@ -16,14 +16,16 @@ export default async function CheckoutPage() {
   const preview = await readCheckoutPreview();
   return (
     <div className="space-y-8">
-      <div className="mnt-store-hero space-y-2 rounded-[26px] border border-studio-frame-border p-6 text-brand-surface-foreground sm:p-8">
+      <div className="mnt-store-hero space-y-2 rounded-[26px] border border-studio-frame-border p-6 text-brand-surface-foreground sm:p-8 short-landscape:space-y-1 short-landscape:p-4">
         <p className="text-xs font-semibold tracking-widest text-brand-cyan uppercase">
           Proceso protegido · Inventario reservado al confirmar
         </p>
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Finalizar compra</h1>
-        <p className="max-w-2xl text-sm text-brand-surface-muted sm:text-base">
-          Tres pasos para confirmar tu pedido con datos DANE, impuestos sellados y stock reservado
-          de forma atómica.
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl short-landscape:text-2xl">
+          Finalizar compra
+        </h1>
+        <p className="max-w-2xl text-sm text-brand-surface-muted sm:text-base short-landscape:hidden">
+          Completa tus datos de envío, elige cómo recibir y paga de forma segura en pesos
+          colombianos.
         </p>
       </div>
       {!preview || preview.cart.items.length === 0 ? (
@@ -34,7 +36,7 @@ export default async function CheckoutPage() {
           </p>
           <Link
             href="/productos"
-            className="mnt-btn-primary mt-6 inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground outline-hidden transition-all duration-150 hover:-translate-y-0.5 hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:translate-y-0"
+            className="mnt-btn-primary mt-6 inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground outline-hidden transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:translate-y-0 hover-fine:-translate-y-0.5 hover-fine:bg-primary/90"
           >
             Explorar productos
           </Link>
@@ -51,7 +53,7 @@ export default async function CheckoutPage() {
           </p>
           <Link
             href="/carrito"
-            className="mt-6 inline-flex min-h-10 items-center justify-center rounded-lg border border-input bg-background px-4 text-sm font-medium text-primary outline-hidden hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            className="mt-6 inline-flex min-h-11 items-center justify-center rounded-full border border-input bg-background px-5 text-sm font-medium text-primary outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:min-h-10 hover-fine:bg-accent"
           >
             Revisar carrito
           </Link>

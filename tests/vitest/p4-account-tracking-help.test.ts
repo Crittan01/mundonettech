@@ -277,7 +277,9 @@ describe("P4 — Help FAQ search, OrderTimeline, /rastrear actions and atomic qu
     expect(splitPartial.stages[3]?.detail).toContain("Entrega parcial");
 
     // 6. Status event reason localization
-    expect(formatStatusEventReason("CHECKOUT_CONFIRMED")).toBe("Pedido registrado en checkout");
+    expect(formatStatusEventReason("CHECKOUT_CONFIRMED")).toBe(
+      "Pedido registrado al finalizar compra",
+    );
     expect(formatStatusEventReason("Delivery confirmed")).toBe("Entrega confirmada en destino");
     expect(formatStatusEventReason("INTERNAL_UNKNOWN_CODE")).toBe("Actualización operativa");
     expect(formatStatusEventReason(null)).toBeNull();

@@ -286,16 +286,13 @@ export function calculateCartPricing(
       continue;
     }
     const tier = selectWholesaleTier(line, productQuantities.get(line.productId) ?? 0, tiers);
-    const tierUnitPrice = tier
-      ? tier.unitPriceCents < line.unitPriceCents
-        ? tier.unitPriceCents
-        : line.unitPriceCents
-      : line.unitPriceCents;
+    const tierImprovesPrice = tier !== null && tier.unitPriceCents < line.unitPriceCents;
+    const tierUnitPrice = tierImprovesPrice ? tier.unitPriceCents : line.unitPriceCents;
     wholesaleDiscounts.set(
       line.id,
       checkedMultiply(line.unitPriceCents - tierUnitPrice, BigInt(line.quantity)),
     );
-    wholesaleTierIds.set(line.id, tier?.id ?? null);
+    wholesaleTierIds.set(line.id, tierImprovesPrice ? tier.id : null);
   }
 
   const bundleDiscounts = new Map<string, bigint>(inputLines.map((line) => [line.id, 0n]));

@@ -151,6 +151,7 @@ export async function lockOrder(tx: ShippingTransaction, orderId: string): Promi
 export async function assertPaidOrder(
   db: Prisma.TransactionClient | import("@mundonettech/db").PrismaClient,
   order: Order,
+  options: { requireFullCodCoverage?: boolean } = {},
 ): Promise<void> {
   if (!["CONFIRMED", "COMPLETED"].includes(order.orderStatus))
     throw new ShippingConflictError("Only confirmed orders can enter fulfillment.");
@@ -198,7 +199,12 @@ export async function assertPaidOrder(
         openCodCents += attempt.amountCents;
       }
     }
-    if (openCodCents > 0n && capturedNetCents + openCodCents <= order.totalCents) return;
+    const codCoversOrder = options.requireFullCodCoverage
+      ? capturedNetCents + openCodCents === order.totalCents
+      : capturedNetCents + openCodCents <= order.totalCents;
+    if (capturedNetCents >= 0n && openCodCents > 0n && codCoversOrder) {
+      return;
+    }
   }
   throw new ShippingConflictError(
     "Only paid orders or open cash-on-delivery orders can enter fulfillment.",
@@ -207,7 +213,12 @@ export async function assertPaidOrder(
 
 export async function lockShippingHierarchy(
   tx: ShippingTransaction,
-  options: { orderId: string; shipmentId: string; packageId?: string },
+  options: {
+    orderId: string;
+    shipmentId: string;
+    packageId?: string;
+    requireFullCodCoverage?: boolean;
+  },
 ): Promise<{
   order: Order;
   fulfillment: OrderFulfillment;
@@ -215,7 +226,11 @@ export async function lockShippingHierarchy(
   record: ShipmentPackage | null;
 }> {
   const order = await lockOrder(tx, options.orderId);
-  await assertPaidOrder(tx, order);
+  await assertPaidOrder(tx, order, {
+    ...(options.requireFullCodCoverage !== undefined
+      ? { requireFullCodCoverage: options.requireFullCodCoverage }
+      : {}),
+  });
   const fulfillment = await lockFulfillment(tx, options.shipmentId);
   if (fulfillment.orderId !== order.id || fulfillment.shipmentId !== options.shipmentId) {
     throw new ShippingConflictError("Order fulfillment hierarchy changed concurrently.");

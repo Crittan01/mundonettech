@@ -88,7 +88,8 @@ export class OrderLifecycleService {
     let totalDetected = 0;
     let totalExpired = 0;
     let totalOutboxEvents = 0;
-    while (handled < limit) {
+    const maxAttempts = Math.max(limit * 10, 500);
+    while (handled < limit && attempted.size < maxAttempts) {
       let lastCandidateId: string | null = null;
       let outcome: {
         candidateId: string | null;
@@ -115,7 +116,15 @@ export class OrderLifecycleService {
                       abandoned."status" = 'RECOVERED'
                       OR (
                         abandoned."status" = 'DETECTED'
-                        AND abandoned."lastActivityAt" = cart."updatedAt"
+                        AND (
+                          ABS(EXTRACT(EPOCH FROM (abandoned."lastActivityAt" - cart."updatedAt"))) < 0.001
+                          OR abandoned."reminderCount" >= 3
+                          OR (
+                            abandoned."reminderCount" > 0
+                            AND abandoned."lastReminderAt" IS NOT NULL
+                            AND abandoned."lastReminderAt" > ${new Date(now.getTime() - 24 * 3_600_000)}
+                          )
+                        )
                       )
                     )
                 )
@@ -170,7 +179,7 @@ export class OrderLifecycleService {
           if (cart.couponId !== (peek.couponId ?? null)) retryLockDivergence();
           const customer = cart.customerId
             ? await tx.customer.findFirst({
-                where: { id: cart.customerId, deletedAt: null },
+                where: { id: cart.customerId, status: "ACTIVE", deletedAt: null },
                 select: { email: true },
               })
             : null;
@@ -318,7 +327,8 @@ export class OrderLifecycleService {
     const limit = boundedInteger(options.limit ?? 50, "limit", 1, 200);
     const orderIds: string[] = [];
     const attempted = new Set<string>();
-    while (orderIds.length < limit) {
+    const maxAttempts = Math.max(limit * 10, 500);
+    while (orderIds.length < limit && attempted.size < maxAttempts) {
       let lastCandidateId: string | null = null;
       let outcome: { candidateId: string | null; released: boolean };
       try {
@@ -347,7 +357,7 @@ export class OrderLifecycleService {
                         SELECT 1 FROM "PaymentTransaction" transaction
                         WHERE transaction."attemptId" = attempt."id"
                           AND transaction."kind" = 'CAPTURE'
-                          AND transaction."status" = 'SUCCEEDED'
+                          AND transaction."status" IN ('SUCCEEDED', 'PENDING', 'PROCESSING')
                       )
                     )
                 )
@@ -397,7 +407,10 @@ export class OrderLifecycleService {
                 attempt.status === "SUCCEEDED" ||
                 attempt.transactions.some(
                   (transaction) =>
-                    transaction.kind === "CAPTURE" && transaction.status === "SUCCEEDED",
+                    transaction.kind === "CAPTURE" &&
+                    (transaction.status === "SUCCEEDED" ||
+                      transaction.status === "PENDING" ||
+                      transaction.status === "PROCESSING"),
                 ),
             );
             const hasProtectedCod = paymentAttempts.some(
@@ -567,7 +580,8 @@ export class OrderLifecycleService {
     const limit = boundedInteger(options.limit ?? 50, "limit", 1, 200);
     const orderIds: string[] = [];
     const attempted = new Set<string>();
-    while (orderIds.length < limit) {
+    const maxAttempts = Math.max(limit * 10, 500);
+    while (orderIds.length < limit && attempted.size < maxAttempts) {
       let lastCandidateId: string | null = null;
       let outcome: { candidateId: string | null; reviewed: boolean };
       try {
@@ -652,7 +666,10 @@ export class OrderLifecycleService {
                 !(attempt.provider === "COD" && codSealedByLogistics) &&
                 !attempt.transactions.some(
                   (transaction) =>
-                    transaction.kind === "CAPTURE" && transaction.status === "SUCCEEDED",
+                    transaction.kind === "CAPTURE" &&
+                    (transaction.status === "SUCCEEDED" ||
+                      transaction.status === "PENDING" ||
+                      transaction.status === "PROCESSING"),
                 ) &&
                 !(
                   attempt.codReconciliation !== null &&

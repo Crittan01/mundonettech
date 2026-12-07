@@ -231,11 +231,50 @@ export async function reconcileCodAction(
   }
 }
 
+async function resolveActorIdentityHashes(actorAdminUserId: string): Promise<Uint8Array[]> {
+  try {
+    const db = getDatabase();
+    const admin = await db.adminUser.findUnique({
+      where: { id: actorAdminUserId },
+      select: { authUserId: true, email: true },
+    });
+    if (!admin) return [];
+    const hashes: Uint8Array[] = [];
+    try {
+      hashes.push(emailIdentityHash(admin.email));
+    } catch {
+      // Ignore malformed fixture emails safely.
+    }
+    const customer = await db.customer.findFirst({
+      where: { authUserId: admin.authUserId, deletedAt: null },
+      select: { email: true, phoneE164: true },
+    });
+    if (customer?.email) {
+      try {
+        hashes.push(emailIdentityHash(customer.email));
+      } catch {
+        // Ignore malformed emails.
+      }
+    }
+    if (customer?.phoneE164) {
+      try {
+        hashes.push(phoneIdentityHash(customer.phoneE164));
+      } catch {
+        // Ignore malformed phones.
+      }
+    }
+    return hashes;
+  } catch {
+    return [];
+  }
+}
+
 export async function executeRefundAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
   const values = safeSnapshot(formData);
+  let orderIdToRevalidate: string | null = null;
   try {
     const audit = await authorize(formData, ["refundId"]);
     const refundId = z.string().uuid().parse(formString(formData, "refundId"));
@@ -245,6 +284,7 @@ export async function executeRefundAction(
       select: { status: true, orderId: true },
     });
     if (!existing) throw new PaymentNotFoundError("Order refund not found.");
+    orderIdToRevalidate = existing.orderId;
     if (existing.status === "REQUESTED") {
       await new OrderRefundService(db).approve({ refundId, audit });
     }
@@ -272,6 +312,9 @@ export async function executeRefundAction(
         : "Reembolso completado y estado financiero actualizado.",
     );
   } catch (error) {
+    if (orderIdToRevalidate) {
+      revalidatePaymentViews(orderIdToRevalidate);
+    }
     return failure(error, values);
   }
 }
@@ -397,12 +440,14 @@ export async function blockIdentityAction(
     ) {
       return actionError("La fecha de expiración no es válida.", values);
     }
+    const actorIdentityHashes = await resolveActorIdentityHashes(audit.actorAdminUserId);
     await blockedIdentityService().block({
       kind,
       identityHash,
       reason: text(formString(formData, "reason"), 1, 500),
       ...(expiresAt ? { expiresAt } : {}),
       audit,
+      actorIdentityHashes,
     });
     revalidatePath("/admin/pagos");
     return actionSuccess("Identidad bloqueada para COD; solo se persistió su hash HMAC.");
@@ -418,9 +463,11 @@ export async function unblockIdentityAction(
   const values = safeSnapshot(formData);
   try {
     const audit = await authorize(formData, ["blockedIdentityId"]);
+    const actorIdentityHashes = await resolveActorIdentityHashes(audit.actorAdminUserId);
     await blockedIdentityService().unblock(
       z.string().uuid().parse(formString(formData, "blockedIdentityId")),
       audit,
+      actorIdentityHashes,
     );
     revalidatePath("/admin/pagos");
     return actionSuccess("Bloqueo desactivado sin borrar el historial.");

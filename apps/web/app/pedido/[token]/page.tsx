@@ -48,6 +48,9 @@ async function GuestOrderContent({ params }: PageProps<"/pedido/[token]">) {
     if (error instanceof PostSaleError && error.code === "FORBIDDEN") {
       return <GuestOrderGate token={token} />;
     }
+    if (error instanceof PostSaleError && error.code === "NOT_FOUND") {
+      notFound();
+    }
     throw error;
   }
   return (

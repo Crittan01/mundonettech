@@ -100,6 +100,19 @@ export function validateWompiCredentialValues(
   return errors;
 }
 
+function decodedBase64Length(raw: string): number | null {
+  if (!/^[A-Za-z0-9+/=_-]+$/.test(raw)) return null;
+  const normalized = raw.replaceAll("-", "+").replaceAll("_", "/");
+  const remainder = normalized.length % 4;
+  if (remainder === 1) return null;
+  const padded = remainder === 0 ? normalized : `${normalized}${"=".repeat(4 - remainder)}`;
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(padded)) {
+    return null;
+  }
+  const paddingChars = padded.endsWith("==") ? 2 : padded.endsWith("=") ? 1 : 0;
+  return (padded.length / 4) * 3 - paddingChars;
+}
+
 export function validateOperationalCredentialValues(
   provider: OperationalProvider,
   values: Readonly<Record<string, string>>,
@@ -119,6 +132,24 @@ export function validateOperationalCredentialValues(
   if (provider === "resend") {
     validateOptionalEmailField(values, "fromEmail", errors);
     validateOptionalEmailField(values, "replyTo", errors);
+    const svixSecret = (values.svixSecret ?? "").trim();
+    if (svixSecret) {
+      const svixLen = svixSecret.startsWith("whsec_")
+        ? decodedBase64Length(svixSecret.slice(6))
+        : null;
+      if (svixLen === null || svixLen < 16 || svixLen > 128) {
+        errors.svixSecret =
+          "Debe comenzar con whsec_ y decodificar entre 16 y 128 bytes base64 válidos.";
+      }
+    }
+    const unsubscribeSecret = (values.unsubscribeSecret ?? "").trim();
+    if (unsubscribeSecret) {
+      const unsubLen = decodedBase64Length(unsubscribeSecret);
+      if (unsubLen === null || unsubLen < 32) {
+        errors.unsubscribeSecret =
+          "Debe ser base64 o base64url válido de al menos 32 bytes decodificados (≥ 43 caracteres).";
+      }
+    }
   }
   if (
     provider === "gemini" &&

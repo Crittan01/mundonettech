@@ -174,19 +174,21 @@ const fields: Record<OperationalProvider, readonly Field[]> = {
       name: "svixSecret",
       label: "Secreto Svix (whsec_…)",
       secret: true,
-      minLength: 20,
+      minLength: 28,
       maxLength: 255,
-      pattern: "whsec_.+",
-      patternMessage: "El secreto de firma Svix debe comenzar con whsec_.",
+      pattern: "whsec_[A-Za-z0-9+/=_-]{22,249}",
+      patternMessage:
+        "El secreto de firma Svix debe iniciar con whsec_ y contener entre 16 y 128 bytes en base64.",
     },
     {
       name: "unsubscribeSecret",
       label: "Secreto HMAC de baja (base64, ≥32 bytes)",
       secret: true,
-      minLength: 32,
+      minLength: 43,
       maxLength: 255,
-      pattern: "[A-Za-z0-9+/=_-]{32,255}",
-      patternMessage: "Usa base64 o base64url de al menos 32 bytes, sin espacios.",
+      pattern: "[A-Za-z0-9+/=_-]{43,255}",
+      patternMessage:
+        "Usa base64 o base64url válido que decodifique al menos 32 bytes (≥ 43 caracteres), sin espacios.",
     },
   ],
   meta: [
@@ -693,7 +695,7 @@ export function OperationalCredentialForm({
     >
       {credential ? <input type="hidden" name="credentialId" value={credential.id} /> : null}
       <input type="hidden" name="provider" value={provider} />
-      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-1 gap-4 2xl:grid-cols-2">
         {!credential ? (
           <div className="min-w-0 space-y-2">
             <Label htmlFor="operational-provider">Proveedor</Label>

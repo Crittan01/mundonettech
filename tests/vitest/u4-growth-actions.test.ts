@@ -105,7 +105,7 @@ describe("U4 Crecimiento — serialización monetaria de Server Actions", () => 
     expect(createSegmentMock.mock.calls[0]?.[0]).toMatchObject({
       definition: { minNetLtvCents: "12345", maxNetLtvCents: "20000" },
     });
-    expect(revalidatePathMock).toHaveBeenCalledWith(`/admin/segmentos?segmento=${segmentId}`);
+    expect(revalidatePathMock).toHaveBeenCalledWith("/admin/segmentos");
   });
 
   it("mantiene la compatibilidad con el formato COP decimal anterior", async () => {

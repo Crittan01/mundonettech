@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useRef, useState } from "react";
 
+import { AdminConfirmDialog } from "@/components/admin/ui/admin-confirm-dialog";
 import { FormMessage } from "@/components/auth/form-message";
 import { CopCurrencyInput, PercentageBpsInput, StrictIntegerInput } from "@/components/forms";
 import { useNativeValidity } from "@/components/forms/use-native-validity";
@@ -17,6 +18,7 @@ import {
   saveWholesaleTierAction,
 } from "@/lib/actions/admin-pricing";
 import { bundleDiscountError, couponValidityError } from "@/lib/admin-pricing-validation";
+import { useHydrated } from "@/lib/use-hydrated";
 
 interface WholesaleDefaults {
   id?: string;
@@ -279,9 +281,14 @@ export function CouponForm({ defaults }: { defaults: CouponDefaults }) {
   const validityError = couponValidityError(startsAt, endsAt);
   return (
     <form
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending || validityError) return;
+        if (pending) return;
+        if (validityError) {
+          document.getElementById("coupon-end")?.focus();
+          return;
+        }
         const formData = new FormData(event.currentTarget);
         startTransition(() => action(formData));
       }}
@@ -357,7 +364,7 @@ export function CouponForm({ defaults }: { defaults: CouponDefaults }) {
         <legend className="mb-2 font-semibold">Cálculo exacto y límites</legend>
         {isPercentage ? (
           <PercentageBpsInput
-            key={`coupon-percentage-${state.status}`}
+            key="coupon-percentage"
             id="coupon-percentage"
             name="percentageBps"
             label="Porcentaje de descuento"
@@ -374,7 +381,7 @@ export function CouponForm({ defaults }: { defaults: CouponDefaults }) {
           />
         ) : (
           <CopCurrencyInput
-            key={`coupon-amount-${state.status}`}
+            key="coupon-amount"
             id="coupon-amount"
             name="amountCents"
             label="Monto fijo del cupón"
@@ -609,27 +616,48 @@ export function BundleForm({ defaults }: { defaults: BundleDefaults }) {
 
 export function ArchivePricingForm({ id, kind }: { id: string; kind: string }) {
   const [state, action, pending] = useActionState(archivePricingAction, initialActionState);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const hydrated = useHydrated();
+  const formRef = useRef<HTMLFormElement>(null);
+
+  function executeArchive() {
+    if (pending || !formRef.current) return;
+    const formData = new FormData(formRef.current);
+    setConfirmOpen(false);
+    startTransition(() => action(formData));
+  }
+
   return (
     <form
+      ref={formRef}
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
         if (pending) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => action(formData));
+        setConfirmOpen(true);
       }}
       aria-busy={pending}
-      className="space-y-2 rounded-xl border border-border bg-card p-5"
+      className="space-y-3"
     >
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="kind" value={kind} />
-      <h2 className="font-semibold">Archivar registro</h2>
       <p className="text-sm text-muted-foreground">
         Se retira de nuevas ventas sin borrar historial, carritos ni usos de cupones. El código o
         slug podrá reutilizarse en un registro nuevo.
       </p>
-      <Button type="submit" variant="destructive" disabled={pending}>
+      <Button type="submit" variant="destructive" disabled={!hydrated || pending}>
         {pending ? "Archivando…" : "Archivar definitivamente"}
       </Button>
+      <AdminConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="¿Archivar este registro?"
+        description="Esta acción lo retira de futuras evaluaciones en carrito y finalizar compra sin alterar pedidos ni auditoría histórica."
+        confirmLabel="Sí, archivar"
+        tone="destructive"
+        busy={pending}
+        onConfirm={executeArchive}
+      />
       <FormMessage state={state} />
     </form>
   );

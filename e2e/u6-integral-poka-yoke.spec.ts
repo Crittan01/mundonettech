@@ -813,7 +813,7 @@ test("U6 checkout and tracking use real Server Actions with inline identity bloc
     await expectAccessibleResponsive(page, "U6 checkout smart identity and DANE");
     await page.getByRole("button", { name: "Continuar al paso 2" }).click();
     await expect(page.getByRole("button", { name: "Continuar al paso 3" })).toBeVisible();
-    await expect(page.getByText(/Destino DANE:/)).toContainText(/Bogotá, D\.C\./i);
+    await expect(page.getByText(/Destino:/)).toContainText(/Bogotá, D\.C\./i);
     await expectAccessibleResponsive(page, "U6 checkout step 2 delivery");
     await page.getByRole("button", { name: "Continuar al paso 3" }).click();
 

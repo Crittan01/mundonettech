@@ -69,8 +69,7 @@ export function ProductShippingEstimator({
     return initial.length > 0 ? "ready" : "idle";
   });
 
-  const ensureMunicipalitiesLoaded = useCallback(() => {
-    if (municipalities.length > 0 || loadStatus !== "idle") return;
+  const reloadMunicipalities = useCallback(() => {
     setLoadStatus("loading");
     void loadCityDirectory().then((loaded) => {
       if (loaded && loaded.length > 0) {
@@ -80,7 +79,12 @@ export function ProductShippingEstimator({
         setLoadStatus("error");
       }
     });
-  }, [loadStatus, municipalities.length]);
+  }, []);
+
+  const ensureMunicipalitiesLoaded = useCallback(() => {
+    if (municipalities.length > 0 || loadStatus !== "idle") return;
+    reloadMunicipalities();
+  }, [loadStatus, municipalities.length, reloadMunicipalities]);
 
   const freeShippingHint = useMemo(
     () => getGlobalFreeShippingHint(config, itemPriceCents),
@@ -94,9 +98,7 @@ export function ProductShippingEstimator({
 
   const loadingDirectory = loadStatus === "loading";
   const directoryError =
-    loadStatus === "error"
-      ? "No pudimos cargar las ciudades. Recarga para intentar de nuevo."
-      : null;
+    loadStatus === "error" ? "No pudimos cargar las ciudades. Intenta nuevamente." : null;
 
   return (
     <div
@@ -146,6 +148,15 @@ export function ProductShippingEstimator({
         catalogUnavailableMessage={directoryError}
         noMatchesHint="Revisa la escritura e intenta con el nombre de tu ciudad o municipio."
       />
+      {loadStatus === "error" ? (
+        <button
+          type="button"
+          onClick={reloadMunicipalities}
+          className="inline-flex min-h-11 items-center rounded-full border border-input bg-background px-4 text-xs font-semibold text-foreground transition-colors sm:min-h-9 hover-fine:bg-accent"
+        >
+          Reintentar carga de ciudades
+        </button>
+      ) : null}
 
       <div aria-live="polite" aria-atomic="true">
         {estimate ? (
@@ -160,29 +171,33 @@ export function ProductShippingEstimator({
                     <MapPin className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
                     <span>Entrega propia local</span>
                   </span>
-                  <span className="font-mono text-sm font-bold text-foreground tabular-nums">
-                    {estimate.qualifiesFreeShipping
+                  <span className="font-mono text-sm font-bold whitespace-nowrap text-foreground tabular-nums">
+                    {estimate.allZonesQualifyFreeShipping
                       ? "Envío gratis"
-                      : estimate.feeCents === estimate.maxFeeCents
-                        ? formatCopCents(estimate.feeCents)
-                        : `Desde ${formatCopCents(estimate.feeCents)}`}
+                      : estimate.qualifiesFreeShipping
+                        ? "Gratis en zonas elegibles"
+                        : estimate.feeCents === estimate.maxFeeCents
+                          ? formatCopCents(estimate.feeCents)
+                          : `Desde ${formatCopCents(estimate.feeCents)}`}
                   </span>
                 </div>
                 <p className="text-muted-foreground">{estimate.promiseLabel}.</p>
                 {estimate.freeShippingThresholdCents ? (
                   <p className="font-medium text-success">
-                    {estimate.qualifiesFreeShipping
+                    {estimate.allZonesQualifyFreeShipping
                       ? `Este producto supera el mínimo de ${formatCopCents(estimate.freeShippingThresholdCents)} para envío local gratis.`
-                      : `Envío local gratis desde ${formatCopCents(estimate.freeShippingThresholdCents)}${
-                          estimate.remainingForFreeShippingCents
-                            ? ` (te faltan ${formatCopCents(estimate.remainingForFreeShippingCents)} con 1 unidad)`
-                            : ""
-                        }.`}
+                      : estimate.qualifiesFreeShipping
+                        ? `Califica para envío gratis en zonas elegibles (desde ${formatCopCents(estimate.freeShippingThresholdCents)}; otras zonas hasta ${formatCopCents(estimate.maxFeeCents)}).`
+                        : `Envío local gratis desde ${formatCopCents(estimate.freeShippingThresholdCents)}${
+                            estimate.remainingForFreeShippingCents
+                              ? ` (te faltan ${formatCopCents(estimate.remainingForFreeShippingCents)} con 1 unidad)`
+                              : ""
+                          }.`}
                   </p>
                 ) : null}
                 <p className="text-[11px] text-muted-foreground">
-                  La cobertura exacta por dirección se confirma al ingresar tu ubicación en el
-                  checkout.
+                  La cobertura exacta por dirección se confirma al ingresar tu ubicación al
+                  finalizar tu compra.
                 </p>
               </>
             ) : (
