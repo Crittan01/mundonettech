@@ -43,7 +43,7 @@
         "VERCEL_ENV"
       ],
       "inputs": ["$TURBO_DEFAULT$", "!dist/**", "!.next/**"],
-      "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**", "!.next/dev/**"]
     },
     "@mundonettech/db#build": {
       "dependsOn": ["^build"],
