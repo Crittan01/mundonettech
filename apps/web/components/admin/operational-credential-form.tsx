@@ -622,12 +622,14 @@ export function OperationalCredentialForm({
   credential,
   daneOptions,
   activeProviders,
+  mfaStale = false,
 }: {
   readonly environment: string;
   readonly credential?: { id: string; provider: OperationalProvider };
   readonly daneOptions: readonly DaneOption[];
   readonly activeProviders?:
     Readonly<Partial<Record<OperationalProvider, ActiveOperationalProviderSummary>>> | undefined;
+  readonly mfaStale?: boolean | undefined;
 }) {
   const hydrated = useHydrated();
   const [provider, setProvider] = useState<OperationalProvider>(
@@ -809,6 +811,32 @@ export function OperationalCredentialForm({
             </a>
             .
           </p>
+        </div>
+      ) : !credential && mfaStale ? (
+        <div
+          role="status"
+          data-testid="operational-mfa-stale-banner"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/45 bg-card p-4 text-sm"
+        >
+          <div className="min-w-0 space-y-1">
+            <p className="font-semibold text-foreground">
+              Confirma tu autenticador para ver si {providerLabels[provider]} ya está conectado en{" "}
+              {environment}
+            </p>
+            <p className="text-xs leading-5 text-muted-foreground">
+              Por seguridad de la bóveda AES-256-GCM, los campos siempre aparecen vacíos y el estado
+              activo se oculta cuando vence la verificación de 10 minutos.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!hydrated}
+            onClick={() => requestAdminMfaReauth()}
+          >
+            Confirmar código ahora
+          </Button>
         </div>
       ) : null}
       <IntegrationProviderGuide

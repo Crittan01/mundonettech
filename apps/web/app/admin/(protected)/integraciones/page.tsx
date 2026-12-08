@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { CmsStepUp } from "@/components/admin/cms-step-up";
 import {
   CredentialRotationForm,
+  MfaStepUpTriggerButton,
   ReencryptCredentialForm,
   RevokeCredentialForm,
   TestCredentialConnectionForm,
@@ -522,7 +523,31 @@ export default async function IntegrationsPage({
                         })}
                       </ul>
                     </AdminCard>
-                  ) : null}
+                  ) : (
+                    <AdminCard
+                      headingId="active-connections-mfa-gate"
+                      title="Estado de integraciones protegido por MFA"
+                      description="Confirma tu verificación de dos pasos para consultar qué proveedores ya tienen credenciales activas y habilitar «Probar conexión»."
+                      badge={<AdminStatusBadge label="MFA requerido" tone="warning" dot />}
+                      actions={
+                        <MfaStepUpTriggerButton label="Confirmar autenticador para ver estado" />
+                      }
+                    >
+                      <p className="text-sm text-muted-foreground">
+                        Tus integraciones activas (por ejemplo Aveonline o Wompi) pueden estar ya
+                        registradas en {environment}, pero por seguridad no consultamos ni mostramos
+                        el estado de la bóveda hasta validar tu código de 6 dígitos en la{" "}
+                        <a
+                          href="#admin-step-up-prompt"
+                          className="font-medium text-primary underline underline-offset-4"
+                        >
+                          verificación reciente de dos pasos
+                        </a>
+                        . Al confirmar tu código, el resumen y los botones «Probar conexión»
+                        aparecerán automáticamente sin borrar lo que hayas escrito.
+                      </p>
+                    </AdminCard>
+                  )}
                 </div>
                 {canWrite ? (
                   <div className="grid min-w-0 gap-6 xl:grid-cols-2">
@@ -544,6 +569,7 @@ export default async function IntegrationsPage({
                       <WompiCredentialWizard
                         environment={environment}
                         activeSummary={activeWompiSummary}
+                        mfaStale={!protectedData}
                       />
                     </AdminCard>
                     <AdminCard
@@ -555,6 +581,7 @@ export default async function IntegrationsPage({
                         environment={environment}
                         daneOptions={daneOptions}
                         activeProviders={activeOperationalProviders}
+                        mfaStale={!protectedData}
                       />
                     </AdminCard>
                   </div>

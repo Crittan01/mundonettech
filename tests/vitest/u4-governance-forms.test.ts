@@ -497,6 +497,25 @@ describe("U4 — guías y contratos de la bóveda", () => {
       }),
     );
     expect(rotateHtml).not.toContain('data-testid="operational-active-banner-aveonline"');
+
+    const staleWompiHtml = renderToStaticMarkup(
+      createElement(WompiCredentialWizard, {
+        environment: "LOCAL",
+        mfaStale: true,
+      }),
+    );
+    expect(staleWompiHtml).toContain('data-testid="wompi-mfa-stale-banner"');
+    expect(staleWompiHtml).toContain("Confirmar código ahora");
+
+    const staleOperationalHtml = renderToStaticMarkup(
+      createElement(OperationalCredentialForm, {
+        environment: "LOCAL",
+        daneOptions,
+        mfaStale: true,
+      }),
+    );
+    expect(staleOperationalHtml).toContain('data-testid="operational-mfa-stale-banner"');
+    expect(staleOperationalHtml).toContain("Confirmar código ahora");
   });
 
   it("dispara requestAdminMfaReauth solo cuando las acciones de integraciones responden mfaStale: true", async () => {

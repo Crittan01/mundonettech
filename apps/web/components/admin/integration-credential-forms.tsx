@@ -184,12 +184,29 @@ function focusFirstInvalid(form: HTMLFormElement): void {
   });
 }
 
+export function MfaStepUpTriggerButton({ label }: { readonly label: string }) {
+  const hydrated = useHydrated();
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={!hydrated}
+      onClick={() => requestAdminMfaReauth()}
+    >
+      {label}
+    </Button>
+  );
+}
+
 export function WompiCredentialWizard({
   environment,
   activeSummary,
+  mfaStale = false,
 }: {
   readonly environment: string;
   readonly activeSummary?: ActiveIntegrationProviderSummary | undefined;
+  readonly mfaStale?: boolean | undefined;
 }) {
   const hydrated = useHydrated();
   const [state, action, pending] = useActionState(
@@ -338,6 +355,31 @@ export function WompiCredentialWizard({
             </a>
             .
           </p>
+        </div>
+      ) : mfaStale ? (
+        <div
+          role="status"
+          data-testid="wompi-mfa-stale-banner"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/45 bg-card p-4 text-sm"
+        >
+          <div className="min-w-0 space-y-1">
+            <p className="font-semibold text-foreground">
+              Confirma tu autenticador para ver si Wompi ya está conectado en {environment}
+            </p>
+            <p className="text-xs leading-5 text-muted-foreground">
+              Por seguridad de la bóveda, los campos siempre aparecen vacíos y el estado activo se
+              oculta cuando vence la verificación de 10 minutos.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!hydrated}
+            onClick={() => requestAdminMfaReauth()}
+          >
+            Confirmar código ahora
+          </Button>
         </div>
       ) : null}
       <ol aria-label="Pasos para conectar Wompi" className="grid gap-2 sm:grid-cols-3">

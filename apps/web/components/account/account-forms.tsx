@@ -823,7 +823,7 @@ export function DeleteAddressForm({ addressId }: { readonly addressId: string })
   const [state, action, pending] = useActionState(deleteAddressAction, initialActionState);
   const [confirming, setConfirming] = useState(false);
   return (
-    <form method="post" action={action} className="space-y-2" aria-busy={pending}>
+    <form action={action} className="space-y-2" aria-busy={pending}>
       <input type="hidden" name="addressId" value={addressId} />
       {confirming ? (
         <div

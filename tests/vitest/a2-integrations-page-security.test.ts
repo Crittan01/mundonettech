@@ -159,6 +159,7 @@ function componentMocks() {
     },
     "@/components/admin/integration-credential-forms": {
       CredentialRotationForm: component("CredentialRotationForm"),
+      MfaStepUpTriggerButton: component("MfaStepUpTriggerButton"),
       ReencryptCredentialForm: component("ReencryptCredentialForm"),
       RevokeCredentialForm: component("RevokeCredentialForm"),
       TestCredentialConnectionForm: component("TestCredentialConnectionForm"),
@@ -331,6 +332,13 @@ describe("A2 — integrations page recent MFA and safe RSC", () => {
       ),
     ).toHaveLength(1);
     expect(staleSerialized).not.toContain("Estado de integraciones en LOCAL");
+    expect(staleSerialized).toContain("Estado de integraciones protegido por MFA");
+    expect(
+      findElementsByType(
+        staleTabItems[0]?.content,
+        staleMocks["@/components/admin/integration-credential-forms"].MfaStepUpTriggerButton,
+      ),
+    ).toHaveLength(1);
     expect(
       findElementsByType(
         staleTabItems[0]?.content,
@@ -340,9 +348,21 @@ describe("A2 — integrations page recent MFA and safe RSC", () => {
     expect(
       findElementsByType(
         staleTabItems[0]?.content,
+        staleMocks["@/components/admin/integration-credential-forms"].WompiCredentialWizard,
+      )[0]?.props?.mfaStale,
+    ).toBe(true);
+    expect(
+      findElementsByType(
+        staleTabItems[0]?.content,
         staleMocks["@/components/admin/operational-credential-form"].OperationalCredentialForm,
       )[0]?.props?.activeProviders,
     ).toBeUndefined();
+    expect(
+      findElementsByType(
+        staleTabItems[0]?.content,
+        staleMocks["@/components/admin/operational-credential-form"].OperationalCredentialForm,
+      )[0]?.props?.mfaStale,
+    ).toBe(true);
   });
 
   it("surfaces active provider status, live probes and form summaries in Tab 1 without leaking accountName or revoked credentials", async () => {
@@ -635,5 +655,23 @@ describe("A8 — credential form progress and repeated success", () => {
     expect(source).toContain('pending ? "Recifrando…"');
     expect(source).toContain('pending ? "Revocando…"');
     expect(source.match(/aria-busy=\{pending\}/g)).toHaveLength(5);
+  });
+
+  it("never combines a React 19 function action prop with an explicit method attribute", () => {
+    const files = [
+      "../../apps/web/components/admin/admin-shell.tsx",
+      "../../apps/web/app/admin/login/mfa/page.tsx",
+      "../../apps/web/components/admin/notification-read-form.tsx",
+      "../../apps/web/components/account/account-forms.tsx",
+    ];
+    for (const relativePath of files) {
+      const source = readFileSync(fileURLToPath(new URL(relativePath, import.meta.url)), "utf8");
+      const formTags = Array.from(source.matchAll(/<form\b[\s\S]*?>/g), (match) => match[0]);
+      for (const tag of formTags) {
+        expect(/action=\{/.test(tag) && /\bmethod=/.test(tag), `${relativePath}: ${tag}`).toBe(
+          false,
+        );
+      }
+    }
   });
 });

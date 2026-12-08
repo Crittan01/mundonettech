@@ -27,9 +27,11 @@ export function NotificationReadForm({
   return (
     <form
       method="post"
-      action={action}
       onSubmit={(event) => {
-        if (!hydrated || pending) event.preventDefault();
+        event.preventDefault();
+        if (!hydrated || pending) return;
+        const formData = new FormData(event.currentTarget);
+        startTransition(() => action(formData));
       }}
       aria-busy={pending}
       className="space-y-2"

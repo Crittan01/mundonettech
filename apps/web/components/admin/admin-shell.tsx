@@ -19,7 +19,7 @@ export function AdminShell({
   children: ReactNode;
 }) {
   const signOutSlot = (
-    <form action={signOutAdminAction} method="post">
+    <form action={signOutAdminAction}>
       <Button type="submit" variant="outline" size="sm" className="whitespace-nowrap">
         Cerrar sesión
       </Button>
