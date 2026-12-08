@@ -258,16 +258,16 @@ export function CatalogViewSwitcher({
       <div
         role="group"
         aria-label="Modo de visualización del catálogo"
-        className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-secondary/85 p-1"
+        className="inline-flex items-center gap-1 rounded-lg border border-border/80 bg-secondary/85 p-1"
       >
         <button
           type="button"
           aria-pressed={mode === "list"}
           data-testid="catalog-view-list"
           onClick={() => setMode("list")}
-          className={`inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold outline-hidden transition-[background-color,color,box-shadow,scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.97] ${
+          className={`inline-flex min-h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold outline-hidden transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring ${
             mode === "list"
-              ? "bg-card text-foreground shadow-xs ring-1 ring-border/75"
+              ? "bg-primary text-primary-foreground shadow-2xs"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -279,9 +279,9 @@ export function CatalogViewSwitcher({
           aria-pressed={mode === "grid"}
           data-testid="catalog-view-grid"
           onClick={() => setMode("grid")}
-          className={`inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold outline-hidden transition-[background-color,color,box-shadow,scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.97] ${
+          className={`inline-flex min-h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold outline-hidden transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring ${
             mode === "grid"
-              ? "bg-card text-foreground shadow-xs ring-1 ring-border/75"
+              ? "bg-primary text-primary-foreground shadow-2xs"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -295,7 +295,7 @@ export function CatalogViewSwitcher({
   if (mode === "grid") {
     return (
       <div className="space-y-4">
-        <div className="mnt-admin-surface rounded-[22px] border border-border/75 bg-card px-4 py-3 sm:px-5">
+        <div className="mnt-admin-surface rounded-xl border border-border/80 bg-card px-4 py-3 sm:px-5">
           {viewToggle}
         </div>
         <div
@@ -307,7 +307,7 @@ export function CatalogViewSwitcher({
             return (
               <article
                 key={product.id}
-                className="mnt-admin-surface mnt-fade-up group flex flex-col justify-between gap-4 rounded-[22px] border border-border/75 bg-card p-5 hover:border-primary/45 motion-safe:hover:-translate-y-0.5"
+                className="mnt-admin-surface mnt-fade-up group flex flex-col justify-between gap-4 rounded-xl border border-border/80 bg-card p-5 hover:border-primary/45 motion-safe:hover:-translate-y-0.5"
                 style={{ animationDelay: `${Math.min(index, 8) * 35}ms` }}
               >
                 <div className="space-y-3">

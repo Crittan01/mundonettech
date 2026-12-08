@@ -35,7 +35,7 @@ export function AdminHelpFeedback({
     <section
       aria-labelledby={headingId}
       data-testid={`help-feedback-${guideId}`}
-      className="mnt-admin-surface space-y-4 rounded-3xl border border-border/80 bg-card p-5 sm:p-6"
+      className="mnt-admin-surface space-y-4 rounded-xl border border-border/80 bg-card p-4 sm:p-5"
     >
       <div>
         <h3 id={headingId} className="text-base font-bold text-foreground">

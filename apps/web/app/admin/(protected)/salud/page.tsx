@@ -18,6 +18,7 @@ import {
   AdminKpiCard,
   AdminPageHeader,
   AdminStatusBadge,
+  AdminTabs,
   type AdminDataTableColumn,
   type AdminDataTableRow,
 } from "@/components/admin/ui";
@@ -235,7 +236,7 @@ export default async function HealthPage() {
   });
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Observabilidad sin telemetría por visita cruda"
         title="Salud operativa y recuperación"
@@ -246,14 +247,14 @@ export default async function HealthPage() {
         links={
           <>
             <Link
-              className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+              className="inline-flex min-h-8 items-center rounded-lg border border-border bg-secondary px-3 text-xs font-semibold text-primary transition-colors hover:border-primary/40 hover:bg-accent hover:text-accent-foreground"
               href="/admin/auditoria"
             >
               Consultar registros de auditoría
             </Link>
             {canReadUsers ? (
               <Link
-                className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                className="inline-flex min-h-8 items-center rounded-lg border border-border bg-secondary px-3 text-xs font-semibold text-primary transition-colors hover:border-primary/40 hover:bg-accent hover:text-accent-foreground"
                 href="/admin/usuarios"
               >
                 Administrar usuarios
@@ -261,7 +262,7 @@ export default async function HealthPage() {
             ) : null}
             {canReadOwnSecurity ? (
               <Link
-                className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                className="inline-flex min-h-8 items-center rounded-lg border border-border bg-secondary px-3 text-xs font-semibold text-primary transition-colors hover:border-primary/40 hover:bg-accent hover:text-accent-foreground"
                 href="/admin/seguridad"
               >
                 Configurar mi seguridad y MFA
@@ -273,11 +274,11 @@ export default async function HealthPage() {
 
       <section
         role={snapshot.status === "HEALTHY" ? "status" : "alert"}
-        className={`rounded-2xl border bg-card p-6 shadow-xs ${
+        className={`rounded-xl border bg-card p-4 shadow-2xs sm:p-5 ${
           snapshot.status === "HEALTHY"
-            ? "border-border"
+            ? "border-border/80"
             : snapshot.status === "DEGRADED"
-              ? "border-warning/35"
+              ? "border-warning/40"
               : "border-destructive"
         }`}
       >
@@ -296,7 +297,9 @@ export default async function HealthPage() {
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-xl font-semibold tracking-tight">Estado del sistema</h2>
+                <h2 className="text-base font-bold tracking-tight sm:text-lg">
+                  Estado del sistema
+                </h2>
                 <AdminStatusBadge
                   status={snapshot.status}
                   label={statusLabels[snapshot.status]}
@@ -317,7 +320,7 @@ export default async function HealthPage() {
           </div>
           <Link
             href="/admin/notificaciones"
-            className="inline-flex min-h-10 items-center rounded-full border border-border bg-secondary px-4 text-sm font-semibold text-foreground transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+            className="inline-flex min-h-9 items-center rounded-lg border border-border bg-secondary px-3.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-accent hover:text-accent-foreground"
           >
             Revisar alertas accionables
           </Link>
@@ -344,241 +347,287 @@ export default async function HealthPage() {
         })}
       </section>
 
-      {timelineEntries.length > 0 ? <HealthUptimeStrip entries={timelineEntries} /> : null}
-
-      <AdminCard title="Procedimiento operativo" headingId="recovery-runbook">
-        <ol className="list-decimal space-y-3 pl-6 text-sm leading-6 text-muted-foreground">
-          <li>
-            Programa <code className="font-mono text-foreground">pnpm backup:create</code> al menos
-            cada 24 horas y <code className="font-mono text-foreground">pnpm dr:drill</code>{" "}
-            mensualmente en el ambiente aislado correspondiente.
-          </li>
-          <li>
-            Si una corrida falla, conserva su código, valida credenciales y conectividad sin
-            imprimir secretos y repite el comando. Nunca restaures sobre la base de origen.
-          </li>
-          <li>
-            Una ejecución exitosa no sustituye las aprobaciones de lanzamiento. Verifica también las
-            sondas <code className="font-mono text-foreground">/api/health/live</code> y{" "}
-            <code className="font-mono text-foreground">/api/health/ready</code>.
-          </li>
-        </ol>
-      </AdminCard>
-
-      <section aria-labelledby="backup-history" className="space-y-4">
-        <div>
-          <h2 id="backup-history" className="text-xl font-semibold tracking-tight">
-            Respaldos recientes
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Últimos {numberFormatter.format(dashboard.backups.length)} respaldos (ventana de los 5
-            más recientes) · Último éxito: {date(snapshot.latestSuccessfulBackupAt)}
-            {latestBackup?.failureCode
-              ? ` · Último fallo: ${describeFailure(latestBackup.failureCode)}`
-              : ""}
-          </p>
-        </div>
-        {dashboard.backups.length === 0 ? (
-          <AdminEmptyState>
-            No existe evidencia de respaldos. Ejecuta el procedimiento antes de continuar.
-          </AdminEmptyState>
-        ) : (
-          <div className="space-y-4">
-            {dashboard.backups.map((backup) => (
-              <AdminCard
-                key={backup.id}
-                headingId={`backup-run-${backup.id}`}
-                headingLevel="h3"
-                title="Respaldo cifrado"
-                badge={
-                  <AdminStatusBadge
-                    status={backup.status}
-                    label={statusLabels[backup.status]}
-                    dot
-                  />
-                }
-                actions={<p className="text-sm text-muted-foreground">{date(backup.startedAt)}</p>}
-              >
-                <dl className="grid gap-3 text-sm sm:grid-cols-3">
+      <AdminTabs
+        ariaLabel="Secciones de salud y recuperación"
+        sticky
+        tabs={[
+          {
+            id: "respaldos-dr",
+            label: "Respaldos y simulacros DR",
+            badge: dashboard.backups.length + dashboard.drills.length,
+            content: (
+              <div className="space-y-6">
+                <section aria-labelledby="backup-history" className="space-y-4">
                   <div>
-                    <dt className="text-muted-foreground">Finalizó</dt>
-                    <dd className="mt-1">{date(backup.completedAt)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">Bytes cifrados</dt>
-                    <dd className="mt-1 font-mono tabular-nums">
-                      {backup.byteSize ? numberFormatter.format(BigInt(backup.byteSize)) : "—"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">Esquema auth</dt>
-                    <dd className="mt-1">
-                      {backup.authSchemaVerified ? "Verificado" : "No verificado"}
-                    </dd>
-                  </div>
-                </dl>
-                {backup.failureCode ? (
-                  <p className="mt-4 text-sm text-destructive">
-                    {describeFailure(backup.failureCode)}
-                  </p>
-                ) : null}
-                {backup.buckets.length > 0 ? (
-                  <ul
-                    aria-label="Cobertura de buckets"
-                    className="mt-4 flex flex-wrap gap-2 text-xs"
-                  >
-                    {backup.buckets.map((bucket) => (
-                      <li key={bucket.bucketName}>
-                        <AdminStatusBadge
-                          status={bucket.accessible ? "VERIFIED" : "FAILED"}
-                          label={`${bucket.bucketName}: ${bucket.accessible ? "accesible" : "sin acceso"}`}
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="mt-4 text-xs text-muted-foreground">
-                    Sin verificación de buckets registrada en esta corrida.
-                  </p>
-                )}
-              </AdminCard>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section aria-labelledby="dr-history" className="space-y-4">
-        <div>
-          <h2 id="dr-history" className="text-xl font-semibold tracking-tight">
-            Simulacros de recuperación
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Últimos {numberFormatter.format(dashboard.drills.length)} simulacros (ventana de los 5
-            más recientes) · Último éxito: {date(snapshot.latestSuccessfulDrillAt)} · próximo
-            vencimiento: {date(dashboard.nextDrillDueAt)}
-          </p>
-        </div>
-        {dashboard.drills.length === 0 ? (
-          <AdminEmptyState>
-            No existe evidencia de restauración. Programa el primer simulacro mensual.
-          </AdminEmptyState>
-        ) : (
-          <div className="space-y-4">
-            {dashboard.drills.map((drill, index) => {
-              const drillBucketRows: AdminDataTableRow[] = drill.buckets.map((bucket) => {
-                const accessLabel = bucket.accessible ? "Verificado" : "Fallido";
-                const readLabel =
-                  bucket.objectCount === "0"
-                    ? "Vacío; no aplica"
-                    : bucket.readVerified
-                      ? "Verificada"
-                      : "No verificada";
-                return {
-                  id: `${drill.id}-${bucket.bucketName}`,
-                  cells: {
-                    bucket: bucket.bucketName,
-                    accessible: (
-                      <AdminStatusBadge
-                        status={bucket.accessible ? "VERIFIED" : "FAILED"}
-                        label={accessLabel}
-                        dot
-                      />
-                    ),
-                    objectCount: bucket.objectCount
-                      ? numberFormatter.format(BigInt(bucket.objectCount))
-                      : "—",
-                    readVerified: readLabel,
-                  },
-                  sortValues: {
-                    bucket: bucket.bucketName,
-                    accessible: accessLabel,
-                    objectCount: bucket.objectCount ? BigInt(bucket.objectCount) : -1n,
-                    readVerified: readLabel,
-                  },
-                  mobileTitle: bucket.bucketName,
-                  mobileSubtitle: `Lectura: ${readLabel}`,
-                  mobileBadge: (
-                    <AdminStatusBadge
-                      status={bucket.accessible ? "VERIFIED" : "FAILED"}
-                      label={accessLabel}
-                      dot
-                    />
-                  ),
-                };
-              });
-
-              return (
-                <AdminCard
-                  key={drill.id}
-                  headingId={`dr-drill-${drill.id}`}
-                  headingLevel="h3"
-                  title="Simulacro de restauración"
-                  badge={
-                    <AdminStatusBadge
-                      status={drill.status}
-                      label={statusLabels[drill.status]}
-                      dot
-                    />
-                  }
-                  actions={<p className="text-sm text-muted-foreground">{date(drill.startedAt)}</p>}
-                >
-                  <p className="text-sm text-muted-foreground">
-                    {numberFormatter.format(drill.verifiedRelationCount)}{" "}
-                    {drill.verifiedRelationCount === 1
-                      ? "relación verificada"
-                      : "relaciones verificadas"}{" "}
-                    · auth {drill.authSchemaVerified ? "verificado" : "no verificado"} · siguiente
-                    ejercicio {date(drill.nextDueAt)}
-                  </p>
-                  {drill.failureCode ? (
-                    <p className="mt-4 text-sm text-destructive">
-                      {describeFailure(drill.failureCode)}
+                    <h2 id="backup-history" className="text-lg font-bold tracking-tight">
+                      Respaldos recientes
+                    </h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Últimos {numberFormatter.format(dashboard.backups.length)} respaldos (ventana
+                      de los 5 más recientes) · Último éxito:{" "}
+                      {date(snapshot.latestSuccessfulBackupAt)}
+                      {latestBackup?.failureCode
+                        ? ` · Último fallo: ${describeFailure(latestBackup.failureCode)}`
+                        : ""}
                     </p>
-                  ) : null}
-                  {drill.buckets.length > 0 ? (
-                    <div className="mt-4">
-                      <AdminDataTable
-                        caption="Verificación del 100 % de los buckets"
-                        ariaLabel={`Verificación de buckets del simulacro ${index + 1}`}
-                        minWidthClass="min-w-[560px]"
-                        columns={bucketColumns}
-                        rows={drillBucketRows}
-                      />
-                    </div>
+                  </div>
+                  {dashboard.backups.length === 0 ? (
+                    <AdminEmptyState>
+                      No existe evidencia de respaldos. Ejecuta el procedimiento antes de continuar.
+                    </AdminEmptyState>
                   ) : (
-                    <p className="mt-4 text-xs text-muted-foreground">
-                      La corrida finalizó antes de inventariar los buckets.
-                    </p>
+                    <div className="space-y-4">
+                      {dashboard.backups.map((backup) => (
+                        <AdminCard
+                          key={backup.id}
+                          headingId={`backup-run-${backup.id}`}
+                          headingLevel="h3"
+                          title="Respaldo cifrado"
+                          badge={
+                            <AdminStatusBadge
+                              status={backup.status}
+                              label={statusLabels[backup.status]}
+                              dot
+                            />
+                          }
+                          actions={
+                            <p className="text-xs font-medium text-muted-foreground">
+                              {date(backup.startedAt)}
+                            </p>
+                          }
+                        >
+                          <dl className="grid gap-3 text-sm sm:grid-cols-3">
+                            <div>
+                              <dt className="text-muted-foreground">Finalizó</dt>
+                              <dd className="mt-1">{date(backup.completedAt)}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-muted-foreground">Bytes cifrados</dt>
+                              <dd className="mt-1 font-mono tabular-nums">
+                                {backup.byteSize
+                                  ? numberFormatter.format(BigInt(backup.byteSize))
+                                  : "—"}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-muted-foreground">Esquema auth</dt>
+                              <dd className="mt-1">
+                                {backup.authSchemaVerified ? "Verificado" : "No verificado"}
+                              </dd>
+                            </div>
+                          </dl>
+                          {backup.failureCode ? (
+                            <p className="mt-4 text-sm text-destructive">
+                              {describeFailure(backup.failureCode)}
+                            </p>
+                          ) : null}
+                          {backup.buckets.length > 0 ? (
+                            <ul
+                              aria-label="Cobertura de buckets"
+                              className="mt-4 flex flex-wrap gap-2 text-xs"
+                            >
+                              {backup.buckets.map((bucket) => (
+                                <li key={bucket.bucketName}>
+                                  <AdminStatusBadge
+                                    status={bucket.accessible ? "VERIFIED" : "FAILED"}
+                                    label={`${bucket.bucketName}: ${bucket.accessible ? "accesible" : "sin acceso"}`}
+                                  />
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="mt-4 text-xs text-muted-foreground">
+                              Sin verificación de buckets registrada en esta corrida.
+                            </p>
+                          )}
+                        </AdminCard>
+                      ))}
+                    </div>
                   )}
-                </AdminCard>
-              );
-            })}
-          </div>
-        )}
-      </section>
+                </section>
 
-      <section aria-labelledby="health-history" className="space-y-4">
-        <div>
-          <h2 id="health-history" className="text-xl font-semibold tracking-tight">
-            Capturas agregadas recientes
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Últimas {numberFormatter.format(dashboard.recentSnapshots.length)} capturas agregadas
-            (ventana de las 12 más recientes).
-          </p>
-        </div>
-        {dashboard.recentSnapshots.length === 0 ? (
-          <AdminEmptyState>Todavía no hay capturas agregadas de salud registradas.</AdminEmptyState>
-        ) : (
-          <AdminDataTable
-            caption="Historial de salud sin eventos individuales ni PII"
-            ariaLabel="Tabla de capturas agregadas de salud"
-            minWidthClass="min-w-[720px]"
-            columns={snapshotColumns}
-            rows={snapshotRows}
-          />
-        )}
-      </section>
+                <section aria-labelledby="dr-history" className="space-y-4">
+                  <div>
+                    <h2 id="dr-history" className="text-lg font-bold tracking-tight">
+                      Simulacros de recuperación
+                    </h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Últimos {numberFormatter.format(dashboard.drills.length)} simulacros (ventana
+                      de los 5 más recientes) · Último éxito:{" "}
+                      {date(snapshot.latestSuccessfulDrillAt)} · próximo vencimiento:{" "}
+                      {date(dashboard.nextDrillDueAt)}
+                    </p>
+                  </div>
+                  {dashboard.drills.length === 0 ? (
+                    <AdminEmptyState>
+                      No existe evidencia de restauración. Programa el primer simulacro mensual.
+                    </AdminEmptyState>
+                  ) : (
+                    <div className="space-y-4">
+                      {dashboard.drills.map((drill, index) => {
+                        const drillBucketRows: AdminDataTableRow[] = drill.buckets.map((bucket) => {
+                          const accessLabel = bucket.accessible ? "Verificado" : "Fallido";
+                          const readLabel =
+                            bucket.objectCount === "0"
+                              ? "Vacío; no aplica"
+                              : bucket.readVerified
+                                ? "Verificada"
+                                : "No verificada";
+                          return {
+                            id: `${drill.id}-${bucket.bucketName}`,
+                            cells: {
+                              bucket: bucket.bucketName,
+                              accessible: (
+                                <AdminStatusBadge
+                                  status={bucket.accessible ? "VERIFIED" : "FAILED"}
+                                  label={accessLabel}
+                                  dot
+                                />
+                              ),
+                              objectCount: bucket.objectCount
+                                ? numberFormatter.format(BigInt(bucket.objectCount))
+                                : "—",
+                              readVerified: readLabel,
+                            },
+                            sortValues: {
+                              bucket: bucket.bucketName,
+                              accessible: accessLabel,
+                              objectCount: bucket.objectCount ? BigInt(bucket.objectCount) : -1n,
+                              readVerified: readLabel,
+                            },
+                            mobileTitle: bucket.bucketName,
+                            mobileSubtitle: `Lectura: ${readLabel}`,
+                            mobileBadge: (
+                              <AdminStatusBadge
+                                status={bucket.accessible ? "VERIFIED" : "FAILED"}
+                                label={accessLabel}
+                                dot
+                              />
+                            ),
+                          };
+                        });
+
+                        return (
+                          <AdminCard
+                            key={drill.id}
+                            headingId={`dr-drill-${drill.id}`}
+                            headingLevel="h3"
+                            title="Simulacro de restauración"
+                            badge={
+                              <AdminStatusBadge
+                                status={drill.status}
+                                label={statusLabels[drill.status]}
+                                dot
+                              />
+                            }
+                            actions={
+                              <p className="text-xs font-medium text-muted-foreground">
+                                {date(drill.startedAt)}
+                              </p>
+                            }
+                          >
+                            <p className="text-sm text-muted-foreground">
+                              {numberFormatter.format(drill.verifiedRelationCount)}{" "}
+                              {drill.verifiedRelationCount === 1
+                                ? "relación verificada"
+                                : "relaciones verificadas"}{" "}
+                              · auth {drill.authSchemaVerified ? "verificado" : "no verificado"} ·
+                              siguiente ejercicio {date(drill.nextDueAt)}
+                            </p>
+                            {drill.failureCode ? (
+                              <p className="mt-4 text-sm text-destructive">
+                                {describeFailure(drill.failureCode)}
+                              </p>
+                            ) : null}
+                            {drill.buckets.length > 0 ? (
+                              <div className="mt-4">
+                                <AdminDataTable
+                                  caption="Verificación del 100 % de los buckets"
+                                  ariaLabel={`Verificación de buckets del simulacro ${index + 1}`}
+                                  minWidthClass="min-w-[560px]"
+                                  columns={bucketColumns}
+                                  rows={drillBucketRows}
+                                />
+                              </div>
+                            ) : (
+                              <p className="mt-4 text-xs text-muted-foreground">
+                                La corrida finalizó antes de inventariar los buckets.
+                              </p>
+                            )}
+                          </AdminCard>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              </div>
+            ),
+          },
+          {
+            id: "historial",
+            label: "Historial de salud",
+            badge: dashboard.recentSnapshots.length,
+            content: (
+              <div className="space-y-6">
+                {timelineEntries.length > 0 ? (
+                  <HealthUptimeStrip entries={timelineEntries} />
+                ) : null}
+
+                <section aria-labelledby="health-history" className="space-y-4">
+                  <div>
+                    <h2 id="health-history" className="text-lg font-bold tracking-tight">
+                      Capturas agregadas recientes
+                    </h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Últimas {numberFormatter.format(dashboard.recentSnapshots.length)} capturas
+                      agregadas (ventana de las 12 más recientes).
+                    </p>
+                  </div>
+                  {dashboard.recentSnapshots.length === 0 ? (
+                    <AdminEmptyState>
+                      Todavía no hay capturas agregadas de salud registradas.
+                    </AdminEmptyState>
+                  ) : (
+                    <AdminDataTable
+                      caption="Historial de salud sin eventos individuales ni PII"
+                      ariaLabel="Tabla de capturas agregadas de salud"
+                      minWidthClass="min-w-[720px]"
+                      columns={snapshotColumns}
+                      rows={snapshotRows}
+                    />
+                  )}
+                </section>
+              </div>
+            ),
+          },
+          {
+            id: "procedimiento",
+            label: "Procedimiento operativo",
+            content: (
+              <AdminCard title="Procedimiento operativo" headingId="recovery-runbook">
+                <ol className="list-decimal space-y-3 pl-6 text-sm leading-6 text-muted-foreground">
+                  <li>
+                    Programa <code className="font-mono text-foreground">pnpm backup:create</code>{" "}
+                    al menos cada 24 horas y{" "}
+                    <code className="font-mono text-foreground">pnpm dr:drill</code> mensualmente en
+                    el ambiente aislado correspondiente.
+                  </li>
+                  <li>
+                    Si una corrida falla, conserva su código, valida credenciales y conectividad sin
+                    imprimir secretos y repite el comando. Nunca restaures sobre la base de origen.
+                  </li>
+                  <li>
+                    Una ejecución exitosa no sustituye las aprobaciones de lanzamiento. Verifica
+                    también las sondas{" "}
+                    <code className="font-mono text-foreground">/api/health/live</code> y{" "}
+                    <code className="font-mono text-foreground">/api/health/ready</code>.
+                  </li>
+                </ol>
+              </AdminCard>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

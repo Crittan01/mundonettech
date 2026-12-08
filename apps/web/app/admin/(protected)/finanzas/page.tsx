@@ -15,6 +15,7 @@ import {
   AdminKpiCard,
   AdminPageHeader,
   AdminStatusBadge,
+  AdminTabs,
   type AdminDataTableColumn,
   type AdminDataTableRow,
   type AdminStatusTone,
@@ -305,7 +306,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
     year: String(range.year),
   });
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Tesorería y control tributario"
         title="Finanzas"
@@ -315,13 +316,13 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
             <a
               href={`/admin/finanzas/exportar?${exportParams.toString()}`}
               download
-              className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold shadow-xs transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
+              className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border bg-secondary px-3.5 py-2 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary/40 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Download className="size-4" aria-hidden="true" />
               <span>Descargar CSV seguro</span>
             </a>
           ) : (
-            <p className="max-w-sm rounded-xl border border-border bg-card px-4 py-2.5 text-xs leading-5 text-muted-foreground shadow-xs">
+            <p className="max-w-sm rounded-lg border border-border bg-secondary/50 px-3.5 py-2 text-xs leading-5 text-muted-foreground">
               Confirma tu autenticador abajo (
               <a href="#admin-step-up-prompt" className="font-medium text-primary underline">
                 verificación reciente de dos pasos
@@ -353,7 +354,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
       </AdminFilterBar>
 
       {rangeError ? (
-        <p role="alert" className="rounded-2xl border border-destructive bg-card p-4 text-sm">
+        <p role="alert" className="rounded-xl border border-destructive bg-card p-4 text-sm">
           {rangeError}
         </p>
       ) : null}
@@ -393,7 +394,6 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
         </p>
       </AdminCard>
 
-      {/* Precision Fiscal Watch Monitor (Zero Cartoonish Gauges) */}
       <AdminCard
         headingId="fiscal-watch"
         title={`Vigilancia anual ${new Intl.NumberFormat("es-CO").format(watch.thresholdUvt)} UVT`}
@@ -455,163 +455,190 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
         </p>
       </AdminCard>
 
-      {/* Stripe-Grade Revenue & Refunds Area Trend Chart */}
-      <AreaTrendChart
-        title={`Evolución acumulada de ingresos (${range.year})`}
-        subtitle="Serie histórica diaria en pesos colombianos (COP) construida desde los cortes fiscales inmutables."
-        labels={chartLabels}
-        currencyCop
-        series={[
+      <AdminTabs
+        ariaLabel="Secciones de finanzas"
+        sticky
+        defaultTabId={
+          requestedHistoryPage > 1 || (report.rows.length === 0 && historyPage.items.length > 0)
+            ? "cortes"
+            : "ordenes"
+        }
+        tabs={[
           {
-            key: "gross",
-            label: "Bruto reconocido",
-            tone: "cyan",
-            values: grossCopSeries,
-            formattedValues: chronologicalHistory.map((item) =>
-              formatCopCents(item.grossCapturedCents),
+            id: "ordenes",
+            label: "Órdenes del periodo",
+            badge: report.rows.length,
+            content: (
+              <section aria-labelledby="finance-orders" className="space-y-4">
+                <h2 id="finance-orders" className="text-lg font-bold tracking-tight">
+                  Órdenes del periodo
+                </h2>
+                {report.rows.length === 0 ? (
+                  <AdminEmptyState>No hay capturas reconocidas en este periodo.</AdminEmptyState>
+                ) : (
+                  <>
+                    <AdminDataTable
+                      caption="Detalle financiero por orden sin datos personales"
+                      ariaLabel="Tabla de órdenes financieras del periodo"
+                      minWidthClass="min-w-[920px]"
+                      columns={orderColumns}
+                      rows={orderRows}
+                    />
+                    {totalRowPages > 1 ? (
+                      <nav
+                        aria-label="Paginación de órdenes financieras"
+                        className="flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <span className="text-sm text-muted-foreground">
+                          Página {page} de {totalRowPages}
+                        </span>
+                        <div className="flex gap-2">
+                          {page > 1 ? (
+                            <Button asChild variant="outline" size="sm">
+                              <Link
+                                href={financePageHref({
+                                  fromDate: range.fromDate,
+                                  toDate: range.toDate,
+                                  year: range.year,
+                                  page: page - 1,
+                                  historialPagina: historyPage.page,
+                                })}
+                              >
+                                Anterior
+                              </Link>
+                            </Button>
+                          ) : null}
+                          {page < totalRowPages ? (
+                            <Button asChild variant="outline" size="sm">
+                              <Link
+                                href={financePageHref({
+                                  fromDate: range.fromDate,
+                                  toDate: range.toDate,
+                                  year: range.year,
+                                  page: page + 1,
+                                  historialPagina: historyPage.page,
+                                })}
+                              >
+                                Siguiente
+                              </Link>
+                            </Button>
+                          ) : null}
+                        </div>
+                      </nav>
+                    ) : null}
+                  </>
+                )}
+              </section>
             ),
           },
           {
-            key: "net",
-            label: "Neto tras reembolsos",
-            tone: "success",
-            values: netCopSeries,
-            formattedValues: chronologicalHistory.map((item) =>
-              formatCopCents(item.netRevenueCents),
+            id: "cortes",
+            label: `Evolución y cortes (${range.year})`,
+            badge: historyPage.total,
+            content: (
+              <div className="space-y-6">
+                <AreaTrendChart
+                  title={`Evolución acumulada de ingresos (${range.year})`}
+                  subtitle="Serie histórica diaria en pesos colombianos (COP) construida desde los cortes fiscales inmutables."
+                  labels={chartLabels}
+                  currencyCop
+                  series={[
+                    {
+                      key: "gross",
+                      label: "Bruto reconocido",
+                      tone: "cyan",
+                      values: grossCopSeries,
+                      formattedValues: chronologicalHistory.map((item) =>
+                        formatCopCents(item.grossCapturedCents),
+                      ),
+                    },
+                    {
+                      key: "net",
+                      label: "Neto tras reembolsos",
+                      tone: "success",
+                      values: netCopSeries,
+                      formattedValues: chronologicalHistory.map((item) =>
+                        formatCopCents(item.netRevenueCents),
+                      ),
+                    },
+                    {
+                      key: "refunds",
+                      label: "Reembolsos",
+                      tone: "destructive",
+                      values: refundCopSeries,
+                      formattedValues: chronologicalHistory.map((item) =>
+                        formatCopCents(item.refundedCents),
+                      ),
+                    },
+                  ]}
+                  emptyLabel={`Aún no hay cortes históricos con ingresos registrados en ${range.year}.`}
+                />
+
+                <section aria-labelledby="fiscal-history" className="space-y-4">
+                  <h2 id="fiscal-history" className="text-lg font-bold tracking-tight">
+                    Cortes diarios de vigilancia ({range.year})
+                  </h2>
+                  {historyPage.items.length === 0 ? (
+                    <AdminEmptyState>{`No hay cortes históricos registrados para ${range.year}.`}</AdminEmptyState>
+                  ) : (
+                    <>
+                      <AdminDataTable
+                        caption="Historial diario de ingresos y umbral fiscal"
+                        ariaLabel="Tabla de cortes diarios de vigilancia fiscal"
+                        minWidthClass="min-w-[760px]"
+                        columns={historyColumns}
+                        rows={historyRows}
+                      />
+                      <nav
+                        aria-label="Paginación de cortes diarios de vigilancia"
+                        className="flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <span className="text-sm text-muted-foreground">
+                          Página {historyPage.page} de {historyPage.totalPages} ·{" "}
+                          {numberFormatter.format(historyPage.total)}{" "}
+                          {historyPage.total === 1 ? "instantánea" : "instantáneas"}
+                        </span>
+                        <div className="flex gap-2">
+                          {historyPage.page > 1 ? (
+                            <Button asChild variant="outline" size="sm">
+                              <Link
+                                href={financePageHref({
+                                  fromDate: range.fromDate,
+                                  toDate: range.toDate,
+                                  year: range.year,
+                                  page,
+                                  historialPagina: historyPage.page - 1,
+                                })}
+                              >
+                                Anterior
+                              </Link>
+                            </Button>
+                          ) : null}
+                          {historyPage.page < historyPage.totalPages ? (
+                            <Button asChild variant="outline" size="sm">
+                              <Link
+                                href={financePageHref({
+                                  fromDate: range.fromDate,
+                                  toDate: range.toDate,
+                                  year: range.year,
+                                  page,
+                                  historialPagina: historyPage.page + 1,
+                                })}
+                              >
+                                Siguiente
+                              </Link>
+                            </Button>
+                          ) : null}
+                        </div>
+                      </nav>
+                    </>
+                  )}
+                </section>
+              </div>
             ),
-          },
-          {
-            key: "refunds",
-            label: "Reembolsos",
-            tone: "destructive",
-            values: refundCopSeries,
-            formattedValues: chronologicalHistory.map((item) => formatCopCents(item.refundedCents)),
           },
         ]}
-        emptyLabel={`Aún no hay cortes históricos con ingresos registrados en ${range.year}.`}
       />
-
-      <section aria-labelledby="finance-orders" className="space-y-4">
-        <h2 id="finance-orders" className="text-xl font-semibold tracking-tight">
-          Órdenes del periodo
-        </h2>
-        {report.rows.length === 0 ? (
-          <AdminEmptyState>No hay capturas reconocidas en este periodo.</AdminEmptyState>
-        ) : (
-          <>
-            <AdminDataTable
-              caption="Detalle financiero por orden sin datos personales"
-              ariaLabel="Tabla de órdenes financieras del periodo"
-              minWidthClass="min-w-[920px]"
-              columns={orderColumns}
-              rows={orderRows}
-            />
-            {totalRowPages > 1 ? (
-              <nav
-                aria-label="Paginación de órdenes financieras"
-                className="flex flex-wrap items-center justify-between gap-3"
-              >
-                <span className="text-sm text-muted-foreground">
-                  Página {page} de {totalRowPages}
-                </span>
-                <div className="flex gap-2">
-                  {page > 1 ? (
-                    <Button asChild variant="outline" size="sm">
-                      <Link
-                        href={financePageHref({
-                          fromDate: range.fromDate,
-                          toDate: range.toDate,
-                          year: range.year,
-                          page: page - 1,
-                          historialPagina: historyPage.page,
-                        })}
-                      >
-                        Anterior
-                      </Link>
-                    </Button>
-                  ) : null}
-                  {page < totalRowPages ? (
-                    <Button asChild variant="outline" size="sm">
-                      <Link
-                        href={financePageHref({
-                          fromDate: range.fromDate,
-                          toDate: range.toDate,
-                          year: range.year,
-                          page: page + 1,
-                          historialPagina: historyPage.page,
-                        })}
-                      >
-                        Siguiente
-                      </Link>
-                    </Button>
-                  ) : null}
-                </div>
-              </nav>
-            ) : null}
-          </>
-        )}
-      </section>
-
-      <section aria-labelledby="fiscal-history" className="space-y-4">
-        <h2 id="fiscal-history" className="text-xl font-semibold tracking-tight">
-          Cortes diarios de vigilancia ({range.year})
-        </h2>
-        {historyPage.items.length === 0 ? (
-          <AdminEmptyState>{`No hay cortes históricos registrados para ${range.year}.`}</AdminEmptyState>
-        ) : (
-          <>
-            <AdminDataTable
-              caption="Historial diario de ingresos y umbral fiscal"
-              ariaLabel="Tabla de cortes diarios de vigilancia fiscal"
-              minWidthClass="min-w-[760px]"
-              columns={historyColumns}
-              rows={historyRows}
-            />
-            <nav
-              aria-label="Paginación de cortes diarios de vigilancia"
-              className="flex flex-wrap items-center justify-between gap-3"
-            >
-              <span className="text-sm text-muted-foreground">
-                Página {historyPage.page} de {historyPage.totalPages} ·{" "}
-                {numberFormatter.format(historyPage.total)}{" "}
-                {historyPage.total === 1 ? "instantánea" : "instantáneas"}
-              </span>
-              <div className="flex gap-2">
-                {historyPage.page > 1 ? (
-                  <Button asChild variant="outline" size="sm">
-                    <Link
-                      href={financePageHref({
-                        fromDate: range.fromDate,
-                        toDate: range.toDate,
-                        year: range.year,
-                        page,
-                        historialPagina: historyPage.page - 1,
-                      })}
-                    >
-                      Anterior
-                    </Link>
-                  </Button>
-                ) : null}
-                {historyPage.page < historyPage.totalPages ? (
-                  <Button asChild variant="outline" size="sm">
-                    <Link
-                      href={financePageHref({
-                        fromDate: range.fromDate,
-                        toDate: range.toDate,
-                        year: range.year,
-                        page,
-                        historialPagina: historyPage.page + 1,
-                      })}
-                    >
-                      Siguiente
-                    </Link>
-                  </Button>
-                ) : null}
-              </div>
-            </nav>
-          </>
-        )}
-      </section>
     </div>
   );
 }

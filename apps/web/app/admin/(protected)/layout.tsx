@@ -31,8 +31,8 @@ export default function ProtectedAdminLayout({ children }: Readonly<{ children: 
   return (
     <Suspense
       fallback={
-        <main className="mnt-obsidian-frame flex min-h-screen items-center justify-center bg-studio-frame px-6 text-brand-surface-foreground">
-          <p role="status" className="text-sm text-brand-surface-muted">
+        <main className="flex min-h-screen items-center justify-center bg-studio-canvas px-6 text-foreground">
+          <p role="status" className="text-sm font-medium text-muted-foreground">
             Cargando panel administrativo…
           </p>
         </main>

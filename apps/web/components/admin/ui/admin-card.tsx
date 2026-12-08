@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
 const paddingMap = {
-  default: "p-5 sm:p-6",
-  compact: "p-4 sm:p-5",
+  default: "p-4 sm:p-5",
+  compact: "p-3.5 sm:p-4",
   none: "",
 } as const;
 
@@ -45,24 +45,24 @@ export function AdminCard({
       id={id}
       aria-labelledby={resolvedAriaLabelledBy}
       data-testid={dataTestId}
-      className={`mnt-admin-surface rounded-[22px] border border-border/75 bg-card text-card-foreground ${
+      className={`mnt-admin-surface rounded-xl border border-border/80 bg-card text-card-foreground ${
         interactive ? "hover:border-primary/40 motion-safe:hover:-translate-y-0.5" : ""
       } ${paddingMap[padding]} ${className}`.trim()}
     >
       {title || description || actions || badge ? (
         <div
-          className={`flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between ${
+          className={`flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between ${
             padding === "none"
-              ? "border-b border-border/70 px-5 py-4 sm:px-6"
-              : "mb-5 border-b border-border/60 pb-4"
+              ? "border-b border-border/75 px-4 py-3.5 sm:px-5"
+              : "mb-4 border-b border-border/70 pb-3.5"
           }`}
         >
           <div className="min-w-0 space-y-1">
             {title ? (
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <Heading
                   id={headingId}
-                  className="text-base font-bold tracking-tight text-foreground sm:text-lg"
+                  className="text-base font-bold tracking-tight text-foreground"
                 >
                   {title}
                 </Heading>
@@ -70,7 +70,7 @@ export function AdminCard({
               </div>
             ) : null}
             {description ? (
-              <p className="text-sm leading-6 text-muted-foreground">{description}</p>
+              <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
             ) : null}
           </div>
           {actions ? (

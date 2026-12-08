@@ -24,11 +24,11 @@ export function AdminFilterBar({
 }) {
   const formClassName =
     variant === "embedded"
-      ? "border-b border-border/70 bg-secondary/30 px-4 py-4 sm:px-5"
-      : "mnt-admin-surface rounded-[22px] border border-border/75 bg-card p-4 sm:p-5";
+      ? "border-b border-border/75 bg-secondary/35 px-4 py-3.5 sm:px-5"
+      : "mnt-admin-surface rounded-xl border border-border/80 bg-card p-4";
 
   return (
-    <div className={`space-y-2.5 ${className}`.trim()}>
+    <div className={`space-y-2 ${className}`.trim()}>
       <form key={formKey} action={action} className={formClassName}>
         <div className={gridClassName}>
           {children}
@@ -36,7 +36,7 @@ export function AdminFilterBar({
             <Link
               href={clearHref}
               prefetch={false}
-              className="inline-flex min-h-10 items-center justify-center justify-self-start rounded-full border border-border/80 bg-secondary/75 px-4 text-xs font-semibold text-foreground outline-hidden transition-[border-color,background-color,color,scale] duration-150 hover:border-primary/50 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.98]"
+              className="inline-flex min-h-10 items-center justify-center justify-self-start rounded-lg border border-border bg-secondary px-3.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary/40 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               {clearLabel}
             </Link>
@@ -44,7 +44,7 @@ export function AdminFilterBar({
         </div>
       </form>
       {summary ? (
-        <p role="status" className="px-1 text-xs font-medium text-muted-foreground sm:text-sm">
+        <p role="status" className="px-1 text-xs font-medium text-muted-foreground">
           {summary}
         </p>
       ) : null}

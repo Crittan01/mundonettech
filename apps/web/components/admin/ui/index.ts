@@ -10,7 +10,9 @@ export { AdminEmptyState } from "./admin-empty-state";
 export { AdminFilterBar } from "./admin-filter-bar";
 export { AdminKpiCard } from "./admin-kpi-card";
 export { AdminMfaReauth } from "./admin-mfa-reauth";
+export { AdminOpsCard } from "./admin-ops-card";
 export { AdminPageHeader } from "./admin-page-header";
+export { AdminQuickLink } from "./admin-quick-link";
 export { AdminSlideOver } from "./admin-slide-over";
 export {
   AdminStatusBadge,
