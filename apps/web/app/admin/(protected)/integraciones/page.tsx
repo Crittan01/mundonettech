@@ -40,6 +40,7 @@ import {
   AdminAuthorizationError,
   getAdminSession,
   requireAdminPage,
+  type AdminSession,
 } from "@/lib/security/admin-auth";
 import { getMetaCatalogFeed } from "@/lib/seo-data";
 
@@ -105,6 +106,20 @@ function integrationsHref(options: {
   return qs ? `/admin/integraciones?${qs}` : "/admin/integraciones";
 }
 
+function loadDaneDirectory() {
+  return getDatabase().daneDepartment.findMany({
+    select: {
+      code: true,
+      name: true,
+      municipalities: {
+        select: { code: true, name: true, locationType: true },
+        orderBy: { name: "asc" },
+      },
+    },
+    orderBy: { name: "asc" },
+  });
+}
+
 export default async function IntegrationsPage({
   searchParams,
 }: {
@@ -116,7 +131,8 @@ export default async function IntegrationsPage({
   }>;
 } = {}) {
   const session = await requireAdminPage("integrations:read");
-  let recentSession;
+  const canWrite = hasAdminPermission(session.profile.role, "integrations:write");
+  let recentSession: AdminSession | null = null;
   try {
     recentSession = await getAdminSession({
       permission: "integrations:read",
@@ -125,22 +141,15 @@ export default async function IntegrationsPage({
   } catch (error) {
     if (error instanceof AdminAuthorizationError) {
       if (error.code === "MFA_STALE") {
-        return (
-          <div className="space-y-6">
-            <AdminPageHeader
-              eyebrow="Bóveda cifrada"
-              title="Integraciones y bóveda"
-              description="Confirma tu autenticador para leer los descriptores y eventos de integraciones."
-              badge={<AdminStatusBadge label="MFA requerido" tone="warning" dot />}
-            />
-            <CmsStepUp session={session} />
-          </div>
-        );
+        recentSession = null;
+      } else if (error.code === "AAL1") {
+        redirect("/admin/login/mfa");
+      } else {
+        redirect(`/admin/login?reason=${error.code === "TIMEOUT" ? "timeout" : "security"}`);
       }
-      if (error.code === "AAL1") redirect("/admin/login/mfa");
-      redirect(`/admin/login?reason=${error.code === "TIMEOUT" ? "timeout" : "security"}`);
+    } else {
+      throw error;
     }
-    throw error;
   }
   const environment = getIntegrationEnvironment();
   const params = (await searchParams) ?? {};
@@ -151,100 +160,6 @@ export default async function IntegrationsPage({
     ? (rawCapiEstado as MetaCapiEventStatus)
     : "ALL";
   const requestedCapiPage = parsePositivePage(single(params.capiPagina));
-
-  let vault: ReturnType<typeof getIntegrationCredentialVault>;
-  try {
-    vault = getIntegrationCredentialVault();
-  } catch (error) {
-    if (error instanceof CredentialKeyRingError) {
-      return (
-        <div className="space-y-6">
-          <AdminPageHeader
-            eyebrow="Bóveda cifrada"
-            title="Integraciones y bóveda"
-            description={
-              <>
-                Ambiente activo: <span className="font-mono">{environment}</span>.
-              </>
-            }
-            badge={<AdminStatusBadge label="Llavero pendiente" tone="warning" dot />}
-          />
-          <AdminCard
-            title="Llavero de bóveda pendiente de configuración"
-            className="border-warning"
-          >
-            <p role="alert" className="text-sm text-muted-foreground">
-              Configura las variables{" "}
-              <code className="font-mono break-all">INTEGRATION_CREDENTIAL_KEYS_{environment}</code>{" "}
-              y{" "}
-              <code className="font-mono break-all">
-                INTEGRATION_CREDENTIAL_ACTIVE_KEY_VERSION_{environment}
-              </code>{" "}
-              (en local basta ejecutar <code className="font-mono">make db-start</code>) para
-              gestionar credenciales cifradas y eventos de Meta CAPI.
-            </p>
-          </AdminCard>
-        </div>
-      );
-    }
-    throw error;
-  }
-  const loadCredentials = async () => {
-    try {
-      const result = await vault.list(recentSession.profile.id, {
-        includeRevoked: true,
-        limit: 100,
-        ...(validatedCursor ? { cursor: validatedCursor } : {}),
-      });
-      return {
-        credentials: result,
-        cursor: validatedCursor,
-        invalidCursor: rawCursor !== undefined && validatedCursor === undefined,
-      };
-    } catch (error) {
-      if (error instanceof CredentialCursorError) {
-        const fallback = await vault.list(recentSession.profile.id, {
-          includeRevoked: true,
-          limit: 100,
-        });
-        return { credentials: fallback, cursor: undefined, invalidCursor: true };
-      }
-      throw error;
-    }
-  };
-  const canWrite = hasAdminPermission(recentSession.profile.role, "integrations:write");
-  const [{ credentials, cursor, invalidCursor }, feed, metaEventsPage, daneDirectory] =
-    await Promise.all([
-      loadCredentials(),
-      getMetaCatalogFeed(),
-      metaCapiService().listEventsPage(recentSession.profile.id, {
-        ...(capiEstado !== "ALL" ? { status: capiEstado } : {}),
-        page: requestedCapiPage,
-        pageSize: 20,
-      }),
-      canWrite
-        ? getDatabase().daneDepartment.findMany({
-            select: {
-              code: true,
-              name: true,
-              municipalities: {
-                select: { code: true, name: true, locationType: true },
-                orderBy: { name: "asc" },
-              },
-            },
-            orderBy: { name: "asc" },
-          })
-        : Promise.resolve([]),
-    ]);
-  const daneOptions = daneDirectory.flatMap((department) =>
-    department.municipalities.map((municipality) => ({
-      code: municipality.code,
-      name: municipality.name,
-      departmentCode: department.code,
-      departmentName: department.name,
-      locationType: municipality.locationType,
-    })),
-  );
   const rawTab = single(params.tab)?.trim().toLowerCase();
   const requestedTab: IntegrationTab | undefined =
     rawTab === "conexiones" || rawTab === "meta" || rawTab === "credenciales" ? rawTab : undefined;
@@ -255,15 +170,126 @@ export default async function IntegrationsPage({
       : rawCursor !== undefined
         ? "credenciales"
         : "conexiones");
-  const items: IntegrationCredentialView[] = credentials.items.map((credential) => ({
-    id: credential.id,
-    provider: credential.provider,
-    environment: credential.environment,
-    keyVersion: credential.keyVersion,
-    createdAt: credential.createdAt.toISOString(),
-    updatedAt: credential.updatedAt.toISOString(),
-    revokedAt: credential.revokedAt?.toISOString() ?? null,
-  }));
+
+  let protectedData: {
+    readonly credentials: Awaited<
+      ReturnType<ReturnType<typeof getIntegrationCredentialVault>["list"]>
+    >;
+    readonly cursor: string | undefined;
+    readonly invalidCursor: boolean;
+    readonly feed: Awaited<ReturnType<typeof getMetaCatalogFeed>>;
+    readonly metaEventsPage: Awaited<
+      ReturnType<ReturnType<typeof metaCapiService>["listEventsPage"]>
+    >;
+  } | null = null;
+  let daneDirectory: Awaited<ReturnType<typeof loadDaneDirectory>> = [];
+
+  if (recentSession) {
+    let vault: ReturnType<typeof getIntegrationCredentialVault>;
+    try {
+      vault = getIntegrationCredentialVault();
+    } catch (error) {
+      if (error instanceof CredentialKeyRingError) {
+        return (
+          <div className="space-y-6">
+            <AdminPageHeader
+              eyebrow="Bóveda cifrada"
+              title="Integraciones y bóveda"
+              description={
+                <>
+                  Ambiente activo: <span className="font-mono">{environment}</span>.
+                </>
+              }
+              badge={<AdminStatusBadge label="Llavero pendiente" tone="warning" dot />}
+            />
+            <AdminCard
+              title="Llavero de bóveda pendiente de configuración"
+              className="border-warning"
+            >
+              <p role="alert" className="text-sm text-muted-foreground">
+                Configura las variables{" "}
+                <code className="font-mono break-all">
+                  INTEGRATION_CREDENTIAL_KEYS_{environment}
+                </code>{" "}
+                y{" "}
+                <code className="font-mono break-all">
+                  INTEGRATION_CREDENTIAL_ACTIVE_KEY_VERSION_{environment}
+                </code>{" "}
+                (en local basta ejecutar <code className="font-mono">make db-start</code>) para
+                gestionar credenciales cifradas y eventos de Meta CAPI.
+              </p>
+            </AdminCard>
+          </div>
+        );
+      }
+      throw error;
+    }
+    const actorAdminUserId = recentSession.profile.id;
+    const loadCredentials = async () => {
+      try {
+        const result = await vault.list(actorAdminUserId, {
+          includeRevoked: true,
+          limit: 100,
+          ...(validatedCursor ? { cursor: validatedCursor } : {}),
+        });
+        return {
+          credentials: result,
+          cursor: validatedCursor,
+          invalidCursor: rawCursor !== undefined && validatedCursor === undefined,
+        };
+      } catch (error) {
+        if (error instanceof CredentialCursorError) {
+          const fallback = await vault.list(actorAdminUserId, {
+            includeRevoked: true,
+            limit: 100,
+          });
+          return { credentials: fallback, cursor: undefined, invalidCursor: true };
+        }
+        throw error;
+      }
+    };
+    const [credentialsResult, feed, metaEventsPage, loadedDane] = await Promise.all([
+      loadCredentials(),
+      getMetaCatalogFeed(),
+      metaCapiService().listEventsPage(actorAdminUserId, {
+        ...(capiEstado !== "ALL" ? { status: capiEstado } : {}),
+        page: requestedCapiPage,
+        pageSize: 20,
+      }),
+      canWrite ? loadDaneDirectory() : Promise.resolve([]),
+    ]);
+    protectedData = {
+      credentials: credentialsResult.credentials,
+      cursor: credentialsResult.cursor,
+      invalidCursor: credentialsResult.invalidCursor,
+      feed,
+      metaEventsPage,
+    };
+    daneDirectory = loadedDane;
+  } else if (canWrite) {
+    daneDirectory = await loadDaneDirectory();
+  }
+
+  const daneOptions = daneDirectory.flatMap((department) =>
+    department.municipalities.map((municipality) => ({
+      code: municipality.code,
+      name: municipality.name,
+      departmentCode: department.code,
+      departmentName: department.name,
+      locationType: municipality.locationType,
+    })),
+  );
+  const items: IntegrationCredentialView[] = protectedData
+    ? protectedData.credentials.items.map((credential) => ({
+        id: credential.id,
+        provider: credential.provider,
+        environment: credential.environment,
+        keyVersion: credential.keyVersion,
+        createdAt: credential.createdAt.toISOString(),
+        updatedAt: credential.updatedAt.toISOString(),
+        revokedAt: credential.revokedAt?.toISOString() ?? null,
+      }))
+    : [];
   const environmentIsProd = environment === "PRD";
   const environmentBadgeLabel = environmentIsProd ? "PRD · Producción" : `${environment} · Sandbox`;
   const environmentBadgeTone = environmentIsProd ? "success" : "info";
@@ -274,10 +300,20 @@ export default async function IntegrationsPage({
       <AdminPageHeader
         eyebrow={`Bóveda cifrada · ${environment}`}
         title="Integraciones y bóveda"
-        description="Credenciales aisladas por ambiente con cifrado autenticado, rotación optimista y auditoría. Los descriptores nunca contienen nonce, texto cifrado, etiquetas de autenticación ni secretos."
-        badge={<AdminStatusBadge label={environmentBadgeLabel} tone={environmentBadgeTone} dot />}
+        description={
+          protectedData
+            ? "Credenciales aisladas por ambiente con cifrado autenticado, rotación optimista y auditoría. Los descriptores nunca contienen nonce, texto cifrado, etiquetas de autenticación ni secretos."
+            : "Confirma tu autenticador para leer los descriptores y eventos de integraciones. Puedes continuar preparando formularios sin perder cambios mientras renuevas tu ventana MFA."
+        }
+        badge={
+          protectedData ? (
+            <AdminStatusBadge label={environmentBadgeLabel} tone={environmentBadgeTone} dot />
+          ) : (
+            <AdminStatusBadge label="MFA requerido" tone="warning" dot />
+          )
+        }
         links={
-          hasAdminPermission(recentSession.profile.role, "integrations:read") ? (
+          hasAdminPermission(session.profile.role, "integrations:read") ? (
             <Link
               className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4 sm:min-h-0"
               href="/admin/canales"
@@ -297,25 +333,43 @@ export default async function IntegrationsPage({
         />
         <AdminKpiCard
           label="Feed Meta elegible"
-          value={numberFormatter.format(feed.accepted)}
-          hint={`${feed.issues.length} observaciones de validación`}
-          tone={feed.issues.length === 0 ? "success" : "warning"}
+          value={protectedData ? numberFormatter.format(protectedData.feed.accepted) : "Protegido"}
+          hint={
+            protectedData
+              ? `${protectedData.feed.issues.length} observaciones de validación`
+              : "Confirma tu autenticador para consultar"
+          }
+          tone={
+            protectedData
+              ? protectedData.feed.issues.length === 0
+                ? "success"
+                : "warning"
+              : "warning"
+          }
         />
         <AdminKpiCard
           label="Eventos Meta CAPI"
-          value={numberFormatter.format(metaEventsPage.total)}
-          hint="Derivados de pagos reales"
-          tone="info"
+          value={
+            protectedData ? numberFormatter.format(protectedData.metaEventsPage.total) : "Protegido"
+          }
+          hint={
+            protectedData ? "Derivados de pagos reales" : "Confirma tu autenticador para consultar"
+          }
+          tone={protectedData ? "info" : "warning"}
         />
         <AdminKpiCard
           label="Credenciales en página"
-          value={numberFormatter.format(items.length)}
-          hint={`${activeCredentialsCount} activas en página`}
-          tone={activeCredentialsCount > 0 ? "success" : "neutral"}
+          value={protectedData ? numberFormatter.format(items.length) : "Protegido"}
+          hint={
+            protectedData
+              ? `${activeCredentialsCount} activas en página`
+              : "Descriptores protegidos por verificación MFA"
+          }
+          tone={protectedData ? (activeCredentialsCount > 0 ? "success" : "neutral") : "warning"}
         />
       </div>
 
-      {canWrite ? <CmsStepUp session={session} /> : null}
+      <CmsStepUp session={session} />
 
       <AdminTabs
         key={defaultIntegrationTab}
@@ -373,7 +427,7 @@ export default async function IntegrationsPage({
           {
             id: "meta",
             label: "Meta y eventos",
-            content: (
+            content: protectedData ? (
               <div className="min-w-0 space-y-6">
                 <AdminCard
                   id="meta-feed"
@@ -397,16 +451,16 @@ export default async function IntegrationsPage({
                 >
                   <div className="space-y-4">
                     <p role="status" className="text-sm font-medium text-foreground">
-                      {feed.accepted} variantes elegibles · {feed.issues.length} observaciones de
-                      validación
+                      {protectedData.feed.accepted} variantes elegibles ·{" "}
+                      {protectedData.feed.issues.length} observaciones de validación
                     </p>
-                    {feed.issues.length > 0 ? (
+                    {protectedData.feed.issues.length > 0 ? (
                       <details className="rounded-xl border border-border bg-secondary/40 p-4 text-sm">
                         <summary className="cursor-pointer font-medium text-foreground">
                           Revisar observaciones del catálogo
                         </summary>
                         <ul className="mt-3 space-y-2">
-                          {feed.issues.map((issue, index) => (
+                          {protectedData.feed.issues.map((issue, index) => (
                             <li key={`${issue.id}-${issue.code}-${index}`} className="break-all">
                               <span className="font-mono text-xs">{issue.id}</span> ·{" "}
                               {Object.hasOwn(feedIssueLabels, issue.code)
@@ -427,17 +481,17 @@ export default async function IntegrationsPage({
                 <AdminCard
                   id="meta-capi"
                   headingId="meta-capi-title"
-                  title={`Eventos Meta Conversions API (${numberFormatter.format(metaEventsPage.total)})`}
+                  title={`Eventos Meta Conversions API (${numberFormatter.format(protectedData.metaEventsPage.total)})`}
                   description="El evento de compra se deriva del pago real y usa un identificador único por orden. La revocación cancela envíos pendientes; los resultados inciertos solo continúan tras conciliación con MFA."
                 >
                   <div className="space-y-4">
                     <AdminFilterBar
                       action="/admin/integraciones"
-                      formKey={`${capiEstado}|${cursor ?? ""}`}
+                      formKey={`${capiEstado}|${protectedData.cursor ?? ""}`}
                       clearHref={
                         capiEstado !== "ALL"
                           ? integrationsHref({
-                              ...(cursor ? { cursor } : {}),
+                              ...(protectedData.cursor ? { cursor: protectedData.cursor } : {}),
                               capiEstado: "ALL",
                               capiPagina: 1,
                               tab: "meta",
@@ -447,7 +501,9 @@ export default async function IntegrationsPage({
                       clearLabel="Limpiar"
                     >
                       <input type="hidden" name="tab" value="meta" />
-                      {cursor ? <input type="hidden" name="cursor" value={cursor} /> : null}
+                      {protectedData.cursor ? (
+                        <input type="hidden" name="cursor" value={protectedData.cursor} />
+                      ) : null}
                       <Select
                         name="capiEstado"
                         defaultValue={capiEstado}
@@ -466,41 +522,46 @@ export default async function IntegrationsPage({
                       </Button>
                     </AdminFilterBar>
 
-                    <MetaCapiDashboard events={metaEventsPage.items} canWrite={canWrite} />
+                    <MetaCapiDashboard
+                      events={protectedData.metaEventsPage.items}
+                      canWrite={canWrite}
+                    />
 
-                    {metaEventsPage.total > 0 ? (
+                    {protectedData.metaEventsPage.total > 0 ? (
                       <nav
                         aria-label="Paginación de eventos Meta CAPI"
                         className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-4"
                       >
                         <span className="text-sm text-muted-foreground">
-                          Página {metaEventsPage.page} de {metaEventsPage.totalPages} ·{" "}
-                          {numberFormatter.format(metaEventsPage.total)}{" "}
-                          {metaEventsPage.total === 1 ? "evento" : "eventos"}
+                          Página {protectedData.metaEventsPage.page} de{" "}
+                          {protectedData.metaEventsPage.totalPages} ·{" "}
+                          {numberFormatter.format(protectedData.metaEventsPage.total)}{" "}
+                          {protectedData.metaEventsPage.total === 1 ? "evento" : "eventos"}
                         </span>
                         <div className="flex gap-2">
-                          {metaEventsPage.page > 1 ? (
+                          {protectedData.metaEventsPage.page > 1 ? (
                             <Button asChild variant="outline" size="sm">
                               <Link
                                 href={integrationsHref({
-                                  ...(cursor ? { cursor } : {}),
+                                  ...(protectedData.cursor ? { cursor: protectedData.cursor } : {}),
                                   capiEstado,
                                   tab: "meta",
-                                  capiPagina: metaEventsPage.page - 1,
+                                  capiPagina: protectedData.metaEventsPage.page - 1,
                                 })}
                               >
                                 Anterior
                               </Link>
                             </Button>
                           ) : null}
-                          {metaEventsPage.page < metaEventsPage.totalPages ? (
+                          {protectedData.metaEventsPage.page <
+                          protectedData.metaEventsPage.totalPages ? (
                             <Button asChild variant="outline" size="sm">
                               <Link
                                 href={integrationsHref({
-                                  ...(cursor ? { cursor } : {}),
+                                  ...(protectedData.cursor ? { cursor: protectedData.cursor } : {}),
                                   capiEstado,
                                   tab: "meta",
-                                  capiPagina: metaEventsPage.page + 1,
+                                  capiPagina: protectedData.metaEventsPage.page + 1,
                                 })}
                               >
                                 Siguiente
@@ -513,12 +574,32 @@ export default async function IntegrationsPage({
                   </div>
                 </AdminCard>
               </div>
+            ) : (
+              <div className="min-w-0 space-y-6">
+                <AdminCard
+                  id="meta-mfa-gate"
+                  headingId="meta-mfa-gate-title"
+                  title="Catálogo de Meta y eventos CAPI protegidos"
+                  badge={<AdminStatusBadge label="MFA requerido" tone="warning" dot />}
+                >
+                  <p className="text-sm text-muted-foreground">
+                    Confirma tu autenticador en la sección superior (
+                    <a
+                      href="#admin-step-up-prompt"
+                      className="font-medium text-primary underline underline-offset-4"
+                    >
+                      verificación reciente de dos pasos
+                    </a>
+                    ) para consultar el diagnóstico del feed de Meta y los eventos Conversions API.
+                  </p>
+                </AdminCard>
+              </div>
             ),
           },
           {
             id: "credenciales",
             label: "Credenciales registradas",
-            content: (
+            content: protectedData ? (
               <div className="min-w-0 space-y-6">
                 <AdminCard
                   headingId="credential-list"
@@ -531,7 +612,7 @@ export default async function IntegrationsPage({
                   }
                 >
                   <div className="space-y-4">
-                    {invalidCursor ? (
+                    {protectedData.invalidCursor ? (
                       <p
                         role="alert"
                         className="rounded-xl border border-destructive bg-card p-3 text-sm text-destructive"
@@ -677,31 +758,31 @@ export default async function IntegrationsPage({
                       </ul>
                     )}
 
-                    {cursor || credentials.nextCursor ? (
+                    {protectedData.cursor || protectedData.credentials.nextCursor ? (
                       <nav
                         aria-label="Paginación de credenciales"
                         className="flex flex-wrap gap-3 border-t border-border/80 pt-4"
                       >
-                        {cursor ? (
+                        {protectedData.cursor ? (
                           <Link
                             className="text-sm font-medium text-primary underline underline-offset-4"
                             href={integrationsHref({
                               capiEstado,
                               tab: "credenciales",
-                              capiPagina: metaEventsPage.page,
+                              capiPagina: protectedData.metaEventsPage.page,
                             })}
                           >
                             Primera página
                           </Link>
                         ) : null}
-                        {credentials.nextCursor ? (
+                        {protectedData.credentials.nextCursor ? (
                           <Link
                             className="text-sm font-medium text-primary underline underline-offset-4"
                             href={integrationsHref({
-                              cursor: credentials.nextCursor,
+                              cursor: protectedData.credentials.nextCursor,
                               capiEstado,
                               tab: "credenciales",
-                              capiPagina: metaEventsPage.page,
+                              capiPagina: protectedData.metaEventsPage.page,
                             })}
                           >
                             Siguiente página
@@ -710,6 +791,26 @@ export default async function IntegrationsPage({
                       </nav>
                     ) : null}
                   </div>
+                </AdminCard>
+              </div>
+            ) : (
+              <div className="min-w-0 space-y-6">
+                <AdminCard
+                  headingId="credential-list-mfa-gate"
+                  title="Credenciales registradas protegidas"
+                  badge={<AdminStatusBadge label="MFA requerido" tone="warning" dot />}
+                >
+                  <p className="text-sm text-muted-foreground">
+                    Confirma tu autenticador en la sección superior (
+                    <a
+                      href="#admin-step-up-prompt"
+                      className="font-medium text-primary underline underline-offset-4"
+                    >
+                      verificación reciente de dos pasos
+                    </a>
+                    ) para consultar los descriptores cifrados del ambiente y administrar rotaciones
+                    o pruebas de conexión.
+                  </p>
                 </AdminCard>
               </div>
             ),

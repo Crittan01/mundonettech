@@ -22,7 +22,26 @@ import {
   testIntegrationCredentialAction,
 } from "@/lib/actions/admin-integrations";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { requestAdminMfaReauth } from "@/lib/admin-mfa-reauth-event";
 import { useHydrated } from "@/lib/use-hydrated";
+
+function withMfaReauthPrompt(
+  serverAction: (previous: ActionState, formData: FormData) => Promise<ActionState>,
+): (previous: ActionState, formData: FormData) => Promise<ActionState> {
+  return async (previous, formData) => {
+    const result = await serverAction(previous, formData);
+    if (result.mfaStale) {
+      requestAdminMfaReauth();
+    }
+    return result;
+  };
+}
+
+const createWompiCredentialWithReauth = withMfaReauthPrompt(createWompiCredentialAction);
+const rotateWompiCredentialWithReauth = withMfaReauthPrompt(rotateWompiCredentialAction);
+const testIntegrationCredentialWithReauth = withMfaReauthPrompt(testIntegrationCredentialAction);
+const reencryptCredentialWithReauth = withMfaReauthPrompt(reencryptCredentialAction);
+const revokeCredentialWithReauth = withMfaReauthPrompt(revokeCredentialAction);
 
 export interface IntegrationCredentialView {
   readonly id: string;
@@ -160,7 +179,10 @@ function focusFirstInvalid(form: HTMLFormElement): void {
 
 export function WompiCredentialWizard({ environment }: { environment: string }) {
   const hydrated = useHydrated();
-  const [state, action, pending] = useActionState(createWompiCredentialAction, initialActionState);
+  const [state, action, pending] = useActionState(
+    createWompiCredentialWithReauth,
+    initialActionState,
+  );
   const [step, setStep] = useState(1);
   const [dismissedState, setDismissedState] = useState<ActionState | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -474,7 +496,10 @@ export function WompiCredentialWizard({ environment }: { environment: string }) 
 }
 
 export function CredentialRotationForm({ credential }: { credential: IntegrationCredentialView }) {
-  const [state, action, pending] = useActionState(rotateWompiCredentialAction, initialActionState);
+  const [state, action, pending] = useActionState(
+    rotateWompiCredentialWithReauth,
+    initialActionState,
+  );
   const formRef = useRef<HTMLFormElement>(null);
   const handledSuccess = useRef<ActionState | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -596,7 +621,7 @@ export function CredentialRotationForm({ credential }: { credential: Integration
 
 export function TestCredentialConnectionForm({ credentialId }: { credentialId: string }) {
   const [state, action, pending] = useActionState(
-    testIntegrationCredentialAction,
+    testIntegrationCredentialWithReauth,
     initialActionState,
   );
   const hydrated = useHydrated();
@@ -622,7 +647,10 @@ export function TestCredentialConnectionForm({ credentialId }: { credentialId: s
 }
 
 export function ReencryptCredentialForm({ credentialId }: { credentialId: string }) {
-  const [state, action, pending] = useActionState(reencryptCredentialAction, initialActionState);
+  const [state, action, pending] = useActionState(
+    reencryptCredentialWithReauth,
+    initialActionState,
+  );
   const hydrated = useHydrated();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const pendingFormDataRef = useRef<FormData | null>(null);
@@ -668,7 +696,7 @@ export function ReencryptCredentialForm({ credentialId }: { credentialId: string
 }
 
 export function RevokeCredentialForm({ credentialId }: { credentialId: string }) {
-  const [state, action, pending] = useActionState(revokeCredentialAction, initialActionState);
+  const [state, action, pending] = useActionState(revokeCredentialWithReauth, initialActionState);
   const hydrated = useHydrated();
   const formRef = useRef<HTMLFormElement>(null);
   const handledSuccess = useRef<ActionState | null>(null);

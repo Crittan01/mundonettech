@@ -50,7 +50,27 @@ import {
   rotateOperationalCredentialAction,
 } from "@/lib/actions/admin-operational-credentials";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { requestAdminMfaReauth } from "@/lib/admin-mfa-reauth-event";
 import { useHydrated } from "@/lib/use-hydrated";
+
+function withMfaReauthPrompt(
+  serverAction: (previous: ActionState, formData: FormData) => Promise<ActionState>,
+): (previous: ActionState, formData: FormData) => Promise<ActionState> {
+  return async (previous, formData) => {
+    const result = await serverAction(previous, formData);
+    if (result.mfaStale) {
+      requestAdminMfaReauth();
+    }
+    return result;
+  };
+}
+
+const createOperationalCredentialWithReauth = withMfaReauthPrompt(
+  createOperationalCredentialAction,
+);
+const rotateOperationalCredentialWithReauth = withMfaReauthPrompt(
+  rotateOperationalCredentialAction,
+);
 
 type Field = {
   readonly name: string;
@@ -604,7 +624,7 @@ export function OperationalCredentialForm({
     credential?.provider ?? "aveonline",
   );
   const [state, action, pending] = useActionState(
-    credential ? rotateOperationalCredentialAction : createOperationalCredentialAction,
+    credential ? rotateOperationalCredentialWithReauth : createOperationalCredentialWithReauth,
     initialActionState,
   );
   const formRef = useRef<HTMLFormElement>(null);
