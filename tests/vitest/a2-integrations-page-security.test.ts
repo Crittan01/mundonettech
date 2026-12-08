@@ -330,6 +330,134 @@ describe("A2 — integrations page recent MFA and safe RSC", () => {
         staleMocks["@/components/admin/operational-credential-form"].OperationalCredentialForm,
       ),
     ).toHaveLength(1);
+    expect(staleSerialized).not.toContain("Estado de integraciones en LOCAL");
+    expect(
+      findElementsByType(
+        staleTabItems[0]?.content,
+        staleMocks["@/components/admin/integration-credential-forms"].WompiCredentialWizard,
+      )[0]?.props?.activeSummary,
+    ).toBeUndefined();
+    expect(
+      findElementsByType(
+        staleTabItems[0]?.content,
+        staleMocks["@/components/admin/operational-credential-form"].OperationalCredentialForm,
+      )[0]?.props?.activeProviders,
+    ).toBeUndefined();
+  });
+
+  it("surfaces active provider status, live probes and form summaries in Tab 1 without leaking accountName or revoked credentials", async () => {
+    const activeAveonlineId = "123e4567-e89b-42d3-a456-426614174011";
+    const activeWompiId = "123e4567-e89b-42d3-a456-426614174012";
+    const revokedResendId = "123e4567-e89b-42d3-a456-426614174013";
+    const otherEnvDianId = "123e4567-e89b-42d3-a456-426614174014";
+    const list = vi.fn(async () => ({
+      items: [
+        {
+          id: activeAveonlineId,
+          provider: "aveonline",
+          accountName,
+          environment: "LOCAL",
+          keyVersion: 2,
+          createdAt: new Date("2026-12-08T14:00:00.000Z"),
+          updatedAt: new Date("2026-12-08T15:00:00.000Z"),
+          revokedAt: null,
+        },
+        {
+          id: activeWompiId,
+          provider: "wompi",
+          accountName: "wompi-privado@example.test",
+          environment: "LOCAL",
+          keyVersion: 1,
+          createdAt: new Date("2026-12-08T13:00:00.000Z"),
+          updatedAt: new Date("2026-12-08T14:30:00.000Z"),
+          revokedAt: null,
+        },
+        {
+          id: revokedResendId,
+          provider: "resend",
+          accountName: "resend-revocado@example.test",
+          environment: "LOCAL",
+          keyVersion: 1,
+          createdAt: new Date("2026-12-01T12:00:00.000Z"),
+          updatedAt: new Date("2026-12-02T12:00:00.000Z"),
+          revokedAt: new Date("2026-12-03T12:00:00.000Z"),
+        },
+        {
+          id: otherEnvDianId,
+          provider: "dian",
+          accountName: "dian-prd@example.test",
+          environment: "PRD",
+          keyVersion: 1,
+          createdAt: new Date("2026-12-01T12:00:00.000Z"),
+          updatedAt: new Date("2026-12-01T12:00:00.000Z"),
+          revokedAt: null,
+        },
+      ],
+      nextCursor: null,
+    }));
+    const { mocks } = componentMocks();
+    const page = loadPage({
+      "@mundonettech/core": core,
+      ...mocks,
+      "@/lib/security/admin-auth": {
+        AdminAuthorizationError,
+        getAdminSession: vi.fn(async () => session("SUPERADMIN")),
+        requireAdminPage: vi.fn(async () => session("SUPERADMIN")),
+      },
+      "@/lib/integrations": {
+        getIntegrationCredentialVault: vi.fn(() => ({ list })),
+        getIntegrationEnvironment: vi.fn(() => "LOCAL"),
+        metaCapiService: vi.fn(() => ({
+          listEventsPage: vi.fn(async () => ({
+            items: [],
+            total: 0,
+            page: 1,
+            pageSize: 20,
+            totalPages: 1,
+          })),
+        })),
+      },
+      "@/lib/seo-data": {
+        getMetaCatalogFeed: vi.fn(async () => ({ accepted: 0, issues: [] })),
+      },
+    });
+
+    const tree = await page.default();
+    const serialized = JSON.stringify(tree);
+    expect(serialized).toContain("Estado de integraciones en LOCAL");
+    expect(serialized).toContain("integration-status-aveonline");
+    expect(serialized).toContain("integration-status-wompi");
+    expect(serialized).not.toContain(accountName);
+    expect(serialized).not.toContain("wompi-privado@example.test");
+    expect(serialized).not.toContain("accountName");
+
+    const tabs = asElement(directChildren(tree)[3]);
+    const tabItems = tabs.props?.tabs as Array<{ id: string; content: unknown }>;
+    const tab1Content = tabItems[0]?.content;
+    const probeForms = findElementsByType(
+      tab1Content,
+      mocks["@/components/admin/integration-credential-forms"].TestCredentialConnectionForm,
+    );
+    expect(probeForms.map((entry) => entry.props?.credentialId)).toEqual([
+      activeWompiId,
+      activeAveonlineId,
+    ]);
+
+    const wompiWizard = findElementsByType(
+      tab1Content,
+      mocks["@/components/admin/integration-credential-forms"].WompiCredentialWizard,
+    )[0];
+    expect(wompiWizard?.props?.activeSummary).toEqual(
+      expect.objectContaining({ id: activeWompiId, count: 1, keyVersion: 1 }),
+    );
+
+    const operationalForm = findElementsByType(
+      tab1Content,
+      mocks["@/components/admin/operational-credential-form"].OperationalCredentialForm,
+    )[0];
+    expect(operationalForm?.props?.activeProviders).toEqual({
+      aveonline: expect.objectContaining({ id: activeAveonlineId, count: 1, keyVersion: 2 }),
+    });
   });
 
   it("passes the active actor to both domain reads, mounts CmsStepUp for readers and never serializes accountName", async () => {

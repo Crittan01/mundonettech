@@ -414,6 +414,91 @@ describe("U4 — guías y contratos de la bóveda", () => {
     ]);
   });
 
+  it("muestra avisos de conexión activa en Wompi y Aveonline manteniendo los campos cerrados vacíos por seguridad", () => {
+    const wompiHtml = renderToStaticMarkup(
+      createElement(WompiCredentialWizard, {
+        environment: "LOCAL",
+        activeSummary: {
+          id: randomUUID(),
+          count: 1,
+          keyVersion: 2,
+          updatedAtLabel: "8 dic 2026, 2:38 p. m.",
+        },
+      }),
+    );
+    expect(wompiHtml).toContain('data-testid="wompi-active-credential-banner"');
+    expect(wompiHtml).toContain("Wompi ya está conectado en LOCAL");
+    expect(wompiHtml).toContain("clave v2");
+    expect(wompiHtml).toContain('href="/admin/integraciones?tab=credenciales"');
+    expectUniqueNames(wompiHtml, [
+      "accountName",
+      "publicKey",
+      "privateKey",
+      "integritySecret",
+      "eventsSecret",
+    ]);
+
+    const aveonlineHtml = renderToStaticMarkup(
+      createElement(OperationalCredentialForm, {
+        environment: "LOCAL",
+        daneOptions,
+        activeProviders: {
+          aveonline: {
+            id: randomUUID(),
+            count: 1,
+            keyVersion: 1,
+            updatedAtLabel: "8 dic 2026, 2:38 p. m.",
+          },
+          resend: {
+            id: randomUUID(),
+            count: 2,
+            keyVersion: 3,
+            updatedAtLabel: "8 dic 2026, 3:00 p. m.",
+          },
+        },
+      }),
+    );
+    expect(aveonlineHtml).toContain('data-testid="operational-active-banner-aveonline"');
+    expect(aveonlineHtml).toContain("Aveonline ya está conectado en LOCAL");
+    expect(aveonlineHtml).toContain("bóveda AES-256-GCM");
+    expect(aveonlineHtml).toMatch(/<option value="aveonline"[^>]*>Aveonline · Conectado<\/option>/);
+    expect(aveonlineHtml).toContain('<option value="resend">Resend · Conectado</option>');
+    expect(aveonlineHtml).toContain('<option value="dian">Proveedor autorizado DIAN</option>');
+    expectUniqueNames(aveonlineHtml, [
+      "provider",
+      "accountName",
+      "username",
+      "password",
+      "companyId",
+      "companyCode",
+      "companyDocument",
+      "originLegalName",
+      "originEmail",
+      "agentId",
+      "carrierId",
+      "authUrl",
+      "labelsUrl",
+      "lookupUrl",
+    ]);
+
+    const rotateHtml = renderToStaticMarkup(
+      createElement(OperationalCredentialForm, {
+        environment: "LOCAL",
+        daneOptions,
+        credential: { id: randomUUID(), provider: "aveonline" },
+        activeProviders: {
+          aveonline: {
+            id: randomUUID(),
+            count: 1,
+            keyVersion: 1,
+            updatedAtLabel: "8 dic 2026, 2:38 p. m.",
+          },
+        },
+      }),
+    );
+    expect(rotateHtml).not.toContain('data-testid="operational-active-banner-aveonline"');
+  });
+
   it("dispara requestAdminMfaReauth solo cuando las acciones de integraciones responden mfaStale: true", async () => {
     const credential = {
       id: randomUUID(),

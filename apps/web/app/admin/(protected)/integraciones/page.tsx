@@ -11,12 +11,17 @@ import {
   RevokeCredentialForm,
   TestCredentialConnectionForm,
   WompiCredentialWizard,
+  type ActiveIntegrationProviderSummary,
   type IntegrationCredentialView,
 } from "@/components/admin/integration-credential-forms";
 import { IntegrationProviderGuide } from "@/components/admin/integration-provider-guide";
 import { MetaCapiDashboard } from "@/components/admin/meta-capi-dashboard";
 import { MetaCatalogRefreshButton } from "@/components/admin/meta-catalog-refresh-button";
-import { OperationalCredentialForm } from "@/components/admin/operational-credential-form";
+import {
+  OperationalCredentialForm,
+  type ActiveOperationalProviderSummary,
+} from "@/components/admin/operational-credential-form";
+import type { OperationalProvider } from "@/components/admin/integration-provider-guides";
 import {
   AdminCard,
   AdminEmptyState,
@@ -104,6 +109,44 @@ function integrationsHref(options: {
   if (options.capiPagina > 1) params.set("capiPagina", String(options.capiPagina));
   const qs = params.toString();
   return qs ? `/admin/integraciones?${qs}` : "/admin/integraciones";
+}
+
+const statusProviders = [
+  { key: "wompi", label: "Wompi · Pagos", testable: true },
+  { key: "aveonline", label: "Aveonline · Logística", testable: true },
+  { key: "resend", label: "Resend · Correo", testable: false },
+  { key: "dian", label: "DIAN · Facturación", testable: false },
+  { key: "gemini", label: "Gemini · Copiloto B2B", testable: false },
+  { key: "meta", label: "Meta · Conversions API", testable: false },
+] as const;
+
+type StatusProviderKey = (typeof statusProviders)[number]["key"];
+
+function buildActiveProviderSummaries(
+  items: readonly IntegrationCredentialView[],
+  environment: string,
+): Partial<Record<StatusProviderKey, ActiveIntegrationProviderSummary>> {
+  const summaries: Partial<Record<StatusProviderKey, ActiveIntegrationProviderSummary>> = {};
+  for (const item of items) {
+    if (item.revokedAt !== null || item.environment !== environment) continue;
+    const provider = item.provider as StatusProviderKey;
+    if (!statusProviders.some((entry) => entry.key === provider)) continue;
+    const existing = summaries[provider];
+    if (!existing) {
+      summaries[provider] = {
+        id: item.id,
+        count: 1,
+        keyVersion: item.keyVersion,
+        updatedAtLabel: dateFormatter.format(new Date(item.updatedAt)),
+      };
+    } else {
+      summaries[provider] = {
+        ...existing,
+        count: existing.count + 1,
+      };
+    }
+  }
+  return summaries;
 }
 
 function loadDaneDirectory() {
@@ -293,7 +336,24 @@ export default async function IntegrationsPage({
   const environmentIsProd = environment === "PRD";
   const environmentBadgeLabel = environmentIsProd ? "PRD · Producción" : `${environment} · Sandbox`;
   const environmentBadgeTone = environmentIsProd ? "success" : "info";
-  const activeCredentialsCount = items.filter((item) => item.revokedAt === null).length;
+  const activeCredentialsCount = items.filter(
+    (item) => item.revokedAt === null && item.environment === environment,
+  ).length;
+  const activeByProvider = protectedData
+    ? buildActiveProviderSummaries(items, environment)
+    : undefined;
+  const activeWompiSummary = activeByProvider?.wompi;
+  const activeOperationalProviders:
+    Readonly<Partial<Record<OperationalProvider, ActiveOperationalProviderSummary>>> | undefined =
+    activeByProvider
+      ? {
+          ...(activeByProvider.aveonline ? { aveonline: activeByProvider.aveonline } : {}),
+          ...(activeByProvider.resend ? { resend: activeByProvider.resend } : {}),
+          ...(activeByProvider.dian ? { dian: activeByProvider.dian } : {}),
+          ...(activeByProvider.gemini ? { gemini: activeByProvider.gemini } : {}),
+          ...(activeByProvider.meta ? { meta: activeByProvider.meta } : {}),
+        }
+      : undefined;
 
   return (
     <div className="space-y-8">
@@ -381,14 +441,110 @@ export default async function IntegrationsPage({
             label: "Conexiones y guías",
             content: (
               <div className="min-w-0 space-y-6">
+                <div className="min-w-0">
+                  {protectedData && activeByProvider ? (
+                    <AdminCard
+                      headingId="active-connections-summary"
+                      title={`Estado de integraciones en ${environment}`}
+                      description="Resumen en tiempo real de las credenciales activas en la bóveda cifrada. Los secretos guardados nunca vuelven a mostrarse en los formularios."
+                      badge={
+                        <AdminStatusBadge
+                          status={activeCredentialsCount > 0 ? "ACTIVE" : "PENDING"}
+                          label={
+                            activeCredentialsCount > 0
+                              ? `${numberFormatter.format(activeCredentialsCount)} ${activeCredentialsCount === 1 ? "activa" : "activas"}`
+                              : "Sin conexiones activas"
+                          }
+                          tone={activeCredentialsCount > 0 ? "success" : "neutral"}
+                          dot
+                        />
+                      }
+                    >
+                      <ul
+                        aria-label={`Estado de proveedores en ${environment}`}
+                        className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+                      >
+                        {statusProviders.map((entry) => {
+                          const active = activeByProvider[entry.key];
+                          return (
+                            <li
+                              key={entry.key}
+                              data-testid={`integration-status-${entry.key}`}
+                              className={`flex min-w-0 flex-col justify-between gap-3 rounded-xl border p-4 ${
+                                active
+                                  ? "border-success/45 bg-card"
+                                  : "border-border/80 bg-secondary/25"
+                              }`}
+                            >
+                              <div className="space-y-1.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <h3 className="text-sm font-semibold text-foreground">
+                                    {entry.label}
+                                  </h3>
+                                  <AdminStatusBadge
+                                    status={active ? "ACTIVE" : "PENDING"}
+                                    label={
+                                      active
+                                        ? active.count > 1
+                                          ? `Conectado (${active.count})`
+                                          : "Conectado"
+                                        : "Sin configurar"
+                                    }
+                                    tone={active ? "success" : "neutral"}
+                                    dot
+                                  />
+                                </div>
+                                {active ? (
+                                  <p className="text-xs text-muted-foreground">
+                                    Clave v{active.keyVersion} · act. {active.updatedAtLabel}
+                                  </p>
+                                ) : (
+                                  <p className="text-xs text-muted-foreground">
+                                    Sin credencial activa en {environment}.
+                                  </p>
+                                )}
+                              </div>
+                              {active ? (
+                                <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3">
+                                  {entry.testable ? (
+                                    <TestCredentialConnectionForm credentialId={active.id} />
+                                  ) : null}
+                                  <Link
+                                    href="/admin/integraciones?tab=credenciales"
+                                    className="inline-flex min-h-8 items-center text-xs font-medium text-primary underline underline-offset-4"
+                                  >
+                                    Gestionar o rotar
+                                  </Link>
+                                </div>
+                              ) : null}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </AdminCard>
+                  ) : null}
+                </div>
                 {canWrite ? (
                   <div className="grid min-w-0 gap-6 xl:grid-cols-2">
                     <AdminCard
                       headingId="wompi-setup"
                       title="Conectar una cuenta Wompi"
                       description="Usa Web Checkout firmado en servidor; los datos de tarjeta se ingresan únicamente en la página segura de Wompi."
+                      badge={
+                        protectedData ? (
+                          <AdminStatusBadge
+                            status={activeWompiSummary ? "ACTIVE" : "PENDING"}
+                            label={activeWompiSummary ? "Conectado" : "Sin configurar"}
+                            tone={activeWompiSummary ? "success" : "neutral"}
+                            dot
+                          />
+                        ) : undefined
+                      }
                     >
-                      <WompiCredentialWizard environment={environment} />
+                      <WompiCredentialWizard
+                        environment={environment}
+                        activeSummary={activeWompiSummary}
+                      />
                     </AdminCard>
                     <AdminCard
                       headingId="operational-setup"
@@ -398,6 +554,7 @@ export default async function IntegrationsPage({
                       <OperationalCredentialForm
                         environment={environment}
                         daneOptions={daneOptions}
+                        activeProviders={activeOperationalProviders}
                       />
                     </AdminCard>
                   </div>
@@ -599,6 +756,15 @@ export default async function IntegrationsPage({
           {
             id: "credenciales",
             label: "Credenciales registradas",
+            badge: protectedData ? (
+              <span aria-hidden="true">
+                <AdminStatusBadge
+                  label={numberFormatter.format(items.length)}
+                  tone={activeCredentialsCount > 0 ? "success" : "neutral"}
+                  className="tabular-nums"
+                />
+              </span>
+            ) : undefined,
             content: protectedData ? (
               <div className="min-w-0 space-y-6">
                 <AdminCard

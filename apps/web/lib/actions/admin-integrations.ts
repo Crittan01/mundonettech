@@ -235,8 +235,13 @@ export async function revokeCredentialAction(
     if (!id.success || formString(formData, "confirmation") !== "REVOCAR") {
       return actionError("Escribe REVOCAR para confirmar la revocación irreversible.");
     }
-    await getIntegrationCredentialVault().revoke(id.data, audit.actorAdminUserId, audit);
+    const revoked = await getIntegrationCredentialVault().revoke(
+      id.data,
+      audit.actorAdminUserId,
+      audit,
+    );
     revalidatePath("/admin/integraciones");
+    if (revoked.provider === "aveonline") revalidatePath("/admin/logistica");
     return actionSuccess(
       "Credencial revocada. Las nuevas operaciones en este ambiente ya no podrán usarla.",
     );

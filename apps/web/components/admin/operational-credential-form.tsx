@@ -610,14 +610,24 @@ function focusFirstInvalid(form: HTMLFormElement): void {
   });
 }
 
+export interface ActiveOperationalProviderSummary {
+  readonly id: string;
+  readonly count: number;
+  readonly keyVersion: number;
+  readonly updatedAtLabel: string;
+}
+
 export function OperationalCredentialForm({
   environment,
   credential,
   daneOptions,
+  activeProviders,
 }: {
   readonly environment: string;
   readonly credential?: { id: string; provider: OperationalProvider };
   readonly daneOptions: readonly DaneOption[];
+  readonly activeProviders?:
+    Readonly<Partial<Record<OperationalProvider, ActiveOperationalProviderSummary>>> | undefined;
 }) {
   const hydrated = useHydrated();
   const [provider, setProvider] = useState<OperationalProvider>(
@@ -739,7 +749,9 @@ export function OperationalCredentialForm({
             >
               {operationalProviders.map((option) => (
                 <option key={option} value={option}>
-                  {providerLabels[option]}
+                  {activeProviders?.[option]
+                    ? `${providerLabels[option]} · Conectado`
+                    : providerLabels[option]}
                 </option>
               ))}
             </Select>
@@ -771,6 +783,34 @@ export function OperationalCredentialForm({
           />
         ) : null}
       </div>
+      {!credential && activeProviders?.[provider] ? (
+        <div
+          role="status"
+          data-testid={`operational-active-banner-${provider}`}
+          className="space-y-1.5 rounded-xl border border-success/45 bg-card p-4 text-sm"
+        >
+          <p className="font-semibold text-foreground">
+            {providerLabels[provider]} ya está conectado en {environment} (clave v
+            {activeProviders[provider].keyVersion} · act. {activeProviders[provider].updatedAtLabel}
+            {activeProviders[provider].count > 1
+              ? ` · ${activeProviders[provider].count} cuentas activas`
+              : ""}
+            )
+          </p>
+          <p className="text-xs leading-5 text-muted-foreground">
+            Por seguridad de la bóveda AES-256-GCM, los campos del formulario siempre aparecen
+            vacíos y nunca muestran secretos guardados. Usa «Probar conexión» en el resumen superior
+            o rota esta credencial en{" "}
+            <a
+              href="/admin/integraciones?tab=credenciales"
+              className="font-medium text-primary underline underline-offset-4"
+            >
+              Credenciales registradas
+            </a>
+            .
+          </p>
+        </div>
+      ) : null}
       <IntegrationProviderGuide
         provider={provider}
         environment={environment}

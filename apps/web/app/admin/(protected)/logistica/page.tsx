@@ -44,6 +44,7 @@ import {
 } from "@/lib/admin-presenters";
 import { single } from "@/lib/admin-search-params";
 import { getDatabase } from "@/lib/db";
+import { getIntegrationEnvironment } from "@/lib/integrations";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 
 export const metadata = { title: "Operación logística" };
@@ -230,62 +231,79 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
   };
 
   const db = getDatabase();
-  const [total, zoneRecords, daneDirectory, aveonlineReady, aveonlineReconciling, stockLocations] =
-    await Promise.all([
-      db.shipment.count({ where: shipmentWhere }),
-      db.localDeliveryZone.findMany({
-        where: { deletedAt: null },
-        select: {
-          id: true,
-          code: true,
-          name: true,
-          active: true,
-          municipalityCodes: true,
-          polygon: true,
-          baseFeeCents: true,
-          freeShippingThresholdCents: true,
-          cutoffMinutes: true,
-          deliveryPromiseMinutes: true,
-          updatedAt: true,
+  const integrationEnvironment = getIntegrationEnvironment();
+  const [
+    total,
+    zoneRecords,
+    daneDirectory,
+    aveonlineReady,
+    aveonlineReconciling,
+    stockLocations,
+    activeAveonlineCredentials,
+  ] = await Promise.all([
+    db.shipment.count({ where: shipmentWhere }),
+    db.localDeliveryZone.findMany({
+      where: { deletedAt: null },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        active: true,
+        municipalityCodes: true,
+        polygon: true,
+        baseFeeCents: true,
+        freeShippingThresholdCents: true,
+        cutoffMinutes: true,
+        deliveryPromiseMinutes: true,
+        updatedAt: true,
+      },
+      orderBy: [{ code: "asc" }, { createdAt: "asc" }],
+      take: 1000,
+    }),
+    db.daneDepartment.findMany({
+      select: {
+        code: true,
+        name: true,
+        municipalities: {
+          select: { code: true, name: true, locationType: true },
+          orderBy: { name: "asc" },
         },
-        orderBy: [{ code: "asc" }, { createdAt: "asc" }],
-        take: 1000,
-      }),
-      db.daneDepartment.findMany({
-        select: {
-          code: true,
-          name: true,
-          municipalities: {
-            select: { code: true, name: true, locationType: true },
-            orderBy: { name: "asc" },
-          },
-        },
-        orderBy: { name: "asc" },
-      }),
-      db.shipmentPackage.count({
-        where: { status: "SEALED", shipment: { fulfillment: { provider: "AVEONLINE" } } },
-      }),
-      db.shipmentPackage.count({
-        where: {
-          status: "RECONCILING",
-          shipment: { fulfillment: { provider: "AVEONLINE" } },
-        },
-      }),
-      db.stockLocation.findMany({
-        where: { deletedAt: null, type: { in: ["LOCAL_MAIN", "CLICK_COLLECT"] } },
-        select: {
-          id: true,
-          code: true,
-          name: true,
-          departmentCode: true,
-          municipalityCode: true,
-          addressLine1: true,
-          phoneE164: true,
-        },
-        orderBy: [{ code: "asc" }, { id: "asc" }],
-        take: 50,
-      }),
-    ]);
+      },
+      orderBy: { name: "asc" },
+    }),
+    db.shipmentPackage.count({
+      where: { status: "SEALED", shipment: { fulfillment: { provider: "AVEONLINE" } } },
+    }),
+    db.shipmentPackage.count({
+      where: {
+        status: "RECONCILING",
+        shipment: { fulfillment: { provider: "AVEONLINE" } },
+      },
+    }),
+    db.stockLocation.findMany({
+      where: { deletedAt: null, type: { in: ["LOCAL_MAIN", "CLICK_COLLECT"] } },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        departmentCode: true,
+        municipalityCode: true,
+        addressLine1: true,
+        phoneE164: true,
+      },
+      orderBy: [{ code: "asc" }, { id: "asc" }],
+      take: 50,
+    }),
+    db.integrationCredential.count({
+      where: {
+        provider: "aveonline",
+        environment: integrationEnvironment,
+        revokedAt: null,
+      },
+    }),
+  ]);
+  const aveonlineCredentialActive = activeAveonlineCredentials > 0;
+  const canReadIntegrations = hasAdminPermission(session.profile.role, "integrations:read");
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(requestedPage, totalPages);
   const shipments =
@@ -787,6 +805,18 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
                   headingId="aveonline-operations"
                   title="Guías y conciliación con Aveonline"
                   description="Consulta el trabajo pendiente y abre la cola filtrada para solicitar o conciliar guías por bulto."
+                  badge={
+                    <AdminStatusBadge
+                      status={aveonlineCredentialActive ? "ACTIVE" : "PENDING"}
+                      label={
+                        aveonlineCredentialActive
+                          ? `Credencial activa (${integrationEnvironment})`
+                          : `Sin credencial (${integrationEnvironment})`
+                      }
+                      tone={aveonlineCredentialActive ? "success" : "warning"}
+                      dot
+                    />
+                  }
                 >
                   <div className="space-y-5">
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -817,11 +847,22 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
                         reintentar para evitar guías o cobros duplicados.
                       </li>
                     </ol>
-                    <Button asChild>
-                      <Link href="/admin/logistica?tab=despachos&proveedor=AVEONLINE">
-                        Abrir envíos de Aveonline
-                      </Link>
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Button asChild>
+                        <Link href="/admin/logistica?tab=despachos&proveedor=AVEONLINE">
+                          Abrir envíos de Aveonline
+                        </Link>
+                      </Button>
+                      {canReadIntegrations ? (
+                        <Button asChild variant="outline">
+                          <Link href="/admin/integraciones">
+                            {aveonlineCredentialActive
+                              ? "Probar o rotar credencial en Integraciones"
+                              : "Conectar Aveonline en Integraciones"}
+                          </Link>
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
                 </AdminCard>
                 <AdminCard
