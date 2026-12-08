@@ -18,18 +18,49 @@ import { describe, expect, it, vi } from "vitest";
 const mfaHarness = vi.hoisted(() => ({
   inputs: [] as ComponentProps<"input">[],
   renderModal: false,
+  routerRefresh: vi.fn(),
+  effects: [] as Array<() => void | (() => void)>,
+  stateUpdates: [] as unknown[],
+  actionCallbacks: [] as Array<(prev: unknown, formData: FormData) => Promise<unknown>>,
+  stepUpAdminAction: vi.fn(),
+  captureLifecycle: false,
 }));
 
 vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
   return {
     ...actual,
+    useEffect: (effect: () => void | (() => void), deps?: readonly unknown[]) => {
+      if (mfaHarness.captureLifecycle) {
+        mfaHarness.effects.push(effect);
+        return;
+      }
+      return actual.useEffect(effect, deps);
+    },
     useState: <T>(initialState: T | (() => T)) => {
       const [value, setValue] = actual.useState(initialState);
-      return [mfaHarness.renderModal && initialState === false ? true : value, setValue] as [
+      const wrappedSetValue = ((next: T | ((prev: T) => T)) => {
+        if (mfaHarness.captureLifecycle) {
+          mfaHarness.stateUpdates.push(next);
+          return;
+        }
+        return setValue(next);
+      }) as typeof setValue;
+      return [mfaHarness.renderModal && initialState === false ? true : value, wrappedSetValue] as [
         T,
         typeof setValue,
       ];
+    },
+    useActionState: <State, Payload>(
+      action: (prev: Awaited<State>, payload: Payload) => Promise<State> | State,
+      initialState: Awaited<State>,
+    ): [Awaited<State>, (payload: Payload) => void, boolean] => {
+      if (mfaHarness.captureLifecycle) {
+        mfaHarness.actionCallbacks.push(
+          action as unknown as (prev: unknown, formData: FormData) => Promise<unknown>,
+        );
+      }
+      return actual.useActionState(action, initialState);
     },
   };
 });
@@ -38,10 +69,10 @@ vi.mock("react-dom", async (importOriginal) => {
   return { ...actual, createPortal: (children: ReactNode) => children };
 });
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ refresh: mfaHarness.routerRefresh, replace: vi.fn() }),
 }));
 vi.mock("../../apps/web/node_modules/next/navigation.js", () => ({
-  useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ refresh: mfaHarness.routerRefresh, replace: vi.fn() }),
 }));
 vi.mock("@/components/admin/ui/admin-status-badge", () => ({
   AdminStatusBadge: () => null,
@@ -70,7 +101,7 @@ vi.mock("@/lib/actions/admin-auth", () => ({
   loginAdminAction: vi.fn(),
   recoverAdminFactorAction: vi.fn(),
   startAdminEnrollmentAction: vi.fn(),
-  stepUpAdminAction: vi.fn(),
+  stepUpAdminAction: mfaHarness.stepUpAdminAction,
   verifyAdminMfaAction: vi.fn(),
 }));
 vi.mock("@/lib/security/mfa-state", async () => import("../../apps/web/lib/security/mfa-state"));
@@ -485,6 +516,93 @@ describe("P5 admin MFA numeric input contracts", () => {
       expectTotpContract(modal);
     } finally {
       mfaHarness.renderModal = false;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("marks step-up expired locally without calling router.refresh on timer expiry, and refreshes only after confirming TOTP", async () => {
+    vi.useFakeTimers();
+    const windowListeners = new Map<string, Set<() => void>>();
+    const documentListeners = new Map<string, Set<() => void>>();
+    const stubWindow = {
+      setTimeout: (fn: () => void, ms: number) => globalThis.setTimeout(fn, ms),
+      clearTimeout: (id: ReturnType<typeof setTimeout>) => globalThis.clearTimeout(id),
+      addEventListener: (event: string, listener: () => void) => {
+        const set = windowListeners.get(event) ?? new Set();
+        set.add(listener);
+        windowListeners.set(event, set);
+      },
+      removeEventListener: (event: string, listener: () => void) => {
+        windowListeners.get(event)?.delete(listener);
+      },
+    };
+    const stubDocument = {
+      visibilityState: "visible",
+      addEventListener: (event: string, listener: () => void) => {
+        const set = documentListeners.get(event) ?? new Set();
+        set.add(listener);
+        documentListeners.set(event, set);
+      },
+      removeEventListener: (event: string, listener: () => void) => {
+        documentListeners.get(event)?.delete(listener);
+      },
+    };
+    vi.stubGlobal("window", stubWindow);
+    vi.stubGlobal("document", stubDocument);
+    mfaHarness.captureLifecycle = true;
+    mfaHarness.effects.length = 0;
+    mfaHarness.stateUpdates.length = 0;
+    mfaHarness.actionCallbacks.length = 0;
+    mfaHarness.routerRefresh.mockClear();
+    mfaHarness.stepUpAdminAction.mockReset();
+
+    const cleanups: Array<() => void> = [];
+    try {
+      renderToStaticMarkup(
+        createElement(AdminMfaReauth, {
+          factorId: "factor-expiry",
+          initialRemainingMs: 5_000,
+          checkedAtMs: 1_000,
+        }),
+      );
+      expect(mfaHarness.effects.length).toBeGreaterThan(0);
+      for (const effect of mfaHarness.effects) {
+        const cleanup = effect();
+        if (typeof cleanup === "function") cleanups.push(cleanup);
+      }
+
+      vi.advanceTimersByTime(100);
+      expect(mfaHarness.stateUpdates).not.toContain(true);
+      expect(mfaHarness.routerRefresh).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(5_500);
+      for (const listener of windowListeners.get("focus") ?? []) listener();
+      for (const listener of documentListeners.get("visibilitychange") ?? []) listener();
+
+      expect(mfaHarness.stateUpdates).toContain(true);
+      expect(mfaHarness.routerRefresh).not.toHaveBeenCalled();
+
+      expect(mfaHarness.actionCallbacks).toHaveLength(1);
+      mfaHarness.stepUpAdminAction.mockResolvedValueOnce({
+        status: "success",
+        message: "Identidad confirmada por diez minutos.",
+      });
+      const stepUpResult = await mfaHarness.actionCallbacks[0]!(
+        { status: "idle", message: "" },
+        new FormData(),
+      );
+      expect(stepUpResult).toEqual({
+        status: "success",
+        message: "Identidad confirmada por diez minutos.",
+      });
+      expect(mfaHarness.routerRefresh).toHaveBeenCalledTimes(1);
+    } finally {
+      for (const cleanup of cleanups) cleanup();
+      mfaHarness.captureLifecycle = false;
+      mfaHarness.effects.length = 0;
+      mfaHarness.stateUpdates.length = 0;
+      mfaHarness.actionCallbacks.length = 0;
+      vi.useRealTimers();
       vi.unstubAllGlobals();
     }
   });

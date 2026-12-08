@@ -257,9 +257,16 @@ describe("F3.4 provider HTTP contracts", () => {
           const body = String(init?.body ?? "");
           requests.push({ url: String(input), body });
           if (body.includes('"tipo":"auth"'))
-            return new Response(JSON.stringify({ status: "ok", token, cuentas: [] }), {
-              status: 200,
-            });
+            return new Response(
+              JSON.stringify({
+                status: "ok",
+                token,
+                cuentas: [
+                  { servicio: "AVEONLINE COURIER", usuarios: [{ id: 6077, razon: "Demo" }] },
+                ],
+              }),
+              { status: 200 },
+            );
           return new Response(
             JSON.stringify({
               status: "ok",
@@ -267,7 +274,8 @@ describe("F3.4 provider HTTP contracts", () => {
                 guia: {
                   codigo: "0",
                   numguia: 21027846356,
-                  transportadora: "SERVIENTREGA",
+                  idtransportador: "1009",
+                  codeTransportador: "1009",
                   rutaguia: "https://app.aveonline.co/guia/21027846356",
                 },
               },
@@ -281,23 +289,120 @@ describe("F3.4 provider HTTP contracts", () => {
       packageId: randomUUID(),
       requestKey: `shipment:${randomUUID()}:package:1:v1`,
       orderNumber: "MNT-2026-0001",
-      origin: party,
-      destination: party,
+      origin: { ...party, name: "Bodega MundoNetTech" },
+      destination: { ...party, name: "Laura Cliente", municipalityCode: "05001" },
       declaredValueCents: 123_456n,
       weightGrams: 1250,
       lengthMillimeters: 300,
       widthMillimeters: 200,
       heightMillimeters: 100,
-      cashOnDeliveryCents: 123_456n,
+      cashOnDeliveryCents: 12_345_600n,
       contents: [{ sku: "SKU-1", title: "Producto", quantity: 1, declaredValueCents: 123_456n }],
     };
     const label = await provider.createLabel(request);
     expect(label.trackingCode).toBe("21027846356");
+    expect(label.carrier).toBe("COORDINADORA MERCANTIL");
     const generated = JSON.parse(requests[1]!.body);
-    expect(generated.valorrecaudo).toBe("1234.56");
+    expect(generated.productos[0].valorDeclarado).toBe("10000");
+    expect(generated.dsvalor_pedido).toBe("10000");
+    expect(generated.contraentrega).toBe(0);
+    expect(generated.idasumecosto).toBe(0);
+    expect(generated.valorrecaudo).toBe("123456");
+    expect(generated.origen).toBe("11001000");
+    expect(generated.destino).toBe("05001000");
+    expect(generated.dsnombre).toBe("Bodega MundoNetTech");
+    expect(generated.dsnombrecompleto).toBe("Laura Cliente");
+    expect(generated.bloquegenerarguia).toBe("1");
+    expect(generated.relacion_envios).toBe("0");
     expect(generated.dsreferencia).toBe(request.requestKey);
     expect(generated.enviarcorreos).toBe("0");
     expect(requests[1]!.body).not.toContain(aveonline.password);
+  });
+
+  it("rejects Aveonline auth when status is ok but cuentas is empty and verifies connection and tracking", async () => {
+    const expiration = Math.floor(Date.now() / 1000) + 3600;
+    const token = `${Buffer.from("{}").toString("base64url")}.${Buffer.from(JSON.stringify({ exp: expiration })).toString("base64url")}.signature-with-enough-length`;
+    const badProvider = new AveonlineShippingProvider(
+      parseAveonlineCredentials(encodedCredentials(aveonline)),
+      {
+        fetchImpl: async () =>
+          new Response(JSON.stringify({ status: "ok", token, cuentas: [] }), { status: 200 }),
+      },
+    );
+    await expect(badProvider.verifyConnection()).rejects.toMatchObject({ code: "HTTP_ERROR" });
+
+    const goodProvider = new AveonlineShippingProvider(
+      parseAveonlineCredentials(encodedCredentials(aveonline)),
+      {
+        fetchImpl: async (input, init) => {
+          const body = JSON.parse(String(init?.body ?? "{}")) as { tipo?: string };
+          if (body.tipo === "auth") {
+            return new Response(
+              JSON.stringify({
+                status: "ok",
+                token,
+                cuentas: [
+                  {
+                    servicio: "AVEONLINE COURIER",
+                    usuarios: [{ id: 6077, razon: "Empresa Pruebas SAS" }],
+                  },
+                ],
+              }),
+              { status: 200 },
+            );
+          }
+          if (String(input).includes("/agentes.php")) {
+            return new Response(
+              JSON.stringify({ status: "ok", agentes: [{ id: 2600, nombre: "Principal" }] }),
+              { status: 200 },
+            );
+          }
+          if (String(input).includes("/transportadora.php")) {
+            return new Response(
+              JSON.stringify({
+                status: "ok",
+                transportadoras: [{ id: 29, text: "ENVIA" }],
+              }),
+              { status: 200 },
+            );
+          }
+          if (String(input).includes("/guia.php")) {
+            return new Response(
+              JSON.stringify({
+                status: "ok",
+                guias: [
+                  {
+                    estado: "EN REPARTO",
+                    historicos: [
+                      {
+                        estado: "EN REPARTO",
+                        descripcion: "En camino al destinatario",
+                        fechamostrar: "2026-12-07 11:30:00",
+                      },
+                    ],
+                  },
+                ],
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response("{}", { status: 404 });
+        },
+      },
+    );
+    const probe = await goodProvider.verifyConnection();
+    expect(probe.ok).toBe(true);
+    expect(probe.companyId).toBe("6077");
+    expect(probe.companyIdMatches).toBe(true);
+    expect(probe.agentMatched).toBe(true);
+    expect(probe.carrierMatched).toBe(true);
+    expect(probe.carrierName).toBe("ENVIA");
+    expect(probe.isDemoAccount).toBe(false);
+
+    const tracking = await goodProvider.getTracking("86732809430");
+    expect(tracking.status).toBe("IN_TRANSIT");
+    expect(tracking.isVoided).toBe(false);
+    expect(tracking.history[0]?.occurredAt.toISOString()).toBe("2026-12-07T16:30:00.000Z");
   });
 
   it("keeps the reconciliation token out of the URL and binds the lookup to requestKey", async () => {
@@ -311,9 +416,16 @@ describe("F3.4 provider HTTP contracts", () => {
           const body = String(init?.body ?? "");
           requests.push({ url: String(input), body, method: init?.method ?? "GET" });
           if (body.includes('"tipo":"auth"'))
-            return new Response(JSON.stringify({ status: "ok", token, cuentas: [] }), {
-              status: 200,
-            });
+            return new Response(
+              JSON.stringify({
+                status: "ok",
+                token,
+                cuentas: [{ servicio: "AVEONLINE COURIER", usuarios: [{ id: 6077 }] }],
+              }),
+              {
+                status: 200,
+              },
+            );
           return new Response(
             JSON.stringify({
               status: "ok",
@@ -352,9 +464,16 @@ describe("F3.4 provider HTTP contracts", () => {
             const operation = JSON.parse(String(init?.body ?? "{}")) as { tipo?: string };
             operations.push(operation.tipo ?? "unknown");
             if (operation.tipo === "auth") {
-              return new Response(JSON.stringify({ status: "ok", token, cuentas: [] }), {
-                status: 200,
-              });
+              return new Response(
+                JSON.stringify({
+                  status: "ok",
+                  token,
+                  cuentas: [{ servicio: "AVEONLINE COURIER", usuarios: [{ id: 6077 }] }],
+                }),
+                {
+                  status: 200,
+                },
+              );
             }
             if (absence === "404") return new Response(null, { status: 404 });
             return new Response(
@@ -382,9 +501,16 @@ describe("F3.4 provider HTTP contracts", () => {
           const operation = JSON.parse(String(init?.body ?? "{}")) as { tipo?: string };
           operations.push(operation.tipo ?? "unknown");
           if (operation.tipo === "auth") {
-            return new Response(JSON.stringify({ status: "ok", token, cuentas: [] }), {
-              status: 200,
-            });
+            return new Response(
+              JSON.stringify({
+                status: "ok",
+                token,
+                cuentas: [{ servicio: "AVEONLINE COURIER", usuarios: [{ id: 6077 }] }],
+              }),
+              {
+                status: 200,
+              },
+            );
           }
           return new Response(
             JSON.stringify({
@@ -421,9 +547,16 @@ describe("F3.4 provider HTTP contracts", () => {
           const operation = JSON.parse(String(init?.body ?? "{}")) as { tipo?: string };
           operations.push(operation.tipo ?? "unknown");
           if (operation.tipo === "auth") {
-            return new Response(JSON.stringify({ status: "ok", token, cuentas: [] }), {
-              status: 200,
-            });
+            return new Response(
+              JSON.stringify({
+                status: "ok",
+                token,
+                cuentas: [{ servicio: "AVEONLINE COURIER", usuarios: [{ id: 6077 }] }],
+              }),
+              {
+                status: 200,
+              },
+            );
           }
           return new Response(
             JSON.stringify({
@@ -873,9 +1006,16 @@ describe("F3.4 DIAN UBL and SHA-384 documents", () => {
       fetchImpl: async () => {
         call += 1;
         if (call === 1) {
-          return new Response(JSON.stringify({ status: "ok", token: jwt, cuentas: [] }), {
-            status: 200,
-          });
+          return new Response(
+            JSON.stringify({
+              status: "ok",
+              token: jwt,
+              cuentas: [{ servicio: "AVEONLINE COURIER", usuarios: [{ id: 6077 }] }],
+            }),
+            {
+              status: 200,
+            },
+          );
         }
         return new Response(
           JSON.stringify({ status: "error", message: "El token no existe o expiró" }),

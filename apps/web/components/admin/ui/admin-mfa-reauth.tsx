@@ -82,16 +82,12 @@ function useStepUpDeadline({
   const deadlineMsRef = useRef<number | null>(null);
   const lastSyncRef = useRef<ServerSyncSnapshot | null>(null);
   const localStepUpAtMsRef = useRef<number | null>(null);
-  const wasActiveRef = useRef(normalizedRemainingMs > 0);
-  const expiryRefreshedRef = useRef(false);
 
   const markConfirmed = useCallback(
     (message: string) => {
       const now = Date.now();
       deadlineMsRef.current = now + STEP_UP_WINDOW_MS;
       localStepUpAtMsRef.current = now;
-      wasActiveRef.current = true;
-      expiryRefreshedRef.current = false;
       setConfirmedMessage(message);
       setExpired(false);
       setLocalStepUpCycle((cycle) => cycle + 1);
@@ -103,7 +99,6 @@ function useStepUpDeadline({
   const markStale = useCallback(() => {
     deadlineMsRef.current = null;
     localStepUpAtMsRef.current = null;
-    wasActiveRef.current = false;
     setConfirmedMessage(null);
     setExpired(true);
     setLocalStepUpCycle((cycle) => cycle + 1);
@@ -125,19 +120,12 @@ function useStepUpDeadline({
       }
     };
 
-    const transitionToExpired = (triggerRefresh: boolean) => {
+    const transitionToExpired = () => {
       clearTimer();
       deadlineMsRef.current = null;
       localStepUpAtMsRef.current = null;
       setConfirmedMessage(null);
       setExpired(true);
-      if (triggerRefresh && wasActiveRef.current && !expiryRefreshedRef.current) {
-        wasActiveRef.current = false;
-        expiryRefreshedRef.current = true;
-        router.refresh();
-      } else {
-        wasActiveRef.current = false;
-      }
     };
 
     let syncTimer: number | null = null;
@@ -162,7 +150,7 @@ function useStepUpDeadline({
           localStepUpAtMsRef.current === null || checkedAdvanced || decreasedToZero;
 
         if (newerAfterStepUp) {
-          syncTimer = window.setTimeout(() => transitionToExpired(false), 0);
+          syncTimer = window.setTimeout(() => transitionToExpired(), 0);
           return () => {
             clearTimer();
             clearSyncTimer();
@@ -176,17 +164,12 @@ function useStepUpDeadline({
           checkedAtMs > prevSync.checkedAtMs;
         if (deadlineMsRef.current === null) {
           deadlineMsRef.current = serverDeadlineMs;
-          wasActiveRef.current = true;
-          expiryRefreshedRef.current = false;
           syncTimer = window.setTimeout(() => setExpired(false), 0);
         } else if (checkedAdvanced && serverDeadlineMs > deadlineMsRef.current) {
           deadlineMsRef.current = serverDeadlineMs;
-          wasActiveRef.current = true;
-          expiryRefreshedRef.current = false;
           syncTimer = window.setTimeout(() => setExpired(false), 0);
         } else {
           deadlineMsRef.current = Math.min(deadlineMsRef.current, serverDeadlineMs);
-          wasActiveRef.current = true;
         }
       }
     }
@@ -197,7 +180,7 @@ function useStepUpDeadline({
       if (deadline === null) return;
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
-        transitionToExpired(true);
+        transitionToExpired();
         return;
       }
       timer = window.setTimeout(
@@ -226,7 +209,7 @@ function useStepUpDeadline({
       document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
       window.removeEventListener("focus", handleVisibilityOrFocus);
     };
-  }, [checkedAtMs, localStepUpCycle, normalizedRemainingMs, router]);
+  }, [checkedAtMs, localStepUpCycle, normalizedRemainingMs]);
 
   return { expired, confirmedMessage, markConfirmed, markStale };
 }

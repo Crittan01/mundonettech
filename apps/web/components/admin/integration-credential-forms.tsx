@@ -19,9 +19,29 @@ import {
   reencryptCredentialAction,
   revokeCredentialAction,
   rotateWompiCredentialAction,
+  testIntegrationCredentialAction,
 } from "@/lib/actions/admin-integrations";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { requestAdminMfaReauth } from "@/lib/admin-mfa-reauth-event";
 import { useHydrated } from "@/lib/use-hydrated";
+
+function withMfaReauthPrompt(
+  serverAction: (previous: ActionState, formData: FormData) => Promise<ActionState>,
+): (previous: ActionState, formData: FormData) => Promise<ActionState> {
+  return async (previous, formData) => {
+    const result = await serverAction(previous, formData);
+    if (result.mfaStale) {
+      requestAdminMfaReauth();
+    }
+    return result;
+  };
+}
+
+const createWompiCredentialWithReauth = withMfaReauthPrompt(createWompiCredentialAction);
+const rotateWompiCredentialWithReauth = withMfaReauthPrompt(rotateWompiCredentialAction);
+const testIntegrationCredentialWithReauth = withMfaReauthPrompt(testIntegrationCredentialAction);
+const reencryptCredentialWithReauth = withMfaReauthPrompt(reencryptCredentialAction);
+const revokeCredentialWithReauth = withMfaReauthPrompt(revokeCredentialAction);
 
 export interface IntegrationCredentialView {
   readonly id: string;
@@ -31,6 +51,13 @@ export interface IntegrationCredentialView {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly revokedAt: string | null;
+}
+
+export interface ActiveIntegrationProviderSummary {
+  readonly id: string;
+  readonly count: number;
+  readonly keyVersion: number;
+  readonly updatedAtLabel: string;
 }
 
 const wizardSteps = ["Cuenta", "Secretos", "Revisión"] as const;
@@ -157,9 +184,35 @@ function focusFirstInvalid(form: HTMLFormElement): void {
   });
 }
 
-export function WompiCredentialWizard({ environment }: { environment: string }) {
+export function MfaStepUpTriggerButton({ label }: { readonly label: string }) {
   const hydrated = useHydrated();
-  const [state, action, pending] = useActionState(createWompiCredentialAction, initialActionState);
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={!hydrated}
+      onClick={() => requestAdminMfaReauth()}
+    >
+      {label}
+    </Button>
+  );
+}
+
+export function WompiCredentialWizard({
+  environment,
+  activeSummary,
+  mfaStale = false,
+}: {
+  readonly environment: string;
+  readonly activeSummary?: ActiveIntegrationProviderSummary | undefined;
+  readonly mfaStale?: boolean | undefined;
+}) {
+  const hydrated = useHydrated();
+  const [state, action, pending] = useActionState(
+    createWompiCredentialWithReauth,
+    initialActionState,
+  );
   const [step, setStep] = useState(1);
   const [dismissedState, setDismissedState] = useState<ActionState | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -281,6 +334,54 @@ export function WompiCredentialWizard({ environment }: { environment: string }) 
       aria-busy={pending}
       noValidate
     >
+      {activeSummary ? (
+        <div
+          role="status"
+          data-testid="wompi-active-credential-banner"
+          className="space-y-1.5 rounded-xl border border-success/45 bg-card p-4 text-sm"
+        >
+          <p className="font-semibold text-foreground">
+            Wompi ya está conectado en {environment} (clave v{activeSummary.keyVersion} · act.{" "}
+            {activeSummary.updatedAtLabel})
+          </p>
+          <p className="text-xs leading-5 text-muted-foreground">
+            Por seguridad de la bóveda cifrada, los campos siguientes aparecen vacíos y nunca
+            muestran llaves guardadas. Usa «Probar conexión» arriba o rota los secretos desde{" "}
+            <a
+              href="/admin/integraciones?tab=credenciales"
+              className="font-medium text-primary underline underline-offset-4"
+            >
+              Credenciales registradas
+            </a>
+            .
+          </p>
+        </div>
+      ) : mfaStale ? (
+        <div
+          role="status"
+          data-testid="wompi-mfa-stale-banner"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/45 bg-card p-4 text-sm"
+        >
+          <div className="min-w-0 space-y-1">
+            <p className="font-semibold text-foreground">
+              Confirma tu autenticador para ver si Wompi ya está conectado en {environment}
+            </p>
+            <p className="text-xs leading-5 text-muted-foreground">
+              Por seguridad de la bóveda, los campos siempre aparecen vacíos y el estado activo se
+              oculta cuando vence la verificación de 10 minutos.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!hydrated}
+            onClick={() => requestAdminMfaReauth()}
+          >
+            Confirmar código ahora
+          </Button>
+        </div>
+      ) : null}
       <ol aria-label="Pasos para conectar Wompi" className="grid gap-2 sm:grid-cols-3">
         {wizardSteps.map((label, index) => {
           const number = index + 1;
@@ -473,7 +574,10 @@ export function WompiCredentialWizard({ environment }: { environment: string }) 
 }
 
 export function CredentialRotationForm({ credential }: { credential: IntegrationCredentialView }) {
-  const [state, action, pending] = useActionState(rotateWompiCredentialAction, initialActionState);
+  const [state, action, pending] = useActionState(
+    rotateWompiCredentialWithReauth,
+    initialActionState,
+  );
   const formRef = useRef<HTMLFormElement>(null);
   const handledSuccess = useRef<ActionState | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -593,8 +697,38 @@ export function CredentialRotationForm({ credential }: { credential: Integration
   );
 }
 
+export function TestCredentialConnectionForm({ credentialId }: { credentialId: string }) {
+  const [state, action, pending] = useActionState(
+    testIntegrationCredentialWithReauth,
+    initialActionState,
+  );
+  const hydrated = useHydrated();
+  return (
+    <form
+      method="post"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!hydrated || pending) return;
+        const formData = new FormData(event.currentTarget);
+        startTransition(() => action(formData));
+      }}
+      className="space-y-3"
+      aria-busy={pending}
+    >
+      <input type="hidden" name="credentialId" value={credentialId} />
+      <Button type="submit" variant="outline" size="sm" disabled={!hydrated || pending}>
+        {pending ? "Probando conexión…" : "Probar conexión"}
+      </Button>
+      <FormMessage state={state} />
+    </form>
+  );
+}
+
 export function ReencryptCredentialForm({ credentialId }: { credentialId: string }) {
-  const [state, action, pending] = useActionState(reencryptCredentialAction, initialActionState);
+  const [state, action, pending] = useActionState(
+    reencryptCredentialWithReauth,
+    initialActionState,
+  );
   const hydrated = useHydrated();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const pendingFormDataRef = useRef<FormData | null>(null);
@@ -640,7 +774,7 @@ export function ReencryptCredentialForm({ credentialId }: { credentialId: string
 }
 
 export function RevokeCredentialForm({ credentialId }: { credentialId: string }) {
-  const [state, action, pending] = useActionState(revokeCredentialAction, initialActionState);
+  const [state, action, pending] = useActionState(revokeCredentialWithReauth, initialActionState);
   const hydrated = useHydrated();
   const formRef = useRef<HTMLFormElement>(null);
   const handledSuccess = useRef<ActionState | null>(null);

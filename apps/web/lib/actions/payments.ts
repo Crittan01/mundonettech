@@ -373,3 +373,42 @@ export async function verifyWompiPaymentAction(
   }
   redirect(`/recibo/${token}?verificado=1`);
 }
+
+export async function syncWompiReferenceAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState & { retryAfterSeconds?: number }> {
+  const raw = closedFormObject(formData, ["token"]);
+  if (!raw) return actionError("La solicitud de verificación contiene campos no permitidos.");
+  const parsed = z
+    .object({
+      token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    })
+    .safeParse({ token: raw.token ?? "" });
+  if (!parsed.success) return actionError("El comprobante seleccionado no es válido.");
+  const { token } = parsed.data;
+  let found = false;
+  try {
+    const db = getDatabase();
+    const ipHash = await consumeWompiIpQuota(db);
+    const receipt = await orderService().getReceiptByToken(hashCartToken(token));
+    if (!receipt) return actionError("El comprobante ya no está disponible.");
+    await consumeWompiOrderQuota(db, receipt.orderId, ipHash);
+    const sync = await wompiWebhookService().synchronizeByReference({
+      orderId: receipt.orderId,
+      environment: getIntegrationEnvironment(),
+    });
+    found = sync.found;
+    if (found) {
+      revalidatePath(`/recibo/${token}`);
+    }
+  } catch (error) {
+    return verificationFailure(error);
+  }
+  if (!found) {
+    return actionError(
+      "Aún no aparece una transacción registrada en Wompi para este intento. Si acabas de pagar, espera unos segundos y vuelve a consultar.",
+    );
+  }
+  redirect(`/recibo/${token}?verificado=1`);
+}

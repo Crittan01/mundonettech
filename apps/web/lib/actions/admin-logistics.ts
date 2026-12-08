@@ -513,3 +513,94 @@ export async function archiveDeliveryZoneAction(
     return failure(error, values);
   }
 }
+
+const originAddressSchema = z
+  .string()
+  .trim()
+  .min(5, "Ingresa una dirección de despacho de al menos 5 caracteres.")
+  .max(200, "La dirección no puede superar 200 caracteres.")
+  .regex(/^[^\u0000-\u001f\u007f]+$/, "La dirección no puede contener caracteres de control.");
+
+const originPhoneSchema = z
+  .string()
+  .trim()
+  .regex(/^\+57[0-9]{10}$/, "Ingresa un teléfono colombiano válido de 10 dígitos.");
+
+export async function updateOriginLocationAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  try {
+    const audit = await authorize(formData, [
+      "locationId",
+      "municipalityCode",
+      "addressLine1",
+      "phoneE164",
+    ]);
+    const locationId = z.string().uuid().parse(formString(formData, "locationId"));
+    const municipalityCode = z
+      .string()
+      .trim()
+      .regex(/^[0-9]{5}$/)
+      .parse(formString(formData, "municipalityCode"));
+    const addressLine1 = originAddressSchema.parse(formString(formData, "addressLine1"));
+    const rawPhoneDigits = formString(formData, "phoneE164").replace(/\D/g, "");
+    const normalizedPhone =
+      rawPhoneDigits.length === 10
+        ? `+57${rawPhoneDigits}`
+        : rawPhoneDigits.length === 12 && rawPhoneDigits.startsWith("57")
+          ? `+${rawPhoneDigits}`
+          : formString(formData, "phoneE164").trim();
+    const phoneE164 = originPhoneSchema.parse(normalizedPhone);
+    const db = getDatabase();
+    const municipality = await db.daneMunicipality.findUnique({
+      where: { code: municipalityCode },
+      select: { code: true, departmentCode: true },
+    });
+    if (!municipality) {
+      return actionError("Selecciona un municipio DANE válido.");
+    }
+    const existing = await db.stockLocation.findFirst({
+      where: {
+        id: locationId,
+        deletedAt: null,
+        type: { in: ["LOCAL_MAIN", "CLICK_COLLECT"] },
+      },
+      select: { id: true, code: true },
+    });
+    if (!existing) {
+      return actionError("La bodega seleccionada no está disponible.");
+    }
+    await db.$transaction(async (tx) => {
+      await tx.stockLocation.update({
+        where: { id: existing.id },
+        data: {
+          departmentCode: municipality.departmentCode,
+          municipalityCode: municipality.code,
+          addressLine1,
+          phoneE164,
+        },
+      });
+      await tx.adminActionLog.create({
+        data: {
+          actorAdminUserId: audit.actorAdminUserId,
+          action: "STOCK_LOCATION_ORIGIN_UPDATED",
+          targetType: "StockLocation",
+          targetId: existing.id,
+          requestId: audit.requestId,
+          ipHash: audit.ipHash,
+          userAgentHash: audit.userAgentHash ?? null,
+          metadata: {
+            code: existing.code,
+            departmentCode: municipality.departmentCode,
+            municipalityCode: municipality.code,
+          },
+        },
+      });
+    });
+    revalidatePath("/admin/logistica");
+    return actionSuccess("Datos de despacho de la bodega actualizados para Aveonline.");
+  } catch (error) {
+    return failure(error, {});
+  }
+}

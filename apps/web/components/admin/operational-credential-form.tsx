@@ -50,7 +50,27 @@ import {
   rotateOperationalCredentialAction,
 } from "@/lib/actions/admin-operational-credentials";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { requestAdminMfaReauth } from "@/lib/admin-mfa-reauth-event";
 import { useHydrated } from "@/lib/use-hydrated";
+
+function withMfaReauthPrompt(
+  serverAction: (previous: ActionState, formData: FormData) => Promise<ActionState>,
+): (previous: ActionState, formData: FormData) => Promise<ActionState> {
+  return async (previous, formData) => {
+    const result = await serverAction(previous, formData);
+    if (result.mfaStale) {
+      requestAdminMfaReauth();
+    }
+    return result;
+  };
+}
+
+const createOperationalCredentialWithReauth = withMfaReauthPrompt(
+  createOperationalCredentialAction,
+);
+const rotateOperationalCredentialWithReauth = withMfaReauthPrompt(
+  rotateOperationalCredentialAction,
+);
 
 type Field = {
   readonly name: string;
@@ -125,7 +145,7 @@ const fields: Record<OperationalProvider, readonly Field[]> = {
       label: "URL de generación de guías",
       type: "url",
       maxLength: 2048,
-      defaultValue: "https://app.aveonline.co/api/nacional/v1.0/generarGuia2.php",
+      defaultValue: "https://app.aveonline.co/api/nal/v1.0/generarGuiaTransporteNacional.php",
     },
     {
       name: "lookupUrl",
@@ -134,6 +154,7 @@ const fields: Record<OperationalProvider, readonly Field[]> = {
         "Conserva literalmente el marcador {requestKey}; el servidor lo reemplaza al conciliar.",
       type: "url",
       maxLength: 2048,
+      defaultValue: "https://app.aveonline.co/api/nal/v1.0/guia.php?dsreferencia={requestKey}",
     },
   ],
   resend: [
@@ -589,21 +610,33 @@ function focusFirstInvalid(form: HTMLFormElement): void {
   });
 }
 
+export interface ActiveOperationalProviderSummary {
+  readonly id: string;
+  readonly count: number;
+  readonly keyVersion: number;
+  readonly updatedAtLabel: string;
+}
+
 export function OperationalCredentialForm({
   environment,
   credential,
   daneOptions,
+  activeProviders,
+  mfaStale = false,
 }: {
   readonly environment: string;
   readonly credential?: { id: string; provider: OperationalProvider };
   readonly daneOptions: readonly DaneOption[];
+  readonly activeProviders?:
+    Readonly<Partial<Record<OperationalProvider, ActiveOperationalProviderSummary>>> | undefined;
+  readonly mfaStale?: boolean | undefined;
 }) {
   const hydrated = useHydrated();
   const [provider, setProvider] = useState<OperationalProvider>(
     credential?.provider ?? "aveonline",
   );
   const [state, action, pending] = useActionState(
-    credential ? rotateOperationalCredentialAction : createOperationalCredentialAction,
+    credential ? rotateOperationalCredentialWithReauth : createOperationalCredentialWithReauth,
     initialActionState,
   );
   const formRef = useRef<HTMLFormElement>(null);
@@ -718,7 +751,9 @@ export function OperationalCredentialForm({
             >
               {operationalProviders.map((option) => (
                 <option key={option} value={option}>
-                  {providerLabels[option]}
+                  {activeProviders?.[option]
+                    ? `${providerLabels[option]} · Conectado`
+                    : providerLabels[option]}
                 </option>
               ))}
             </Select>
@@ -750,6 +785,60 @@ export function OperationalCredentialForm({
           />
         ) : null}
       </div>
+      {!credential && activeProviders?.[provider] ? (
+        <div
+          role="status"
+          data-testid={`operational-active-banner-${provider}`}
+          className="space-y-1.5 rounded-xl border border-success/45 bg-card p-4 text-sm"
+        >
+          <p className="font-semibold text-foreground">
+            {providerLabels[provider]} ya está conectado en {environment} (clave v
+            {activeProviders[provider].keyVersion} · act. {activeProviders[provider].updatedAtLabel}
+            {activeProviders[provider].count > 1
+              ? ` · ${activeProviders[provider].count} cuentas activas`
+              : ""}
+            )
+          </p>
+          <p className="text-xs leading-5 text-muted-foreground">
+            Por seguridad de la bóveda AES-256-GCM, los campos del formulario siempre aparecen
+            vacíos y nunca muestran secretos guardados. Usa «Probar conexión» en el resumen superior
+            o rota esta credencial en{" "}
+            <a
+              href="/admin/integraciones?tab=credenciales"
+              className="font-medium text-primary underline underline-offset-4"
+            >
+              Credenciales registradas
+            </a>
+            .
+          </p>
+        </div>
+      ) : !credential && mfaStale ? (
+        <div
+          role="status"
+          data-testid="operational-mfa-stale-banner"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/45 bg-card p-4 text-sm"
+        >
+          <div className="min-w-0 space-y-1">
+            <p className="font-semibold text-foreground">
+              Confirma tu autenticador para ver si {providerLabels[provider]} ya está conectado en{" "}
+              {environment}
+            </p>
+            <p className="text-xs leading-5 text-muted-foreground">
+              Por seguridad de la bóveda AES-256-GCM, los campos siempre aparecen vacíos y el estado
+              activo se oculta cuando vence la verificación de 10 minutos.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!hydrated}
+            onClick={() => requestAdminMfaReauth()}
+          >
+            Confirmar código ahora
+          </Button>
+        </div>
+      ) : null}
       <IntegrationProviderGuide
         provider={provider}
         environment={environment}

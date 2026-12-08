@@ -124,6 +124,7 @@ test("operational vault, communications and fiscal views stay accessible with MF
   const submitCredential = credentialRegion.getByRole("button", {
     name: "Cifrar y guardar credencial",
   });
+  await expect(submitCredential).toBeEnabled();
   await provider.selectOption("resend");
   await page.getByLabel("Nombre operativo de la integración").fill(resendAccount);
   await page.getByLabel("Endpoint de envío").fill("https://api.resend.com/emails?origen=anterior");
@@ -293,6 +294,7 @@ test("DIAN wizard encrypts the trust anchor and accepts only cryptographically v
   const region = page.getByRole("region", {
     name: "Conectar logística, correo, facturación, Gemini o Meta",
   });
+  await expect(region.getByRole("button", { name: "Cifrar y guardar credencial" })).toBeEnabled();
   await region.getByLabel("Proveedor").selectOption("dian");
   await region.getByLabel("Nombre operativo de la integración").fill(accountName);
   const dane = region.getByLabel("Municipio y departamento DANE del emisor");
@@ -499,24 +501,34 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
         dsreferencia?: string;
         valorrecaudo?: string;
         contraentrega?: number;
+        idasumecosto?: number;
+        bloquegenerarguia?: string;
       };
       if (operation.tipo === "auth") {
-        send(200, { status: "ok", token, cuentas: [] });
+        send(200, {
+          status: "ok",
+          token,
+          cuentas: [{ usuarios: [{ id: "15289", razon: "Empresa E2E" }] }],
+        });
         return;
       }
       if (operation.tipo === "generarGuia2") {
         if (
           typeof operation.dsreferencia !== "string" ||
           typeof operation.valorrecaudo !== "string" ||
-          !/^[0-9]+\.[0-9]{2}$/.test(operation.valorrecaudo)
+          !/^[0-9]+$/.test(operation.valorrecaudo) ||
+          operation.bloquegenerarguia !== "1"
         ) {
           send(400, { status: "error", message: "Invalid fixture operation" });
           return;
         }
         createOperations.push({
           reference: operation.dsreferencia,
-          cashCents: BigInt(operation.valorrecaudo.replace(".", "")),
-          cashOnDelivery: operation.contraentrega === 1,
+          cashCents: BigInt(operation.valorrecaudo) * 100n,
+          cashOnDelivery:
+            BigInt(operation.valorrecaudo) > 0n &&
+            operation.contraentrega === 0 &&
+            operation.idasumecosto === 0,
         });
         if (createOperations.length === 1) {
           firstRequestKey = operation.dsreferencia;

@@ -39,6 +39,7 @@ import {
   type PaymentAttemptSnapshot,
   type PaymentAuditContext,
   type PaymentStartInput,
+  type WompiCustomerPrefill,
 } from "./payment-types.js";
 import { resolveWompiProvider, type WompiResolution } from "./wompi-resolver.js";
 
@@ -55,6 +56,35 @@ function optionalDate(value: Date | undefined, field: string): Date | undefined 
     throw new PaymentValidationError(`${field} must be a valid Date.`);
   }
   return value;
+}
+
+const dianToWompiLegalIdType: Readonly<Record<string, WompiCustomerPrefill["legalIdType"]>> = {
+  "12": "TI",
+  "13": "CC",
+  "22": "CE",
+  "31": "NIT",
+  "41": "PP",
+  "42": "OTHER",
+};
+
+function buildWompiCustomerPrefill(order: {
+  emailSnapshot: string | null;
+  recipientNameSnapshot: string | null;
+  phoneE164Snapshot: string | null;
+  buyerDocumentTypeSnapshot: string | null;
+  buyerDocumentNumberSnapshot: string | null;
+}): WompiCustomerPrefill {
+  const rawType = order.buyerDocumentTypeSnapshot?.trim() ?? "";
+  const legalIdType =
+    (Object.hasOwn(dianToWompiLegalIdType, rawType) ? dianToWompiLegalIdType[rawType] : null) ??
+    null;
+  return {
+    email: order.emailSnapshot,
+    fullName: order.recipientNameSnapshot,
+    phoneE164: order.phoneE164Snapshot,
+    legalIdType,
+    legalId: order.buyerDocumentNumberSnapshot,
+  };
 }
 
 export class PaymentService {
@@ -160,7 +190,12 @@ export class PaymentService {
         ) {
           throw new PaymentConflictError("A cancelled order cannot resume a payment attempt.");
         }
-        return { attempt: existing, replayed: true, now };
+        return {
+          attempt: existing,
+          replayed: true,
+          now,
+          customer: buildWompiCustomerPrefill(order),
+        };
       }
       if (order.orderStatus !== "CONFIRMED") {
         throw new PaymentConflictError("Payments require a confirmed, non-cancelled order.");
@@ -412,7 +447,7 @@ export class PaymentService {
         });
         await refreshOrderPaymentStatus(tx, order.id);
       }
-      return { attempt, replayed: false, now };
+      return { attempt, replayed: false, now, customer: buildWompiCustomerPrefill(order) };
     });
     let checkoutUrl: string | null = null;
     if (result.attempt.provider === PaymentProvider.WOMPI && wompi) {
@@ -428,6 +463,7 @@ export class PaymentService {
             ...(input.returnUrl ? { returnUrl: input.returnUrl } : {}),
             ...(result.attempt.expiresAt ? { expiresAt: result.attempt.expiresAt } : {}),
             now: result.now,
+            customer: result.customer,
           })
         ).checkoutUrl;
       }
@@ -496,7 +532,7 @@ export class PaymentService {
         }
         return { expired: true as const };
       }
-      return { expired: false as const, attempt, now };
+      return { expired: false as const, attempt, now, customer: buildWompiCustomerPrefill(order) };
     });
     if (checked.expired) {
       throw new PaymentConflictError("The Wompi payment window has expired.");
@@ -512,6 +548,7 @@ export class PaymentService {
       returnUrl: options.returnUrl,
       ...(checked.attempt.expiresAt ? { expiresAt: checked.attempt.expiresAt } : {}),
       now: checked.now,
+      customer: checked.customer,
     });
     return paymentAttemptSnapshot(checked.attempt, true, checkoutUrl);
   }

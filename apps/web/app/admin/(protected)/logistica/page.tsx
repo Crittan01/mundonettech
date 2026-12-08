@@ -19,6 +19,7 @@ import {
   DeliverShipmentForm,
   DispatchShipmentForm,
   LabelOperationForm,
+  OriginLocationForm,
   PackShipmentForm,
   StartPickingForm,
 } from "@/components/admin/logistics-operations-forms";
@@ -43,6 +44,7 @@ import {
 } from "@/lib/admin-presenters";
 import { single } from "@/lib/admin-search-params";
 import { getDatabase } from "@/lib/db";
+import { getIntegrationEnvironment } from "@/lib/integrations";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 
 export const metadata = { title: "Operación logística" };
@@ -229,48 +231,79 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
   };
 
   const db = getDatabase();
-  const [total, zoneRecords, daneDirectory, aveonlineReady, aveonlineReconciling] =
-    await Promise.all([
-      db.shipment.count({ where: shipmentWhere }),
-      db.localDeliveryZone.findMany({
-        where: { deletedAt: null },
-        select: {
-          id: true,
-          code: true,
-          name: true,
-          active: true,
-          municipalityCodes: true,
-          polygon: true,
-          baseFeeCents: true,
-          freeShippingThresholdCents: true,
-          cutoffMinutes: true,
-          deliveryPromiseMinutes: true,
-          updatedAt: true,
+  const integrationEnvironment = getIntegrationEnvironment();
+  const [
+    total,
+    zoneRecords,
+    daneDirectory,
+    aveonlineReady,
+    aveonlineReconciling,
+    stockLocations,
+    activeAveonlineCredentials,
+  ] = await Promise.all([
+    db.shipment.count({ where: shipmentWhere }),
+    db.localDeliveryZone.findMany({
+      where: { deletedAt: null },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        active: true,
+        municipalityCodes: true,
+        polygon: true,
+        baseFeeCents: true,
+        freeShippingThresholdCents: true,
+        cutoffMinutes: true,
+        deliveryPromiseMinutes: true,
+        updatedAt: true,
+      },
+      orderBy: [{ code: "asc" }, { createdAt: "asc" }],
+      take: 1000,
+    }),
+    db.daneDepartment.findMany({
+      select: {
+        code: true,
+        name: true,
+        municipalities: {
+          select: { code: true, name: true, locationType: true },
+          orderBy: { name: "asc" },
         },
-        orderBy: [{ code: "asc" }, { createdAt: "asc" }],
-        take: 1000,
-      }),
-      db.daneDepartment.findMany({
-        select: {
-          code: true,
-          name: true,
-          municipalities: {
-            select: { code: true, name: true, locationType: true },
-            orderBy: { name: "asc" },
-          },
-        },
-        orderBy: { name: "asc" },
-      }),
-      db.shipmentPackage.count({
-        where: { status: "SEALED", shipment: { fulfillment: { provider: "AVEONLINE" } } },
-      }),
-      db.shipmentPackage.count({
-        where: {
-          status: "RECONCILING",
-          shipment: { fulfillment: { provider: "AVEONLINE" } },
-        },
-      }),
-    ]);
+      },
+      orderBy: { name: "asc" },
+    }),
+    db.shipmentPackage.count({
+      where: { status: "SEALED", shipment: { fulfillment: { provider: "AVEONLINE" } } },
+    }),
+    db.shipmentPackage.count({
+      where: {
+        status: "RECONCILING",
+        shipment: { fulfillment: { provider: "AVEONLINE" } },
+      },
+    }),
+    db.stockLocation.findMany({
+      where: { deletedAt: null, type: { in: ["LOCAL_MAIN", "CLICK_COLLECT"] } },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        departmentCode: true,
+        municipalityCode: true,
+        addressLine1: true,
+        phoneE164: true,
+      },
+      orderBy: [{ code: "asc" }, { id: "asc" }],
+      take: 50,
+    }),
+    db.integrationCredential.count({
+      where: {
+        provider: "aveonline",
+        environment: integrationEnvironment,
+        revokedAt: null,
+      },
+    }),
+  ]);
+  const aveonlineCredentialActive = activeAveonlineCredentials > 0;
+  const canReadIntegrations = hasAdminPermission(session.profile.role, "integrations:read");
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(requestedPage, totalPages);
   const shipments =
@@ -767,43 +800,118 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
             id: "aveonline",
             label: "Aveonline",
             content: (
-              <AdminCard
-                headingId="aveonline-operations"
-                title="Guías y conciliación con Aveonline"
-                description="Consulta el trabajo pendiente y abre la cola filtrada para solicitar o conciliar guías por bulto."
-              >
-                <div className="space-y-5">
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <AdminKpiCard
-                      label="Bultos listos para solicitar guía"
-                      value={numberFormatter.format(aveonlineReady)}
-                      tone={aveonlineReady > 0 ? "info" : "neutral"}
+              <div className="min-w-0 space-y-6">
+                <AdminCard
+                  headingId="aveonline-operations"
+                  title="Guías y conciliación con Aveonline"
+                  description="Consulta el trabajo pendiente y abre la cola filtrada para solicitar o conciliar guías por bulto."
+                  badge={
+                    <AdminStatusBadge
+                      status={aveonlineCredentialActive ? "ACTIVE" : "PENDING"}
+                      label={
+                        aveonlineCredentialActive
+                          ? `Credencial activa (${integrationEnvironment})`
+                          : `Sin credencial (${integrationEnvironment})`
+                      }
+                      tone={aveonlineCredentialActive ? "success" : "warning"}
+                      dot
                     />
-                    <AdminKpiCard
-                      label="Bultos que requieren conciliación"
-                      value={numberFormatter.format(aveonlineReconciling)}
-                      tone={aveonlineReconciling > 0 ? "warning" : "neutral"}
-                    />
+                  }
+                >
+                  <div className="space-y-5">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <AdminKpiCard
+                        label="Bultos listos para solicitar guía"
+                        value={numberFormatter.format(aveonlineReady)}
+                        tone={aveonlineReady > 0 ? "info" : "neutral"}
+                      />
+                      <AdminKpiCard
+                        label="Bultos que requieren conciliación"
+                        value={numberFormatter.format(aveonlineReconciling)}
+                        tone={aveonlineReconciling > 0 ? "warning" : "neutral"}
+                      />
+                    </div>
+                    <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
+                      <li>
+                        Completa el municipio DANE, dirección y teléfono de la bodega de despacho
+                        antes de solicitar tu primera guía.
+                      </li>
+                      <li>
+                        Sella los bultos con su contenido y valor declarado antes de pedir una guía.
+                      </li>
+                      <li>
+                        Solicita cada guía desde Despachos y guías; la referencia queda auditada.
+                      </li>
+                      <li>
+                        Si el proveedor no confirma el resultado, concilia ese bulto antes de
+                        reintentar para evitar guías o cobros duplicados.
+                      </li>
+                    </ol>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Button asChild>
+                        <Link href="/admin/logistica?tab=despachos&proveedor=AVEONLINE">
+                          Abrir envíos de Aveonline
+                        </Link>
+                      </Button>
+                      {canReadIntegrations ? (
+                        <Button asChild variant="outline">
+                          <Link href="/admin/integraciones">
+                            {aveonlineCredentialActive
+                              ? "Probar o rotar credencial en Integraciones"
+                              : "Conectar Aveonline en Integraciones"}
+                          </Link>
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
-                  <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
-                    <li>
-                      Sella los bultos con su contenido y valor declarado antes de pedir una guía.
-                    </li>
-                    <li>
-                      Solicita cada guía desde Despachos y guías; la referencia queda auditada.
-                    </li>
-                    <li>
-                      Si el proveedor no confirma el resultado, concilia ese bulto antes de
-                      reintentar para evitar guías o cobros duplicados.
-                    </li>
-                  </ol>
-                  <Button asChild>
-                    <Link href="/admin/logistica?tab=despachos&proveedor=AVEONLINE">
-                      Abrir envíos de Aveonline
-                    </Link>
-                  </Button>
-                </div>
-              </AdminCard>
+                </AdminCard>
+                <AdminCard
+                  headingId="aveonline-origin-locations"
+                  title="Bodegas de origen para despacho"
+                  description="Aveonline exige municipio DANE, dirección física y teléfono colombiano en la bodega de origen para emitir cada guía."
+                >
+                  <div className="space-y-4">
+                    {stockLocations.map((location) => {
+                      const ready = Boolean(
+                        location.departmentCode &&
+                        location.municipalityCode &&
+                        location.addressLine1 &&
+                        location.phoneE164,
+                      );
+                      return (
+                        <div
+                          key={location.id}
+                          className="min-w-0 space-y-4 rounded-xl border border-border bg-secondary/20 p-4 sm:p-5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h3 className="font-semibold text-foreground">
+                              {location.code} · {location.name}
+                            </h3>
+                            <AdminStatusBadge
+                              label={ready ? "Lista para Aveonline" : "Faltan datos de origen"}
+                              tone={ready ? "success" : "warning"}
+                              dot
+                            />
+                          </div>
+                          {canWrite ? (
+                            <OriginLocationForm
+                              key={`${location.id}:${location.municipalityCode ?? ""}:${location.addressLine1 ?? ""}:${location.phoneE164 ?? ""}`}
+                              location={location}
+                              daneOptions={daneOptions}
+                            />
+                          ) : (
+                            <p className="text-sm text-muted-foreground">
+                              {ready
+                                ? `${location.addressLine1} · DANE ${location.municipalityCode}`
+                                : "Completa estos datos con un rol autorizado de despacho."}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </AdminCard>
+              </div>
             ),
           },
         ]}

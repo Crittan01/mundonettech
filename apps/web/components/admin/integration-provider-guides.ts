@@ -40,21 +40,21 @@ export const integrationProviderGuides: Readonly<
   aveonline: {
     title: "Aveonline · Guías y conciliación",
     credentials: [
-      "Usuario y contraseña de acceso operativo.",
+      "Usuario y contraseña de acceso operativo (en pruebas locales puedes usar la cuenta pública de demostración).",
       "ID y código de empresa, documento del remitente, razón social y correo operativo.",
-      "ID de agente, ID de transportador y las URL documentadas de autenticación, guías y conciliación.",
+      "ID de agente, ID de transportador habilitado (ej. 1009 Coordinadora, 29 Envía, 33 Servientrega, 1010 TCC) y los endpoints oficiales de autenticación, guías y conciliación.",
     ],
     source:
-      "Solicita al equipo de Aveonline o consulta en tu contrato los identificadores de empresa, agente y transportador. Usa la documentación técnica entregada para tus endpoints; conserva {requestKey} en la URL de conciliación.",
-    sourceLabel: "Abrir panel de Aveonline",
-    sourceUrl: "https://app.aveonline.co/",
+      "Consulta la documentación oficial de Aveonline o tu contrato comercial para obtener los identificadores de empresa, agente y transportador. El endpoint oficial de guías nacionales es https://app.aveonline.co/api/nal/v1.0/generarGuiaTransporteNacional.php; conserva {requestKey} en la URL de conciliación.",
+    sourceLabel: "Abrir documentación de Aveonline",
+    sourceUrl: "https://integraciones.aveonline.co/docs/introduccion/",
     environment:
-      "Cada ambiente guarda una cuenta y endpoints independientes. Fuera de LOCAL solo se aceptan URL HTTPS públicas, sin credenciales incrustadas ni direcciones privadas.",
+      "Cada ambiente guarda una cuenta y endpoints independientes. En LOCAL y STG las guías se emiten en modo simulación seguro sin facturar; en PRD se bloquea la cuenta demo pública (15289) y solo se aceptan URL HTTPS públicas.",
     impact:
-      "Habilita autenticación, generación de guías y conciliación de envíos. Una configuración incorrecta puede impedir despachos, pero no cambia tarifas ni inventario.",
+      "Habilita autenticación, generación de guías con código DANE de 8 dígitos y conciliación de envíos. Una configuración incorrecta puede impedir despachos, pero no cambia tarifas ni inventario.",
     warnings: [
       "No reemplaces {requestKey}: el servidor lo sustituye por la clave de solicitud al conciliar.",
-      "Guardar o rotar no genera una guía ni llama a Aveonline.",
+      "Guardar o rotar no genera una guía ni llama a Aveonline. Usa «Probar conexión» para validar usuario, agente y transportador en solo lectura.",
     ],
   },
   resend: {

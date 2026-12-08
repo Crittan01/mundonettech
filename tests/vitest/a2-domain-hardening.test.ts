@@ -302,5 +302,8 @@ describe("A2 — contratos RSC y selects mínimos", () => {
     expect(logistics).toContain("canManageDeliveryZones");
     expect(logistics).toContain("{canManageDeliveryZones ? <ArchiveDeliveryZoneForm");
     expect(logistics).toContain("Tu rol puede consultar la cobertura histórica");
+    expect(logistics).toContain("db.integrationCredential.count");
+    expect(logistics).toContain('provider: "aveonline"');
+    expect(logistics).not.toMatch(/ciphertext|authTag|accountName/);
   });
 });

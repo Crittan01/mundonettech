@@ -13,6 +13,7 @@ import { Select } from "@/components/ui/select";
 import {
   resumeWompiPaymentAction,
   startReceiptPaymentAction,
+  syncWompiReferenceAction,
   verifyWompiPaymentAction,
 } from "@/lib/actions/payments";
 import { initialActionState } from "@/lib/action-state";
@@ -84,6 +85,10 @@ export function ReceiptPaymentPanel({
   );
   const [verificationState, verificationAction, verifying] = useActionState(
     verifyWompiPaymentAction,
+    initialActionState,
+  );
+  const [syncState, syncAction, syncing] = useActionState(
+    syncWompiReferenceAction,
     initialActionState,
   );
   const defaultPaymentMethod: "WOMPI" | "COD" | "BANK_TRANSFER" | "STORE_CREDIT" =
@@ -321,68 +326,89 @@ export function ReceiptPaymentPanel({
         </form>
       ) : null}
       {hasWompi ? (
-        <form
-          action={verificationAction}
-          onSubmit={(event) => {
-            const error = validateWompiTransactionId(transactionId);
-            if (!error) {
-              setTransactionIdError(undefined);
-              return;
-            }
-            event.preventDefault();
-            setTransactionIdError([error]);
-            document.getElementById("wompi-transaction-id")?.focus();
-          }}
-          noValidate
-          aria-busy={verifying}
-          className="space-y-3 border-t border-border pt-5"
-        >
-          <input type="hidden" name="token" value={token} />
-          <div className="space-y-2">
-            <Label htmlFor="wompi-transaction-id">ID de transacción Wompi</Label>
-            <Input
-              id="wompi-transaction-id"
-              name="externalId"
-              value={transactionId}
-              onKeyDown={(event) => rejectInvalidKey(event, /^[A-Za-z0-9_-]$/)}
-              onChange={(event) => {
-                setTransactionId(normalizeWompiTransactionId(event.target.value));
+        <div className="space-y-4 border-t border-border pt-5">
+          {paymentStatus !== "PAID" ? (
+            <form action={syncAction} aria-busy={syncing} className="space-y-2">
+              <input type="hidden" name="token" value={token} />
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  type="submit"
+                  variant="outline"
+                  disabled={!hydrated || syncing}
+                  aria-busy={syncing}
+                >
+                  {syncing ? "Consultando en Wompi…" : "Consultar estado en Wompi"}
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  Consulta directamente tu último intento por referencia sin copiar el ID.
+                </p>
+              </div>
+              <FormMessage state={syncState} />
+            </form>
+          ) : null}
+          <form
+            action={verificationAction}
+            onSubmit={(event) => {
+              const error = validateWompiTransactionId(transactionId);
+              if (!error) {
                 setTransactionIdError(undefined);
-              }}
-              onBlur={() => {
-                if (!transactionId) return;
-                const error = validateWompiTransactionId(transactionId);
-                setTransactionIdError(error ? [error] : undefined);
-              }}
-              minLength={3}
-              maxLength={128}
-              pattern="[A-Za-z0-9_\-]{3,128}"
-              autoComplete="off"
-              disabled={verifying}
-              required
-              aria-invalid={transactionIdError ? true : undefined}
-              aria-describedby={
-                transactionIdError
-                  ? "wompi-transaction-id-help wompi-transaction-id-error"
-                  : "wompi-transaction-id-help"
+                return;
               }
-            />
-            <p id="wompi-transaction-id-help" className="text-xs text-muted-foreground">
-              Si regresaste de Wompi, el código aparece en tu comprobante de pago. Consultaremos el
-              estado oficial directamente con Wompi.
-            </p>
-            <FieldErrors id="wompi-transaction-id-error" messages={transactionIdError} />
-          </div>
-          <Button
-            type="submit"
-            variant="outline"
-            disabled={!hydrated || verifying}
+              event.preventDefault();
+              setTransactionIdError([error]);
+              document.getElementById("wompi-transaction-id")?.focus();
+            }}
+            noValidate
             aria-busy={verifying}
+            className="space-y-3"
           >
-            {verifying ? "Verificando…" : "Verificar estado con Wompi"}
-          </Button>
-          <FormMessage state={verificationState} />
-        </form>
+            <input type="hidden" name="token" value={token} />
+            <div className="space-y-2">
+              <Label htmlFor="wompi-transaction-id">ID de transacción Wompi</Label>
+              <Input
+                id="wompi-transaction-id"
+                name="externalId"
+                value={transactionId}
+                onKeyDown={(event) => rejectInvalidKey(event, /^[A-Za-z0-9_-]$/)}
+                onChange={(event) => {
+                  setTransactionId(normalizeWompiTransactionId(event.target.value));
+                  setTransactionIdError(undefined);
+                }}
+                onBlur={() => {
+                  if (!transactionId) return;
+                  const error = validateWompiTransactionId(transactionId);
+                  setTransactionIdError(error ? [error] : undefined);
+                }}
+                minLength={3}
+                maxLength={128}
+                pattern="[A-Za-z0-9_\-]{3,128}"
+                autoComplete="off"
+                disabled={verifying}
+                required
+                aria-invalid={transactionIdError ? true : undefined}
+                aria-describedby={
+                  transactionIdError
+                    ? "wompi-transaction-id-help wompi-transaction-id-error"
+                    : "wompi-transaction-id-help"
+                }
+              />
+              <p id="wompi-transaction-id-help" className="text-xs text-muted-foreground">
+                Si regresaste de Wompi, el código aparece en tu comprobante de pago. Consultaremos
+                el estado oficial directamente con Wompi.
+              </p>
+              <FieldErrors id="wompi-transaction-id-error" messages={transactionIdError} />
+            </div>
+            <Button
+              type="submit"
+              variant="outline"
+              disabled={!hydrated || verifying}
+              aria-busy={verifying}
+            >
+              {verifying ? "Verificando…" : "Verificar estado con Wompi"}
+            </Button>
+            <FormMessage state={verificationState} />
+          </form>
+        </div>
       ) : null}
     </section>
   );

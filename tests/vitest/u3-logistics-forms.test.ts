@@ -36,6 +36,7 @@ vi.mock("@/lib/actions/admin-logistics", () => ({
   reconcileLabelAction: vi.fn(),
   saveDeliveryZoneAction: vi.fn(),
   startPickingAction: vi.fn(),
+  updateOriginLocationAction: vi.fn(),
 }));
 
 import {

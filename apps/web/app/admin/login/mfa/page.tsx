@@ -38,7 +38,7 @@ async function AdminMfaContent({ searchParams }: PageProps<"/admin/login/mfa">) 
       title="Verifica tu identidad"
       description="El panel exige un segundo factor válido y una sesión reciente."
       footer={
-        <form action={signOutAdminAction} method="post">
+        <form action={signOutAdminAction}>
           <Button type="submit" variant="outline" size="sm">
             Cerrar sesión
           </Button>

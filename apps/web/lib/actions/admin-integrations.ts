@@ -3,13 +3,22 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  consumeOperationRateLimit,
+  IntegrationEnvironment,
+  OperationRateLimitError,
+} from "@mundonettech/db";
+import {
+  AveonlineShippingProvider,
   CredentialAlreadyExistsError,
   CredentialConflictError,
   CredentialForbiddenError,
   CredentialNotFoundError,
   CredentialRevokedError,
+  parseAveonlineCredentials,
   parseWompiCredentials,
   PaymentProviderError,
+  ShippingProviderError,
+  WompiPaymentProvider,
 } from "@mundonettech/integrations";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -21,6 +30,7 @@ import {
   formString,
   type ActionState,
 } from "@/lib/action-state";
+import { getDatabase } from "@/lib/db";
 import { getIntegrationCredentialVault, getIntegrationEnvironment } from "@/lib/integrations";
 import { AdminAuthorizationError, getAdminSession } from "@/lib/security/admin-auth";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
@@ -225,12 +235,196 @@ export async function revokeCredentialAction(
     if (!id.success || formString(formData, "confirmation") !== "REVOCAR") {
       return actionError("Escribe REVOCAR para confirmar la revocación irreversible.");
     }
-    await getIntegrationCredentialVault().revoke(id.data, audit.actorAdminUserId, audit);
+    const revoked = await getIntegrationCredentialVault().revoke(
+      id.data,
+      audit.actorAdminUserId,
+      audit,
+    );
     revalidatePath("/admin/integraciones");
+    if (revoked.provider === "aveonline") revalidatePath("/admin/logistica");
     return actionSuccess(
       "Credencial revocada. Las nuevas operaciones en este ambiente ya no podrán usarla.",
     );
   } catch (error) {
     return failure(error);
+  }
+}
+
+async function recordConnectionTestAudit(options: {
+  actorAdminUserId: string;
+  credentialId: string;
+  provider: string;
+  environment: IntegrationEnvironment;
+  outcome: "OK" | "WARN" | "ERROR";
+  requestId: string;
+  ipHash: Uint8Array<ArrayBuffer>;
+  userAgentHash?: Uint8Array<ArrayBuffer> | undefined;
+}): Promise<void> {
+  await getDatabase()
+    .adminActionLog.create({
+      data: {
+        actorAdminUserId: options.actorAdminUserId,
+        action: "INTEGRATION_CONNECTION_TESTED",
+        targetType: "IntegrationCredential",
+        targetId: options.credentialId,
+        requestId: options.requestId,
+        ipHash: options.ipHash,
+        userAgentHash: options.userAgentHash ?? null,
+        metadata: {
+          provider: options.provider,
+          environment: options.environment,
+          outcome: options.outcome,
+        },
+      },
+    })
+    .catch(() => undefined);
+}
+
+export async function testIntegrationCredentialAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  let revealed: Uint8Array | undefined;
+  try {
+    const session = await getAdminSession({
+      permission: "integrations:read",
+      requireRecentMfa: true,
+    });
+    const context = await getRequestSecurityContext();
+    const requestId = randomUUID();
+    const db = getDatabase();
+    await consumeOperationRateLimit(db, {
+      operation: "admin.integrations.connection.test",
+      subject: { type: "IP" },
+      ipHash: context.ipHash,
+      limit: 20,
+      windowSeconds: 60,
+    });
+    if (closedFormObject(formData, ["credentialId"]) === null) {
+      return actionError("El formulario contiene campos desconocidos o duplicados.");
+    }
+    const parsedId = z.string().uuid().safeParse(formString(formData, "credentialId"));
+    if (!parsedId.success) return actionError("La credencial seleccionada no es válida.");
+    const environment = getIntegrationEnvironment();
+    const record = await db.integrationCredential.findUnique({
+      where: { id: parsedId.data },
+      select: { id: true, provider: true, environment: true, revokedAt: true },
+    });
+    if (!record || record.environment !== environment || record.revokedAt) {
+      return actionError("La credencial ya no está activa en este ambiente.");
+    }
+    if (record.provider !== "wompi" && record.provider !== "aveonline") {
+      return actionError(
+        "La prueba de conexión de solo lectura está disponible para Wompi y Aveonline.",
+      );
+    }
+    const vault = getIntegrationCredentialVault(db);
+    revealed = await vault.forSystemProvider(record.provider).reveal(record.id);
+    if (record.provider === "wompi") {
+      const credentials = parseWompiCredentials(revealed, environment);
+      const probe = await new WompiPaymentProvider(credentials, {
+        timeoutMs: 8_000,
+      }).verifyConnection();
+      await recordConnectionTestAudit({
+        actorAdminUserId: session.profile.id,
+        credentialId: record.id,
+        provider: record.provider,
+        environment,
+        outcome: "OK",
+        requestId,
+        ipHash: context.ipHash,
+        userAgentHash: context.userAgentHash ?? undefined,
+      });
+      const modeLabel = probe.mode === "prod" ? "Producción" : "Sandbox";
+      const merchantSegment = probe.merchantName ? ` · comercio ${probe.merchantName}` : "";
+      return actionSuccess(
+        `Conexión Wompi (${modeLabel}) verificada en ${probe.latencyMs} ms${merchantSegment}. Llave pública y llave privada aceptadas sin crear transacciones.`,
+      );
+    }
+    const credentials = parseAveonlineCredentials(revealed, environment);
+    const probe = await new AveonlineShippingProvider(credentials, {
+      allowLoopback: environment === IntegrationEnvironment.LOCAL,
+      timeoutMs: 10_000,
+    }).verifyConnection();
+    const warnings: string[] = [];
+    if (environment === IntegrationEnvironment.PRD && probe.isDemoAccount) {
+      warnings.push(
+        "La cuenta autenticada corresponde al demo público (15289) y no debe usarse en producción.",
+      );
+    }
+    if (!probe.companyIdMatches) {
+      warnings.push(
+        `El ID de empresa configurado no coincide con el autenticado por Aveonline (${probe.companyId}).`,
+      );
+    }
+    if (!probe.agentMatched) {
+      warnings.push(
+        `El ID de agente configurado no figura entre los ${probe.agentCount} agentes activos de la cuenta.`,
+      );
+    }
+    if (!probe.carrierMatched) {
+      warnings.push(
+        `El ID de transportador configurado no figura entre las ${probe.carrierCount} transportadoras habilitadas.`,
+      );
+    }
+    if (warnings.length > 0) {
+      await recordConnectionTestAudit({
+        actorAdminUserId: session.profile.id,
+        credentialId: record.id,
+        provider: record.provider,
+        environment,
+        outcome: "WARN",
+        requestId,
+        ipHash: context.ipHash,
+        userAgentHash: context.userAgentHash ?? undefined,
+      });
+      return actionError(
+        `Aveonline autenticó (${probe.latencyMs} ms), pero detectamos ajustes pendientes: ${warnings.join(" ")}`,
+      );
+    }
+    await recordConnectionTestAudit({
+      actorAdminUserId: session.profile.id,
+      credentialId: record.id,
+      provider: record.provider,
+      environment,
+      outcome: "OK",
+      requestId,
+      ipHash: context.ipHash,
+      userAgentHash: context.userAgentHash ?? undefined,
+    });
+    const modeNote = probe.isDemoAccount ? "cuenta demo de pruebas" : "cuenta comercial";
+    const carrierSegment = probe.carrierName ? ` · transportadora ${probe.carrierName}` : "";
+    return actionSuccess(
+      `Conexión Aveonline verificada en ${probe.latencyMs} ms (${modeNote} #${probe.companyId}${carrierSegment}, ${probe.agentCount} agentes y ${probe.carrierCount} transportadoras activas). No se generó ninguna guía.`,
+    );
+  } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return actionError(
+        `Has realizado demasiadas pruebas de conexión. Inténtalo de nuevo en ${error.retryAfterSeconds} segundos.`,
+      );
+    }
+    if (error instanceof PaymentProviderError) {
+      if (error.code === "HTTP_ERROR") {
+        return actionError(
+          "Wompi rechazó las llaves configuradas para este ambiente. Verifica la llave pública y la llave privada.",
+        );
+      }
+      return actionError(
+        "No pudimos confirmar respuesta de Wompi en este momento. Inténtalo de nuevo en unos segundos.",
+      );
+    }
+    if (error instanceof ShippingProviderError) {
+      if (error.code === "HTTP_ERROR") {
+        return actionError(
+          "Aveonline rechazó el usuario o la contraseña configurados. Revisa las credenciales antes de despachar.",
+        );
+      }
+      return actionError(
+        "No pudimos validar respuesta de Aveonline en este momento. Verifica la URL de autenticación e inténtalo de nuevo.",
+      );
+    }
+    return failure(error);
+  } finally {
+    revealed?.fill(0);
   }
 }

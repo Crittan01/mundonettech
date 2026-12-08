@@ -5,7 +5,6 @@ import { IntegrationEnvironment } from "@mundonettech/db";
 import { fetchWithLimit, IntegrationTransportError, parseHttpJson } from "./integration-http.js";
 import {
   assertIntegrationKey,
-  centsToDecimal,
   credentialObject,
   integrationText,
   publicHttpsUrl,
@@ -13,11 +12,156 @@ import {
 } from "./integration-utils.js";
 import {
   ShippingProviderError,
+  type AveonlineConnectionProbeResult,
   type AveonlineCredentials,
+  type AveonlineTrackingEvent,
+  type AveonlineTrackingResult,
+  type AveonlineTrackingState,
   type ShippingLabelRequest,
   type ShippingLabelResult,
+  type ShippingParty,
   type ShippingProvider,
 } from "./shipping-types.js";
+
+const AVEONLINE_DEMO_COMPANY_ID = "15289";
+const AVEONLINE_MIN_DECLARED_PESOS = 10_000n;
+
+const aveonlineCarrierNames: Readonly<Record<string, string>> = {
+  "29": "ENVIA",
+  "33": "SERVIENTREGA",
+  "1009": "COORDINADORA MERCANTIL",
+  "1010": "TCC SA",
+  "1016": "INTERRAPIDISIMO",
+  "1018": "MENSAJEROS URBANOS",
+  "1022": "SAFERBO",
+  "1031": "GO ENVIOS",
+  "1032": "TRANSPRENSA",
+};
+
+function centsToPesosString(amountCents: bigint, minimumPesos = 0n): string {
+  if (amountCents <= 0n) return minimumPesos.toString();
+  const roundedPesos = (amountCents + 50n) / 100n;
+  return (roundedPesos < minimumPesos ? minimumPesos : roundedPesos).toString();
+}
+
+function formatAveonlineLocation(party: ShippingParty): string {
+  const code = party.municipalityCode.trim();
+  if (/^[0-9]{5}$/.test(code)) {
+    return `${code}000`;
+  }
+  const clean = (value: string) =>
+    value
+      .normalize("NFD")
+      .replaceAll(/[\u0300-\u036f]/g, "")
+      .replaceAll(/\s*,?\s*D\.?\s*C\.?\s*/gi, " ")
+      .replaceAll(/\s+/g, " ")
+      .trim()
+      .toUpperCase();
+  let city = clean(party.municipalityName);
+  let department = clean(party.departmentName);
+  if (city === "BOGOTA" || department === "BOGOTA") {
+    city = "BOGOTA";
+    department = "CUNDINAMARCA";
+  }
+  return `${city}(${department})`;
+}
+
+function formatAveonlinePhone(phoneE164: string): string {
+  const digits = phoneE164.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("57")) return digits.slice(2);
+  return digits.slice(0, 15);
+}
+
+function formatAveonlineDocument(documentNumber: string): string {
+  const digits = documentNumber.replace(/\D/g, "").slice(0, 15);
+  return digits.length > 0 && Number(digits) > 10_000 ? digits : "100001";
+}
+
+function canonicalReference(value: string): string {
+  return value.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+}
+
+function resolveGuideCarrier(guide: Record<string, unknown>): string {
+  const explicit = guide.transportadora;
+  if (typeof explicit === "string" && explicit.trim().length >= 2 && explicit.length <= 120) {
+    return explicit.trim();
+  }
+  const rawCarrierId = guide.idtransportador ?? guide.codeTransportador;
+  if (typeof rawCarrierId === "string" || typeof rawCarrierId === "number") {
+    const carrierId = String(rawCarrierId).trim();
+    if (Object.hasOwn(aveonlineCarrierNames, carrierId)) {
+      return aveonlineCarrierNames[carrierId]!;
+    }
+    if (/^[A-Za-z0-9_-]{1,30}$/.test(carrierId)) {
+      return `Aveonline #${carrierId}`;
+    }
+  }
+  throw new ShippingProviderError("Aveonline omitted the carrier.", "INVALID_RESPONSE");
+}
+
+function isSlashDateDayFirst(first: number, second: number, hasSeconds: boolean): boolean {
+  if (first > 12) return true;
+  if (second > 12) return false;
+  return !hasSeconds;
+}
+
+function parseAveonlineBogotaDate(raw: string | undefined): Date {
+  if (!raw) return new Date();
+  const trimmed = raw.trim();
+  const isoLocal = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2}))?$/.exec(trimmed);
+  if (isoLocal) {
+    const sec = isoLocal[3] ?? "00";
+    return new Date(`${isoLocal[1]}T${isoLocal[2]}:${sec}-05:00`);
+  }
+  const slashLocal = /^(\d{1,2})\/(\d{1,2})\/(\d{4})[ T](\d{2}:\d{2})(?::(\d{2}))?$/.exec(trimmed);
+  if (slashLocal) {
+    const first = Number(slashLocal[1]);
+    const second = Number(slashLocal[2]);
+    const dayFirst = isSlashDateDayFirst(first, second, slashLocal[5] !== undefined);
+    const day = String(dayFirst ? first : second).padStart(2, "0");
+    const month = String(dayFirst ? second : first).padStart(2, "0");
+    const sec = slashLocal[5] ?? "00";
+    const parsed = new Date(`${slashLocal[3]}-${month}-${day}T${slashLocal[4]}:${sec}-05:00`);
+    if (!Number.isNaN(parsed.getTime())) return parsed;
+  }
+  const fallback = new Date(trimmed);
+  return Number.isNaN(fallback.getTime()) ? new Date() : fallback;
+}
+
+const aveonlineStatusRules: ReadonlyArray<{
+  readonly status: AveonlineTrackingState;
+  readonly keywords: readonly string[];
+}> = [
+  { status: "DELIVERED", keywords: ["ENTREGAD"] },
+  { status: "RETURNED", keywords: ["DEVUELT", "DEVOLUC", "RETORN"] },
+  { status: "EXCEPTION", keywords: ["NOVEDAD", "EXCEPCI", "ANULAD", "CANCEL"] },
+  {
+    status: "IN_TRANSIT",
+    keywords: [
+      "REPARTO",
+      "TRANSITO",
+      "TRÁNSITO",
+      "CAMINO",
+      "BODEGA",
+      "CENTRO LOG",
+      "RUTA",
+      "SALIO",
+      "SALIÓ",
+    ],
+  },
+  {
+    status: "DISPATCHED",
+    keywords: ["DESPACHO", "DESPACHAD", "ADMITID", "PRODUCIDA", "RECOGID"],
+  },
+];
+
+function mapAveonlineTrackingStatus(raw: string): AveonlineTrackingState {
+  const upper = raw.toUpperCase();
+  for (const rule of aveonlineStatusRules) {
+    if (rule.keywords.some((keyword) => upper.includes(keyword))) return rule.status;
+  }
+  return "PENDING";
+}
 
 const credentialKeys = [
   "username",
@@ -154,7 +298,10 @@ function isGuideNotFoundMessage(message: string): boolean {
 function parseGuide(
   root: Record<string, unknown>,
   requestKey: string,
-  options: { readonly isLookup?: boolean; readonly allowLoopback?: boolean } = {},
+  options: {
+    readonly isLookup?: boolean;
+    readonly allowLoopback?: boolean;
+  } = {},
 ): ShippingLabelResult | null {
   const isLookup = options.isLookup === true;
   const allowLoopback = options.allowLoopback === true;
@@ -179,10 +326,12 @@ function parseGuide(
   const guide = guideRecord(root);
   if (!guide)
     throw new ShippingProviderError("Aveonline omitted the generated guide.", "INVALID_RESPONSE");
-  if (
-    (isLookup && guide.dsreferencia !== requestKey) ||
-    (guide.dsreferencia !== undefined && guide.dsreferencia !== requestKey)
-  ) {
+  const rawReference = typeof guide.dsreferencia === "string" ? guide.dsreferencia : undefined;
+  const matchesReference =
+    rawReference !== undefined &&
+    (rawReference === requestKey ||
+      canonicalReference(rawReference) === canonicalReference(requestKey));
+  if ((isLookup && !matchesReference) || (guide.dsreferencia !== undefined && !matchesReference)) {
     throw new ShippingProviderError(
       "Aveonline returned a guide for another request.",
       "INVALID_RESPONSE",
@@ -194,18 +343,16 @@ function parseGuide(
   const reference = guide.numguia ?? guide.guia ?? guide.numero;
   if (
     (typeof reference !== "string" && typeof reference !== "number") ||
-    !/^[A-Za-z0-9_-]{3,120}$/.test(String(reference))
+    !/^[A-Za-z0-9_-]{3,120}$/.test(String(reference)) ||
+    /^0+$/.test(String(reference))
   ) {
     throw new ShippingProviderError(
       "Aveonline returned an invalid guide number.",
       "INVALID_RESPONSE",
     );
   }
-  const carrier = guide.transportadora;
-  if (typeof carrier !== "string" || carrier.trim().length < 2 || carrier.length > 120) {
-    throw new ShippingProviderError("Aveonline omitted the carrier.", "INVALID_RESPONSE");
-  }
-  const rawUrl = guide.rutaguia ?? guide.rotulo ?? guide.url ?? null;
+  const carrier = resolveGuideCarrier(guide);
+  const rawUrl = guide.rutasticker ?? guide.rutaguia ?? guide.rotulo ?? guide.url ?? null;
   let labelUrl: string | null = null;
   if (rawUrl !== null) {
     if (typeof rawUrl !== "string")
@@ -225,14 +372,22 @@ function parseGuide(
   return {
     providerReference: String(reference),
     trackingCode: String(reference),
-    carrier: carrier.trim(),
+    carrier,
     labelUrl,
   };
 }
 
+interface AuthenticatedAveonlineSession {
+  readonly value: string;
+  readonly expiresAt: number;
+  readonly companyId: string | null;
+  readonly companyName: string | null;
+}
+
 export class AveonlineShippingProvider implements ShippingProvider {
-  private token: { value: string; expiresAt: number } | null = null;
+  private token: AuthenticatedAveonlineSession | null = null;
   private readonly allowLoopback: boolean;
+  private readonly allowRealBilling: boolean;
 
   constructor(
     private readonly credentials: AveonlineCredentials,
@@ -240,12 +395,14 @@ export class AveonlineShippingProvider implements ShippingProvider {
       readonly fetchImpl?: typeof fetch;
       readonly timeoutMs?: number;
       readonly allowLoopback?: boolean;
+      readonly allowRealBilling?: boolean;
     } = {},
   ) {
     numericIdentifier(credentials.companyId, "companyId");
     numericIdentifier(credentials.agentId, "agentId");
     numericIdentifier(credentials.carrierId, "carrierId");
     this.allowLoopback = options.allowLoopback === true;
+    this.allowRealBilling = options.allowRealBilling === true;
   }
 
   private async request(
@@ -285,8 +442,12 @@ export class AveonlineShippingProvider implements ShippingProvider {
     }
   }
 
-  private async authenticate(): Promise<string> {
-    if (this.token && this.token.expiresAt > Date.now() + 30_000) return this.token.value;
+  private apiOrigin(): string {
+    return new URL(this.credentials.authUrl).origin;
+  }
+
+  private async authenticateSession(): Promise<AuthenticatedAveonlineSession> {
+    if (this.token && this.token.expiresAt > Date.now() + 30_000) return this.token;
     const response = await this.request(this.credentials.authUrl, {
       tipo: "auth",
       usuario: this.credentials.username,
@@ -294,6 +455,31 @@ export class AveonlineShippingProvider implements ShippingProvider {
     });
     if (response.status === "error")
       throw new ShippingProviderError("Aveonline rejected its credentials.", "HTTP_ERROR");
+    let companyId: string | null = null;
+    let companyName: string | null = null;
+    if (Array.isArray(response.cuentas)) {
+      const firstAccount = recordValue(response.cuentas[0]);
+      const users = Array.isArray(firstAccount?.usuarios) ? firstAccount.usuarios : [];
+      const firstUser = recordValue(users[0]);
+      // Official Aveonline API returns status="ok" with cuentas=[] when password is invalid.
+      if (!firstUser) {
+        throw new ShippingProviderError("Aveonline rejected its credentials.", "HTTP_ERROR");
+      }
+      if (typeof firstUser.id === "number" || typeof firstUser.id === "string") {
+        companyId = String(firstUser.id).trim() || null;
+      }
+      const rawName =
+        typeof firstUser.razon === "string"
+          ? firstUser.razon
+          : typeof firstUser.nombre === "string"
+            ? firstUser.nombre
+            : null;
+      companyName =
+        rawName
+          ?.replace(/[\u0000-\u001f\u007f]/g, " ")
+          .trim()
+          .slice(0, 120) || null;
+    }
     const token = response.token;
     if (
       response.status !== "ok" ||
@@ -330,8 +516,17 @@ export class AveonlineShippingProvider implements ShippingProvider {
         "INVALID_RESPONSE",
       );
     }
-    this.token = { value: token, expiresAt: Math.min(expiresAt, Date.now() + 7_200_000) };
-    return token;
+    this.token = {
+      value: token,
+      expiresAt: Math.min(expiresAt, Date.now() + 7_200_000),
+      companyId,
+      companyName,
+    };
+    return this.token;
+  }
+
+  private async authenticate(): Promise<string> {
+    return (await this.authenticateSession()).value;
   }
 
   async createLabel(input: ShippingLabelRequest): Promise<ShippingLabelResult> {
@@ -341,29 +536,38 @@ export class AveonlineShippingProvider implements ShippingProvider {
       .map((item) => `${item.quantity}×${item.sku}`)
       .join(", ")
       .slice(0, 450);
+    const declaredPesos = centsToPesosString(
+      input.declaredValueCents,
+      AVEONLINE_MIN_DECLARED_PESOS,
+    );
+    const codPesos = centsToPesosString(input.cashOnDeliveryCents, 0n);
+    const originPhone = formatAveonlinePhone(input.origin.phoneE164);
+    const destinationPhone = formatAveonlinePhone(input.destination.phoneE164);
+    const isEnvia = this.credentials.carrierId === "29";
     const response = await this.request(this.credentials.labelsUrl, {
       tipo: "generarGuia2",
       token,
       idempresa: this.credentials.companyId,
       codigo: this.credentials.companyCode,
       dsclavex: "Webservices",
-      origen: `${input.origin.municipalityName}(${input.origin.departmentName})`,
+      plugin: "apiave",
+      origen: formatAveonlineLocation(input.origin),
       dsdirre: input.origin.addressLine1,
       dsbarrioo: input.origin.neighborhood ?? "",
-      destino: `${input.destination.municipalityName}(${input.destination.departmentName})`,
+      destino: formatAveonlineLocation(input.destination),
       IdTipoEntrega: "1",
       dsdir: input.destination.addressLine1,
       dsbarrio: input.destination.neighborhood ?? "",
       dsnitre: this.credentials.companyDocument,
-      dstelre: input.origin.phoneE164.replace("+", ""),
-      dscelularre: input.origin.phoneE164.replace("+", ""),
+      dsnombre: input.origin.name,
+      dstelre: originPhone,
+      dscelularre: originPhone,
       dscorreopre: input.origin.email,
-      dsnit: input.destination.documentNumber,
-      dsnombre: input.destination.name,
+      dsnit: formatAveonlineDocument(input.destination.documentNumber),
       dsnombrecompleto: input.destination.name,
       dscorreop: input.destination.email,
-      dstel: input.destination.phoneE164.replace("+", ""),
-      dscelular: input.destination.phoneE164.replace("+", ""),
+      dstel: destinationPhone,
+      dscelular: destinationPhone,
       idtransportador: this.credentials.carrierId,
       unidades: 1,
       productos: [
@@ -373,24 +577,28 @@ export class AveonlineShippingProvider implements ShippingProvider {
           ancho: (input.widthMillimeters / 10).toFixed(1),
           peso: (input.weightGrams / 1000).toFixed(3),
           unidades: 1,
-          nombre: content.slice(0, 180),
+          nombre: content.slice(0, 180) || "Pedido",
           ref: input.packageId,
-          valorDeclarado: centsToDecimal(input.declaredValueCents),
+          valorDeclarado: declaredPesos,
         },
       ],
-      dscontenido: content,
+      dscontenido: content || "Pedido",
       dscom: input.orderNumber,
+      // Official Aveonline COD matrix: order total already includes shipping, so keep
+      // contraentrega=0 and idasumecosto=0 to collect exact valorrecaudo without double-charging freight.
       idasumecosto: 0,
-      contraentrega: input.cashOnDeliveryCents > 0n ? 1 : 0,
-      valorrecaudo: centsToDecimal(input.cashOnDeliveryCents),
+      contraentrega: 0,
+      valorrecaudo: codPesos,
+      valorMinimo: 0,
       idagente: this.credentials.agentId,
       dsreferencia: input.requestKey,
       dsordendecompra: input.orderNumber,
-      bloquegenerarguia: "1",
-      relacion_envios: "1",
+      // Double billing guard: "1" simulates without carrier billing/dispatch; "0" issues real billable guides.
+      bloquegenerarguia: this.allowRealBilling ? "0" : "1",
+      relacion_envios: isEnvia ? "0" : "1",
       enviarcorreos: "0",
       numeroFactura: input.orderNumber,
-      dsvalor_pedido: centsToDecimal(input.declaredValueCents),
+      dsvalor_pedido: declaredPesos,
     });
     const guide = parseGuide(response, input.requestKey, {
       isLookup: false,
@@ -402,6 +610,114 @@ export class AveonlineShippingProvider implements ShippingProvider {
         "INVALID_RESPONSE",
       );
     return guide;
+  }
+
+  async verifyConnection(): Promise<AveonlineConnectionProbeResult> {
+    const startedAt = Date.now();
+    this.token = null;
+    const session = await this.authenticateSession();
+    const resolvedCompanyId = session.companyId ?? this.credentials.companyId;
+    const numericCompanyId = /^\d+$/.test(resolvedCompanyId)
+      ? Number(resolvedCompanyId)
+      : resolvedCompanyId;
+    const origin = this.apiOrigin();
+    const [agentsResponse, carriersResponse] = await Promise.all([
+      this.request(`${origin}/api/comunes/v1.0/agentes.php`, {
+        tipo: "listarAgentesPorEmpresaAuth",
+        token: session.value,
+        idempresa: numericCompanyId,
+      }),
+      this.request(`${origin}/api/box/v1.0/transportadora.php`, {
+        tipo: "listarTransportadorasPorEmpresaAuth",
+        token: session.value,
+        id: numericCompanyId,
+      }),
+    ]);
+    const agents =
+      agentsResponse.status === "ok" && Array.isArray(agentsResponse.agentes)
+        ? agentsResponse.agentes
+        : [];
+    const agentMatched = agents.some((entry) => {
+      const record = recordValue(entry);
+      return record !== null && String(record.id ?? "") === this.credentials.agentId;
+    });
+    const carriers =
+      carriersResponse.status === "ok" && Array.isArray(carriersResponse.transportadoras)
+        ? carriersResponse.transportadoras
+        : [];
+    let carrierName: string | null = null;
+    let carrierMatched = false;
+    for (const entry of carriers) {
+      const record = recordValue(entry);
+      if (record && String(record.id ?? "") === this.credentials.carrierId) {
+        carrierMatched = true;
+        carrierName =
+          typeof record.text === "string"
+            ? record.text
+                .replace(/[\u0000-\u001f\u007f]/g, " ")
+                .trim()
+                .slice(0, 120) || null
+            : null;
+        break;
+      }
+    }
+    return {
+      ok: true,
+      companyId: resolvedCompanyId,
+      companyName: session.companyName,
+      isDemoAccount: resolvedCompanyId === AVEONLINE_DEMO_COMPANY_ID,
+      companyIdMatches: resolvedCompanyId === this.credentials.companyId,
+      agentMatched,
+      agentCount: agents.length,
+      carrierMatched,
+      carrierName,
+      carrierCount: carriers.length,
+      latencyMs: Math.max(0, Date.now() - startedAt),
+    };
+  }
+
+  async getTracking(trackingCode: string): Promise<AveonlineTrackingResult> {
+    if (!/^[A-Za-z0-9_-]{3,120}$/.test(trackingCode)) {
+      throw new ShippingProviderError("Tracking code has an invalid format.", "REJECTED");
+    }
+    const session = await this.authenticateSession();
+    const companyId = session.companyId ?? this.credentials.companyId;
+    const response = await this.request(`${this.apiOrigin()}/api/nal/v1.0/guia.php`, {
+      tipo: "obtenerEstadoAuth",
+      token: session.value,
+      id: /^\d+$/.test(companyId) ? Number(companyId) : companyId,
+      guia: trackingCode,
+    });
+    const guides = response.status === "ok" && Array.isArray(response.guias) ? response.guias : [];
+    const guide = recordValue(guides[0]);
+    if (!guide) {
+      throw new ShippingProviderError("Aveonline tracking guide was not found.", "REJECTED");
+    }
+    const carrierStatusRaw = typeof guide.estado === "string" ? guide.estado.trim() : "";
+    const rawHistory = Array.isArray(guide.historicos) ? guide.historicos : [];
+    const history: AveonlineTrackingEvent[] = rawHistory
+      .map((entry) => recordValue(entry))
+      .filter((entry): entry is Record<string, unknown> => entry !== null)
+      .map((entry) => ({
+        status: typeof entry.estado === "string" ? entry.estado.trim() : "",
+        description: typeof entry.descripcion === "string" ? entry.descripcion.trim() : "",
+        clarification: typeof entry.aclaracion === "string" ? entry.aclaracion.trim() : "",
+        occurredAt: parseAveonlineBogotaDate(
+          typeof entry.fechamostrar === "string"
+            ? entry.fechamostrar
+            : typeof entry.fecha === "string"
+              ? entry.fecha
+              : undefined,
+        ),
+      }));
+    const upper = carrierStatusRaw.toUpperCase();
+    return {
+      trackingCode,
+      status: mapAveonlineTrackingStatus(carrierStatusRaw),
+      carrierStatusRaw,
+      isVoided: upper.includes("ANULAD") || upper.includes("CANCEL"),
+      history,
+    };
   }
 
   async findLabel(requestKey: string): Promise<ShippingLabelResult | null> {

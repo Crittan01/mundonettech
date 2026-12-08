@@ -267,6 +267,7 @@ async function persist(formData: FormData, rotate: boolean): Promise<ActionState
         audit,
       });
       revalidatePath("/admin/integraciones");
+      if (provider === "aveonline") revalidatePath("/admin/logistica");
       return actionSuccess("Credencial rotada con un nonce nuevo.");
     }
     const accountName = z
@@ -284,6 +285,7 @@ async function persist(formData: FormData, rotate: boolean): Promise<ActionState
       audit,
     });
     revalidatePath("/admin/integraciones");
+    if (provider === "aveonline") revalidatePath("/admin/logistica");
     return actionSuccess(`Credencial cifrada y registrada en ${environment}.`);
   } catch (error) {
     return failure(error, values);

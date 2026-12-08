@@ -8,6 +8,35 @@ import { describe, expect, it, vi } from "vitest";
 import type { AdminRoleValue } from "../../packages/core/dist/index.js";
 
 const confirmDialogSpy = vi.fn<(props: Record<string, unknown>) => null>(() => null);
+const actionHarness = vi.hoisted(() => ({
+  capturedActions: [] as Array<(previous: unknown, payload?: unknown) => Promise<unknown>>,
+  requestAdminMfaReauth: vi.fn(),
+  createWompiCredentialAction: vi.fn(),
+  reencryptCredentialAction: vi.fn(),
+  revokeCredentialAction: vi.fn(),
+  rotateWompiCredentialAction: vi.fn(),
+  testIntegrationCredentialAction: vi.fn(),
+  reconcileMetaCapiAction: vi.fn(),
+  refreshMetaCatalogFeedAction: vi.fn(),
+  createOperationalCredentialAction: vi.fn(),
+  rotateOperationalCredentialAction: vi.fn(),
+}));
+
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+  return {
+    ...actual,
+    useActionState: <State, Payload>(
+      action: (previous: Awaited<State>, payload: Payload) => Promise<State> | State,
+      initialState: Awaited<State>,
+    ): [Awaited<State>, (payload: Payload) => void, boolean] => {
+      actionHarness.capturedActions.push(
+        action as unknown as (previous: unknown, payload?: unknown) => Promise<unknown>,
+      );
+      return actual.useActionState(action, initialState);
+    },
+  };
+});
 
 vi.mock(
   "@/components/admin/admin-character-count",
@@ -50,20 +79,25 @@ vi.mock(
   async () => import("../../apps/web/components/forms/use-native-validity"),
 );
 vi.mock("@/lib/action-state", async () => import("../../apps/web/lib/action-state"));
+vi.mock("@/lib/admin-mfa-reauth-event", () => ({
+  requestAdminMfaReauth: actionHarness.requestAdminMfaReauth,
+}));
 vi.mock("@/lib/use-hydrated", () => ({ useHydrated: () => true }));
 vi.mock("@/lib/actions/admin-invitation", () => ({ acceptAdminInvitationAction: vi.fn() }));
 vi.mock("@/lib/actions/admin-integrations", () => ({
-  createWompiCredentialAction: vi.fn(),
-  reencryptCredentialAction: vi.fn(),
-  revokeCredentialAction: vi.fn(),
-  rotateWompiCredentialAction: vi.fn(),
+  createWompiCredentialAction: actionHarness.createWompiCredentialAction,
+  reencryptCredentialAction: actionHarness.reencryptCredentialAction,
+  revokeCredentialAction: actionHarness.revokeCredentialAction,
+  rotateWompiCredentialAction: actionHarness.rotateWompiCredentialAction,
+  testIntegrationCredentialAction: actionHarness.testIntegrationCredentialAction,
 }));
 vi.mock("@/lib/actions/admin-meta-capi", () => ({
-  reconcileMetaCapiAction: vi.fn(),
+  reconcileMetaCapiAction: actionHarness.reconcileMetaCapiAction,
+  refreshMetaCatalogFeedAction: actionHarness.refreshMetaCatalogFeedAction,
 }));
 vi.mock("@/lib/actions/admin-operational-credentials", () => ({
-  createOperationalCredentialAction: vi.fn(),
-  rotateOperationalCredentialAction: vi.fn(),
+  createOperationalCredentialAction: actionHarness.createOperationalCredentialAction,
+  rotateOperationalCredentialAction: actionHarness.rotateOperationalCredentialAction,
 }));
 vi.mock("@/lib/actions/admin-users", () => ({
   inviteAdministratorAction: vi.fn(),
@@ -86,9 +120,13 @@ import {
 } from "../../apps/web/components/admin/governance-filter-forms";
 import {
   CredentialRotationForm,
+  ReencryptCredentialForm,
+  RevokeCredentialForm,
+  TestCredentialConnectionForm,
   WompiCredentialWizard,
 } from "../../apps/web/components/admin/integration-credential-forms";
 import { MetaCapiDashboard } from "../../apps/web/components/admin/meta-capi-dashboard";
+import { MetaCatalogRefreshButton } from "../../apps/web/components/admin/meta-catalog-refresh-button";
 import { OperationalCredentialForm } from "../../apps/web/components/admin/operational-credential-form";
 
 const roleLabels: Record<AdminRoleValue, string> = {
@@ -374,6 +412,226 @@ describe("U4 — guías y contratos de la bóveda", () => {
       "labelsUrl",
       "lookupUrl",
     ]);
+  });
+
+  it("muestra avisos de conexión activa en Wompi y Aveonline manteniendo los campos cerrados vacíos por seguridad", () => {
+    const wompiHtml = renderToStaticMarkup(
+      createElement(WompiCredentialWizard, {
+        environment: "LOCAL",
+        activeSummary: {
+          id: randomUUID(),
+          count: 1,
+          keyVersion: 2,
+          updatedAtLabel: "8 dic 2026, 2:38 p. m.",
+        },
+      }),
+    );
+    expect(wompiHtml).toContain('data-testid="wompi-active-credential-banner"');
+    expect(wompiHtml).toContain("Wompi ya está conectado en LOCAL");
+    expect(wompiHtml).toContain("clave v2");
+    expect(wompiHtml).toContain('href="/admin/integraciones?tab=credenciales"');
+    expectUniqueNames(wompiHtml, [
+      "accountName",
+      "publicKey",
+      "privateKey",
+      "integritySecret",
+      "eventsSecret",
+    ]);
+
+    const aveonlineHtml = renderToStaticMarkup(
+      createElement(OperationalCredentialForm, {
+        environment: "LOCAL",
+        daneOptions,
+        activeProviders: {
+          aveonline: {
+            id: randomUUID(),
+            count: 1,
+            keyVersion: 1,
+            updatedAtLabel: "8 dic 2026, 2:38 p. m.",
+          },
+          resend: {
+            id: randomUUID(),
+            count: 2,
+            keyVersion: 3,
+            updatedAtLabel: "8 dic 2026, 3:00 p. m.",
+          },
+        },
+      }),
+    );
+    expect(aveonlineHtml).toContain('data-testid="operational-active-banner-aveonline"');
+    expect(aveonlineHtml).toContain("Aveonline ya está conectado en LOCAL");
+    expect(aveonlineHtml).toContain("bóveda AES-256-GCM");
+    expect(aveonlineHtml).toMatch(/<option value="aveonline"[^>]*>Aveonline · Conectado<\/option>/);
+    expect(aveonlineHtml).toContain('<option value="resend">Resend · Conectado</option>');
+    expect(aveonlineHtml).toContain('<option value="dian">Proveedor autorizado DIAN</option>');
+    expectUniqueNames(aveonlineHtml, [
+      "provider",
+      "accountName",
+      "username",
+      "password",
+      "companyId",
+      "companyCode",
+      "companyDocument",
+      "originLegalName",
+      "originEmail",
+      "agentId",
+      "carrierId",
+      "authUrl",
+      "labelsUrl",
+      "lookupUrl",
+    ]);
+
+    const rotateHtml = renderToStaticMarkup(
+      createElement(OperationalCredentialForm, {
+        environment: "LOCAL",
+        daneOptions,
+        credential: { id: randomUUID(), provider: "aveonline" },
+        activeProviders: {
+          aveonline: {
+            id: randomUUID(),
+            count: 1,
+            keyVersion: 1,
+            updatedAtLabel: "8 dic 2026, 2:38 p. m.",
+          },
+        },
+      }),
+    );
+    expect(rotateHtml).not.toContain('data-testid="operational-active-banner-aveonline"');
+
+    const staleWompiHtml = renderToStaticMarkup(
+      createElement(WompiCredentialWizard, {
+        environment: "LOCAL",
+        mfaStale: true,
+      }),
+    );
+    expect(staleWompiHtml).toContain('data-testid="wompi-mfa-stale-banner"');
+    expect(staleWompiHtml).toContain("Confirmar código ahora");
+
+    const staleOperationalHtml = renderToStaticMarkup(
+      createElement(OperationalCredentialForm, {
+        environment: "LOCAL",
+        daneOptions,
+        mfaStale: true,
+      }),
+    );
+    expect(staleOperationalHtml).toContain('data-testid="operational-mfa-stale-banner"');
+    expect(staleOperationalHtml).toContain("Confirmar código ahora");
+  });
+
+  it("dispara requestAdminMfaReauth solo cuando las acciones de integraciones responden mfaStale: true", async () => {
+    const credential = {
+      id: randomUUID(),
+      provider: "wompi",
+      environment: "LOCAL",
+      keyVersion: 1,
+      createdAt: "2026-11-24T12:00:00.000Z",
+      updatedAt: "2026-11-24T12:00:00.000Z",
+      revokedAt: null,
+    };
+    const capiEvent = {
+      id: randomUUID(),
+      eventId: "purchase:ord-mfa",
+      eventName: "PURCHASE" as const,
+      orderId: randomUUID(),
+      orderNumber: "MNT-2026-0009",
+      status: "UNCERTAIN" as const,
+      eventTime: "2026-11-24T12:00:00.000Z",
+      valueCents: "1500000",
+      currency: "COP" as const,
+      attempts: 1,
+      availableAt: "2026-11-24T12:00:00.000Z",
+      version: 0,
+      failureCode: "PROVIDER_UNCERTAIN",
+      sentAt: null,
+      completedAt: null,
+      providerTraceId: null,
+      reconciliationReference: null,
+      reconcilable: true,
+      retryable: true,
+    };
+
+    const cases = [
+      {
+        name: "WompiCredentialWizard",
+        render: () => createElement(WompiCredentialWizard, { environment: "LOCAL" }),
+        serverAction: actionHarness.createWompiCredentialAction,
+      },
+      {
+        name: "CredentialRotationForm",
+        render: () => createElement(CredentialRotationForm, { credential }),
+        serverAction: actionHarness.rotateWompiCredentialAction,
+      },
+      {
+        name: "TestCredentialConnectionForm",
+        render: () => createElement(TestCredentialConnectionForm, { credentialId: credential.id }),
+        serverAction: actionHarness.testIntegrationCredentialAction,
+      },
+      {
+        name: "ReencryptCredentialForm",
+        render: () => createElement(ReencryptCredentialForm, { credentialId: credential.id }),
+        serverAction: actionHarness.reencryptCredentialAction,
+      },
+      {
+        name: "RevokeCredentialForm",
+        render: () => createElement(RevokeCredentialForm, { credentialId: credential.id }),
+        serverAction: actionHarness.revokeCredentialAction,
+      },
+      {
+        name: "OperationalCredentialForm (create)",
+        render: () =>
+          createElement(OperationalCredentialForm, { environment: "LOCAL", daneOptions }),
+        serverAction: actionHarness.createOperationalCredentialAction,
+      },
+      {
+        name: "OperationalCredentialForm (rotate)",
+        render: () =>
+          createElement(OperationalCredentialForm, {
+            environment: "LOCAL",
+            credential: { id: credential.id, provider: "aveonline" },
+            daneOptions,
+          }),
+        serverAction: actionHarness.rotateOperationalCredentialAction,
+      },
+      {
+        name: "MetaCapiDashboard (ReconcileForm)",
+        render: () => createElement(MetaCapiDashboard, { canWrite: true, events: [capiEvent] }),
+        serverAction: actionHarness.reconcileMetaCapiAction,
+      },
+      {
+        name: "MetaCatalogRefreshButton",
+        render: () => createElement(MetaCatalogRefreshButton),
+        serverAction: actionHarness.refreshMetaCatalogFeedAction,
+      },
+    ];
+
+    for (const testCase of cases) {
+      actionHarness.capturedActions.length = 0;
+      actionHarness.requestAdminMfaReauth.mockClear();
+      testCase.serverAction.mockReset();
+
+      renderToStaticMarkup(testCase.render());
+      expect(actionHarness.capturedActions, testCase.name).toHaveLength(1);
+      const wrappedAction = actionHarness.capturedActions[0]!;
+
+      const staleResponse = {
+        status: "error" as const,
+        message: "Confirma tu autenticador.",
+        mfaStale: true,
+      };
+      testCase.serverAction.mockResolvedValueOnce(staleResponse);
+      const staleResult = await wrappedAction({ status: "idle", message: "" }, new FormData());
+      expect(staleResult, testCase.name).toEqual(staleResponse);
+      expect(actionHarness.requestAdminMfaReauth, testCase.name).toHaveBeenCalledTimes(1);
+
+      const plainErrorResponse = {
+        status: "error" as const,
+        message: "Error de validación.",
+      };
+      testCase.serverAction.mockResolvedValueOnce(plainErrorResponse);
+      const errorResult = await wrappedAction({ status: "idle", message: "" }, new FormData());
+      expect(errorResult, testCase.name).toEqual(plainErrorResponse);
+      expect(actionHarness.requestAdminMfaReauth, testCase.name).toHaveBeenCalledTimes(1);
+    }
   });
 });
 

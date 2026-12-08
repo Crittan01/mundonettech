@@ -6,9 +6,17 @@ import { startTransition, useActionState, useEffect, useRef, useState } from "re
 import type { DeliveryZoneView } from "./logistics-delivery-zone-form";
 
 import { FormMessage } from "@/components/auth/form-message";
-import { ColombianPhoneInput, StrictIntegerInput, TitleCaseInput } from "@/components/forms";
+import {
+  ColombianPhoneInput,
+  DaneCombobox,
+  StrictIntegerInput,
+  TitleCaseInput,
+  type DaneOption,
+} from "@/components/forms";
 import { parseStrictInteger } from "@/components/forms/numeric-utils";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   archiveDeliveryZoneAction,
   assignShipmentSerialsAction,
@@ -18,6 +26,7 @@ import {
   processLabelAction,
   reconcileLabelAction,
   startPickingAction,
+  updateOriginLocationAction,
 } from "@/lib/actions/admin-logistics";
 import { initialActionState, type ActionState } from "@/lib/action-state";
 import { useHydrated } from "@/lib/use-hydrated";
@@ -778,6 +787,118 @@ export function ArchiveDeliveryZoneForm({ zone }: { zone: DeliveryZoneView }) {
           Archivar zona
         </Button>
       )}
+      <FormMessage state={state} />
+    </form>
+  );
+}
+
+export interface OriginLocationView {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly departmentCode: string | null;
+  readonly municipalityCode: string | null;
+  readonly addressLine1: string | null;
+  readonly phoneE164: string | null;
+}
+
+export function OriginLocationForm({
+  location,
+  daneOptions,
+}: {
+  readonly location: OriginLocationView;
+  readonly daneOptions: readonly DaneOption[];
+}) {
+  const hydrated = useHydrated();
+  const [state, action, pending] = useActionState(updateOriginLocationAction, initialActionState);
+  const [municipalityCode, setMunicipalityCode] = useState(location.municipalityCode ?? "");
+  const [addressLine1, setAddressLine1] = useState(location.addressLine1 ?? "");
+  const [phoneE164, setPhoneE164] = useState(location.phoneE164 ?? "");
+  const [addressError, setAddressError] = useState<string>();
+
+  return (
+    <form
+      method="post"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!hydrated || pending) return;
+        const form = event.currentTarget;
+        const trimmedAddress = addressLine1.trim();
+        if (trimmedAddress.length < 5 || trimmedAddress.length > 200) {
+          setAddressError("Ingresa una dirección de despacho entre 5 y 200 caracteres.");
+          form.querySelector<HTMLElement>(`#origin-address-${location.id}`)?.focus();
+          return;
+        }
+        setAddressError(undefined);
+        if (!form.checkValidity() || !municipalityCode || !phoneE164) {
+          window.requestAnimationFrame(() => {
+            form.querySelector<HTMLElement>('[aria-invalid="true"], :invalid')?.focus();
+          });
+          return;
+        }
+        const formData = new FormData(form);
+        startTransition(() => action(formData));
+      }}
+      aria-busy={pending}
+      className="min-w-0 space-y-4"
+    >
+      <input type="hidden" name="locationId" value={location.id} />
+      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+        <DaneCombobox
+          id={`origin-dane-${location.id}`}
+          name="municipalityCode"
+          label="Municipio y departamento DANE de despacho"
+          description="Aveonline recibe el código DANE de 8 dígitos exacto de esta ubicación."
+          impact="Ciudad de origen para cotizaciones y guías de Aveonline"
+          options={daneOptions}
+          defaultValue={location.municipalityCode ?? ""}
+          required
+          disabled={pending}
+          onValueChange={setMunicipalityCode}
+        />
+        <ColombianPhoneInput
+          id={`origin-phone-${location.id}`}
+          name="phoneE164"
+          label="Teléfono de despacho"
+          description="Número celular o fijo colombiano de 10 dígitos para coordinación de recogida."
+          defaultValue={location.phoneE164 ?? ""}
+          required
+          disabled={pending}
+          onValueChange={setPhoneE164}
+        />
+      </div>
+      <div className="min-w-0 space-y-2">
+        <Label htmlFor={`origin-address-${location.id}`}>Dirección de despacho</Label>
+        <Input
+          id={`origin-address-${location.id}`}
+          name="addressLine1"
+          value={addressLine1}
+          onChange={(event) => {
+            setAddressLine1(event.currentTarget.value);
+            if (addressError) setAddressError(undefined);
+          }}
+          minLength={5}
+          maxLength={200}
+          required
+          disabled={pending}
+          aria-invalid={addressError ? true : undefined}
+          aria-describedby={addressError ? `origin-address-error-${location.id}` : undefined}
+          placeholder="Ej. Calle 93 # 13-24"
+        />
+        {addressError ? (
+          <p
+            id={`origin-address-error-${location.id}`}
+            role="alert"
+            className="text-xs font-medium text-destructive"
+          >
+            {addressError}
+          </p>
+        ) : null}
+      </div>
+      <Button type="submit" size="sm" disabled={!hydrated || pending}>
+        {pending ? "Guardando origen…" : "Guardar dirección de origen"}
+      </Button>
       <FormMessage state={state} />
     </form>
   );

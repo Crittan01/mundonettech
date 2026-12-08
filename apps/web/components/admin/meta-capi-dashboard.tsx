@@ -13,7 +13,19 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { reconcileMetaCapiAction } from "@/lib/actions/admin-meta-capi";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { requestAdminMfaReauth } from "@/lib/admin-mfa-reauth-event";
 import { useHydrated } from "@/lib/use-hydrated";
+
+async function reconcileMetaCapiWithReauth(
+  previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const result = await reconcileMetaCapiAction(previous, formData);
+  if (result.mfaStale) {
+    requestAdminMfaReauth();
+  }
+  return result;
+}
 
 const eventNameLabels: Readonly<Record<MetaCapiEventView["eventName"], string>> = {
   PURCHASE: "Compra",
@@ -119,7 +131,7 @@ function validateReconcileReference(value: string): string | undefined {
 
 function ReconcileForm({ event }: { readonly event: MetaCapiEventView }) {
   const hydrated = useHydrated();
-  const [state, action, pending] = useActionState(reconcileMetaCapiAction, initialActionState);
+  const [state, action, pending] = useActionState(reconcileMetaCapiWithReauth, initialActionState);
   const formRef = useRef<HTMLFormElement>(null);
   const referenceInputRef = useRef<HTMLInputElement>(null);
   const handledSuccess = useRef<ActionState | null>(null);

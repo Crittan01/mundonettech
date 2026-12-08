@@ -193,6 +193,9 @@ test("U4 vault guides validate inline and seal Wompi without contacting a provid
   await wompi.getByLabel(/Confirmo que las llaves/).check();
   await wompi.getByRole("button", { name: "Cifrar y guardar credencial" }).click();
   await expect(page.getByText("Credencial cifrada y registrada en LOCAL.")).toBeVisible();
+  const wompiStatusTile = page.getByTestId("integration-status-wompi");
+  await expect(wompiStatusTile).toContainText("Conectado");
+  await expect(wompiStatusTile.getByRole("button", { name: "Probar conexión" })).toBeVisible();
   const credential = await db.integrationCredential.findFirstOrThrow({
     where: { provider: "wompi", accountName, environment: "LOCAL" },
   });
