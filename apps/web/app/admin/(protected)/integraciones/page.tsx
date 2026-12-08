@@ -9,6 +9,7 @@ import {
   CredentialRotationForm,
   ReencryptCredentialForm,
   RevokeCredentialForm,
+  TestCredentialConnectionForm,
   WompiCredentialWizard,
   type IntegrationCredentialView,
 } from "@/components/admin/integration-credential-forms";
@@ -592,69 +593,82 @@ export default async function IntegrationsPage({
                                   </dd>
                                 </div>
                               </dl>
-                              {canWrite && !credential.revokedAt ? (
+                              {!credential.revokedAt &&
+                              (canWrite ||
+                                credential.provider === "wompi" ||
+                                credential.provider === "aveonline") ? (
                                 <div className="mt-5 space-y-4 border-t border-border pt-4">
-                                  <div className="flex flex-wrap gap-3">
-                                    <ReencryptCredentialForm credentialId={credential.id} />
+                                  <div className="flex flex-wrap items-start gap-3">
+                                    {credential.provider === "wompi" ||
+                                    credential.provider === "aveonline" ? (
+                                      <TestCredentialConnectionForm credentialId={credential.id} />
+                                    ) : null}
+                                    {canWrite ? (
+                                      <ReencryptCredentialForm credentialId={credential.id} />
+                                    ) : null}
                                   </div>
-                                  <details>
-                                    <summary className="cursor-pointer text-sm font-medium text-foreground">
-                                      {credential.provider === "mercado-libre"
-                                        ? `Guía de conexión de ${providerLabel}`
-                                        : `Rotar secretos de ${providerLabel}`}
-                                    </summary>
-                                    <div className="mt-4">
-                                      {credential.provider === "wompi" ? (
-                                        <CredentialRotationForm credential={credential} />
-                                      ) : credential.provider === "aveonline" ||
-                                        credential.provider === "resend" ||
-                                        credential.provider === "dian" ||
-                                        credential.provider === "gemini" ||
-                                        credential.provider === "meta" ? (
-                                        <OperationalCredentialForm
-                                          environment={environment}
-                                          credential={{
-                                            id: credential.id,
-                                            provider: credential.provider,
-                                          }}
-                                          daneOptions={
-                                            credential.provider === "dian" ? daneOptions : []
-                                          }
-                                        />
-                                      ) : credential.provider === "mercado-libre" ? (
-                                        <IntegrationProviderGuide
-                                          provider="mercado-libre"
-                                          environment={environment}
-                                          compact
-                                          headingLevel="h4"
-                                        />
-                                      ) : (
+                                  {canWrite ? (
+                                    <>
+                                      <details>
+                                        <summary className="cursor-pointer text-sm font-medium text-foreground">
+                                          {credential.provider === "mercado-libre"
+                                            ? `Guía de conexión de ${providerLabel}`
+                                            : `Rotar secretos de ${providerLabel}`}
+                                        </summary>
+                                        <div className="mt-4">
+                                          {credential.provider === "wompi" ? (
+                                            <CredentialRotationForm credential={credential} />
+                                          ) : credential.provider === "aveonline" ||
+                                            credential.provider === "resend" ||
+                                            credential.provider === "dian" ||
+                                            credential.provider === "gemini" ||
+                                            credential.provider === "meta" ? (
+                                            <OperationalCredentialForm
+                                              environment={environment}
+                                              credential={{
+                                                id: credential.id,
+                                                provider: credential.provider,
+                                              }}
+                                              daneOptions={
+                                                credential.provider === "dian" ? daneOptions : []
+                                              }
+                                            />
+                                          ) : credential.provider === "mercado-libre" ? (
+                                            <IntegrationProviderGuide
+                                              provider="mercado-libre"
+                                              environment={environment}
+                                              compact
+                                              headingLevel="h4"
+                                            />
+                                          ) : (
+                                            <p className="text-sm text-muted-foreground">
+                                              Este proveedor usa un contrato de rotación
+                                              administrado por su integración.
+                                            </p>
+                                          )}
+                                        </div>
+                                      </details>
+                                      {credential.provider === "mercado-libre" ? (
                                         <p className="text-sm text-muted-foreground">
-                                          Este proveedor usa un contrato de rotación administrado
-                                          por su integración.
+                                          Para desvincular o reconectar Mercado Libre de forma
+                                          segura, administra la cuenta en{" "}
+                                          <Link className="underline" href="/admin/canales">
+                                            Canales de venta
+                                          </Link>
+                                          .
                                         </p>
+                                      ) : (
+                                        <details>
+                                          <summary className="cursor-pointer text-sm font-medium text-destructive">
+                                            Revocar acceso
+                                          </summary>
+                                          <div className="mt-4 max-w-sm">
+                                            <RevokeCredentialForm credentialId={credential.id} />
+                                          </div>
+                                        </details>
                                       )}
-                                    </div>
-                                  </details>
-                                  {credential.provider === "mercado-libre" ? (
-                                    <p className="text-sm text-muted-foreground">
-                                      Para desvincular o reconectar Mercado Libre de forma segura,
-                                      administra la cuenta en{" "}
-                                      <Link className="underline" href="/admin/canales">
-                                        Canales de venta
-                                      </Link>
-                                      .
-                                    </p>
-                                  ) : (
-                                    <details>
-                                      <summary className="cursor-pointer text-sm font-medium text-destructive">
-                                        Revocar acceso
-                                      </summary>
-                                      <div className="mt-4 max-w-sm">
-                                        <RevokeCredentialForm credentialId={credential.id} />
-                                      </div>
-                                    </details>
-                                  )}
+                                    </>
+                                  ) : null}
                                 </div>
                               ) : null}
                             </li>

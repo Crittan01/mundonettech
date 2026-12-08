@@ -88,6 +88,14 @@ export interface PaymentAttemptSnapshot {
   readonly checkoutUrl: string | null;
 }
 
+export interface WompiCustomerPrefill {
+  readonly email?: string | null;
+  readonly fullName?: string | null;
+  readonly phoneE164?: string | null;
+  readonly legalIdType?: "CC" | "CE" | "NIT" | "PP" | "TI" | "DNI" | "RG" | "OTHER" | null;
+  readonly legalId?: string | null;
+}
+
 export interface ProviderStartInput {
   readonly attemptId: string;
   readonly reference: string;
@@ -95,6 +103,15 @@ export interface ProviderStartInput {
   readonly returnUrl?: string;
   readonly expiresAt?: Date;
   readonly now?: Date;
+  readonly customer?: WompiCustomerPrefill;
+}
+
+export interface WompiConnectionProbeResult {
+  readonly ok: true;
+  readonly mode: "test" | "prod";
+  readonly merchantName: string | null;
+  readonly privateKeyVerified: true;
+  readonly latencyMs: number;
 }
 
 export interface ProviderStartResult {

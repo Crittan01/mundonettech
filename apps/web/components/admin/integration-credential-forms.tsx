@@ -19,6 +19,7 @@ import {
   reencryptCredentialAction,
   revokeCredentialAction,
   rotateWompiCredentialAction,
+  testIntegrationCredentialAction,
 } from "@/lib/actions/admin-integrations";
 import { initialActionState, type ActionState } from "@/lib/action-state";
 import { useHydrated } from "@/lib/use-hydrated";
@@ -587,6 +588,33 @@ export function CredentialRotationForm({ credential }: { credential: Integration
       </div>
       <Button type="submit" variant="outline" disabled={!hydrated || pending}>
         {pending ? "Rotando…" : "Rotar secretos"}
+      </Button>
+      <FormMessage state={state} />
+    </form>
+  );
+}
+
+export function TestCredentialConnectionForm({ credentialId }: { credentialId: string }) {
+  const [state, action, pending] = useActionState(
+    testIntegrationCredentialAction,
+    initialActionState,
+  );
+  const hydrated = useHydrated();
+  return (
+    <form
+      method="post"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!hydrated || pending) return;
+        const formData = new FormData(event.currentTarget);
+        startTransition(() => action(formData));
+      }}
+      className="space-y-3"
+      aria-busy={pending}
+    >
+      <input type="hidden" name="credentialId" value={credentialId} />
+      <Button type="submit" variant="outline" size="sm" disabled={!hydrated || pending}>
+        {pending ? "Probando conexión…" : "Probar conexión"}
       </Button>
       <FormMessage state={state} />
     </form>

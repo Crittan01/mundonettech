@@ -98,10 +98,14 @@ export class ShippingService {
   private provider(
     credentials: import("./shipping-types.js").AveonlineCredentials,
   ): ShippingProvider {
+    const allowRealBilling =
+      this.options.environment === IntegrationEnvironment.PRD &&
+      process.env.AVEONLINE_GENERATE_REAL === "true";
     return (
       this.options.providerFactory?.(credentials) ??
       new AveonlineShippingProvider(credentials, {
         allowLoopback: this.options.environment === IntegrationEnvironment.LOCAL,
+        allowRealBilling,
       })
     );
   }

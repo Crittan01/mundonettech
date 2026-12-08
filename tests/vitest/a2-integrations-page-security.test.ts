@@ -109,6 +109,7 @@ function componentMocks() {
       CredentialRotationForm: component,
       ReencryptCredentialForm: component,
       RevokeCredentialForm: component,
+      TestCredentialConnectionForm: component,
       WompiCredentialWizard: component,
     },
     "@/components/ui/button": { Button: component },
@@ -321,8 +322,9 @@ describe("A8 — credential form progress and repeated success", () => {
     );
     expect(source).toContain("dismissedState !== state");
     expect(source).toContain("advanceOrEncrypt();");
+    expect(source).toContain('pending ? "Probando conexión…"');
     expect(source).toContain('pending ? "Recifrando…"');
     expect(source).toContain('pending ? "Revocando…"');
-    expect(source.match(/aria-busy=\{pending\}/g)).toHaveLength(4);
+    expect(source.match(/aria-busy=\{pending\}/g)).toHaveLength(5);
   });
 });

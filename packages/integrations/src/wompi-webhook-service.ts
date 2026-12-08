@@ -33,6 +33,24 @@ export interface WompiWebhookResult {
   readonly replayed: boolean;
 }
 
+export interface WompiReferenceSyncResult {
+  readonly found: boolean;
+  readonly reference: string;
+  readonly transactionId: string | null;
+  readonly providerStatus: "PENDING" | "APPROVED" | "DECLINED" | "VOIDED" | "ERROR" | null;
+  readonly result: WompiWebhookResult | null;
+}
+
+const referenceSyncPriority: Readonly<
+  Record<"APPROVED" | "VOIDED" | "PENDING" | "DECLINED" | "ERROR", number>
+> = {
+  APPROVED: 5,
+  VOIDED: 4,
+  PENDING: 3,
+  DECLINED: 2,
+  ERROR: 1,
+};
+
 function matchesPayloadHash(stored: Uint8Array, incoming: Uint8Array): boolean {
   const left = Buffer.from(stored);
   const right = Buffer.from(incoming);
@@ -256,6 +274,72 @@ export class WompiWebhookService {
       resolution,
       { syntheticTimestamp: true },
     );
+  }
+
+  async synchronizeByReference(options: {
+    orderId: string;
+    environment: IntegrationEnvironment;
+    reference?: string;
+  }): Promise<WompiReferenceSyncResult> {
+    const attempt = await this.db.paymentAttempt.findFirst({
+      where: {
+        orderId: options.orderId,
+        provider: PaymentProvider.WOMPI,
+        environment: options.environment,
+        credentialId: { not: null },
+        ...(options.reference ? { reference: options.reference } : {}),
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        reference: true,
+        credentialId: true,
+        status: true,
+      },
+    });
+    if (!attempt || !attempt.credentialId) {
+      throw new PaymentNotFoundError("No Wompi payment attempt is associated with this order.");
+    }
+    const resolution = await this.resolve(options.environment, attempt.credentialId);
+    const transactions = await resolution.provider.listTransactionsByReference(attempt.reference);
+    if (transactions.length === 0) {
+      return {
+        found: false,
+        reference: attempt.reference,
+        transactionId: null,
+        providerStatus: null,
+        result: null,
+      };
+    }
+    let selected = transactions[0]!;
+    for (const candidate of transactions.slice(1)) {
+      const candidateScore = referenceSyncPriority[candidate.status];
+      const selectedScore = referenceSyncPriority[selected.status];
+      if (candidateScore >= selectedScore) {
+        selected = candidate;
+      }
+    }
+    const payloadHash = paymentDigest({ source: "WOMPI_API", transaction: selected });
+    const result = await this.apply(
+      {
+        eventKey: Buffer.from(
+          paymentDigest({ source: "WOMPI_API_SYNC", transaction: selected }),
+        ).toString("hex"),
+        payloadHash,
+        supported: true,
+        occurredAt: new Date(),
+        transaction: selected,
+      },
+      resolution,
+      { syntheticTimestamp: true },
+    );
+    return {
+      found: true,
+      reference: attempt.reference,
+      transactionId: selected.id,
+      providerStatus: selected.status,
+      result,
+    };
   }
 
   private async recordFailure(

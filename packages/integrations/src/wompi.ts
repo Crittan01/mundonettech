@@ -11,7 +11,9 @@ import {
   type ProviderOperationResult,
   type ProviderStartInput,
   type ProviderStartResult,
+  type WompiConnectionProbeResult,
   type WompiCredentials,
+  type WompiCustomerPrefill,
   type WompiTransactionEvent,
 } from "./payment-types.js";
 
@@ -95,7 +97,7 @@ export function parseWompiCredentials(
   }
 }
 
-function safeUrl(value: string): URL {
+function safeUrl(value: string): { url: URL; loopback: boolean } {
   if (typeof value !== "string" || value.length > 2_048) {
     throw new PaymentValidationError("returnUrl must be a valid URL of at most 2048 characters.");
   }
@@ -105,7 +107,8 @@ function safeUrl(value: string): URL {
   } catch {
     throw new PaymentValidationError("returnUrl must be an absolute URL.");
   }
-  const loopback = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(parsed.hostname);
+  const host = parsed.hostname.toLowerCase();
+  const loopback = ["127.0.0.1", "localhost", "::1", "[::1]", "0.0.0.0"].includes(host);
   if (
     (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && loopback)) ||
     parsed.username ||
@@ -116,7 +119,34 @@ function safeUrl(value: string): URL {
       "returnUrl requires HTTPS outside loopback and no credentials or fragment.",
     );
   }
-  return parsed;
+  return { url: parsed, loopback };
+}
+
+function appendWompiCustomerPrefill(
+  params: URLSearchParams,
+  customer: WompiCustomerPrefill | undefined,
+): void {
+  if (!customer) return;
+  const email = customer.email?.trim();
+  if (email && email.length <= 320 && !/[\u0000-\u001f\u007f]/.test(email)) {
+    params.set("customer-data:email", email);
+  }
+  const fullName = customer.fullName?.trim();
+  if (fullName && fullName.length <= 200 && !/[\u0000-\u001f\u007f]/.test(fullName)) {
+    params.set("customer-data:full-name", fullName);
+  }
+  const phoneDigits = customer.phoneE164?.replace(/\D/g, "") ?? "";
+  const nationalPhone =
+    phoneDigits.length === 12 && phoneDigits.startsWith("57") ? phoneDigits.slice(2) : phoneDigits;
+  if (nationalPhone.length === 10) {
+    params.set("customer-data:phone-number-prefix", "57");
+    params.set("customer-data:phone-number", nationalPhone);
+  }
+  const legalId = customer.legalId?.replace(/[^A-Za-z0-9]/g, "").slice(0, 30) ?? "";
+  if (legalId && customer.legalIdType) {
+    params.set("customer-data:legal-id", legalId);
+    params.set("customer-data:legal-id-type", customer.legalIdType);
+  }
 }
 
 function assertAmount(amountCents: bigint): void {
@@ -141,7 +171,7 @@ export function createWompiCheckoutUrl(
     );
   }
   if (!input.returnUrl) throw new PaymentValidationError("Wompi checkout requires a returnUrl.");
-  const returnUrl = safeUrl(input.returnUrl);
+  const { url: returnUrl, loopback } = safeUrl(input.returnUrl);
   const expiration = input.expiresAt;
   if (
     !expiration ||
@@ -165,9 +195,13 @@ export function createWompiCheckoutUrl(
   checkout.searchParams.set("amount-in-cents", input.amountCents.toString());
   checkout.searchParams.set("reference", input.reference);
   checkout.searchParams.set("signature:integrity", signature);
-  checkout.searchParams.set("redirect-url", returnUrl.toString());
+  // Wompi CloudFront WAF returns HTTP 403 when redirect-url targets localhost/127.0.0.1.
+  if (!loopback) {
+    checkout.searchParams.set("redirect-url", returnUrl.toString());
+  }
   checkout.searchParams.set("expiration-time", expirationTime);
   checkout.searchParams.set("collect-shipping", "false");
+  appendWompiCustomerPrefill(checkout.searchParams, input.customer);
   return checkout.toString();
 }
 
@@ -387,9 +421,11 @@ export class WompiPaymentProvider implements PaymentProvider {
     path: string,
     init: RequestInit,
     expectedStatuses: readonly number[],
+    options: { readonly includePrivateAuth?: boolean } = {},
   ): Promise<unknown> {
-    if (!/^\/v1\/[A-Za-z0-9/_-]+$/.test(path))
+    if (!/^\/v1\/[A-Za-z0-9/_-]+(?:\?[A-Za-z0-9_.~%=&-]+)?$/.test(path))
       throw new PaymentValidationError("Invalid Wompi API path.");
+    const includePrivateAuth = options.includePrivateAuth !== false;
     try {
       const response = await fetchWithLimit({
         url: `${this.apiOrigin}${path}`,
@@ -398,7 +434,9 @@ export class WompiPaymentProvider implements PaymentProvider {
           redirect: "error",
           headers: {
             Accept: "application/json",
-            Authorization: `Bearer ${this.credentials.privateKey}`,
+            ...(includePrivateAuth
+              ? { Authorization: `Bearer ${this.credentials.privateKey}` }
+              : {}),
             ...(init.body ? { "Content-Type": "application/json" } : {}),
             ...init.headers,
           },
@@ -453,6 +491,9 @@ export class WompiPaymentProvider implements PaymentProvider {
     if (input.amountCents > BigInt(Number.MAX_SAFE_INTEGER)) {
       throw new PaymentValidationError("Wompi refund amount exceeds the safe JSON integer range.");
     }
+    // Wompi Refunds V2 enforces a maximum of 40 characters per custom reference (HTTP 422 otherwise).
+    const refundReference = `ref_${input.transactionId.replaceAll("-", "")}`.slice(0, 40);
+    const paymentReference = input.paymentReference.slice(0, 40);
     const response = objectValue(
       await this.request(
         "/v1/refunds",
@@ -462,8 +503,8 @@ export class WompiPaymentProvider implements PaymentProvider {
             transaction_id: input.externalCaptureId,
             amount_in_cents: Number(input.amountCents),
             reason: input.reason.slice(0, 200),
-            reference: `refund:${input.transactionId}`,
-            reference_2: input.paymentReference,
+            reference: refundReference,
+            reference_2: paymentReference,
           }),
         },
         [201],
@@ -489,7 +530,7 @@ export class WompiPaymentProvider implements PaymentProvider {
     return {
       status,
       externalId,
-      providerReference: `refund:${input.transactionId}`,
+      providerReference: refundReference,
       message: typeof data.status_message === "string" ? data.status_message.slice(0, 500) : null,
     };
   }
@@ -547,6 +588,110 @@ export class WompiPaymentProvider implements PaymentProvider {
       status: data.status as "PENDING" | "APPROVED" | "DECLINED" | "VOIDED" | "ERROR",
       statusMessage:
         typeof data.status_message === "string" ? data.status_message.slice(0, 500) : null,
+    };
+  }
+
+  async listTransactionsByReference(
+    reference: string,
+  ): Promise<readonly NonNullable<WompiTransactionEvent["transaction"]>[]> {
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(reference)) {
+      throw new PaymentValidationError("Wompi reference format is invalid.");
+    }
+    const response = objectValue(
+      await this.request(
+        `/v1/transactions?reference=${encodeURIComponent(reference)}`,
+        { method: "GET" },
+        [200],
+      ),
+    );
+    if (!response || !Array.isArray(response.data)) {
+      throw new PaymentProviderError(
+        "Wompi reference lookup returned an invalid collection.",
+        "INVALID_RESPONSE",
+      );
+    }
+    const meta = objectValue(response.meta);
+    const totalPages = Number(meta?.total_pages ?? meta?.totalPages ?? 1);
+    const next = meta?.next ?? meta?.next_page ?? meta?.nextPage ?? null;
+    if ((Number.isFinite(totalPages) && totalPages > 1) || next) {
+      throw new PaymentProviderError(
+        "Wompi reference lookup returned a truncated paginated collection.",
+        "INVALID_RESPONSE",
+      );
+    }
+    return response.data.map((entry) => {
+      const data = objectValue(entry);
+      if (
+        !data ||
+        typeof data.id !== "string" ||
+        !/^[A-Za-z0-9_-]{3,128}$/.test(data.id) ||
+        data.reference !== reference ||
+        data.currency !== "COP" ||
+        typeof data.status !== "string" ||
+        !transactionStatuses.has(data.status)
+      ) {
+        throw new PaymentProviderError(
+          "Wompi transaction response is invalid.",
+          "INVALID_RESPONSE",
+        );
+      }
+      return {
+        id: data.id,
+        reference,
+        amountCents: providerAmount(data.amount_in_cents),
+        currency: "COP" as const,
+        status: data.status as "PENDING" | "APPROVED" | "DECLINED" | "VOIDED" | "ERROR",
+        statusMessage:
+          typeof data.status_message === "string"
+            ? data.status_message
+                .replace(/[\u0000-\u001f\u007f]/g, " ")
+                .trim()
+                .slice(0, 500) || null
+            : null,
+      };
+    });
+  }
+
+  async verifyConnection(): Promise<WompiConnectionProbeResult> {
+    const startedAt = Date.now();
+    const merchantResponse = objectValue(
+      await this.request(`/v1/merchants/${this.credentials.publicKey}`, { method: "GET" }, [200], {
+        includePrivateAuth: false,
+      }),
+    );
+    const merchantData = objectValue(merchantResponse?.data);
+    if (!merchantData) {
+      throw new PaymentProviderError(
+        "Wompi merchant verification returned an invalid response.",
+        "INVALID_RESPONSE",
+      );
+    }
+    const probeResponse = objectValue(
+      await this.request("/v1/transactions?reference=mnt_conn_probe", { method: "GET" }, [200]),
+    );
+    if (!probeResponse || !Array.isArray(probeResponse.data)) {
+      throw new PaymentProviderError(
+        "Wompi private key verification returned an invalid response.",
+        "INVALID_RESPONSE",
+      );
+    }
+    const rawName =
+      typeof merchantData.name === "string"
+        ? merchantData.name
+        : typeof merchantData.legal_name === "string"
+          ? merchantData.legal_name
+          : null;
+    const merchantName =
+      rawName
+        ?.replace(/[\u0000-\u001f\u007f]/g, " ")
+        .trim()
+        .slice(0, 120) || null;
+    return {
+      ok: true,
+      mode: this.credentials.mode,
+      merchantName,
+      privateKeyVerified: true,
+      latencyMs: Math.max(0, Date.now() - startedAt),
     };
   }
 }

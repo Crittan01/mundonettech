@@ -125,7 +125,7 @@ const fields: Record<OperationalProvider, readonly Field[]> = {
       label: "URL de generación de guías",
       type: "url",
       maxLength: 2048,
-      defaultValue: "https://app.aveonline.co/api/nacional/v1.0/generarGuia2.php",
+      defaultValue: "https://app.aveonline.co/api/nal/v1.0/generarGuiaTransporteNacional.php",
     },
     {
       name: "lookupUrl",
@@ -134,6 +134,7 @@ const fields: Record<OperationalProvider, readonly Field[]> = {
         "Conserva literalmente el marcador {requestKey}; el servidor lo reemplaza al conciliar.",
       type: "url",
       maxLength: 2048,
+      defaultValue: "https://app.aveonline.co/api/nal/v1.0/guia.php?dsreferencia={requestKey}",
     },
   ],
   resend: [

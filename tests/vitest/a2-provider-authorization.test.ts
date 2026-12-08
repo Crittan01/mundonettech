@@ -581,7 +581,13 @@ type CredentialAction = (previous: ActionState, formData: FormData) => Promise<A
 function credentialActionModule(file: "admin-integrations" | "admin-operational-credentials") {
   const getIntegrationCredentialVault = vi.fn();
   const actions = loadActionModule<Record<string, CredentialAction>>(file, {
+    "@mundonettech/db": {
+      IntegrationEnvironment,
+      OperationRateLimitError: class extends Error {},
+      consumeOperationRateLimit: vi.fn(async () => undefined),
+    },
     "@mundonettech/integrations": integrationPackage,
+    "@/lib/db": { getDatabase: vi.fn() },
     "@/lib/action-state": { actionError, actionSuccess, formString },
     "@/lib/security/admin-auth": {
       AdminAuthorizationError: class extends Error {},

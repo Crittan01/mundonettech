@@ -164,9 +164,41 @@ describe("F3.3 — Wompi credentials and signed Web Checkout", () => {
     assert.equal(url.origin, "https://checkout.wompi.co");
     assert.equal(url.searchParams.get("signature:integrity"), expected);
     assert.equal(url.searchParams.get("amount-in-cents"), "2490000");
+    assert.equal(url.searchParams.get("redirect-url"), "https://mundonettech.co/recibo/token");
     assert.equal(url.searchParams.get("collect-shipping"), "false");
     assert.equal(url.toString().includes(credentials.integritySecret), false);
     assert.equal(url.toString().includes(credentials.privateKey), false);
+
+    // Loopback returnUrl omits redirect-url so Wompi CloudFront WAF does not return HTTP 403,
+    // and optional customer prefill fields are appended safely.
+    const localUrl = new URL(
+      createWompiCheckoutUrl(
+        credentials,
+        {
+          attemptId: randomUUID(),
+          reference,
+          amountCents: 2490000n,
+          returnUrl: "http://127.0.0.1:4010/recibo/token",
+          expiresAt: expiration,
+          customer: {
+            email: "comprador@example.test",
+            fullName: "Laura Gómez",
+            phoneE164: "+573001234567",
+            legalIdType: "CC",
+            legalId: "1020304050",
+          },
+        },
+        now,
+      ),
+    );
+    assert.equal(localUrl.searchParams.get("redirect-url"), null);
+    assert.equal(localUrl.searchParams.get("signature:integrity"), expected);
+    assert.equal(localUrl.searchParams.get("customer-data:email"), "comprador@example.test");
+    assert.equal(localUrl.searchParams.get("customer-data:full-name"), "Laura Gómez");
+    assert.equal(localUrl.searchParams.get("customer-data:phone-number-prefix"), "57");
+    assert.equal(localUrl.searchParams.get("customer-data:phone-number"), "3001234567");
+    assert.equal(localUrl.searchParams.get("customer-data:legal-id-type"), "CC");
+    assert.equal(localUrl.searchParams.get("customer-data:legal-id"), "1020304050");
     assert.throws(
       () =>
         createWompiCheckoutUrl(
@@ -334,6 +366,61 @@ describe("F3.3 — Wompi API refunds, voids and synchronization", () => {
     const body = JSON.parse(calls[0].init.body);
     assert.equal(body.amount_in_cents, 150000);
     assert.equal(typeof body.amount_in_cents, "number");
+    assert.ok(body.reference.length <= 40);
+    assert.ok(body.reference_2.length <= 40);
+  });
+
+  it("lists transactions by reference and verifies read-only Wompi merchant and private key connectivity", async () => {
+    const ref = "MNT_REF_SANDBOX_001";
+    const calls = [];
+    const gateway = provider(async (url, init) => {
+      calls.push({ url, auth: init?.headers?.Authorization ?? null });
+      if (String(url).includes("/v1/merchants/")) {
+        return new Response(
+          JSON.stringify({ data: { name: "MundoNetTech Sandbox", legal_name: "MundoNetTech" } }),
+          { status: 200 },
+        );
+      }
+      if (String(url).includes("reference=mnt_conn_probe")) {
+        return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          data: [
+            {
+              id: "1234-1700000000-99999",
+              reference: ref,
+              amount_in_cents: 5000000,
+              currency: "COP",
+              status: "APPROVED",
+              status_message: "Aprobada",
+            },
+          ],
+          meta: { total_pages: 1 },
+        }),
+        { status: 200 },
+      );
+    });
+    const probe = await gateway.verifyConnection();
+    assert.equal(probe.ok, true);
+    assert.equal(probe.mode, "test");
+    assert.equal(probe.merchantName, "MundoNetTech Sandbox");
+    assert.equal(probe.privateKeyVerified, true);
+    assert.equal(calls[0].auth, null);
+    assert.equal(calls[1].auth, `Bearer ${credentials.privateKey}`);
+
+    const list = await gateway.listTransactionsByReference(ref);
+    assert.equal(list.length, 1);
+    assert.equal(list[0].status, "APPROVED");
+    assert.equal(list[0].amountCents, 5000000n);
+
+    await assert.rejects(
+      provider(
+        async () =>
+          new Response(JSON.stringify({ data: [], meta: { total_pages: 2 } }), { status: 200 }),
+      ).listTransactionsByReference(ref),
+      (error) => error instanceof PaymentProviderError && error.code === "INVALID_RESPONSE",
+    );
   });
 
   it("distinguishes definite HTTP rejection, uncertain network outcome and malformed success", async () => {

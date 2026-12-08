@@ -430,6 +430,7 @@ export const securitySurfaceManifest = {
     rotateWompiCredentialAction: [],
     reencryptCredentialAction: [],
     revokeCredentialAction: [],
+    testIntegrationCredentialAction: [],
   },
   "apps/web/lib/actions/admin-invitation.ts": {
     acceptAdminInvitationAction: ["verifyTurnstileToken", "consumeOperationRateLimit"],
@@ -459,6 +460,7 @@ export const securitySurfaceManifest = {
     deliverShipmentAction: [],
     saveDeliveryZoneAction: [],
     archiveDeliveryZoneAction: [],
+    updateOriginLocationAction: [],
   },
   "apps/web/lib/actions/admin-meta-capi.ts": {
     reconcileMetaCapiAction: [],
@@ -554,6 +556,7 @@ export const securitySurfaceManifest = {
     startReceiptPaymentAction: [],
     resumeWompiPaymentAction: [],
     verifyWompiPaymentAction: [],
+    syncWompiReferenceAction: [],
   },
   "apps/web/lib/actions/postsale.ts": {
     requestGuestCodeAction: ["parseClosed", "getRequestSecurityContext", "requestCode"],

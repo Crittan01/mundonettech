@@ -107,6 +107,38 @@ export interface ShippingLabelResult {
   readonly labelUrl: string | null;
 }
 
+export type AveonlineTrackingState =
+  "PENDING" | "DISPATCHED" | "IN_TRANSIT" | "DELIVERED" | "EXCEPTION" | "RETURNED";
+
+export interface AveonlineTrackingEvent {
+  readonly status: string;
+  readonly description: string;
+  readonly clarification: string;
+  readonly occurredAt: Date;
+}
+
+export interface AveonlineTrackingResult {
+  readonly trackingCode: string;
+  readonly status: AveonlineTrackingState;
+  readonly carrierStatusRaw: string;
+  readonly isVoided: boolean;
+  readonly history: readonly AveonlineTrackingEvent[];
+}
+
+export interface AveonlineConnectionProbeResult {
+  readonly ok: true;
+  readonly companyId: string;
+  readonly companyName: string | null;
+  readonly isDemoAccount: boolean;
+  readonly companyIdMatches: boolean;
+  readonly agentMatched: boolean;
+  readonly agentCount: number;
+  readonly carrierMatched: boolean;
+  readonly carrierName: string | null;
+  readonly carrierCount: number;
+  readonly latencyMs: number;
+}
+
 export interface ShippingProvider {
   createLabel(input: ShippingLabelRequest): Promise<ShippingLabelResult>;
   findLabel(requestKey: string): Promise<ShippingLabelResult | null>;

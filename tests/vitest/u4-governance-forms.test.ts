@@ -57,6 +57,7 @@ vi.mock("@/lib/actions/admin-integrations", () => ({
   reencryptCredentialAction: vi.fn(),
   revokeCredentialAction: vi.fn(),
   rotateWompiCredentialAction: vi.fn(),
+  testIntegrationCredentialAction: vi.fn(),
 }));
 vi.mock("@/lib/actions/admin-meta-capi", () => ({
   reconcileMetaCapiAction: vi.fn(),

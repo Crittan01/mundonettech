@@ -31,7 +31,7 @@ export { StoreCreditService } from "./store-credit-service.js";
 export { BlockedIdentityService } from "./blocked-identity-service.js";
 export type { BlockedIdentityDescriptor } from "./blocked-identity-service.js";
 export { WompiWebhookService } from "./wompi-webhook-service.js";
-export type { WompiWebhookResult } from "./wompi-webhook-service.js";
+export type { WompiReferenceSyncResult, WompiWebhookResult } from "./wompi-webhook-service.js";
 export {
   createWompiCheckoutUrl,
   parseWompiCredentials,
@@ -61,7 +61,9 @@ export type {
   RemittanceResult,
   StoreCreditAdjustmentInput,
   StoreCreditSnapshot,
+  WompiConnectionProbeResult,
   WompiCredentials,
+  WompiCustomerPrefill,
   WompiTransactionEvent,
 } from "./payment-types.js";
 export { ShippingService } from "./shipping-service.js";
@@ -79,7 +81,11 @@ export {
   ShippingValidationError,
 } from "./shipping-types.js";
 export type {
+  AveonlineConnectionProbeResult,
   AveonlineCredentials,
+  AveonlineTrackingEvent,
+  AveonlineTrackingResult,
+  AveonlineTrackingState,
   ShippingAuditContext,
   ShippingLabelRequest,
   ShippingLabelResult,

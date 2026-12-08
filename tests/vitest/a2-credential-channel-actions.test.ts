@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createXmlDsigSigner } from "../helpers/xml-dsig-fixtures.mjs";
 import { describe, expect, it, vi } from "vitest";
 
+import * as dbModule from "../../packages/db/dist/index.js";
 import * as integrations from "../../packages/integrations/dist/index.js";
 import {
   ChannelAccountError,
@@ -96,7 +97,9 @@ function baseMocks(role = "SUPERADMIN") {
   const cookieSet = vi.fn();
   const cookies = vi.fn(async () => ({ set: cookieSet }));
   const mocks: Record<string, unknown> = {
+    "@mundonettech/db": dbModule,
     "@mundonettech/integrations": integrations,
+    "@/lib/db": { getDatabase: vi.fn() },
     "@/lib/action-state": { actionError, actionSuccess, closedFormObject, formString },
     "@/lib/security/admin-auth": { AdminAuthorizationError, getAdminSession },
     "@/lib/security/request-context": { getRequestSecurityContext },

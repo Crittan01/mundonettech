@@ -23,6 +23,7 @@ vi.mock("@/lib/actions/checkout", () => ({
 vi.mock("@/lib/actions/payments", () => ({
   resumeWompiPaymentAction: vi.fn(),
   startReceiptPaymentAction: vi.fn(),
+  syncWompiReferenceAction: vi.fn(),
   verifyWompiPaymentAction: vi.fn(),
 }));
 vi.mock("@/lib/action-state", () => ({

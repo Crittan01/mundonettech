@@ -56,6 +56,7 @@ const logistics = loadLogisticsModule<{
   "@/components/auth/form-message": { FormMessage: () => null },
   "@/components/forms": {
     ColombianPhoneInput: () => null,
+    DaneCombobox: () => null,
     StrictIntegerInput: () => null,
     TitleCaseInput: () => null,
   },
@@ -64,6 +65,12 @@ const logistics = loadLogisticsModule<{
   },
   "@/components/ui/button": {
     Button: (props: React.ComponentProps<"button">) => createElement("button", props),
+  },
+  "@/components/ui/input": {
+    Input: (props: React.ComponentProps<"input">) => createElement("input", props),
+  },
+  "@/components/ui/label": {
+    Label: (props: React.ComponentProps<"label">) => createElement("label", props),
   },
   "@/lib/action-state": { initialActionState: idle },
   "@/lib/use-hydrated": { useHydrated: () => true },
@@ -77,6 +84,7 @@ const logistics = loadLogisticsModule<{
     reconcileLabelAction: action,
     saveDeliveryZoneAction: action,
     startPickingAction: action,
+    updateOriginLocationAction: action,
   },
 });
 
