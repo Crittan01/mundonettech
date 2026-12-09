@@ -321,13 +321,14 @@ async function restoreSettingsAndInvalidateCache(
 
 async function openCreateZoneForm(page: Page): Promise<Locator> {
   await page.getByRole("tab", { name: /^Zonas de entrega propia en Bogotá(?: \d+)?$/ }).click();
-  const details = page.locator("details").filter({
-    has: page.getByText("Crear una zona de entrega propia", { exact: true }),
-  });
-  if (!(await details.evaluate((element) => element.hasAttribute("open")))) {
-    await details.locator("summary").click();
+  const drawer = page.getByTestId("logistics-zone-drawer");
+  if (!(await drawer.isVisible())) {
+    const trigger = page.getByRole("button", { name: "Crear una zona de entrega propia" });
+    await expect(trigger).toBeEnabled();
+    await trigger.click();
+    await expect(drawer).toBeVisible();
   }
-  return details.locator("form");
+  return drawer.locator("form");
 }
 
 test.beforeAll(async () => {
@@ -562,8 +563,10 @@ test("U6 creates and edits a Bogotá delivery zone with exact COP, HH:MM and DAN
 
     await page.reload({ waitUntil: "domcontentloaded" });
     const zoneCard = page.locator("li").filter({ hasText: zoneCode }).first();
-    await zoneCard.getByText("Editar cobertura y tarifa", { exact: true }).click();
-    const editForm = zoneCard.locator("details form");
+    const editButton = zoneCard.getByRole("button", { name: "Editar cobertura y tarifa" });
+    await expect(editButton).toBeEnabled();
+    await editButton.click();
+    const editForm = page.getByTestId("logistics-zone-drawer").locator("form");
     await expect(editForm.locator('input[name="zoneId"]')).toHaveValue(created.id);
     await expect(editForm.locator('input[name="municipalityCodes"]')).toHaveValue("11001");
     await expect(editForm.locator(`#zone-fee-${created.id}`)).toHaveValue("12.345,67");
@@ -605,8 +608,12 @@ test("U6 creates and edits a Bogotá delivery zone with exact COP, HH:MM and DAN
 
     await page.reload({ waitUntil: "domcontentloaded" });
     const reloadedCard = page.locator("li").filter({ hasText: zoneCode }).first();
-    await reloadedCard.getByText("Editar cobertura y tarifa", { exact: true }).click();
-    const reloadedEditForm = reloadedCard.locator("details form");
+    const reloadedEditButton = reloadedCard.getByRole("button", {
+      name: "Editar cobertura y tarifa",
+    });
+    await expect(reloadedEditButton).toBeEnabled();
+    await reloadedEditButton.click();
+    const reloadedEditForm = page.getByTestId("logistics-zone-drawer").locator("form");
     await expect(reloadedEditForm.locator(`#zone-fee-${created.id}`)).toHaveValue("15.000,99");
     await expect(reloadedEditForm.locator(`#zone-cutoff-${created.id}`)).toHaveValue("16:05");
   } finally {

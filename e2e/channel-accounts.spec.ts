@@ -170,19 +170,29 @@ test("Mercado Libre OAuth, encrypted refresh, scheduler, reconnection and revoca
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(emptyAxe.violations).toEqual([]);
-  await page.getByLabel("Nombre operativo de la cuenta").fill(accountLabel);
-  await page.getByLabel("Client ID de la aplicación").fill(clientId);
-  await page.getByLabel("Client Secret de la aplicación").fill(clientSecret);
-  await page.getByRole("button", { name: "Conectar con Mercado Libre" }).click();
-  await expect(page.getByText(/Confirma tu autenticador/)).toBeVisible();
+  const connectButton = page.getByRole("button", { name: "Conectar una cuenta de Mercado Libre" });
+  await expect(connectButton).toBeEnabled();
+  await connectButton.click();
+  const connectDrawer = page.getByTestId("channel-connect-drawer");
+  await connectDrawer.getByLabel("Nombre operativo de la cuenta").fill(accountLabel);
+  await connectDrawer.getByLabel("Client ID de la aplicación").fill(clientId);
+  await connectDrawer.getByLabel("Client Secret de la aplicación").fill(clientSecret);
+  await connectDrawer.getByRole("button", { name: "Conectar con Mercado Libre" }).click();
+  await expect(connectDrawer.getByText(/Confirma tu autenticador/)).toBeVisible();
   expect(page.url()).not.toContain("auth.mercadolibre");
 
   await authenticateAdmin(page, admin);
   await page.goto("/admin/canales");
-  await page.getByLabel("Nombre operativo de la cuenta").fill(accountLabel);
-  await page.getByLabel("Client ID de la aplicación").fill(clientId);
-  await page.getByLabel("Client Secret de la aplicación").fill(clientSecret);
-  await page.getByRole("button", { name: "Conectar con Mercado Libre" }).click();
+  const connectButtonFresh = page.getByRole("button", {
+    name: "Conectar una cuenta de Mercado Libre",
+  });
+  await expect(connectButtonFresh).toBeEnabled();
+  await connectButtonFresh.click();
+  const freshDrawer = page.getByTestId("channel-connect-drawer");
+  await freshDrawer.getByLabel("Nombre operativo de la cuenta").fill(accountLabel);
+  await freshDrawer.getByLabel("Client ID de la aplicación").fill(clientId);
+  await freshDrawer.getByLabel("Client Secret de la aplicación").fill(clientSecret);
+  await freshDrawer.getByRole("button", { name: "Conectar con Mercado Libre" }).click();
   await page.waitForURL(/\/admin\/canales\?oauth=connected/);
   await expect(page.getByRole("heading", { name: accountLabel, exact: true })).toBeVisible();
   await expect(page.getByText("Activa", { exact: true })).toBeVisible();
@@ -261,8 +271,10 @@ test("Mercado Libre OAuth, encrypted refresh, scheduler, reconnection and revoca
   expect(scheduledAccount.status).toBe("ACTIVE");
 
   await page.goto("/admin/canales");
-  await page.getByText("Reautorizar cuenta", { exact: true }).click();
-  const reconnectRegion = page.locator("details").filter({ hasText: "Reautorizar cuenta" });
+  const reauthButton = page.getByRole("button", { name: "Reautorizar cuenta" });
+  await expect(reauthButton).toBeEnabled();
+  await reauthButton.click();
+  const reconnectRegion = page.getByTestId("channel-connect-drawer");
   await reconnectRegion.getByLabel("Client ID de la aplicación").fill(clientId);
   await reconnectRegion.getByLabel("Client Secret de la aplicación").fill(clientSecret);
   await reconnectRegion.getByRole("button", { name: "Autorizar de nuevo con PKCE" }).click();
@@ -283,7 +295,9 @@ test("Mercado Libre OAuth, encrypted refresh, scheduler, reconnection and revoca
 
   await page.goto("/admin/canales");
   await selectChannelTab(page, "Publicaciones y precios");
-  await page.getByText("Preparar una publicación", { exact: true }).click();
+  const openListingButton = page.getByRole("button", { name: "Preparar una publicación" });
+  await expect(openListingButton).toBeEnabled();
+  await openListingButton.click();
   await page.getByLabel("Cuenta vendedora").selectOption(accountId);
   await page.getByLabel("Variante del catálogo").selectOption(catalog.variantId);
   await page.getByLabel("Categoría MCO de Mercado Libre").fill("MCO12345");
@@ -307,7 +321,10 @@ test("Mercado Libre OAuth, encrypted refresh, scheduler, reconnection and revoca
     page.getByRole("button", { name: "Preparar publicación", exact: true }),
   ).toBeEnabled();
   await page.getByRole("button", { name: "Preparar publicación", exact: true }).click();
-  await expect(page.getByText(/El job quedó persistido/)).toBeVisible();
+  const createListingDrawer = page.getByTestId("channel-listing-drawer");
+  await expect(createListingDrawer.getByText(/El job quedó persistido/)).toBeVisible();
+  await createListingDrawer.getByRole("button", { name: "Cerrar panel lateral" }).click();
+  await expect(createListingDrawer).toBeHidden();
   const draft = await db.channelListing.findFirstOrThrow({
     where: { accountId, variantId: catalog.variantId },
     include: { offers: true, syncJobs: true },
@@ -343,11 +360,15 @@ test("Mercado Libre OAuth, encrypted refresh, scheduler, reconnection and revoca
     .analyze();
   expect(catalogAxe.violations).toEqual([]);
 
-  const editOfferRegion = page.locator("details").filter({ hasText: "Editar precio y tarifas" });
-  await editOfferRegion.locator("summary").click();
+  const editOfferButton = page.getByRole("button", { name: "Editar precio y tarifas" });
+  await expect(editOfferButton).toBeEnabled();
+  await editOfferButton.click();
+  const editOfferRegion = page.getByTestId("channel-offer-drawer");
   await editOfferRegion.getByLabel("Neto objetivo por unidad").fill("54000");
   await editOfferRegion.getByRole("button", { name: "Guardar y programar precio" }).click();
-  await expect(page.getByText(/Precio y condiciones actualizados/)).toBeVisible();
+  await expect(editOfferRegion.getByText(/Precio y condiciones actualizados/)).toBeVisible();
+  await editOfferRegion.getByRole("button", { name: "Cerrar panel lateral" }).click();
+  await expect(editOfferRegion).toBeHidden();
   await page.getByRole("button", { name: "Procesar trabajos pendientes" }).click();
   await expect
     .poll(async () => {
@@ -913,17 +934,17 @@ test("channel offer editor preserves exact cents on an unchanged save", async ({
   const card = page
     .locator("li")
     .filter({ has: page.getByRole("heading", { name: familyName, exact: true }) });
-  const editor = card.locator("details").filter({ hasText: "Editar precio y tarifas" });
-  if ((await editor.getAttribute("open")) === null) {
-    await editor.locator("summary").click();
-  }
+  const openEditor = card.getByRole("button", { name: "Editar precio y tarifas" });
+  await expect(openEditor).toBeEnabled();
+  await openEditor.click();
+  const editor = page.getByTestId("channel-offer-drawer");
   await expect(editor.getByLabel("Neto objetivo por unidad")).toHaveValue("123,45");
   await expect(editor.getByLabel("Cargo fijo para precios menores a $60.000")).toHaveValue(
     "123,45",
   );
   await expect(editor.getByLabel("Flete asumido para precios desde $60.000")).toHaveValue("123,45");
   await editor.getByRole("button", { name: "Guardar y programar precio" }).click();
-  await expect(page.getByText(/Precio y condiciones actualizados/)).toBeVisible();
+  await expect(editor.getByText(/Precio y condiciones actualizados/)).toBeVisible();
 
   const saved = await db.channelOffer.findUniqueOrThrow({ where: { id: offerId } });
   expect(saved.targetNetCents).toBe(12345n);
@@ -935,9 +956,8 @@ test("channel offer editor preserves exact cents on an unchanged save", async ({
 
   await page.reload();
   await selectChannelTab(page, "Publicaciones y precios");
-  if ((await editor.getAttribute("open")) === null) {
-    await editor.locator("summary").click();
-  }
+  await expect(openEditor).toBeEnabled();
+  await openEditor.click();
   await expect(editor.getByLabel("Neto objetivo por unidad")).toHaveValue("123,45");
   await expect(editor.getByLabel("Cargo fijo para precios menores a $60.000")).toHaveValue(
     "123,45",
@@ -955,25 +975,24 @@ test("manual channel price accepts whole COP and rejects decimals without mutati
   const card = page
     .locator("li")
     .filter({ has: page.getByRole("heading", { name: familyName, exact: true }) });
-  const editor = card.locator("details").filter({ hasText: "Editar precio y tarifas" });
-  if ((await editor.getAttribute("open")) === null) {
-    await editor.locator("summary").click();
-  }
+  const openEditor = card.getByRole("button", { name: "Editar precio y tarifas" });
+  await expect(openEditor).toBeEnabled();
+  await openEditor.click();
+  const editor = page.getByTestId("channel-offer-drawer");
   const priceInput = editor.getByLabel("Precio de venta en Mercado Libre");
   await expect(priceInput).toHaveAttribute("type", "text");
   await expect(priceInput).toHaveAttribute("inputmode", "decimal");
   await expect(priceInput).toHaveValue("123");
   await editor.getByRole("button", { name: "Guardar y programar precio" }).click();
-  await expect(page.getByText(/Precio y condiciones actualizados/)).toBeVisible();
+  await expect(editor.getByText(/Precio y condiciones actualizados/)).toBeVisible();
   const saved = await db.channelOffer.findUniqueOrThrow({ where: { id: offerId } });
   expect(saved.manualPriceCents).toBe(12300n);
   expect(saved.priceCents).toBe(12300n);
 
   await page.reload();
   await selectChannelTab(page, "Publicaciones y precios");
-  if ((await editor.getAttribute("open")) === null) {
-    await editor.locator("summary").click();
-  }
+  await expect(openEditor).toBeEnabled();
+  await openEditor.click();
   await priceInput.fill("123,45");
   await expect(
     editor

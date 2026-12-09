@@ -299,9 +299,10 @@ describe("A2 — contratos RSC y selects mínimos", () => {
       "<CmsStepUp session={session} />",
     );
     const logistics = read("apps/web/app/admin/(protected)/logistica/page.tsx");
+    const zonesPanel = read("apps/web/components/admin/logistics/delivery-zones-panel.tsx");
     expect(logistics).toContain("canManageDeliveryZones");
-    expect(logistics).toContain("{canManageDeliveryZones ? <ArchiveDeliveryZoneForm");
-    expect(logistics).toContain("Tu rol puede consultar la cobertura histórica");
+    expect(zonesPanel).toContain("{canManageDeliveryZones ? <ArchiveDeliveryZoneForm");
+    expect(zonesPanel).toContain("Tu rol puede consultar la cobertura histórica");
     expect(logistics).toContain("db.integrationCredential.count");
     expect(logistics).toContain('provider: "aveonline"');
     expect(logistics).not.toMatch(/ciphertext|authTag|accountName/);

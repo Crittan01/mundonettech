@@ -459,8 +459,10 @@ test("U2 channel formula validates commission, previews exact COP and persists a
     const publicationsTab = page.getByRole("tab", { name: /^Publicaciones y precios/ });
     await publicationsTab.click();
     await expect(publicationsTab).toHaveAttribute("aria-selected", "true");
-    const createForm = page.locator("details").filter({ hasText: "Preparar una publicación" });
-    await createForm.getByText("Preparar una publicación", { exact: true }).click();
+    const openCreateButton = page.getByRole("button", { name: "Preparar una publicación" });
+    await expect(openCreateButton).toBeEnabled();
+    await openCreateButton.click();
+    const createForm = page.getByTestId("channel-listing-drawer");
     await createForm.getByLabel("Cuenta vendedora").selectOption(account.id);
     await createForm.getByLabel("Variante del catálogo").selectOption(variant.id);
     await createForm.getByLabel("Categoría MCO de Mercado Libre").fill("MCO12345");
