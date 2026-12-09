@@ -140,15 +140,19 @@ test("admin creates, activates and executes a consented lifecycle journey end to
   await page.goto("/admin/segmentos");
   await expect(page.getByRole("heading", { name: "Segmentos y consentimiento" })).toBeVisible();
   await expectAccessible(page);
-  await page.locator("#segment-new-name").fill(segmentName);
-  await page
+  const openNewSegment = page.getByRole("button", { name: "Nuevo segmento", exact: true });
+  await expect(openNewSegment).toBeEnabled();
+  await openNewSegment.click();
+  const segmentDrawer = page.getByTestId("segment-create-drawer");
+  await segmentDrawer.locator("#segment-new-name").fill(segmentName);
+  await segmentDrawer
     .getByLabel("Descripción y finalidad")
     .fill(
       "Dar la bienvenida a cuentas que autorizaron comunicaciones y aún no tienen compras pagadas.",
     );
-  await page.getByLabel("Clase RFM").selectOption("PROSPECT");
-  await page.getByRole("button", { name: "Crear segmento", exact: true }).click();
-  await expect(page.getByText("Segmento creado en borrador.")).toBeVisible();
+  await segmentDrawer.getByLabel("Clase RFM").selectOption("PROSPECT");
+  await segmentDrawer.getByRole("button", { name: "Crear segmento", exact: true }).click();
+  await expect(segmentDrawer.getByText("Segmento creado en borrador.")).toBeVisible();
   const segment = await db.customerSegment.findUniqueOrThrow({
     where: { id: (await db.customerSegment.findFirstOrThrow({ where: { name: segmentName } })).id },
   });
@@ -170,11 +174,17 @@ test("admin creates, activates and executes a consented lifecycle journey end to
 
   const journeyName = `Bienvenida lifecycle ${runSuffix}`;
   await page.goto("/admin/lifecycle");
-  await page.locator("#journey-new-name").fill(journeyName);
-  await page.getByLabel("Segmento de entrada").selectOption(segment.id);
-  await page.getByLabel("Objetivo del recorrido").fill("Presentar la cuenta y sus beneficios.");
-  await page.getByRole("button", { name: "Crear recorrido", exact: true }).click();
-  await expect(page.getByText("Recorrido creado en borrador.")).toBeVisible();
+  const openNewJourney = page.getByRole("button", { name: "Nuevo recorrido", exact: true });
+  await expect(openNewJourney).toBeEnabled();
+  await openNewJourney.click();
+  const journeyDrawer = page.getByTestId("lifecycle-journey-create-drawer");
+  await journeyDrawer.locator("#journey-new-name").fill(journeyName);
+  await journeyDrawer.getByLabel("Segmento de entrada").selectOption(segment.id);
+  await journeyDrawer
+    .getByLabel("Objetivo del recorrido")
+    .fill("Presentar la cuenta y sus beneficios.");
+  await journeyDrawer.getByRole("button", { name: "Crear recorrido", exact: true }).click();
+  await expect(journeyDrawer.getByText("Recorrido creado en borrador.")).toBeVisible();
   const journey = await db.lifecycleJourney.findFirstOrThrow({ where: { name: journeyName } });
   await page.goto(`/admin/lifecycle?journey=${journey.id}`);
   await page.getByRole("button", { name: "Activar y sellar" }).click();
@@ -250,11 +260,15 @@ test("segment money thresholds preserve exact cents and empty values on unchange
   await authenticate(page, admin);
   const segmentName = `Umbrales exactos ${runSuffix}`;
   await page.goto("/admin/segmentos");
-  await page.locator("#segment-new-name").fill(segmentName);
-  await page.locator("#segment-new-min-ltv").fill("123,45");
-  await page.locator("#segment-new-max-ltv").fill("123,45");
-  await page.getByRole("button", { name: "Crear segmento", exact: true }).click();
-  await expect(page.getByText("Segmento creado en borrador.")).toBeVisible();
+  const openExactSegment = page.getByRole("button", { name: "Nuevo segmento", exact: true });
+  await expect(openExactSegment).toBeEnabled();
+  await openExactSegment.click();
+  const exactCreateDrawer = page.getByTestId("segment-create-drawer");
+  await exactCreateDrawer.locator("#segment-new-name").fill(segmentName);
+  await exactCreateDrawer.locator("#segment-new-min-ltv").fill("123,45");
+  await exactCreateDrawer.locator("#segment-new-max-ltv").fill("123,45");
+  await exactCreateDrawer.getByRole("button", { name: "Crear segmento", exact: true }).click();
+  await expect(exactCreateDrawer.getByText("Segmento creado en borrador.")).toBeVisible();
   const created = await db.customerSegment.findFirstOrThrow({ where: { name: segmentName } });
   expect(created.definition).toMatchObject({
     minNetLtvCents: "12345",
@@ -262,7 +276,11 @@ test("segment money thresholds preserve exact cents and empty values on unchange
   });
 
   await page.goto(`/admin/segmentos?segmento=${created.id}`);
-  const editor = page
+  const openEditDraft = page.getByRole("button", { name: "Editar borrador", exact: true });
+  await expect(openEditDraft).toBeEnabled();
+  await openEditDraft.click();
+  const editDrawer = page.getByTestId("segment-edit-drawer");
+  const editor = editDrawer
     .locator("form")
     .filter({ has: page.locator(`input[name="segmentId"][value="${created.id}"]`) })
     .filter({ has: page.locator('input[name="minNetLtvCents"]') });
@@ -271,7 +289,7 @@ test("segment money thresholds preserve exact cents and empty values on unchange
   await expect(editor.locator(`#segment-${created.id}-min-ltv`)).toHaveValue("123,45");
   await expect(editor.locator(`#segment-${created.id}-max-ltv`)).toHaveValue("123,45");
   await editor.getByRole("button", { name: "Actualizar borrador" }).click();
-  await expect(page.getByText("Segmento actualizado con control de versión.")).toBeVisible();
+  await expect(editDrawer.getByText("Segmento actualizado con control de versión.")).toBeVisible();
   const updated = await db.customerSegment.findUniqueOrThrow({ where: { id: created.id } });
   expect(updated.definition).toMatchObject({
     minNetLtvCents: "12345",
@@ -283,10 +301,13 @@ test("segment money thresholds preserve exact cents and empty values on unchange
   });
 
   await page.reload();
+  const reopenEditDraft = page.getByRole("button", { name: "Editar borrador", exact: true });
+  await expect(reopenEditDraft).toBeEnabled();
+  await reopenEditDraft.click();
   await editor.locator(`#segment-${created.id}-min-ltv`).fill("");
   await editor.locator(`#segment-${created.id}-max-ltv`).fill("");
   await editor.getByRole("button", { name: "Actualizar borrador" }).click();
-  await expect(page.getByText("Segmento actualizado con control de versión.")).toBeVisible();
+  await expect(editDrawer.getByText("Segmento actualizado con control de versión.")).toBeVisible();
   const emptied = await db.customerSegment.findUniqueOrThrow({ where: { id: created.id } });
   expect(emptied.definition).toMatchObject({ minNetLtvCents: null, maxNetLtvCents: null });
 });

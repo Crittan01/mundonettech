@@ -107,13 +107,12 @@ function copInputValue(cents: bigint): string {
 
 async function openCrmManagement(page: Page, summary: "Organizaciones" | "Crear contacto") {
   await page.getByRole("tab", { name: "Gestión comercial", exact: true }).click();
-  const details = page.locator("details").filter({
-    has: page.getByText(summary, { exact: true }),
-  });
-  if (!(await details.evaluate((element) => element.hasAttribute("open")))) {
-    await details.locator(":scope > summary").click();
-  }
-  return details;
+  const buttonName = summary === "Organizaciones" ? "Gestionar organizaciones" : "Crear contacto";
+  const drawerId = summary === "Organizaciones" ? "crm-organization-drawer" : "crm-contact-drawer";
+  const openBtn = page.getByRole("button", { name: buttonName, exact: true });
+  await expect(openBtn).toBeEnabled();
+  await openBtn.click();
+  return page.getByTestId(drawerId);
 }
 
 test.beforeAll(async () => {
@@ -228,7 +227,11 @@ test("U4 CRM validates NIT and channels, then persists organization and contact 
   await organizations.locator("#org-tax").press("Tab");
   await expect(organizations.locator('form:has(#org-legal) input[name="taxId"]')).toHaveValue(nit);
   await organizations.getByRole("button", { name: "Crear organización", exact: true }).click();
-  await expect(page.getByText("Organización creada con auditoría.", { exact: true })).toBeVisible();
+  await expect(
+    organizations.getByText("Organización creada con auditoría.", { exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(organizations).toBeHidden();
   const organization = await db.organization.findFirstOrThrow({ where: { legalName } });
   expect(organization.taxId).toBe(nit);
   expect(
@@ -279,22 +282,26 @@ test("U4 B2B price list blocks invalid input and persists exact COP with audit",
   await authenticateAdmin(page);
   await page.goto("/admin/b2b", { waitUntil: "domcontentloaded" });
   await page.getByRole("tab", { name: /^Listas de precios/ }).click();
-  const details = page.locator("details").filter({ hasText: "Crear lista de precios" });
-  await details.locator("summary").click();
+  const openCreateList = page.getByRole("button", { name: "Crear lista de precios", exact: true });
+  await expect(openCreateList).toBeEnabled();
+  await openCreateList.click();
+  const details = page.getByTestId("b2b-price-list-create-drawer");
   const code = `U4-${runSuffix}`;
-  await page.locator("#price-code-new").fill("1-INVALID");
-  await page.locator("#price-name-new").fill("Lista exacta U4");
+  await details.locator("#price-code-new").fill("1-INVALID");
+  await details.locator("#price-name-new").fill("Lista exacta U4");
   await details.getByRole("button", { name: "Crear lista en borrador" }).click();
   await expect(details.locator("#price-code-new-error")).toContainText("inicia con una letra");
   expect(await db.priceList.count({ where: { code } })).toBe(0);
 
-  await page.locator("#price-code-new").fill(code.toLowerCase());
+  await details.locator("#price-code-new").fill(code.toLowerCase());
   await details.locator("#price-from-new").fill("2027-01-02T10:00");
   await details.locator("#price-to-new").fill("2027-01-02T10:00");
   await expect(details.locator("#price-to-new-error")).toContainText("posteriores");
   await details.locator("#price-to-new").fill("2027-01-03T10:00");
   await details.getByRole("button", { name: "Crear lista en borrador" }).click();
-  await expect(page.getByText(`Lista ${code} creada como borrador.`)).toBeVisible();
+  await expect(details.getByText(`Lista ${code} creada como borrador.`)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(details).toBeHidden();
   await page
     .getByRole("link", { name: new RegExp(code) })
     .first()

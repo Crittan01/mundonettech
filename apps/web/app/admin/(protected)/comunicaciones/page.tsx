@@ -7,86 +7,32 @@ import { defaultEmailTemplate, emailTemplateKeys } from "@mundonettech/integrati
 import Link from "next/link";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
-import { EmailTemplateForm, type EmailTemplateView } from "@/components/admin/email-template-form";
+import {
+  allowedEventStates,
+  allowedTopics,
+  commNumberFormatter,
+  emailErrorLabels,
+  emailEventStatusLabels,
+  emailStatusTone,
+} from "@/components/admin/communications/communications-presenters";
+import { EmailEventsPanel } from "@/components/admin/communications/events-panel";
+import { EmailTemplatesPanel } from "@/components/admin/communications/templates-panel";
+import type { EmailTemplateView } from "@/components/admin/email-template-form";
 import {
   AdminCard,
-  AdminDataTable,
-  AdminEmptyState,
-  AdminFilterBar,
   AdminKpiCard,
   AdminPageHeader,
   AdminStatusBadge,
   AdminTabs,
-  type AdminDataTableColumn,
   type AdminDataTableRow,
-  type AdminStatusTone,
 } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
 import { emailTemplateLabels, emailTopicLabels } from "@/lib/admin-presenters";
 import { single } from "@/lib/admin-search-params";
 import { getDatabase } from "@/lib/db";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 
 export const metadata = { title: "Comunicaciones transaccionales" };
-
-const numberFormatter = new Intl.NumberFormat("es-CO");
-
-const statusLabels: Record<EmailEventStatus, string> = {
-  QUEUED: "En cola",
-  SENDING: "Enviando",
-  SENT: "Enviado",
-  DELIVERY_DELAYED: "Demorado",
-  DELIVERED: "Entregado",
-  BOUNCED: "Rebotado",
-  COMPLAINED: "Reportado como spam",
-  SUPPRESSED: "Suprimido",
-  CANCELLED: "Cancelado",
-  FAILED: "Fallido",
-};
-
-const allowedEventStates = Object.keys(statusLabels) as EmailEventStatus[];
-const allowedTopics = Object.keys(emailTopicLabels);
-
-const templateStatusLabels: Record<string, string> = {
-  DRAFT: "Borrador",
-  PUBLISHED: "Publicada",
-  ARCHIVED: "Archivada",
-};
-
-const eventColumns: readonly AdminDataTableColumn[] = [
-  { key: "template", header: "Plantilla / Tema", hideOnMobile: true },
-  { key: "recipient", header: "Destinatario" },
-  { key: "order", header: "Pedido", mono: true },
-  { key: "attempts", header: "Intentos", align: "right", mono: true },
-  { key: "status", header: "Estado", hideOnMobile: true },
-  { key: "error", header: "Detalle" },
-];
-
-function emailStatusTone(status: EmailEventStatus): AdminStatusTone {
-  if (status === "DELIVERED" || status === "SENT") return "success";
-  if (
-    status === "BOUNCED" ||
-    status === "COMPLAINED" ||
-    status === "FAILED" ||
-    status === "SUPPRESSED" ||
-    status === "CANCELLED"
-  ) {
-    return "destructive";
-  }
-  if (status === "DELIVERY_DELAYED") return "warning";
-  return "info";
-}
-
-function communicationsHref(q: string, estado: string, tema: string, page: number): string {
-  const params = new URLSearchParams({ tab: "eventos" });
-  if (q) params.set("q", q);
-  if (estado) params.set("estado", estado);
-  if (tema) params.set("tema", tema);
-  if (page > 1) params.set("page", String(page));
-  return `/admin/comunicaciones?${params.toString()}`;
-}
 
 export default async function CommunicationsPage({
   searchParams,
@@ -186,7 +132,7 @@ export default async function CommunicationsPage({
     const statusBadge = (
       <AdminStatusBadge
         tone={emailStatusTone(event.status)}
-        label={statusLabels[event.status] ?? event.status}
+        label={emailEventStatusLabels[event.status] ?? event.status}
         dot
       />
     );
@@ -222,20 +168,8 @@ export default async function CommunicationsPage({
         attempts: event.attemptCount,
         status: statusBadge,
         error: event.lastError ? (
-          <span className="text-xs break-words text-muted-foreground">
-            {(
-              {
-                EMAIL_SEND_DISABLED: "Envío externo deshabilitado en este ambiente",
-                SUPPRESSED: "Destinatario dado de baja o suprimido",
-                NO_CONSENT: "Sin consentimiento vigente (Ley 1581)",
-                BOUNCED: "Rebotado por el servidor de destino",
-                COMPLAINED: "Reportado como spam por el destinatario",
-                NETWORK_UNCERTAIN: "Error de red o respuesta incierta del proveedor",
-                HTTP_ERROR: "Rechazo HTTP del proveedor de correo",
-                RATE_LIMITED: "Límite de envíos alcanzado en el proveedor",
-                CREDENTIAL_MISSING: "Credencial de correo no configurada",
-              } as Record<string, string>
-            )[event.lastError] ?? event.lastError}
+          <span className="text-xs wrap-break-word text-muted-foreground">
+            {emailErrorLabels[event.lastError] ?? event.lastError}
           </span>
         ) : (
           "—"
@@ -243,139 +177,6 @@ export default async function CommunicationsPage({
       },
     };
   });
-
-  const templatesPanel = (
-    <div className="min-w-0 space-y-6">
-      {canWrite ? (
-        <AdminCard headingId="template-editor" title="Nueva versión de plantilla">
-          <EmailTemplateForm
-            templates={defaults}
-            idempotencyKey={randomUUID()}
-            previewValues={{ storeName: storeConfig.name }}
-          />
-        </AdminCard>
-      ) : null}
-      <AdminCard headingId="template-history" title="Versiones personalizadas">
-        {templates.length === 0 ? (
-          <AdminEmptyState description="Las plantillas predeterminadas están vigentes; aún no hay versiones personalizadas." />
-        ) : (
-          <ul className="space-y-3">
-            {templates.map((template) => (
-              <li
-                key={template.id}
-                className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border bg-secondary/25 p-4"
-              >
-                <div className="min-w-0 space-y-1">
-                  <h3 className="font-semibold break-words">
-                    {emailTemplateLabels[template.templateKey] ?? template.templateKey} · versión{" "}
-                    {template.version}
-                  </h3>
-                  <p className="text-sm break-words text-muted-foreground">{template.subject}</p>
-                </div>
-                <AdminStatusBadge
-                  status={template.status}
-                  label={templateStatusLabels[template.status] ?? template.status}
-                  dot
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-      </AdminCard>
-    </div>
-  );
-
-  const eventsPanel = (
-    <AdminCard headingId="email-events" title="Eventos recientes">
-      <div className="space-y-4">
-        <AdminFilterBar
-          action="/admin/comunicaciones"
-          formKey={`${q}|${estado}|${tema}`}
-          clearHref={hasFilters ? "/admin/comunicaciones?tab=eventos" : undefined}
-          clearLabel="Limpiar"
-        >
-          <input type="hidden" name="tab" value="eventos" />
-          <div className="w-full min-w-0 flex-1 sm:w-auto sm:min-w-56">
-            <label htmlFor="comm-q" className="sr-only">
-              Buscar eventos de correo
-            </label>
-            <Input
-              id="comm-q"
-              name="q"
-              defaultValue={q}
-              maxLength={100}
-              placeholder="Número de pedido, clave de plantilla o tema"
-            />
-          </div>
-          <Select
-            name="estado"
-            defaultValue={estado}
-            aria-label="Filtrar por estado de envío"
-            fullWidth={false}
-          >
-            <option value="">Todos los estados</option>
-            {allowedEventStates.map((st) => (
-              <option key={st} value={st}>
-                {statusLabels[st]}
-              </option>
-            ))}
-          </Select>
-          <Select name="tema" defaultValue={tema} aria-label="Filtrar por tema" fullWidth={false}>
-            <option value="">Todos los temas</option>
-            {allowedTopics.map((tp) => (
-              <option key={tp} value={tp}>
-                {emailTopicLabels[tp]}
-              </option>
-            ))}
-          </Select>
-          <Button type="submit" variant="outline">
-            Filtrar
-          </Button>
-        </AdminFilterBar>
-
-        {events.length === 0 ? (
-          <AdminEmptyState
-            description={
-              hasFilters
-                ? "No hay correos que coincidan con estos filtros."
-                : "Aún no hay correos transaccionales registrados."
-            }
-          />
-        ) : (
-          <AdminDataTable
-            caption="Eventos recientes de correo transaccional"
-            ariaLabel="Tabla de eventos de correo transaccional"
-            columns={eventColumns}
-            rows={eventRows}
-          />
-        )}
-
-        {total > 0 ? (
-          <nav
-            aria-label="Paginación de eventos de correo"
-            className="flex flex-wrap items-center justify-between gap-3"
-          >
-            <span className="text-sm text-muted-foreground">
-              Página {page} de {totalPages} · {numberFormatter.format(total)}{" "}
-              {total === 1 ? "correo" : "correos"}
-            </span>
-            <div className="flex gap-2">
-              {page > 1 ? (
-                <Button asChild variant="outline" size="sm">
-                  <Link href={communicationsHref(q, estado, tema, page - 1)}>Anterior</Link>
-                </Button>
-              ) : null}
-              {page < totalPages ? (
-                <Button asChild variant="outline" size="sm">
-                  <Link href={communicationsHref(q, estado, tema, page + 1)}>Siguiente</Link>
-                </Button>
-              ) : null}
-            </div>
-          </nav>
-        ) : null}
-      </div>
-    </AdminCard>
-  );
 
   return (
     <div className="min-w-0 space-y-8">
@@ -400,19 +201,19 @@ export default async function CommunicationsPage({
       <section aria-label="Resumen de comunicaciones" className="grid gap-4 sm:grid-cols-3">
         <AdminKpiCard
           label="Eventos registrados"
-          value={numberFormatter.format(total)}
+          value={commNumberFormatter.format(total)}
           tone="primary"
           hint={hasFilters ? "Según los filtros activos" : "Total histórico consultable"}
         />
         <AdminKpiCard
           label="Versiones personalizadas"
-          value={numberFormatter.format(templates.length)}
+          value={commNumberFormatter.format(templates.length)}
           tone="info"
           hint="Plantillas con versión propia"
         />
         <AdminKpiCard
           label="Eventos en página"
-          value={numberFormatter.format(events.length)}
+          value={commNumberFormatter.format(events.length)}
           tone="neutral"
           hint={`Página ${page} de ${totalPages}`}
         />
@@ -436,16 +237,37 @@ export default async function CommunicationsPage({
             label: "Plantillas y versiones",
             badge: (
               <span className="text-xs tabular-nums">
-                {numberFormatter.format(templates.length)}
+                {commNumberFormatter.format(templates.length)}
               </span>
             ),
-            content: templatesPanel,
+            content: (
+              <EmailTemplatesPanel
+                canWrite={canWrite}
+                defaults={defaults}
+                idempotencyKey={randomUUID()}
+                storeName={storeConfig.name}
+                templates={templates}
+              />
+            ),
           },
           {
             id: "eventos",
             label: "Eventos de correo",
-            badge: <span className="text-xs tabular-nums">{numberFormatter.format(total)}</span>,
-            content: eventsPanel,
+            badge: (
+              <span className="text-xs tabular-nums">{commNumberFormatter.format(total)}</span>
+            ),
+            content: (
+              <EmailEventsPanel
+                q={q}
+                estado={estado}
+                tema={tema}
+                hasFilters={hasFilters}
+                eventRows={eventRows}
+                total={total}
+                page={page}
+                totalPages={totalPages}
+              />
+            ),
           },
         ]}
       />
