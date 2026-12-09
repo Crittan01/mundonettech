@@ -5,7 +5,7 @@ import { useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "
 
 import { selectStyles } from "../../ui/select-styles";
 
-const DESKTOP_MEDIA_QUERY = "(min-width: 768px)";
+const DESKTOP_MEDIA_QUERY = "(min-width: 1024px)";
 
 function subscribeViewport(callback: () => void): () => void {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -166,115 +166,121 @@ export function AdminDataTable({
   return (
     <div className="min-w-0 space-y-3">
       {isDesktop ? (
-        <div className="mnt-admin-surface overflow-hidden rounded-[22px] border border-border/75 bg-card">
+        <div className="mnt-admin-surface overflow-hidden rounded-xl border border-border/80 bg-card">
           {toolbar ? (
-            <div className="border-b border-border/70 bg-secondary/25 px-5 py-3.5">{toolbar}</div>
+            <div className="border-b border-border/75 bg-secondary/35 px-4 py-3">{toolbar}</div>
           ) : null}
-          <div
-            role="region"
-            aria-label={ariaLabel}
-            tabIndex={0}
-            className="overflow-x-auto outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-          >
-            <table className={`w-full ${minWidthClass} text-left text-sm`}>
-              <caption className="sr-only">{caption}</caption>
-              <thead className="border-b border-border/75 bg-secondary/55 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                <tr>
-                  {columns.map((column) => {
-                    const isSorted = sort?.key === column.key;
-                    const ariaSort = column.sortable
-                      ? isSorted
-                        ? sort.direction === "asc"
-                          ? "ascending"
-                          : "descending"
-                        : "none"
-                      : undefined;
-                    return (
-                      <th
-                        key={column.key}
-                        scope="col"
-                        aria-sort={ariaSort}
-                        className={`px-5 py-3.5 ${column.align === "right" ? "text-right" : "text-left"}`}
-                      >
-                        {column.sortable ? (
-                          <button
-                            type="button"
-                            onClick={() => toggleSort(column.key)}
-                            className={`-mx-2 inline-flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1 font-semibold text-foreground outline-hidden transition-colors hover:bg-card hover:text-primary focus-visible:ring-2 focus-visible:ring-ring ${
-                              column.align === "right" ? "flex-row-reverse" : ""
-                            }`}
-                          >
-                            <span>{column.header}</span>
-                            {isSorted ? (
-                              sort.direction === "asc" ? (
-                                <ArrowUp
-                                  className="size-3.5 shrink-0 text-primary"
-                                  strokeWidth={2}
-                                  aria-hidden="true"
-                                />
-                              ) : (
-                                <ArrowDown
-                                  className="size-3.5 shrink-0 text-primary"
-                                  strokeWidth={2}
-                                  aria-hidden="true"
-                                />
-                              )
-                            ) : (
-                              <ArrowUpDown
-                                className="size-3.5 shrink-0 text-muted-foreground"
-                                strokeWidth={2}
-                                aria-hidden="true"
-                              />
-                            )}
-                          </button>
-                        ) : (
-                          column.header
-                        )}
-                      </th>
-                    );
-                  })}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/65">
-                {sortedRows.map((row) => (
-                  <tr
-                    key={row.id}
-                    data-testid={row.testId}
-                    className="align-top transition-colors duration-150 hover:bg-accent/40"
-                  >
-                    {columns.map((column, index) => {
-                      const content = row.cells[column.key] ?? "—";
-                      const cellClass = `px-5 py-3.5 ${
-                        column.align === "right" ? "text-right" : "text-left"
-                      } ${column.mono ? "font-mono tabular-nums" : ""}`.trim();
-                      if (index === 0) {
-                        return (
-                          <th key={column.key} scope="row" className={`${cellClass} font-medium`}>
-                            {content}
-                          </th>
-                        );
-                      }
+          <div className="relative">
+            <div
+              role="region"
+              aria-label={ariaLabel}
+              tabIndex={0}
+              className="overflow-x-auto outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            >
+              <table className={`w-full ${minWidthClass} text-left text-sm`}>
+                <caption className="sr-only">{caption}</caption>
+                <thead className="border-b border-border/80 bg-secondary/60 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                  <tr>
+                    {columns.map((column) => {
+                      const isSorted = sort?.key === column.key;
+                      const ariaSort = column.sortable
+                        ? isSorted
+                          ? sort.direction === "asc"
+                            ? "ascending"
+                            : "descending"
+                          : "none"
+                        : undefined;
                       return (
-                        <td key={column.key} className={cellClass}>
-                          {content}
-                        </td>
+                        <th
+                          key={column.key}
+                          scope="col"
+                          aria-sort={ariaSort}
+                          className={`px-3 py-3 xl:px-4 ${column.align === "right" ? "text-right" : "text-left"}`}
+                        >
+                          {column.sortable ? (
+                            <button
+                              type="button"
+                              onClick={() => toggleSort(column.key)}
+                              className={`-mx-2 inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 py-1 font-semibold text-foreground outline-hidden transition-colors hover:bg-card hover:text-primary focus-visible:ring-2 focus-visible:ring-ring ${
+                                column.align === "right" ? "flex-row-reverse" : ""
+                              }`}
+                            >
+                              <span>{column.header}</span>
+                              {isSorted ? (
+                                sort.direction === "asc" ? (
+                                  <ArrowUp
+                                    className="size-3.5 shrink-0 text-primary"
+                                    strokeWidth={2}
+                                    aria-hidden="true"
+                                  />
+                                ) : (
+                                  <ArrowDown
+                                    className="size-3.5 shrink-0 text-primary"
+                                    strokeWidth={2}
+                                    aria-hidden="true"
+                                  />
+                                )
+                              ) : (
+                                <ArrowUpDown
+                                  className="size-3.5 shrink-0 text-muted-foreground"
+                                  strokeWidth={2}
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </button>
+                          ) : (
+                            column.header
+                          )}
+                        </th>
                       );
                     })}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-border/65">
+                  {sortedRows.map((row) => (
+                    <tr
+                      key={row.id}
+                      data-testid={row.testId}
+                      className="align-top transition-colors duration-150 hover:bg-accent/35"
+                    >
+                      {columns.map((column, index) => {
+                        const content = row.cells[column.key] ?? "—";
+                        const cellClass = `px-3 py-3 xl:px-4 ${
+                          column.align === "right" ? "text-right" : "text-left"
+                        } ${column.mono ? "font-mono tabular-nums" : ""}`.trim();
+                        if (index === 0) {
+                          return (
+                            <th key={column.key} scope="row" className={`${cellClass} font-medium`}>
+                              {content}
+                            </th>
+                          );
+                        }
+                        return (
+                          <td key={column.key} className={cellClass}>
+                            {content}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-card/90 to-transparent xl:hidden"
+            />
           </div>
         </div>
       ) : (
         <div className="space-y-3">
           {toolbar ? (
-            <div className="mnt-admin-surface rounded-[22px] border border-border/75 bg-card p-3.5">
+            <div className="rounded-xl border border-border/80 bg-card p-3.5 shadow-2xs">
               {toolbar}
             </div>
           ) : null}
           {sortableColumns.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-3 text-xs shadow-xs">
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/80 bg-card p-3 text-xs shadow-2xs">
               <label htmlFor={sortSelectId} className="font-medium text-muted-foreground">
                 Ordenar por
               </label>
@@ -312,7 +318,7 @@ export function AdminDataTable({
                         : null,
                     )
                   }
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-2xs outline-hidden transition-colors hover:border-primary/50 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-secondary px-3 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary/40 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {sort.direction === "asc" ? (
                     <>
@@ -331,44 +337,55 @@ export function AdminDataTable({
               ) : null}
             </div>
           ) : null}
-          {sortedRows.map((row) => (
-            <article
-              key={row.id}
-              data-testid={row.testId ? `${row.testId}-card` : undefined}
-              className="mnt-admin-surface space-y-3 rounded-[22px] border border-border/75 bg-card p-4 text-sm"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0 space-y-1">
-                  <div className="font-semibold break-words text-foreground">{row.mobileTitle}</div>
-                  {row.mobileSubtitle ? (
-                    <div className="text-xs break-words text-muted-foreground">
-                      {row.mobileSubtitle}
+          <div className={sortedRows.length === 1 ? "grid gap-3" : "grid gap-3 md:grid-cols-2"}>
+            {sortedRows.map((row) => (
+              <article
+                key={row.id}
+                data-testid={row.testId ? `${row.testId}-card` : undefined}
+                className="mnt-admin-surface flex flex-col justify-between rounded-xl border border-border/80 bg-card p-4 text-sm"
+              >
+                <div>
+                  <div className="flex flex-wrap items-start justify-between gap-2 pb-3">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="font-semibold break-words text-foreground">
+                        {row.mobileTitle}
+                      </div>
+                      {row.mobileSubtitle ? (
+                        <div className="text-xs break-words text-muted-foreground">
+                          {row.mobileSubtitle}
+                        </div>
+                      ) : null}
                     </div>
+                    {row.mobileBadge ? <div className="shrink-0">{row.mobileBadge}</div> : null}
+                  </div>
+                  {mobileColumns.length > 0 ? (
+                    <dl className="divide-y divide-border/55 border-t border-border/70 text-xs">
+                      {mobileColumns.map((column) => (
+                        <div
+                          key={column.key}
+                          className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2"
+                        >
+                          <dt className="shrink-0 font-medium text-muted-foreground">
+                            {column.header}
+                          </dt>
+                          <dd
+                            className={`min-w-0 text-right font-medium break-words text-foreground ${
+                              column.mono ? "font-mono tabular-nums" : ""
+                            }`}
+                          >
+                            {row.cells[column.key] ?? "—"}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
                   ) : null}
                 </div>
-                {row.mobileBadge ? <div className="shrink-0">{row.mobileBadge}</div> : null}
-              </div>
-              {mobileColumns.length > 0 ? (
-                <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border/75 pt-3 text-xs">
-                  {mobileColumns.map((column) => (
-                    <div key={column.key} className="min-w-0 space-y-0.5">
-                      <dt className="font-medium text-muted-foreground">{column.header}</dt>
-                      <dd
-                        className={`break-words text-foreground ${
-                          column.mono ? "font-mono tabular-nums" : ""
-                        }`}
-                      >
-                        {row.cells[column.key] ?? "—"}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              ) : null}
-              {row.mobileFooter ? (
-                <div className="border-t border-border/75 pt-3">{row.mobileFooter}</div>
-              ) : null}
-            </article>
-          ))}
+                {row.mobileFooter ? (
+                  <div className="mt-2 border-t border-border/70 pt-3">{row.mobileFooter}</div>
+                ) : null}
+              </article>
+            ))}
+          </div>
         </div>
       )}
     </div>

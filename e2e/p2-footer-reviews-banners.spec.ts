@@ -106,6 +106,7 @@ test.beforeAll(async () => {
     where: {
       status: "ACTIVE",
       deletedAt: null,
+      slug: { not: "jbl-charge-5" },
       category: { deletedAt: null },
       variants: { some: { status: "ACTIVE", deletedAt: null } },
     },

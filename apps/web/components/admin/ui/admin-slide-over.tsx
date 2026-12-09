@@ -164,7 +164,7 @@ export function AdminSlideOver({
             type="button"
             onClick={() => onCloseRef.current()}
             aria-label={closeLabel}
-            className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,scale] duration-150 hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-95"
+            className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground shadow-2xs outline-hidden transition-colors hover:border-primary/40 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="size-4" aria-hidden="true" />
           </button>

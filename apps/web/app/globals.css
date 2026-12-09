@@ -783,21 +783,39 @@
 .mnt-admin-surface {
   box-shadow:
     0 1px 2px 0 color-mix(in oklch, var(--studio-frame) 4%, transparent),
-    0 8px 24px -14px color-mix(in oklch, var(--studio-frame) 11%, transparent);
+    0 4px 12px -6px color-mix(in oklch, var(--studio-frame) 7%, transparent);
   transition:
     border-color 180ms ease,
-    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    translate 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    scale 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    translate 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    scale 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .mnt-admin-surface:hover {
     box-shadow:
       0 2px 4px 0 color-mix(in oklch, var(--studio-frame) 5%, transparent),
-      0 14px 30px -14px color-mix(in oklch, var(--studio-frame) 16%, transparent);
+      0 10px 22px -12px color-mix(in oklch, var(--studio-frame) 12%, transparent);
   }
+}
+
+.mnt-tabs-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklch, var(--border) 90%, transparent) transparent;
+}
+
+.mnt-tabs-scroll::-webkit-scrollbar {
+  height: 5px;
+}
+
+.mnt-tabs-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.mnt-tabs-scroll::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: color-mix(in oklch, var(--border) 90%, transparent);
 }
 
 .mnt-btn-primary {

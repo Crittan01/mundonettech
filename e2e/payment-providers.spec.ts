@@ -167,19 +167,26 @@ test("integration wizard seals Wompi credentials and keeps an accessible MFA vau
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(initialAxe.violations).toEqual([]);
-  await page.getByLabel("Nombre operativo de la cuenta").fill(primaryAccountName);
-  await page.getByLabel("Llave pública Wompi").fill(credentials.publicKey);
-  await page.getByRole("button", { name: "Continuar", exact: true }).click();
-  await page.getByLabel("Llave privada Wompi").fill(credentials.privateKey);
-  await page.getByLabel(/^Secreto de integridad(?:\s*\*)?$/).fill(credentials.integritySecret);
-  await page.getByLabel(/^Secreto de eventos(?:\s*\*)?$/).fill(credentials.eventsSecret);
-  await page.getByRole("button", { name: "Continuar", exact: true }).click();
-  await page.getByLabel(/Confirmo que las llaves/).check();
-  await page
-    .getByRole("region", { name: "Conectar una cuenta Wompi" })
-    .getByRole("button", { name: "Cifrar y guardar credencial" })
-    .click();
-  await expect(page.getByText(/cifrada y registrada en LOCAL/)).toBeVisible();
+  const connectWompi = page.getByRole("button", {
+    name: /^(?:Conectar Wompi|Otra cuenta de Wompi)$/,
+  });
+  await expect(connectWompi).toBeEnabled();
+  await connectWompi.click();
+  const wompiDrawer = page.getByTestId("integration-drawer-wompi");
+  await wompiDrawer.getByLabel("Nombre operativo de la cuenta").fill(primaryAccountName);
+  await wompiDrawer.getByLabel("Llave pública Wompi").fill(credentials.publicKey);
+  await wompiDrawer.getByRole("button", { name: "Continuar", exact: true }).click();
+  await wompiDrawer.getByLabel("Llave privada Wompi").fill(credentials.privateKey);
+  await wompiDrawer
+    .getByLabel(/^Secreto de integridad(?:\s*\*)?$/)
+    .fill(credentials.integritySecret);
+  await wompiDrawer.getByLabel(/^Secreto de eventos(?:\s*\*)?$/).fill(credentials.eventsSecret);
+  await wompiDrawer.getByRole("button", { name: "Continuar", exact: true }).click();
+  await wompiDrawer.getByLabel(/Confirmo que las llaves/).check();
+  await wompiDrawer.getByRole("button", { name: "Cifrar y guardar credencial" }).click();
+  await expect(wompiDrawer.getByText(/cifrada y registrada en LOCAL/)).toBeVisible();
+  await wompiDrawer.getByRole("button", { name: "Cerrar panel lateral" }).click();
+  await expect(wompiDrawer).toBeHidden();
   const credential = await db.integrationCredential.findFirstOrThrow({
     where: { provider: "wompi", accountName: primaryAccountName, environment: "LOCAL" },
   });
@@ -275,36 +282,49 @@ test("enforces recent MFA on financial actions, blocks COD pre-checkout without 
   await authenticateAdmin(page, 900);
   await page.goto("/admin/pagos");
   await page.getByRole("tab", { name: /^Bloqueos COD/ }).click();
-  await page.getByLabel("Identidad a bloquear").fill(blockedEmail);
-  await page.getByLabel(/^Motivo(?:\s*\*)?$/).fill("Intento fallido reiterado");
-  await page.getByRole("button", { name: "Bloquear para COD" }).click();
-  await expect(page.getByText(/Confirma tu autenticador/)).toBeVisible();
+  const staleBlockBtn = page.getByRole("button", { name: "Bloquear identidad COD" });
+  await expect(staleBlockBtn).toBeEnabled();
+  await staleBlockBtn.click();
+  const staleBlockDrawer = page.getByTestId("payment-drawer-block-identity");
+  await staleBlockDrawer.getByLabel("Identidad a bloquear").fill(blockedEmail);
+  await staleBlockDrawer.getByLabel(/^Motivo(?:\s*\*)?$/).fill("Intento fallido reiterado");
+  await staleBlockDrawer.getByRole("button", { name: "Bloquear para COD" }).click();
+  await expect(staleBlockDrawer.getByText(/Confirma tu autenticador/)).toBeVisible();
 
   await authenticateAdmin(page, 30);
   await page.goto("/admin/integraciones");
-  await page.getByLabel("Nombre operativo de la cuenta").fill(secondaryAccountName);
-  await page.getByLabel("Llave pública Wompi").fill(credentials.publicKey);
-  await page.getByRole("button", { name: "Continuar", exact: true }).click();
-  await page.getByLabel("Llave privada Wompi").fill(credentials.privateKey);
-  await page.getByLabel(/^Secreto de integridad(?:\s*\*)?$/).fill(credentials.integritySecret);
-  await page.getByLabel(/^Secreto de eventos(?:\s*\*)?$/).fill(credentials.eventsSecret);
-  await page.getByRole("button", { name: "Continuar", exact: true }).click();
-  await page.getByLabel(/Confirmo que las llaves/).check();
-  await page
-    .getByRole("region", { name: "Conectar una cuenta Wompi" })
-    .getByRole("button", { name: "Cifrar y guardar credencial" })
-    .click();
-  await expect(page.getByText(/cifrada y registrada en LOCAL/)).toBeVisible();
+  const addAnotherWompi = page.getByRole("button", { name: "Otra cuenta de Wompi" });
+  await expect(addAnotherWompi).toBeEnabled();
+  await addAnotherWompi.click();
+  const secondaryWompiDrawer = page.getByTestId("integration-drawer-wompi");
+  await secondaryWompiDrawer.getByLabel("Nombre operativo de la cuenta").fill(secondaryAccountName);
+  await secondaryWompiDrawer.getByLabel("Llave pública Wompi").fill(credentials.publicKey);
+  await secondaryWompiDrawer.getByRole("button", { name: "Continuar", exact: true }).click();
+  await secondaryWompiDrawer.getByLabel("Llave privada Wompi").fill(credentials.privateKey);
+  await secondaryWompiDrawer
+    .getByLabel(/^Secreto de integridad(?:\s*\*)?$/)
+    .fill(credentials.integritySecret);
+  await secondaryWompiDrawer
+    .getByLabel(/^Secreto de eventos(?:\s*\*)?$/)
+    .fill(credentials.eventsSecret);
+  await secondaryWompiDrawer.getByRole("button", { name: "Continuar", exact: true }).click();
+  await secondaryWompiDrawer.getByLabel(/Confirmo que las llaves/).check();
+  await secondaryWompiDrawer.getByRole("button", { name: "Cifrar y guardar credencial" }).click();
+  await expect(secondaryWompiDrawer.getByText(/cifrada y registrada en LOCAL/)).toBeVisible();
   const secondaryCredential = await db.integrationCredential.findFirstOrThrow({
     where: { provider: "wompi", accountName: secondaryAccountName, environment: "LOCAL" },
   });
 
   await page.goto("/admin/pagos");
   await page.getByRole("tab", { name: /^Bloqueos COD/ }).click();
-  await page.getByLabel("Identidad a bloquear").fill(blockedEmail);
-  await page.getByLabel(/^Motivo(?:\s*\*)?$/).fill("Fraude COD confirmado");
-  await page.getByRole("button", { name: "Bloquear para COD" }).click();
-  await expect(page.getByText(/Identidad bloqueada para COD/)).toBeVisible();
+  const blockBtn = page.getByRole("button", { name: "Bloquear identidad COD" });
+  await expect(blockBtn).toBeEnabled();
+  await blockBtn.click();
+  const blockDrawer = page.getByTestId("payment-drawer-block-identity");
+  await blockDrawer.getByLabel("Identidad a bloquear").fill(blockedEmail);
+  await blockDrawer.getByLabel(/^Motivo(?:\s*\*)?$/).fill("Fraude COD confirmado");
+  await blockDrawer.getByRole("button", { name: "Bloquear para COD" }).click();
+  await expect(blockDrawer.getByText(/Identidad bloqueada para COD/)).toBeVisible();
 
   await page.context().clearCookies();
   await page.route("https://checkout.wompi.co/p/**", async (route) => {

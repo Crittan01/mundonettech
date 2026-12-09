@@ -573,7 +573,15 @@ export function WompiCredentialWizard({
   );
 }
 
-export function CredentialRotationForm({ credential }: { credential: IntegrationCredentialView }) {
+export function CredentialRotationForm({
+  credential,
+  guideHeadingLevel = "h4",
+  idPrefix = "",
+}: {
+  readonly credential: IntegrationCredentialView;
+  readonly guideHeadingLevel?: "h3" | "h4" | undefined;
+  readonly idPrefix?: string | undefined;
+}) {
   const [state, action, pending] = useActionState(
     rotateWompiCredentialWithReauth,
     initialActionState,
@@ -633,10 +641,10 @@ export function CredentialRotationForm({ credential }: { credential: Integration
         provider="wompi"
         environment={credential.environment}
         compact
-        headingLevel="h4"
+        headingLevel={guideHeadingLevel}
       />
       <CredentialField
-        id={`public-${credential.id}`}
+        id={`${idPrefix}public-${credential.id}`}
         name="publicKey"
         label="Nueva llave pública"
         defaultValue={values?.publicKey ?? ""}
@@ -648,9 +656,9 @@ export function CredentialRotationForm({ credential }: { credential: Integration
         error={fieldErrors.publicKey}
         onEdit={() => clearError("publicKey")}
       />
-      <div className="grid min-w-0 gap-4 sm:grid-cols-3">
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
         <CredentialField
-          id={`private-${credential.id}`}
+          id={`${idPrefix}private-${credential.id}`}
           name="privateKey"
           label="Nueva llave privada"
           secret
@@ -663,7 +671,7 @@ export function CredentialRotationForm({ credential }: { credential: Integration
           onEdit={() => clearError("privateKey")}
         />
         <CredentialField
-          id={`integrity-${credential.id}`}
+          id={`${idPrefix}integrity-${credential.id}`}
           name="integritySecret"
           label="Nuevo secreto de integridad"
           secret
@@ -676,7 +684,7 @@ export function CredentialRotationForm({ credential }: { credential: Integration
           onEdit={() => clearError("integritySecret")}
         />
         <CredentialField
-          id={`events-${credential.id}`}
+          id={`${idPrefix}events-${credential.id}`}
           name="eventsSecret"
           label="Nuevo secreto de eventos"
           secret

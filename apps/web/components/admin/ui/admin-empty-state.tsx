@@ -19,24 +19,22 @@ export function AdminEmptyState({
   return (
     <div
       role="status"
-      className={`flex flex-col items-start gap-3 rounded-[22px] border border-dashed border-border/90 bg-card/90 p-6 text-sm text-muted-foreground shadow-2xs sm:p-7 ${className}`.trim()}
+      className={`flex flex-col items-center justify-center gap-2.5 rounded-xl border-2 border-dashed border-border/80 bg-card px-6 py-10 text-center text-sm text-muted-foreground ${className}`.trim()}
     >
-      <div className="flex items-center gap-3 text-foreground">
-        <span
-          aria-hidden="true"
-          className="inline-flex size-10 shrink-0 items-center justify-center rounded-2xl border border-primary/20 bg-accent text-primary shadow-2xs"
-        >
-          {icon ?? <Inbox className="size-4" strokeWidth={2} />}
-        </span>
-        {title ? (
-          <p className="text-base font-semibold tracking-tight text-foreground">{title}</p>
-        ) : null}
-      </div>
-      {description ? (
-        <p className="max-w-xl text-sm leading-6 text-muted-foreground">{description}</p>
+      <span
+        aria-hidden="true"
+        className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-accent text-primary shadow-2xs"
+      >
+        {icon ?? <Inbox className="size-5" strokeWidth={1.9} />}
+      </span>
+      {title ? (
+        <p className="text-base font-semibold tracking-tight text-foreground">{title}</p>
       ) : null}
-      {children ? <div className="text-sm text-muted-foreground">{children}</div> : null}
-      {action ? <div className="pt-1">{action}</div> : null}
+      {description ? (
+        <p className="max-w-md text-sm leading-relaxed text-muted-foreground">{description}</p>
+      ) : null}
+      {children ? <div className="max-w-md text-sm text-muted-foreground">{children}</div> : null}
+      {action ? <div className="pt-2">{action}</div> : null}
     </div>
   );
 }

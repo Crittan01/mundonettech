@@ -92,13 +92,14 @@ async function capture(page: Page, testInfo: TestInfo, name: string) {
 
 async function openCreateZoneForm(page: Page): Promise<Locator> {
   await page.getByRole("tab", { name: new RegExp(`^${zoneTabLabel}(?: \\d+)?$`) }).click();
-  const details = page.locator("details").filter({
-    has: page.getByText("Crear una zona de entrega propia", { exact: true }),
-  });
-  if (!(await details.evaluate((element) => element.hasAttribute("open")))) {
-    await details.locator("summary").click();
+  const drawer = page.getByTestId("logistics-zone-drawer");
+  if (!(await drawer.isVisible())) {
+    const trigger = page.getByRole("button", { name: "Crear una zona de entrega propia" });
+    await expect(trigger).toBeEnabled();
+    await trigger.click();
+    await expect(drawer).toBeVisible();
   }
-  return details.locator("form");
+  return drawer.locator("form");
 }
 
 test.beforeAll(async () => {
@@ -258,8 +259,10 @@ test("U3 logistics validates inline and persists exact COP, minutes and DANE thr
 
     await page.reload({ waitUntil: "domcontentloaded" });
     const zoneCard = page.locator("li").filter({ hasText: code }).first();
-    await zoneCard.getByText("Editar cobertura y tarifa", { exact: true }).click();
-    const editForm = zoneCard.locator("details form");
+    const editButton = zoneCard.getByRole("button", { name: "Editar cobertura y tarifa" });
+    await expect(editButton).toBeEnabled();
+    await editButton.click();
+    const editForm = page.getByTestId("logistics-zone-drawer").locator("form");
     await expect(editForm.locator('input[name="zoneId"]')).toHaveValue(saved.id);
     await expect(editForm.locator('input[name="municipalityCodes"]')).toHaveValue("11001");
     await expect(editForm.getByRole("list", { name: "Municipios seleccionados" })).toContainText(
@@ -341,6 +344,13 @@ test("U3 logistics tabs support keyboard, WCAG 2.1 AA and zero overflow at 375px
       expect(visibleText).not.toMatch(/centavos|minutos desde medianoche|DANE separados por coma/i);
       await expectAccessibleAndNoOverflow(page, `${item.label} ${viewport.label}`);
       await capture(page, testInfo, `admin-logistica-${item.id}-${viewport.label}`);
+      if (item.id === "zonas") {
+        await page
+          .getByTestId("logistics-zone-drawer")
+          .getByRole("button", { name: "Cerrar panel lateral" })
+          .click();
+        await expect(page.getByTestId("logistics-zone-drawer")).toBeHidden();
+      }
     }
   }
 

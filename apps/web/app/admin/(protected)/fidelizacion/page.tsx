@@ -7,122 +7,28 @@ import {
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { LoyaltyLedgerPanel, ReferralsPanel } from "@/components/admin/loyalty/loyalty-panels";
 import {
-  AdminCard,
-  AdminDataTable,
-  AdminEmptyState,
+  allowedLoyaltySections,
+  loyaltyDateFormatter,
+  loyaltyNumberFormatter,
+  parsePositivePage,
+  referralTone,
+  type LoyaltySection,
+} from "@/components/admin/loyalty/loyalty-presenters";
+import {
   AdminKpiCard,
   AdminPageHeader,
   AdminStatusBadge,
   AdminTabs,
-  type AdminDataTableColumn,
   type AdminDataTableRow,
-  type AdminStatusTone,
 } from "@/components/admin/ui";
-import { FieldHelpHint } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { single } from "@/lib/admin-search-params";
 import { growthService } from "@/lib/growth";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 
 export const metadata = { title: "Fidelización y referidos" };
-
-const dateFormatter = new Intl.DateTimeFormat("es-CO", {
-  timeZone: "America/Bogota",
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-const numberFormatter = new Intl.NumberFormat("es-CO");
-
-const allowedSections = ["ALL", "LOYALTY", "REFERRALS"] as const;
-type GrowthSection = (typeof allowedSections)[number];
-
-const loyaltyColumns: readonly AdminDataTableColumn[] = [
-  { key: "createdAt", header: "Fecha", sortable: true },
-  { key: "customerEmail", header: "Cliente", hideOnMobile: true },
-  { key: "orderNumber", header: "Pedido", mono: true },
-  { key: "type", header: "Movimiento", hideOnMobile: true },
-  { key: "points", header: "Puntos", align: "right", mono: true, sortable: true },
-  { key: "balanceAfter", header: "Saldo", align: "right", mono: true, sortable: true },
-];
-
-const referralColumns: readonly AdminDataTableColumn[] = [
-  { key: "code", header: "Código", mono: true, hideOnMobile: true },
-  { key: "referrerEmail", header: "Referidor" },
-  { key: "referredEmail", header: "Referido" },
-  { key: "status", header: "Estado", hideOnMobile: true },
-  { key: "orderNumber", header: "Pedido", mono: true },
-  { key: "createdAt", header: "Atribución", sortable: true },
-];
-
-type ReferralStatusKey = keyof typeof referralStatusLabels;
-
-function referralTone(status: ReferralStatusKey): AdminStatusTone {
-  switch (status) {
-    case "QUALIFIED":
-      return "success";
-    case "REJECTED":
-      return "destructive";
-    case "REVERSED":
-      return "warning";
-    case "ATTRIBUTED":
-      return "info";
-  }
-}
-
-function parsePositivePage(value: string | undefined, maxPage = 10_000): number {
-  const trimmed = value?.trim() ?? "";
-  if (!/^[1-9]\d*$/.test(trimmed)) return 1;
-  const parsed = Number.parseInt(trimmed, 10);
-  if (!Number.isSafeInteger(parsed)) return maxPage;
-  return Math.max(1, Math.min(maxPage, parsed));
-}
-
-function growthHref(seccion: GrowthSection, pagina: number): string {
-  const params = new URLSearchParams();
-  if (seccion !== "ALL") params.set("seccion", seccion);
-  if (pagina > 1) params.set("pagina", String(pagina));
-  const qs = params.toString();
-  return qs ? `/admin/fidelizacion?${qs}` : "/admin/fidelizacion";
-}
-
-function GrowthPagination({
-  section,
-  label,
-  page,
-  totalPages,
-  total,
-}: {
-  readonly section: Exclude<GrowthSection, "ALL">;
-  readonly label: string;
-  readonly page: number;
-  readonly totalPages: number;
-  readonly total: number;
-}) {
-  if (total === 0) return null;
-  return (
-    <nav
-      aria-label={`Paginación de ${label}`}
-      className="flex flex-wrap items-center justify-between gap-3"
-    >
-      <span className="text-sm text-muted-foreground">
-        Página {page} de {totalPages}
-      </span>
-      <div className="flex flex-wrap gap-2">
-        {page > 1 ? (
-          <Button asChild variant="outline" size="sm">
-            <Link href={growthHref(section, page - 1)}>Anterior</Link>
-          </Button>
-        ) : null}
-        {page < totalPages ? (
-          <Button asChild variant="outline" size="sm">
-            <Link href={growthHref(section, page + 1)}>Siguiente</Link>
-          </Button>
-        ) : null}
-      </div>
-    </nav>
-  );
-}
 
 export default async function GrowthAdminPage({ searchParams }: PageProps<"/admin/fidelizacion">) {
   const session = await requireAdminPage("crm:read");
@@ -136,8 +42,8 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
         : "/admin/carritos-abandonados",
     );
   }
-  const seccion: GrowthSection = allowedSections.includes(rawSection as GrowthSection)
-    ? (rawSection as GrowthSection)
+  const seccion: LoyaltySection = allowedLoyaltySections.includes(rawSection as LoyaltySection)
+    ? (rawSection as LoyaltySection)
     : "ALL";
   const canReadFinance = hasAdminPermission(session.profile.role, "finance:read");
   const service = growthService();
@@ -147,7 +53,7 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
     page: requestedPage,
     pageSize: 20,
   });
-  const missingTabs: Array<Exclude<GrowthSection, "ALL">> = useSingleAllQuery
+  const missingTabs: Array<Exclude<LoyaltySection, "ALL">> = useSingleAllQuery
     ? []
     : seccion === "ALL"
       ? ["REFERRALS"]
@@ -193,7 +99,7 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
       balanceAfter: entry.balanceAfter,
     },
     mobileTitle: <span className="break-all">{entry.customerEmail}</span>,
-    mobileSubtitle: dateFormatter.format(entry.createdAt),
+    mobileSubtitle: loyaltyDateFormatter.format(entry.createdAt),
     mobileBadge: (
       <AdminStatusBadge
         tone={entry.points >= 0 ? "success" : "warning"}
@@ -201,7 +107,7 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
       />
     ),
     cells: {
-      createdAt: dateFormatter.format(entry.createdAt),
+      createdAt: loyaltyDateFormatter.format(entry.createdAt),
       customerEmail: <span className="break-all">{entry.customerEmail}</span>,
       orderNumber: entry.orderNumber,
       type: (
@@ -210,8 +116,8 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
           label={loyaltyTxnTypeLabels[entry.type]}
         />
       ),
-      points: `${entry.points > 0 ? "+" : ""}${numberFormatter.format(entry.points)}`,
-      balanceAfter: numberFormatter.format(entry.balanceAfter),
+      points: `${entry.points > 0 ? "+" : ""}${loyaltyNumberFormatter.format(entry.points)}`,
+      balanceAfter: loyaltyNumberFormatter.format(entry.balanceAfter),
     },
   }));
 
@@ -226,7 +132,7 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
       id: referral.id,
       sortValues: { createdAt: referral.createdAt.getTime() },
       mobileTitle: <span className="font-mono">{referral.code}</span>,
-      mobileSubtitle: dateFormatter.format(referral.createdAt),
+      mobileSubtitle: loyaltyDateFormatter.format(referral.createdAt),
       mobileBadge: badge,
       cells: {
         code: <span className="font-medium">{referral.code}</span>,
@@ -234,7 +140,7 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
         referredEmail: <span className="break-all">{referral.referredEmail}</span>,
         status: badge,
         orderNumber: referral.orderNumber ?? "—",
-        createdAt: dateFormatter.format(referral.createdAt),
+        createdAt: loyaltyDateFormatter.format(referral.createdAt),
       },
     };
   });
@@ -271,17 +177,17 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
       <div className="grid gap-4 sm:grid-cols-3">
         <AdminKpiCard
           label="Puntos vigentes"
-          value={numberFormatter.format(BigInt(overview.totals.points))}
+          value={loyaltyNumberFormatter.format(BigInt(overview.totals.points))}
           tone="primary"
         />
         <AdminKpiCard
           label="Cuentas con saldo"
-          value={numberFormatter.format(overview.totals.customers)}
+          value={loyaltyNumberFormatter.format(overview.totals.customers)}
           tone="info"
         />
         <AdminKpiCard
           label="Referidos con recompensa vigente"
-          value={numberFormatter.format(overview.totals.referrals)}
+          value={loyaltyNumberFormatter.format(overview.totals.referrals)}
           tone="success"
         />
       </div>
@@ -294,99 +200,27 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
           {
             id: "loyalty",
             label: "Movimientos",
-            badge: numberFormatter.format(overview.totals.loyaltyTxns),
+            badge: loyaltyNumberFormatter.format(overview.totals.loyaltyTxns),
             content: (
-              <AdminCard
-                headingId="admin-ledger"
-                title={`Movimientos recientes (${numberFormatter.format(overview.totals.loyaltyTxns)})`}
-                description={
-                  overview.totals.loyaltyTxns > 0
-                    ? `Mostrando ${numberFormatter.format(loyaltyRows.length)} de ${numberFormatter.format(overview.totals.loyaltyTxns)}`
-                    : undefined
-                }
-              >
-                <div className="space-y-4">
-                  <FieldHelpHint
-                    id="loyalty-impact"
-                    description="El registro es inmutable y solo agrega nuevos movimientos: las capturas otorgan puntos y las anulaciones o devoluciones completadas los revierten con trazabilidad."
-                    impact="Saldo del cliente, beneficios y conciliación financiera."
-                  />
-                  {loyaltyRows.length === 0 ? (
-                    <AdminEmptyState
-                      title="Sin movimientos de lealtad"
-                      description={
-                        overview.totals.loyaltyTxns > 0
-                          ? `No hay más movimientos de lealtad en la página ${loyaltyPage} (${numberFormatter.format(overview.totals.loyaltyTxns)} en total).`
-                          : "No hay movimientos de lealtad registrados todavía."
-                      }
-                    />
-                  ) : (
-                    <AdminDataTable
-                      caption="Últimos movimientos del libro de lealtad"
-                      ariaLabel="Tabla de movimientos recientes de lealtad"
-                      columns={loyaltyColumns}
-                      rows={loyaltyRows}
-                      minWidthClass="min-w-[58rem]"
-                    />
-                  )}
-                  <GrowthPagination
-                    section="LOYALTY"
-                    label="movimientos de lealtad"
-                    page={Math.min(loyaltyPage, loyaltyTotalPages)}
-                    totalPages={loyaltyTotalPages}
-                    total={overview.totals.loyaltyTxns}
-                  />
-                </div>
-              </AdminCard>
+              <LoyaltyLedgerPanel
+                rows={loyaltyRows}
+                total={overview.totals.loyaltyTxns}
+                page={loyaltyPage}
+                totalPages={loyaltyTotalPages}
+              />
             ),
           },
           {
             id: "referrals",
             label: "Referidos",
-            badge: numberFormatter.format(overview.totals.totalReferrals),
+            badge: loyaltyNumberFormatter.format(overview.totals.totalReferrals),
             content: (
-              <AdminCard
-                headingId="admin-referrals"
-                title={`Referidos verificables (${numberFormatter.format(overview.totals.totalReferrals)})`}
-                description={
-                  overview.totals.totalReferrals > 0
-                    ? `Mostrando ${numberFormatter.format(referralRows.length)} de ${numberFormatter.format(overview.totals.totalReferrals)}`
-                    : undefined
-                }
-              >
-                <div className="space-y-4">
-                  <FieldHelpHint
-                    id="referrals-impact"
-                    description="Solo califica la primera compra pagada elegible de una cuenta activa; autorreferidos y segundas compras quedan rechazados."
-                    impact="Recompensas, atribución y prevención de fraude."
-                  />
-                  {referralRows.length === 0 ? (
-                    <AdminEmptyState
-                      title="Sin referidos"
-                      description={
-                        overview.totals.totalReferrals > 0
-                          ? `No hay más referidos en la página ${referralPage} (${numberFormatter.format(overview.totals.totalReferrals)} en total).`
-                          : "No hay atribuciones de referidos registradas."
-                      }
-                    />
-                  ) : (
-                    <AdminDataTable
-                      caption="Atribuciones y recompensas del programa de referidos"
-                      ariaLabel="Tabla de referidos verificables"
-                      columns={referralColumns}
-                      rows={referralRows}
-                      minWidthClass="min-w-[58rem]"
-                    />
-                  )}
-                  <GrowthPagination
-                    section="REFERRALS"
-                    label="referidos"
-                    page={Math.min(referralPage, referralTotalPages)}
-                    totalPages={referralTotalPages}
-                    total={overview.totals.totalReferrals}
-                  />
-                </div>
-              </AdminCard>
+              <ReferralsPanel
+                rows={referralRows}
+                total={overview.totals.totalReferrals}
+                page={referralPage}
+                totalPages={referralTotalPages}
+              />
             ),
           },
         ]}

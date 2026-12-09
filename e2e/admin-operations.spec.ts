@@ -209,9 +209,13 @@ test("operations, serialized dispatch, completed refund and finance work end to 
   await authenticateAdmin(page);
   await page.goto("/admin/pagos");
   const bankCard = page.locator("li").filter({ hasText: order.orderNumber }).first();
+  const openBankDrawer = bankCard.getByRole("button", { name: "Confirmar transferencia" });
+  await expect(openBankDrawer).toBeEnabled();
+  await openBankDrawer.click();
+  const bankDrawer = page.getByTestId("payment-drawer-bank");
   const bankReference = `E2E-BANK-${runSuffix}`;
-  await bankCard.getByLabel("Referencia bancaria verificada").fill(bankReference);
-  await bankCard.getByRole("button", { name: "Confirmar transferencia" }).click();
+  await bankDrawer.getByLabel("Referencia bancaria verificada").fill(bankReference);
+  await bankDrawer.getByRole("button", { name: "Confirmar transferencia" }).click();
   await expect
     .poll(async () => (await db.order.findUniqueOrThrow({ where: { id: order.id } })).paymentStatus)
     .toBe("PAID");

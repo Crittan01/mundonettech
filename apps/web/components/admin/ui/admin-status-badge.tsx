@@ -123,12 +123,12 @@ export function resolveAdminStatusTone(status: string): AdminStatusTone {
 }
 
 const toneClasses: Readonly<Record<AdminStatusTone, string>> = {
-  neutral: "border-border/90 bg-secondary/90 text-secondary-foreground",
-  primary: "border-primary/30 bg-accent text-accent-foreground",
-  info: "border-info/35 bg-card text-info",
-  success: "border-success/35 bg-card text-success",
-  warning: "border-warning/35 bg-card text-warning",
-  destructive: "border-destructive/35 bg-card text-destructive",
+  neutral: "border-border/80 bg-secondary text-secondary-foreground",
+  primary: "border-primary/25 bg-accent text-accent-foreground",
+  info: "border-info/25 bg-info/10 text-info",
+  success: "border-success/25 bg-success/10 text-success",
+  warning: "border-warning/25 bg-warning/10 text-warning",
+  destructive: "border-destructive/25 bg-destructive/10 text-destructive",
 };
 
 const dotClasses: Readonly<Record<AdminStatusTone, string>> = {
@@ -156,7 +156,7 @@ export function AdminStatusBadge({
   const resolvedTone = tone ?? (status ? resolveAdminStatusTone(status) : "neutral");
   return (
     <span
-      className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold shadow-2xs sm:whitespace-nowrap ${toneClasses[resolvedTone]} ${className}`.trim()}
+      className={`inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-semibold sm:whitespace-nowrap ${toneClasses[resolvedTone]} ${className}`.trim()}
     >
       {dot ? (
         <span

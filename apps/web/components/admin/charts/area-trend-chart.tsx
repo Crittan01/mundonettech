@@ -161,7 +161,7 @@ export function AreaTrendChart({
   return (
     <section
       aria-label={title}
-      className={`mnt-admin-surface flex min-w-0 flex-col rounded-[22px] border border-border/75 bg-card p-5 sm:p-6 ${className}`.trim()}
+      className={`mnt-admin-surface flex min-w-0 flex-col rounded-xl border border-border/80 bg-card p-4 sm:p-5 ${className}`.trim()}
     >
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border/60 pb-4">
         <div>

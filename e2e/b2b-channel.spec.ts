@@ -185,13 +185,15 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
   await authenticateAdmin(page, 900);
   await page.goto("/admin/b2b");
   await page.getByRole("tab", { name: /^Listas de precios/ }).click();
-  const createSection = page.locator("details").filter({ hasText: "Crear lista de precios" });
-  await createSection.locator("summary").click();
-  await page.locator("#price-code-new").fill(`STALE-${runSuffix}`);
-  await page.locator("#price-name-new").fill("Intento MFA vencido");
-  await createSection.getByRole("button", { name: "Crear lista en borrador" }).click();
+  const staleCreateBtn = page.getByRole("button", { name: "Crear lista de precios", exact: true });
+  await expect(staleCreateBtn).toBeEnabled();
+  await staleCreateBtn.click();
+  const staleCreateDrawer = page.getByTestId("b2b-price-list-create-drawer");
+  await staleCreateDrawer.locator("#price-code-new").fill(`STALE-${runSuffix}`);
+  await staleCreateDrawer.locator("#price-name-new").fill("Intento MFA vencido");
+  await staleCreateDrawer.getByRole("button", { name: "Crear lista en borrador" }).click();
   await expect(
-    page.getByText("Confirma tu autenticador antes de ejecutar esta operación B2B."),
+    staleCreateDrawer.getByText("Confirma tu autenticador antes de ejecutar esta operación B2B."),
   ).toBeVisible();
 
   await authenticateAdmin(page);
@@ -199,11 +201,16 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Canal B2B");
   await expectAccessible(page);
   await page.getByRole("tab", { name: /^Listas de precios/ }).click();
-  await createSection.locator("summary").click();
-  await page.locator("#price-code-new").fill(listCode);
-  await page.locator("#price-name-new").fill("Lista E2E");
-  await createSection.getByRole("button", { name: "Crear lista en borrador" }).click();
-  await expect(page.getByText(`Lista ${listCode} creada como borrador.`)).toBeVisible();
+  const createListBtn = page.getByRole("button", { name: "Crear lista de precios", exact: true });
+  await expect(createListBtn).toBeEnabled();
+  await createListBtn.click();
+  const createDrawer = page.getByTestId("b2b-price-list-create-drawer");
+  await createDrawer.locator("#price-code-new").fill(listCode);
+  await createDrawer.locator("#price-name-new").fill("Lista E2E");
+  await createDrawer.getByRole("button", { name: "Crear lista en borrador" }).click();
+  await expect(createDrawer.getByText(`Lista ${listCode} creada como borrador.`)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(createDrawer).toBeHidden();
   await page
     .getByRole("link", { name: new RegExp(listCode) })
     .first()

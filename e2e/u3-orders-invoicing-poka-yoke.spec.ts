@@ -264,8 +264,12 @@ test("U3 blocks invalid refunds and persists serial assignment and exact refund 
     waitUntil: "domcontentloaded",
   });
   const bankCard = page.locator("li").filter({ hasText: order.orderNumber }).first();
-  await bankCard.getByLabel("Referencia bancaria verificada").fill(`U3-BANK-${runSuffix}`);
-  await bankCard.getByRole("button", { name: "Confirmar transferencia" }).click();
+  const openBankDrawer = bankCard.getByRole("button", { name: "Confirmar transferencia" });
+  await expect(openBankDrawer).toBeEnabled();
+  await openBankDrawer.click();
+  const bankDrawer = page.getByTestId("payment-drawer-bank");
+  await bankDrawer.getByLabel("Referencia bancaria verificada").fill(`U3-BANK-${runSuffix}`);
+  await bankDrawer.getByRole("button", { name: "Confirmar transferencia" }).click();
   await expect
     .poll(async () => (await db.order.findUniqueOrThrow({ where: { id: order.id } })).paymentStatus)
     .toBe("PAID");

@@ -147,26 +147,53 @@ function componentMocks() {
       AdminStatusBadge: component("AdminStatusBadge"),
       AdminTabs: component("AdminTabs"),
     },
-    "@/components/admin/integration-provider-guide": {
-      IntegrationProviderGuide: component("IntegrationProviderGuide"),
+    "@/components/admin/integrations/connector-catalog": {
+      buildActiveConnectorSummaries: (
+        items: Array<{
+          id: string;
+          provider: string;
+          environment: string;
+          keyVersion: number;
+          createdAt: string;
+          updatedAt: string;
+          revokedAt: string | null;
+        }>,
+        environment: string,
+        formatDate: (iso: string) => string,
+      ) => {
+        const summaries: Record<string, unknown> = {};
+        for (const item of items) {
+          if (item.revokedAt !== null || item.environment !== environment) continue;
+          if (!["wompi", "aveonline", "resend", "dian", "gemini", "meta"].includes(item.provider)) {
+            continue;
+          }
+          const existing = summaries[item.provider] as { count: number } | undefined;
+          summaries[item.provider] = existing
+            ? { ...existing, count: existing.count + 1 }
+            : {
+                id: item.id,
+                provider: item.provider,
+                environment: item.environment,
+                count: 1,
+                keyVersion: item.keyVersion,
+                createdAt: item.createdAt,
+                updatedAt: item.updatedAt,
+                updatedAtLabel: formatDate(item.updatedAt),
+              };
+        }
+        return summaries;
+      },
     },
-    "@/components/admin/meta-capi-dashboard": { MetaCapiDashboard: component("MetaCapiDashboard") },
-    "@/components/admin/meta-catalog-refresh-button": {
-      MetaCatalogRefreshButton: component("MetaCatalogRefreshButton"),
+    "@/components/admin/integrations/connector-hub": {
+      IntegrationsConnectorHub: component("IntegrationsConnectorHub"),
     },
-    "@/components/admin/operational-credential-form": {
-      OperationalCredentialForm: component("OperationalCredentialForm"),
+    "@/components/admin/integrations/meta-panel": {
+      MetaIntegrationsPanel: component("MetaIntegrationsPanel"),
     },
-    "@/components/admin/integration-credential-forms": {
-      CredentialRotationForm: component("CredentialRotationForm"),
-      MfaStepUpTriggerButton: component("MfaStepUpTriggerButton"),
-      ReencryptCredentialForm: component("ReencryptCredentialForm"),
-      RevokeCredentialForm: component("RevokeCredentialForm"),
-      TestCredentialConnectionForm: component("TestCredentialConnectionForm"),
-      WompiCredentialWizard: component("WompiCredentialWizard"),
+    "@/components/admin/integrations/vault-credentials-panel": {
+      VaultCredentialsPanel: component("VaultCredentialsPanel"),
     },
     "@/components/ui/button": { Button: component("Button") },
-    "@/components/ui/select": { Select: component("Select") },
     "@/lib/db": {
       getDatabase: () => ({ daneDepartment: { findMany: daneFindMany } }),
     },
@@ -202,24 +229,18 @@ describe("A2 — integrations page recent MFA and safe RSC", () => {
     const tree = await page.default();
     const serialized = JSON.stringify(tree);
     expect(serialized).toContain("Confirma tu autenticador");
-    expect(serialized).toContain("#admin-step-up-prompt");
-    expect(serialized).toContain("Vista de solo lectura");
     expect(
       findElementsByType(tree, mocks["@/components/admin/cms-step-up"].CmsStepUp),
     ).toHaveLength(1);
     expect(findElementsByType(tree, mocks["@/components/admin/ui"].AdminTabs)).toHaveLength(1);
-    expect(
-      findElementsByType(
-        tree,
-        mocks["@/components/admin/integration-credential-forms"].WompiCredentialWizard,
-      ),
-    ).toHaveLength(0);
-    expect(
-      findElementsByType(
-        tree,
-        mocks["@/components/admin/operational-credential-form"].OperationalCredentialForm,
-      ),
-    ).toHaveLength(0);
+    const hubs = findElementsByType(
+      tree,
+      mocks["@/components/admin/integrations/connector-hub"].IntegrationsConnectorHub,
+    );
+    expect(hubs).toHaveLength(1);
+    expect(hubs[0]?.props?.canWrite).toBe(false);
+    expect(hubs[0]?.props?.mfaStale).toBe(true);
+    expect(hubs[0]?.props?.activeByProvider).toBeUndefined();
     expect(getAdminSession).toHaveBeenCalledWith({
       permission: "integrations:read",
       requireRecentMfa: true,
@@ -230,7 +251,7 @@ describe("A2 — integrations page recent MFA and safe RSC", () => {
     expect(daneFindMany).not.toHaveBeenCalled();
   });
 
-  it("keeps AdminTabs, WompiCredentialWizard and OperationalCredentialForm mounted in identical tree slots across MFA_STALE and fresh MFA while blocking sensitive reads", async () => {
+  it("keeps AdminTabs and IntegrationsConnectorHub mounted in identical tree slots across MFA_STALE and fresh MFA while blocking sensitive reads", async () => {
     const getIntegrationCredentialVault = vi.fn();
     const metaCapiService = vi.fn();
     const getMetaCatalogFeed = vi.fn();
@@ -256,21 +277,25 @@ describe("A2 — integrations page recent MFA and safe RSC", () => {
     expect(getMetaCatalogFeed).not.toHaveBeenCalled();
 
     const staleSerialized = JSON.stringify(staleTree);
-    expect(staleSerialized).toContain("Catálogo de Meta y eventos CAPI protegidos");
-    expect(staleSerialized).toContain("Credenciales registradas protegidas");
     expect(staleSerialized).not.toContain("123e4567-e89b-42d3-a456-426614174001");
     expect(
       findElementsByType(
         staleTree,
-        staleMocks["@/components/admin/integration-credential-forms"].WompiCredentialWizard,
+        staleMocks["@/components/admin/integrations/connector-hub"].IntegrationsConnectorHub,
       ),
     ).toHaveLength(1);
     expect(
       findElementsByType(
         staleTree,
-        staleMocks["@/components/admin/operational-credential-form"].OperationalCredentialForm,
-      ),
-    ).toHaveLength(1);
+        staleMocks["@/components/admin/integrations/meta-panel"].MetaIntegrationsPanel,
+      )[0]?.props?.data,
+    ).toBeNull();
+    expect(
+      findElementsByType(
+        staleTree,
+        staleMocks["@/components/admin/integrations/vault-credentials-panel"].VaultCredentialsPanel,
+      )[0]?.props?.protectedAccess,
+    ).toBe(false);
 
     const { mocks: freshMocks } = componentMocks();
     const freshPage = loadPage({
@@ -322,50 +347,18 @@ describe("A2 — integrations page recent MFA and safe RSC", () => {
     expect(
       findElementsByType(
         staleTabItems[0]?.content,
-        staleMocks["@/components/admin/integration-credential-forms"].WompiCredentialWizard,
-      ),
-    ).toHaveLength(1);
-    expect(
-      findElementsByType(
-        staleTabItems[0]?.content,
-        staleMocks["@/components/admin/operational-credential-form"].OperationalCredentialForm,
-      ),
-    ).toHaveLength(1);
-    expect(staleSerialized).not.toContain("Estado de integraciones en LOCAL");
-    expect(staleSerialized).toContain("Estado de integraciones protegido por MFA");
-    expect(
-      findElementsByType(
-        staleTabItems[0]?.content,
-        staleMocks["@/components/admin/integration-credential-forms"].MfaStepUpTriggerButton,
-      ),
-    ).toHaveLength(1);
-    expect(
-      findElementsByType(
-        staleTabItems[0]?.content,
-        staleMocks["@/components/admin/integration-credential-forms"].WompiCredentialWizard,
-      )[0]?.props?.activeSummary,
-    ).toBeUndefined();
-    expect(
-      findElementsByType(
-        staleTabItems[0]?.content,
-        staleMocks["@/components/admin/integration-credential-forms"].WompiCredentialWizard,
+        staleMocks["@/components/admin/integrations/connector-hub"].IntegrationsConnectorHub,
       )[0]?.props?.mfaStale,
     ).toBe(true);
     expect(
       findElementsByType(
-        staleTabItems[0]?.content,
-        staleMocks["@/components/admin/operational-credential-form"].OperationalCredentialForm,
-      )[0]?.props?.activeProviders,
-    ).toBeUndefined();
-    expect(
-      findElementsByType(
-        staleTabItems[0]?.content,
-        staleMocks["@/components/admin/operational-credential-form"].OperationalCredentialForm,
+        freshTabItems[0]?.content,
+        freshMocks["@/components/admin/integrations/connector-hub"].IntegrationsConnectorHub,
       )[0]?.props?.mfaStale,
-    ).toBe(true);
+    ).toBe(false);
   });
 
-  it("surfaces active provider status, live probes and form summaries in Tab 1 without leaking accountName or revoked credentials", async () => {
+  it("surfaces active provider summaries in IntegrationsConnectorHub without leaking accountName or revoked credentials", async () => {
     const activeAveonlineId = "123e4567-e89b-42d3-a456-426614174011";
     const activeWompiId = "123e4567-e89b-42d3-a456-426614174012";
     const revokedResendId = "123e4567-e89b-42d3-a456-426614174013";
@@ -444,39 +437,19 @@ describe("A2 — integrations page recent MFA and safe RSC", () => {
 
     const tree = await page.default();
     const serialized = JSON.stringify(tree);
-    expect(serialized).toContain("Estado de integraciones en LOCAL");
-    expect(serialized).toContain("integration-status-aveonline");
-    expect(serialized).toContain("integration-status-wompi");
     expect(serialized).not.toContain(accountName);
     expect(serialized).not.toContain("wompi-privado@example.test");
     expect(serialized).not.toContain("accountName");
 
-    const tabs = asElement(directChildren(tree)[3]);
-    const tabItems = tabs.props?.tabs as Array<{ id: string; content: unknown }>;
-    const tab1Content = tabItems[0]?.content;
-    const probeForms = findElementsByType(
-      tab1Content,
-      mocks["@/components/admin/integration-credential-forms"].TestCredentialConnectionForm,
-    );
-    expect(probeForms.map((entry) => entry.props?.credentialId)).toEqual([
-      activeWompiId,
-      activeAveonlineId,
-    ]);
-
-    const wompiWizard = findElementsByType(
-      tab1Content,
-      mocks["@/components/admin/integration-credential-forms"].WompiCredentialWizard,
+    const hub = findElementsByType(
+      tree,
+      mocks["@/components/admin/integrations/connector-hub"].IntegrationsConnectorHub,
     )[0];
-    expect(wompiWizard?.props?.activeSummary).toEqual(
-      expect.objectContaining({ id: activeWompiId, count: 1, keyVersion: 1 }),
-    );
-
-    const operationalForm = findElementsByType(
-      tab1Content,
-      mocks["@/components/admin/operational-credential-form"].OperationalCredentialForm,
-    )[0];
-    expect(operationalForm?.props?.activeProviders).toEqual({
+    expect(hub?.props?.mfaStale).toBe(false);
+    expect(hub?.props?.canWrite).toBe(true);
+    expect(hub?.props?.activeByProvider).toEqual({
       aveonline: expect.objectContaining({ id: activeAveonlineId, count: 1, keyVersion: 2 }),
+      wompi: expect.objectContaining({ id: activeWompiId, count: 1, keyVersion: 1 }),
     });
   });
 
@@ -590,9 +563,12 @@ describe("A2 — integrations page recent MFA and safe RSC", () => {
       limit: 100,
       cursor,
     });
-    expect(serialized).toContain("Primera página");
-    expect(serialized).toContain("Siguiente página");
-    expect(serialized).toContain(`/admin/integraciones?tab=credenciales&cursor=${nextCursor}`);
+    const vaultPanel = findElementsByType(
+      tree,
+      mocks["@/components/admin/integrations/vault-credentials-panel"].VaultCredentialsPanel,
+    )[0];
+    expect(vaultPanel?.props?.cursor).toBe(cursor);
+    expect(vaultPanel?.props?.nextCursor).toBe(nextCursor);
     expect(serialized).not.toContain(accountName);
     expect(serialized).not.toContain("accountName");
   });

@@ -399,13 +399,13 @@ export function AdminMfaReauth({
             startTransition(() => stepUpAction(formData));
           }}
           aria-busy={stepping}
-          className="mnt-admin-surface space-y-4 rounded-3xl border border-warning/45 bg-card p-5"
+          className="mnt-admin-surface space-y-4 rounded-xl border border-warning/45 bg-card p-5"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-3">
               <span
                 aria-hidden="true"
-                className="mt-0.5 inline-flex size-10 shrink-0 items-center justify-center rounded-2xl border border-warning/40 bg-warning/10 text-warning shadow-2xs"
+                className="mt-0.5 inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-warning/40 bg-warning/10 text-warning shadow-2xs"
               >
                 <KeyRound className="size-4" strokeWidth={2} />
               </span>
@@ -479,7 +479,7 @@ export function AdminMfaReauth({
       ) : confirmedMessage ? (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-success/40 bg-card px-4 py-3 text-sm text-foreground shadow-xs"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-success/40 bg-card px-4 py-3 text-sm text-foreground shadow-2xs"
         >
           <span className="flex items-center gap-2">
             <ShieldCheck
@@ -512,12 +512,12 @@ export function AdminMfaReauth({
                 aria-labelledby={modalTitleId}
                 aria-describedby={modalDescriptionId}
                 onKeyDown={handleModalKeyDown}
-                className="w-full max-w-md space-y-4 rounded-3xl border border-border/80 bg-card p-6 text-card-foreground shadow-2xl"
+                className="w-full max-w-md space-y-4 rounded-2xl border border-border/80 bg-card p-6 text-card-foreground shadow-2xl"
               >
                 <div className="flex items-start gap-3">
                   <span
                     aria-hidden="true"
-                    className="mt-0.5 inline-flex size-10 shrink-0 items-center justify-center rounded-2xl border border-primary/35 bg-accent text-primary shadow-2xs"
+                    className="mt-0.5 inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-primary/35 bg-accent text-primary shadow-2xs"
                   >
                     <KeyRound className="size-4" strokeWidth={2} />
                   </span>

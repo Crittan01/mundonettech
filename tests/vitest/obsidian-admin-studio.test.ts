@@ -13,8 +13,10 @@ import { SegmentBarChart } from "../../apps/web/components/admin/charts/segment-
 import { Sparkline } from "../../apps/web/components/admin/charts/sparkline";
 import { UvtThresholdMeter } from "../../apps/web/components/admin/charts/uvt-threshold-meter";
 import { AdminKpiCard } from "../../apps/web/components/admin/ui/admin-kpi-card";
+import { AdminOpsCard } from "../../apps/web/components/admin/ui/admin-ops-card";
 import { AdminPageHeader } from "../../apps/web/components/admin/ui/admin-page-header";
 import { AdminPageLoading } from "../../apps/web/components/admin/ui/admin-page-loading";
+import { AdminQuickLink } from "../../apps/web/components/admin/ui/admin-quick-link";
 import { adminNavigation } from "../../packages/core/dist/index.js";
 
 const root = path.resolve(process.cwd());
@@ -111,16 +113,57 @@ describe("Obsidian Floating Studio — /admin UX/UI 10/10 contracts", () => {
     expect(loadingHtml).toContain('role="status"');
   });
 
-  it("keeps Propuesta A pure without light/dark toggle in admin-nav and preserves reduced-motion guards in globals.css", () => {
+  it("enforces Lucams-inspired full-bleed studio shell, UserFooter, AdminHubNav, 1024px table cards and reduced-motion guards", () => {
     const navSource = readFileSync(
       path.join(root, "apps/web/components/admin/admin-nav.tsx"),
       "utf8",
     );
-    expect(navSource).toContain("mnt-obsidian-frame");
-    expect(navSource).toContain("mnt-obsidian-canvas");
+    expect(navSource).toContain("bg-studio-frame");
+    expect(navSource).toContain("bg-studio-canvas");
     expect(navSource).toContain("mnt-accordion-grid");
     expect(navSource).toContain("admin-sidebar-collapse-toggle");
-    expect(navSource).toContain("lg:rounded-[26px]");
+    expect(navSource).toContain("admin-user-menu-trigger");
+    expect(navSource).toContain("admin-hub-nav");
+    expect(navSource).toContain("max-w-7xl");
+    expect(navSource).not.toContain("lg:rounded-[26px]");
+
+    const tableSource = readFileSync(
+      path.join(root, "apps/web/components/admin/ui/admin-data-table.tsx"),
+      "utf8",
+    );
+    expect(tableSource).toContain('"(min-width: 1024px)"');
+
+    const tabsSource = readFileSync(
+      path.join(root, "apps/web/components/admin/ui/admin-tabs.tsx"),
+      "utf8",
+    );
+    expect(tabsSource).toContain("overflow-x-auto");
+    expect(tabsSource).toContain("lg:sticky");
+
+    const opsHtml = renderToStaticMarkup(
+      createElement(AdminOpsCard, {
+        href: "/admin/pedidos",
+        label: "Pedidos por alistar",
+        value: "12",
+        description: "Pagados esperando despacho",
+        tone: "warning",
+        urgent: true,
+        icon: createElement("span", null, "!"),
+      }),
+    );
+    expect(opsHtml).toContain("Pedidos por alistar");
+    expect(opsHtml).toContain("motion-safe:animate-pulse");
+
+    const quickHtml = renderToStaticMarkup(
+      createElement(AdminQuickLink, {
+        href: "/admin/catalogo",
+        label: "Catálogo",
+        description: "Productos y variantes.",
+        icon: createElement("span", null, "C"),
+      }),
+    );
+    expect(quickHtml).toContain("Catálogo");
+    expect(quickHtml).toContain('href="/admin/catalogo"');
 
     const cssSource = readFileSync(path.join(root, "apps/web/app/globals.css"), "utf8");
     expect(cssSource).toContain("@media (prefers-reduced-motion: reduce)");
@@ -129,6 +172,7 @@ describe("Obsidian Floating Studio — /admin UX/UI 10/10 contracts", () => {
     expect(cssSource).toContain("@keyframes mnt-bar-grow");
     expect(cssSource).toContain("@keyframes mnt-shimmer");
     expect(cssSource).toContain("@keyframes mnt-slide-in-right");
+    expect(cssSource).toContain(".mnt-tabs-scroll");
   });
 
   it("handles empty, zero, negative and NaN edge cases cleanly across charts and CatalogViewSwitcher SSR", () => {

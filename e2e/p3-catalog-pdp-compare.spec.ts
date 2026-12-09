@@ -463,8 +463,18 @@ test("PDP flagship supports zoom, lightbox keyboard + 360/3D, back-in-stock, Col
   });
 
   // Verify JSON-LD AggregateRating is ABSENT when a product has 0 published reviews
+  const zeroReviewProduct = await db.product.findFirstOrThrow({
+    where: {
+      status: "ACTIVE",
+      deletedAt: null,
+      id: { not: seededProduct.id },
+      reviews: { none: { status: "PUBLISHED" } },
+    },
+    select: { slug: true },
+    orderBy: { slug: "asc" },
+  });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/producto/jbl-charge-5");
+  await page.goto(`/producto/${zeroReviewProduct.slug}`);
   const zeroReviewJsonLd = await page
     .locator('script[type="application/ld+json"]')
     .allTextContents();

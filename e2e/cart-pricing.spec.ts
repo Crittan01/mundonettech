@@ -304,12 +304,15 @@ test("pricing admin writes BigInt tiers, refreshes existing carts and preserves 
   test.setTimeout(90_000);
   await authenticateAdmin(page);
   await page.goto("/admin/mayorista/nuevo");
+  const createTierBtn = page.getByRole("button", { name: "Crear escala" });
+  await expect(createTierBtn).toBeEnabled();
   await page.getByLabel("Alcance").selectOption("PRODUCT");
+  await expect(page.getByLabel("Alcance")).toHaveValue("PRODUCT");
   await page.getByLabel("SKU o slug; vacío para global").fill(productSlug);
   await page.getByLabel("Cantidad mínima por producto").fill("3");
   await page.getByLabel("Precio unitario").fill("1250000");
   await expect(page.locator('input[name="unitPriceCents"]')).toHaveValue("125000000");
-  await page.getByRole("button", { name: "Crear escala" }).click();
+  await createTierBtn.click();
   await expect(page).toHaveURL(/\/admin\/mayorista\/[0-9a-f-]+\?creado=1/);
   await expect(page.getByText(/Registro creado con persistencia/)).toBeVisible();
   const saved = await db.wholesaleTier.findFirstOrThrow({

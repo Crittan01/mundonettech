@@ -168,8 +168,12 @@ test("U4 segments validate inline, focus the first error and persist exact integ
   const name = `Segmento inteligente U4 ${randomUUID().slice(0, 8)}`;
   await authenticateAdmin(page);
   await page.goto("/admin/segmentos", { waitUntil: "domcontentloaded" });
-  const create = page.getByRole("button", { name: "Crear segmento", exact: true });
-  const nameInput = page.locator("#segment-new-name");
+  const openNewSegment = page.getByRole("button", { name: "Nuevo segmento", exact: true });
+  await expect(openNewSegment).toBeEnabled();
+  await openNewSegment.click();
+  const drawer = page.getByTestId("segment-create-drawer");
+  const create = drawer.getByRole("button", { name: "Crear segmento", exact: true });
+  const nameInput = drawer.locator("#segment-new-name");
 
   await nameInput.fill("A");
   await create.click();
@@ -233,9 +237,13 @@ test("U4 lifecycle inserts canonical tokens at the selection, blocks invalid ste
   const name = `Recorrido inteligente U4 ${randomUUID().slice(0, 8)}`;
   await authenticateAdmin(page);
   await page.goto("/admin/lifecycle", { waitUntil: "domcontentloaded" });
-  await page.locator("#journey-new-name").fill(name);
-  await page.locator("#journey-new-segment").selectOption(segmentId);
-  const subject = page.locator("#journey-new-step-0-subject");
+  const openNewJourney = page.getByRole("button", { name: "Nuevo recorrido", exact: true });
+  await expect(openNewJourney).toBeEnabled();
+  await openNewJourney.click();
+  const drawer = page.getByTestId("lifecycle-journey-create-drawer");
+  await drawer.locator("#journey-new-name").fill(name);
+  await drawer.locator("#journey-new-segment").selectOption(segmentId);
+  const subject = drawer.locator("#journey-new-step-0-subject");
   await subject.fill("Hola tienda");
   await subject.evaluate((element: HTMLInputElement) => element.setSelectionRange(5, 11));
   await page.locator("summary").filter({ hasText: "Insertar token en asunto" }).click();
@@ -333,12 +341,12 @@ const growthRoutes = [
   {
     name: "segments",
     route: "/admin/segmentos",
-    tabs: ["Nuevo segmento", "Segmentos", "Detalle y evidencia"],
+    tabs: ["Segmentos", "Detalle y evidencia"],
   },
   {
     name: "lifecycle",
     route: "/admin/lifecycle",
-    tabs: ["Nuevo recorrido", "Recorridos", "Detalle y mensajes"],
+    tabs: ["Recorridos", "Detalle y mensajes"],
   },
   {
     name: "loyalty",

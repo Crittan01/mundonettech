@@ -1,80 +1,39 @@
 import {
   crmActivityKindLabels,
   crmContactStatusLabels,
-  crmIdentityKindLabels,
   crmSuppressionReasonLabels,
-  crmTaskPriorityLabels,
-  crmTaskStatusLabels,
   crmVerificationLevelLabels,
-  formatCopCents,
   hasAdminPermission,
-  opportunityStatusLabels,
 } from "@mundonettech/core";
-import { CrmError, type ContactVerificationLevel } from "@mundonettech/db";
+import { CrmError } from "@mundonettech/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
+import { CrmContactCommercePanel } from "@/components/admin/crm/contact-commerce-panel";
+import { CrmContactIdentityPanel } from "@/components/admin/crm/contact-identity-panel";
 import {
-  CrmActivityForm,
-  CrmContactForm,
-  CrmDetectDuplicatesForm,
-  CrmSuppressionForm,
-  CrmTaskForm,
-  CrmVerificationForm,
-} from "@/components/admin/crm-forms";
+  CrmContactTasksPanel,
+  type SerializedContactTask,
+} from "@/components/admin/crm/contact-tasks-panel";
+import { crmDateFormatter, verificationTone } from "@/components/admin/crm/crm-presenters";
+import { CrmSuppressionForm } from "@/components/admin/crm-forms";
 import {
   AdminCard,
   AdminEmptyState,
   AdminKpiCard,
   AdminPageHeader,
-  AdminTabs,
   AdminStatusBadge,
+  AdminTabs,
 } from "@/components/admin/ui";
-import {
-  crmSourceLabels,
-  fulfillmentStatusLabels,
-  orderStatusLabels,
-  paymentStatusLabels,
-} from "@/lib/admin-presenters";
+import { crmSourceLabels } from "@/lib/admin-presenters";
 import { bogotaInputValue } from "@/lib/admin-pricing-presenters";
 import { crmService } from "@/lib/crm";
 import { getDatabase } from "@/lib/db";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 
 export const metadata = { title: "Contacto CRM 360" };
-
-const dateFormatter = new Intl.DateTimeFormat("es-CO", {
-  timeZone: "America/Bogota",
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
-const customerStatusLabels: Record<string, string> = {
-  ACTIVE: "Activa",
-  GUEST: "Invitado",
-  ANONYMIZED: "Anonimizada",
-};
-
-function verificationTone(level: ContactVerificationLevel): "success" | "info" | "warning" {
-  switch (level) {
-    case "IDENTITY_VERIFIED":
-    case "DUAL_CHANNEL_VERIFIED":
-      return "success";
-    case "SINGLE_CHANNEL_VERIFIED":
-      return "info";
-    case "UNVERIFIED":
-      return "warning";
-  }
-}
-
-function taskPriorityTone(priority: string): "destructive" | "warning" | "info" | "neutral" {
-  if (priority === "URGENT") return "destructive";
-  if (priority === "HIGH") return "warning";
-  if (priority === "NORMAL") return "info";
-  return "neutral";
-}
 
 export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[contactId]">) {
   const session = await requireAdminPage("crm:read");
@@ -98,6 +57,19 @@ export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[
     (contact.customer?.returnRequests.length ?? 0) +
     (contact.customer?.warrantyClaims.length ?? 0) +
     (contact.customer?.supportTickets.length ?? 0);
+
+  const serializedTasks: SerializedContactTask[] = contact.tasks.map((task) => ({
+    id: task.id,
+    version: task.version,
+    title: task.title,
+    description: task.description,
+    status: task.status,
+    priority: task.priority,
+    dueAtFormatted: crmDateFormatter.format(task.dueAt),
+    dueAtInput: bogotaInputValue(task.dueAt),
+    assignedToAdminUserId: task.assignedToAdminUserId,
+    assignedToDisplayName: task.assignedTo?.displayName ?? "Sin asignar",
+  }));
 
   return (
     <div className="space-y-8">
@@ -131,7 +103,7 @@ export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[
               {crmSourceLabels[contact.source] ?? contact.source} · versión {contact.version}
             </p>
             <p>
-              Revisión de retención: {dateFormatter.format(contact.retentionReviewAt)}
+              Revisión de retención: {crmDateFormatter.format(contact.retentionReviewAt)}
               {contact.suppressionReason
                 ? ` · ${crmSuppressionReasonLabels[contact.suppressionReason as keyof typeof crmSuppressionReasonLabels] ?? contact.suppressionReason}`
                 : ""}
@@ -217,96 +189,15 @@ export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[
             id: "identidad",
             label: "Identidad y edición",
             content: (
-              <div className="space-y-6">
-                <AdminCard
-                  id="identidades"
-                  headingId="contact-identities"
-                  title="Identidades verificables"
-                >
-                  {contact.identities.length === 0 ? (
-                    <AdminEmptyState
-                      title="Sin identidades activas"
-                      description="No quedan identidades activas asociadas a este contacto."
-                    />
-                  ) : (
-                    <ul className="grid gap-3 sm:grid-cols-2">
-                      {contact.identities.map((identity) => (
-                        <li
-                          key={identity.id}
-                          className="rounded-xl border border-border bg-secondary/30 p-3.5 text-sm break-all"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-semibold text-foreground">
-                              {crmIdentityKindLabels[identity.kind]}
-                            </span>
-                            <AdminStatusBadge
-                              tone={
-                                identity.retiredAt
-                                  ? "neutral"
-                                  : identity.verifiedAt
-                                    ? "success"
-                                    : "warning"
-                              }
-                              label={
-                                identity.retiredAt
-                                  ? "Retirada"
-                                  : identity.verifiedAt
-                                    ? "Verificada"
-                                    : "Sin verificar"
-                              }
-                              dot
-                            />
-                          </div>
-                          <p className="mt-1 font-mono text-xs text-foreground">
-                            {identity.normalizedValue}
-                          </p>
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            {identity.verifiedAt
-                              ? `Verificada ${dateFormatter.format(identity.verifiedAt)}`
-                              : "Pendiente de verificación"}
-                            {identity.retiredAt ? " · retirada" : ""}
-                          </p>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </AdminCard>
-
-                {active && canWrite ? (
-                  <div id="edicion" className="space-y-6">
-                    <AdminCard
-                      headingId="contact-edit"
-                      title="Edición y verificación"
-                      actions={<CrmDetectDuplicatesForm contactId={contact.id} />}
-                    >
-                      <div className="space-y-4">
-                        <details className="rounded-xl border border-border bg-secondary/35 p-4">
-                          <summary className="cursor-pointer font-semibold">
-                            Editar datos sin revelar PII
-                          </summary>
-                          <div className="mt-4">
-                            <CrmContactForm
-                              organizations={organizations}
-                              contact={{
-                                id: contact.id,
-                                version: contact.version,
-                                organizationId: contact.organizationId,
-                              }}
-                            />
-                          </div>
-                        </details>
-                        <div className="rounded-xl border border-border bg-card p-4">
-                          <CrmVerificationForm contactId={contact.id} version={contact.version} />
-                        </div>
-                      </div>
-                    </AdminCard>
-
-                    <AdminCard headingId="contact-activity-form" title="Registrar actividad">
-                      <CrmActivityForm contactId={contact.id} />
-                    </AdminCard>
-                  </div>
-                ) : null}
-              </div>
+              <CrmContactIdentityPanel
+                contactId={contact.id}
+                version={contact.version}
+                organizationId={contact.organizationId}
+                identities={contact.identities}
+                organizations={organizations}
+                active={active}
+                canWrite={canWrite}
+              />
             ),
           },
           {
@@ -338,14 +229,15 @@ export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[
                                 ? "Redactada"
                                 : crmActivityKindLabels[activity.kind]
                             }
+                            className="shrink-0 whitespace-nowrap"
                           />
                         </div>
-                        <p className="mt-2 text-sm break-words whitespace-pre-wrap">
+                        <p className="mt-2 text-sm wrap-break-word whitespace-pre-wrap">
                           {activity.body}
                         </p>
                         <p className="mt-2 text-xs text-muted-foreground">
                           {activity.createdBy.displayName} ·{" "}
-                          {dateFormatter.format(activity.occurredAt)}
+                          {crmDateFormatter.format(activity.occurredAt)}
                           {activity.redactedAt ? " · redactada" : ""}
                         </p>
                       </li>
@@ -360,82 +252,13 @@ export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[
             label: "Tareas",
             badge: contact.tasks.length,
             content: (
-              <AdminCard id="tareas" headingId="contact-tasks" title="Tareas">
-                <div className="space-y-4">
-                  {contact.tasks.length === 0 ? (
-                    <AdminEmptyState
-                      title="Sin tareas asignadas"
-                      description="No hay tareas registradas para este contacto."
-                    />
-                  ) : (
-                    <div className="space-y-3">
-                      {contact.tasks.map((task) => (
-                        <article
-                          key={task.id}
-                          className="rounded-xl border border-border bg-card p-4"
-                        >
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <h3 className="font-semibold">{task.title}</h3>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <AdminStatusBadge
-                                status={task.status}
-                                label={crmTaskStatusLabels[task.status]}
-                              />
-                              <AdminStatusBadge
-                                tone={taskPriorityTone(task.priority)}
-                                label={crmTaskPriorityLabels[task.priority]}
-                              />
-                            </div>
-                          </div>
-                          <p className="mt-1 text-sm text-muted-foreground">
-                            Vence {dateFormatter.format(task.dueAt)} ·{" "}
-                            {task.assignedTo?.displayName ?? "Sin asignar"} · versión {task.version}
-                          </p>
-                          {task.description ? (
-                            <p className="mt-2 text-sm break-words whitespace-pre-wrap">
-                              {task.description}
-                            </p>
-                          ) : null}
-                          {canWrite &&
-                          active &&
-                          !["COMPLETED", "CANCELLED"].includes(task.status) ? (
-                            <details className="mt-3 border-t border-border pt-3">
-                              <summary className="cursor-pointer text-sm font-medium">
-                                Gestionar tarea
-                              </summary>
-                              <div className="mt-3">
-                                <CrmTaskForm
-                                  contactId={contact.id}
-                                  assignees={assignees}
-                                  task={{
-                                    id: task.id,
-                                    version: task.version,
-                                    title: task.title,
-                                    description: task.description,
-                                    status: task.status,
-                                    priority: task.priority,
-                                    dueAt: bogotaInputValue(task.dueAt),
-                                    assignedToAdminUserId: task.assignedToAdminUserId,
-                                  }}
-                                />
-                              </div>
-                            </details>
-                          ) : null}
-                        </article>
-                      ))}
-                    </div>
-                  )}
-
-                  {canWrite && active ? (
-                    <details className="rounded-xl border border-border bg-secondary/35 p-4">
-                      <summary className="cursor-pointer font-semibold">Crear tarea</summary>
-                      <div className="mt-4">
-                        <CrmTaskForm contactId={contact.id} assignees={assignees} />
-                      </div>
-                    </details>
-                  ) : null}
-                </div>
-              </AdminCard>
+              <CrmContactTasksPanel
+                contactId={contact.id}
+                tasks={serializedTasks}
+                assignees={assignees}
+                active={active}
+                canWrite={canWrite}
+              />
             ),
           },
           {
@@ -443,131 +266,12 @@ export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[
             label: "Comercial y posventa",
             badge: contact.opportunities.length + postSaleCount,
             content: (
-              <AdminCard
-                id="comercial"
-                headingId="contact-commerce"
-                title="Visión comercial y posventa"
-              >
-                <div className="space-y-5">
-                  {contact.opportunities.length > 0 ? (
-                    <div className="space-y-2.5">
-                      <h3 className="text-base font-semibold">
-                        Oportunidades B2B ({contact.opportunities.length})
-                      </h3>
-                      <ul className="space-y-2">
-                        {contact.opportunities.map((opportunity) => (
-                          <li
-                            key={opportunity.id}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/25 p-3.5 text-sm"
-                          >
-                            <div>
-                              {canReadB2b ? (
-                                <Link
-                                  className="font-medium text-primary underline underline-offset-4"
-                                  href={`/admin/b2b/${opportunity.id}`}
-                                >
-                                  Oportunidad B2B
-                                </Link>
-                              ) : (
-                                <span className="font-medium">Oportunidad B2B</span>
-                              )}{" "}
-                              · versión comercial {opportunity.currentVersion} ·{" "}
-                              {dateFormatter.format(opportunity.createdAt)}
-                            </div>
-                            <AdminStatusBadge
-                              status={opportunity.status}
-                              label={opportunityStatusLabels[opportunity.status]}
-                            />
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : null}
-
-                  {!contact.customer ? (
-                    <AdminEmptyState
-                      title="Sin cuenta de comprador"
-                      description="Contacto sin cuenta de comprador vinculada."
-                    />
-                  ) : (
-                    <div className="space-y-4">
-                      <div className="flex flex-wrap items-center gap-2 text-sm">
-                        <span>
-                          Comprador{" "}
-                          <span className="font-mono break-all">{contact.customer.id}</span>
-                        </span>
-                        <AdminStatusBadge
-                          status={contact.customer.status}
-                          label={
-                            customerStatusLabels[contact.customer.status] ?? contact.customer.status
-                          }
-                        />
-                        <span className="text-muted-foreground">
-                          {contact.customer.orders.length} pedidos recientes ·{" "}
-                          {contact.customer.returnRequests.length} devoluciones ·{" "}
-                          {contact.customer.warrantyClaims.length} garantías ·{" "}
-                          {contact.customer.supportTickets.length} PQR
-                        </span>
-                      </div>
-                      {contact.customer.orders.length === 0 ? (
-                        <AdminEmptyState
-                          title="Sin pedidos vinculados"
-                          description="No hay pedidos vinculados a esta cuenta de comprador."
-                        />
-                      ) : (
-                        <ul className="space-y-2">
-                          {contact.customer.orders.map((order) => (
-                            <li
-                              key={order.id}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/25 p-3.5 text-sm"
-                            >
-                              <div>
-                                {canReadOrders ? (
-                                  <Link
-                                    className="font-mono font-medium text-primary underline underline-offset-4"
-                                    href={`/admin/pedidos/${order.id}`}
-                                  >
-                                    {order.orderNumber}
-                                  </Link>
-                                ) : (
-                                  <span className="font-mono font-medium">{order.orderNumber}</span>
-                                )}{" "}
-                                ·{" "}
-                                <span className="font-mono font-semibold tabular-nums">
-                                  {formatCopCents(order.totalCents)}
-                                </span>{" "}
-                                ·{" "}
-                                <span className="text-muted-foreground">
-                                  {dateFormatter.format(order.createdAt)}
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <AdminStatusBadge
-                                  status={order.orderStatus}
-                                  label={orderStatusLabels[order.orderStatus] ?? order.orderStatus}
-                                />
-                                <AdminStatusBadge
-                                  status={order.paymentStatus}
-                                  label={
-                                    paymentStatusLabels[order.paymentStatus] ?? order.paymentStatus
-                                  }
-                                />
-                                <AdminStatusBadge
-                                  status={order.fulfillmentStatus}
-                                  label={
-                                    fulfillmentStatusLabels[order.fulfillmentStatus] ??
-                                    order.fulfillmentStatus
-                                  }
-                                />
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </AdminCard>
+              <CrmContactCommercePanel
+                opportunities={contact.opportunities}
+                customer={contact.customer}
+                canReadB2b={canReadB2b}
+                canReadOrders={canReadOrders}
+              />
             ),
           },
           ...(active && canSuppress

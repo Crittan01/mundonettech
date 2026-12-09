@@ -36,7 +36,7 @@ export function HealthUptimeStrip({
   return (
     <section
       aria-label="Línea de tiempo de salud operativa"
-      className="mnt-admin-surface rounded-[22px] border border-border/75 bg-card p-5 sm:p-6"
+      className="mnt-admin-surface rounded-xl border border-border/80 bg-card p-4 sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>

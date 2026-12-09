@@ -275,7 +275,14 @@ test("U3 COD validates invalid money and calculates every live difference withou
     "aria-selected",
     "true",
   );
-  const form = page.locator(`form:has(input[name="paymentAttemptId"][value="${codAttemptId}"])`);
+  const codCard = page.locator("li").filter({ hasText: order.orderNumber }).first();
+  const openCodDrawer = codCard.getByRole("button", { name: "Conciliar remesa" });
+  await expect(openCodDrawer).toBeEnabled();
+  await openCodDrawer.click();
+  const codDrawer = page.getByTestId("payment-drawer-cod");
+  const form = codDrawer.locator(
+    `form:has(input[name="paymentAttemptId"][value="${codAttemptId}"])`,
+  );
   const collected = form.getByLabel("Recaudado (COP)");
   const remitted = form.getByLabel("Remitido (COP)");
   const preview = form.getByRole("region", { name: "Diferencia de conciliación en vivo" });
@@ -489,7 +496,9 @@ test("U3 payments preserves read-only RBAC, unauthorized redirects and recent MF
   expect(readOnlyResponse?.status()).toBe(200);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Operación de pagos");
   await expect(page.getByLabel("Recaudado (COP)")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Conciliar remesa" })).toHaveCount(0);
   await expect(page.locator("#credit-customer")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Crédito de tienda", exact: true }).click();
   await expect(
     page.getByText("Tu rol permite consultar pagos, pero no ajustar saldos"),
   ).toBeVisible();
@@ -521,7 +530,16 @@ test("U3 payments preserves read-only RBAC, unauthorized redirects and recent MF
   await page.goto(`/admin/pagos?estado=COD&q=${encodeURIComponent(order.orderNumber)}`, {
     waitUntil: "domcontentloaded",
   });
-  const codForm = page.locator(`form:has(input[name="paymentAttemptId"][value="${codAttemptId}"])`);
+  const staleCodOpen = page
+    .locator("li")
+    .filter({ hasText: order.orderNumber })
+    .first()
+    .getByRole("button", { name: "Conciliar remesa" });
+  await expect(staleCodOpen).toBeEnabled();
+  await staleCodOpen.click();
+  const codForm = page
+    .getByTestId("payment-drawer-cod")
+    .locator(`form:has(input[name="paymentAttemptId"][value="${codAttemptId}"])`);
   const codCollected = codForm.getByLabel("Recaudado (COP)");
   const codRemitted = codForm.getByLabel("Remitido (COP)");
   const codReference = `REM-DISC-${randomUUID()}`;
@@ -544,9 +562,16 @@ test("U3 payments preserves read-only RBAC, unauthorized redirects and recent MF
   await page.goto(`/admin/pagos?estado=COD&q=${encodeURIComponent(order.orderNumber)}`, {
     waitUntil: "domcontentloaded",
   });
-  const freshCodForm = page.locator(
-    `form:has(input[name="paymentAttemptId"][value="${codAttemptId}"])`,
-  );
+  const freshCodOpen = page
+    .locator("li")
+    .filter({ hasText: order.orderNumber })
+    .first()
+    .getByRole("button", { name: "Conciliar remesa" });
+  await expect(freshCodOpen).toBeEnabled();
+  await freshCodOpen.click();
+  const freshCodForm = page
+    .getByTestId("payment-drawer-cod")
+    .locator(`form:has(input[name="paymentAttemptId"][value="${codAttemptId}"])`);
   await freshCodForm.getByLabel("Transportadora").fill("Transportadora Discrepancia U3");
   await freshCodForm.getByLabel("Referencia de remesa").fill(codReference);
   await freshCodForm.getByLabel("Referencia del transportador").fill(`GUIA-DISC-${randomUUID()}`);

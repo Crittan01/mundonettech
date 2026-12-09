@@ -77,16 +77,18 @@ async function expectAccessible(page: Page) {
 
 async function createContact(page: Page, phone: string) {
   await page.getByRole("tab", { name: "Gestión comercial", exact: true }).click();
-  const section = page.locator("details").filter({ hasText: "Crear contacto" }).first();
-  if (!(await section.locator("#new-contact-given").isVisible())) {
-    await section.locator("summary").click();
-  }
-  await section.locator("#new-contact-given").fill("Laura");
-  await section.locator("#new-contact-family").fill("Rodríguez");
-  await section.locator("#new-contact-email").fill(email);
-  await section.locator("#new-contact-phone").fill(phone);
-  await section.getByRole("button", { name: "Crear contacto" }).click();
-  await expect(page.getByText(/Contacto creado/)).toBeVisible();
+  const openBtn = page.getByRole("button", { name: "Crear contacto", exact: true });
+  await expect(openBtn).toBeEnabled();
+  await openBtn.click();
+  const drawer = page.getByTestId("crm-contact-drawer");
+  await drawer.locator("#new-contact-given").fill("Laura");
+  await drawer.locator("#new-contact-family").fill("Rodríguez");
+  await drawer.locator("#new-contact-email").fill(email);
+  await drawer.locator("#new-contact-phone").fill(phone);
+  await drawer.getByRole("button", { name: "Crear contacto" }).click();
+  await expect(drawer.getByText(/Contacto creado/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
 }
 
 async function createCustomerReview(contactId: string, authorDisplayName: string) {
@@ -235,14 +237,14 @@ test("CRM 360 works end to end with MFA, reversible merge, retention and accessi
   await page.goto("/admin/crm");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("CRM 360°");
   await page.getByRole("tab", { name: "Gestión comercial", exact: true }).click();
-  const staleOrgs = page
-    .locator("details")
-    .filter({ has: page.getByText("Organizaciones", { exact: true }) });
-  await staleOrgs.locator(":scope > summary").click();
+  const staleOrgBtn = page.getByRole("button", { name: "Gestionar organizaciones", exact: true });
+  await expect(staleOrgBtn).toBeEnabled();
+  await staleOrgBtn.click();
+  const staleOrgs = page.getByTestId("crm-organization-drawer");
   await staleOrgs.locator("#org-legal").fill("Intento MFA Vencido");
   await staleOrgs.getByRole("button", { name: "Crear organización" }).click();
   await expect(
-    page.getByText("Confirma tu autenticador antes de ejecutar esta operación."),
+    staleOrgs.getByText("Confirma tu autenticador antes de ejecutar esta operación."),
   ).toBeVisible();
 
   await authenticateAdmin(page);
@@ -251,15 +253,17 @@ test("CRM 360 works end to end with MFA, reversible merge, retention and accessi
   await expectAccessible(page);
 
   await page.getByRole("tab", { name: "Gestión comercial", exact: true }).click();
-  const organizations = page
-    .locator("details")
-    .filter({ has: page.getByText("Organizaciones", { exact: true }) });
-  await organizations.locator(":scope > summary").click();
+  const orgBtn = page.getByRole("button", { name: "Gestionar organizaciones", exact: true });
+  await expect(orgBtn).toBeEnabled();
+  await orgBtn.click();
+  const organizations = page.getByTestId("crm-organization-drawer");
   await organizations.locator("#org-legal").fill("Comercializadora CRM E2E");
   await organizations.locator("#org-tax").fill("901888777-3");
   await organizations.locator("#org-tax").press("Tab");
   await organizations.getByRole("button", { name: "Crear organización" }).click();
-  await expect(page.getByText("Organización creada con auditoría.")).toBeVisible();
+  await expect(organizations.getByText("Organización creada con auditoría.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(organizations).toBeHidden();
 
   await createContact(page, "+573006060601");
   await createContact(page, "+573006060602");
@@ -315,12 +319,16 @@ test("CRM 360 works end to end with MFA, reversible merge, retention and accessi
   await page.getByRole("button", { name: "Añadir actividad" }).click();
   await expect(page.getByText("Actividad añadida a la línea de tiempo.")).toBeVisible();
   await page.getByRole("tab", { name: /^Tareas/ }).click();
-  const newTask = page.locator("details").filter({ hasText: "Crear tarea" }).first();
-  await newTask.locator("summary").click();
+  const openNewTask = page.getByRole("button", { name: "Crear tarea", exact: true });
+  await expect(openNewTask).toBeEnabled();
+  await openNewTask.click();
+  const newTask = page.getByTestId("crm-task-drawer");
   await newTask.locator("#new-task-title").fill("Revisión CRM E2E");
   await newTask.locator("#new-task-due").fill("2027-12-31T10:00");
   await newTask.getByRole("button", { name: "Crear tarea" }).click();
-  await expect(page.getByText("Tarea creada con asignación y vencimiento.")).toBeVisible();
+  await expect(newTask.getByText("Tarea creada con asignación y vencimiento.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(newTask).toBeHidden();
 
   await page.goto("/admin/crm");
   await page.getByRole("tab", { name: /^Tareas/ }).click();
@@ -328,10 +336,14 @@ test("CRM 360 works end to end with MFA, reversible merge, retention and accessi
   await page.goto(`/admin/crm/${candidate.targetContactId}`);
 
   await page.getByRole("tab", { name: /^Tareas/ }).click();
-  const manageTask = page.locator("details").filter({ hasText: "Gestionar tarea" }).first();
-  await manageTask.locator("summary").click();
+  const openManageTask = page.getByRole("button", { name: /^Gestionar tarea/ }).first();
+  await expect(openManageTask).toBeEnabled();
+  await openManageTask.click();
+  const manageTask = page.getByTestId("crm-task-drawer");
   await manageTask.getByLabel("Estado", { exact: true }).selectOption("COMPLETED");
   await manageTask.getByRole("button", { name: "Actualizar tarea" }).click();
+  await page.keyboard.press("Escape");
+  await expect(manageTask).toBeHidden();
   const completedTaskCard = page
     .locator("article")
     .filter({ has: page.getByRole("heading", { name: "Revisión CRM E2E", exact: true }) })

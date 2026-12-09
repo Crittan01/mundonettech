@@ -489,7 +489,13 @@ export function ChannelListingCreateForm({
 
 type OfferEditActionState = ActionState & { readonly confirmedVersion?: number };
 
-export function ChannelOfferEditForm({ offer }: { readonly offer: ChannelOfferView }) {
+export function ChannelOfferEditForm({
+  offer,
+  embedded = false,
+}: {
+  readonly offer: ChannelOfferView;
+  readonly embedded?: boolean | undefined;
+}) {
   const hydrated = useHydrated();
   const [initialVersion] = useState(offer.version);
   const [state, action, pending] = useActionState<OfferEditActionState, FormData>(
@@ -510,80 +516,94 @@ export function ChannelOfferEditForm({ offer }: { readonly offer: ChannelOfferVi
     state.confirmedVersion ?? initialVersion,
     returnedVersion,
   );
+  const formElement = (
+    <form
+      method="post"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!hydrated || pending || offerError) return;
+        const formData = new FormData(event.currentTarget);
+        startTransition(() => action(formData));
+      }}
+      className={embedded ? "space-y-4" : "mt-4 space-y-4"}
+      aria-busy={pending}
+    >
+      <input type="hidden" name="offerId" value={offer.id} />
+      <input type="hidden" name="version" value={expectedVersion} />
+      <OfferFields
+        key={`${offer.id}:${offer.version}`}
+        suffix={`edit-${offer.id}`}
+        offer={offer}
+        values={state.status === "error" ? state.values : undefined}
+        disabled={pending}
+        onValidationChange={setOfferError}
+      />
+      <FormMessage state={state} />
+      <Button
+        type="submit"
+        variant="outline"
+        disabled={!hydrated || pending || Boolean(offerError)}
+      >
+        {pending ? "Guardando cambios…" : "Guardar y programar precio"}
+      </Button>
+    </form>
+  );
+  if (embedded) return formElement;
   return (
     <details className="rounded-lg border border-border p-4">
       <summary className="cursor-pointer text-sm font-medium">Editar precio y tarifas</summary>
-      <form
-        method="post"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!hydrated || pending || offerError) return;
-          const formData = new FormData(event.currentTarget);
-          startTransition(() => action(formData));
-        }}
-        className="mt-4 space-y-4"
-        aria-busy={pending}
-      >
-        <input type="hidden" name="offerId" value={offer.id} />
-        <input type="hidden" name="version" value={expectedVersion} />
-        <OfferFields
-          key={`${offer.id}:${offer.version}`}
-          suffix={`edit-${offer.id}`}
-          offer={offer}
-          values={state.status === "error" ? state.values : undefined}
-          disabled={pending}
-          onValidationChange={setOfferError}
-        />
-        <FormMessage state={state} />
-        <Button
-          type="submit"
-          variant="outline"
-          disabled={!hydrated || pending || Boolean(offerError)}
-        >
-          {pending ? "Guardando cambios…" : "Guardar y programar precio"}
-        </Button>
-      </form>
+      {formElement}
     </details>
   );
 }
 
-export function ChannelOfferAddForm({ listing }: { readonly listing: ChannelListingView }) {
+export function ChannelOfferAddForm({
+  listing,
+  embedded = false,
+}: {
+  readonly listing: ChannelListingView;
+  readonly embedded?: boolean | undefined;
+}) {
   const hydrated = useHydrated();
   const [state, action, pending] = useActionState(addChannelOfferAction, initialActionState);
   const [offerError, setOfferError] = useState<string>();
   const reference = listing.offers[0];
+  const formElement = (
+    <form
+      method="post"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!hydrated || pending || offerError) return;
+        const formData = new FormData(event.currentTarget);
+        startTransition(() => action(formData));
+      }}
+      className={embedded ? "space-y-4" : "mt-4 space-y-4"}
+      aria-busy={pending}
+    >
+      <input type="hidden" name="listingId" value={listing.id} />
+      <OfferFields
+        suffix={`add-${listing.id}`}
+        values={state.values}
+        targetNetCents={reference?.targetNetCents ?? reference?.priceCents ?? "0"}
+        fulfillment={!listing.offers.some((offer) => offer.logisticType === "FULFILLMENT")}
+        disabled={pending}
+        onValidationChange={setOfferError}
+      />
+      <FormMessage state={state} />
+      <Button
+        type="submit"
+        variant="outline"
+        disabled={!hydrated || pending || Boolean(offerError)}
+      >
+        {pending ? "Añadiendo condición…" : "Añadir y programar publicación"}
+      </Button>
+    </form>
+  );
+  if (embedded) return formElement;
   return (
     <details className="rounded-lg border border-border p-4">
       <summary className="cursor-pointer text-sm font-medium">Añadir condición de venta</summary>
-      <form
-        method="post"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!hydrated || pending || offerError) return;
-          const formData = new FormData(event.currentTarget);
-          startTransition(() => action(formData));
-        }}
-        className="mt-4 space-y-4"
-        aria-busy={pending}
-      >
-        <input type="hidden" name="listingId" value={listing.id} />
-        <OfferFields
-          suffix={`add-${listing.id}`}
-          values={state.values}
-          targetNetCents={reference?.targetNetCents ?? reference?.priceCents ?? "0"}
-          fulfillment={!listing.offers.some((offer) => offer.logisticType === "FULFILLMENT")}
-          disabled={pending}
-          onValidationChange={setOfferError}
-        />
-        <FormMessage state={state} />
-        <Button
-          type="submit"
-          variant="outline"
-          disabled={!hydrated || pending || Boolean(offerError)}
-        >
-          {pending ? "Añadiendo condición…" : "Añadir y programar publicación"}
-        </Button>
-      </form>
+      {formElement}
     </details>
   );
 }
