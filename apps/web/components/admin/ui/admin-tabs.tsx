@@ -113,7 +113,7 @@ export function AdminTabs({
                     focusAndSelect(tabs.length - 1);
                   }
                 }}
-                className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-sm whitespace-nowrap outline-hidden transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring ${
+                className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-sm whitespace-nowrap outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
                   active
                     ? "bg-primary font-semibold text-primary-foreground shadow-2xs"
                     : "font-medium text-muted-foreground hover-fine:bg-secondary hover-fine:text-foreground"
@@ -172,7 +172,7 @@ export function AdminLinkTabs({
             href={item.href}
             prefetch={false}
             aria-current={item.active ? "page" : undefined}
-            className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-sm whitespace-nowrap outline-hidden transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring ${
+            className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-sm whitespace-nowrap outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
               item.active
                 ? "bg-primary font-semibold text-primary-foreground shadow-2xs"
                 : "font-medium text-muted-foreground hover-fine:bg-secondary hover-fine:text-foreground"
