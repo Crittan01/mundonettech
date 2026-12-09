@@ -282,10 +282,14 @@ test("enforces recent MFA on financial actions, blocks COD pre-checkout without 
   await authenticateAdmin(page, 900);
   await page.goto("/admin/pagos");
   await page.getByRole("tab", { name: /^Bloqueos COD/ }).click();
-  await page.getByLabel("Identidad a bloquear").fill(blockedEmail);
-  await page.getByLabel(/^Motivo(?:\s*\*)?$/).fill("Intento fallido reiterado");
-  await page.getByRole("button", { name: "Bloquear para COD" }).click();
-  await expect(page.getByText(/Confirma tu autenticador/)).toBeVisible();
+  const staleBlockBtn = page.getByRole("button", { name: "Bloquear identidad COD" });
+  await expect(staleBlockBtn).toBeEnabled();
+  await staleBlockBtn.click();
+  const staleBlockDrawer = page.getByTestId("payment-drawer-block-identity");
+  await staleBlockDrawer.getByLabel("Identidad a bloquear").fill(blockedEmail);
+  await staleBlockDrawer.getByLabel(/^Motivo(?:\s*\*)?$/).fill("Intento fallido reiterado");
+  await staleBlockDrawer.getByRole("button", { name: "Bloquear para COD" }).click();
+  await expect(staleBlockDrawer.getByText(/Confirma tu autenticador/)).toBeVisible();
 
   await authenticateAdmin(page, 30);
   await page.goto("/admin/integraciones");
@@ -313,10 +317,14 @@ test("enforces recent MFA on financial actions, blocks COD pre-checkout without 
 
   await page.goto("/admin/pagos");
   await page.getByRole("tab", { name: /^Bloqueos COD/ }).click();
-  await page.getByLabel("Identidad a bloquear").fill(blockedEmail);
-  await page.getByLabel(/^Motivo(?:\s*\*)?$/).fill("Fraude COD confirmado");
-  await page.getByRole("button", { name: "Bloquear para COD" }).click();
-  await expect(page.getByText(/Identidad bloqueada para COD/)).toBeVisible();
+  const blockBtn = page.getByRole("button", { name: "Bloquear identidad COD" });
+  await expect(blockBtn).toBeEnabled();
+  await blockBtn.click();
+  const blockDrawer = page.getByTestId("payment-drawer-block-identity");
+  await blockDrawer.getByLabel("Identidad a bloquear").fill(blockedEmail);
+  await blockDrawer.getByLabel(/^Motivo(?:\s*\*)?$/).fill("Fraude COD confirmado");
+  await blockDrawer.getByRole("button", { name: "Bloquear para COD" }).click();
+  await expect(blockDrawer.getByText(/Identidad bloqueada para COD/)).toBeVisible();
 
   await page.context().clearCookies();
   await page.route("https://checkout.wompi.co/p/**", async (route) => {
