@@ -43,10 +43,27 @@ vi.mock(
   async () => import("../../apps/web/components/admin/admin-character-count"),
 );
 vi.mock("@/components/admin/ui", () => ({
+  AdminCard: ({ title, children }: { title?: unknown; children?: unknown }) =>
+    createElement(
+      "section",
+      null,
+      title ? createElement("h2", null, title as string) : null,
+      children as never,
+    ),
   AdminConfirmDialog: (props: Record<string, unknown>) => confirmDialogSpy(props),
   AdminEmptyState: () => null,
-  AdminStatusBadge: () => null,
+  AdminSlideOver: () => null,
+  AdminStatusBadge: ({ label }: { label?: string }) =>
+    label ? createElement("span", null, label) : null,
 }));
+vi.mock(
+  "@/components/admin/integration-credential-forms",
+  async () => import("../../apps/web/components/admin/integration-credential-forms"),
+);
+vi.mock(
+  "@/components/admin/operational-credential-form",
+  async () => import("../../apps/web/components/admin/operational-credential-form"),
+);
 vi.mock(
   "@/components/admin/integration-credential-validation",
   async () => import("../../apps/web/components/admin/integration-credential-validation"),
@@ -128,6 +145,7 @@ import {
 import { MetaCapiDashboard } from "../../apps/web/components/admin/meta-capi-dashboard";
 import { MetaCatalogRefreshButton } from "../../apps/web/components/admin/meta-catalog-refresh-button";
 import { OperationalCredentialForm } from "../../apps/web/components/admin/operational-credential-form";
+import { IntegrationsConnectorHub } from "../../apps/web/components/admin/integrations/connector-hub";
 
 const roleLabels: Record<AdminRoleValue, string> = {
   SUPERADMIN: "Superadministrador",
@@ -516,6 +534,60 @@ describe("U4 — guías y contratos de la bóveda", () => {
     );
     expect(staleOperationalHtml).toContain('data-testid="operational-mfa-stale-banner"');
     expect(staleOperationalHtml).toContain("Confirmar código ahora");
+
+    const lockedResendHtml = renderToStaticMarkup(
+      createElement(OperationalCredentialForm, {
+        environment: "LOCAL",
+        daneOptions,
+        initialProvider: "resend",
+        lockProvider: true,
+      }),
+    );
+    expect(lockedResendHtml).not.toContain('id="operational-provider"');
+    expect(lockedResendHtml).toContain('name="provider" value="resend"');
+    expect(lockedResendHtml).toContain("Llave API de Resend");
+
+    const hubHtml = renderToStaticMarkup(
+      createElement(IntegrationsConnectorHub, {
+        environment: "LOCAL",
+        canWrite: true,
+        mfaStale: false,
+        daneOptions,
+        activeByProvider: {
+          aveonline: {
+            id: randomUUID(),
+            provider: "aveonline",
+            environment: "LOCAL",
+            count: 1,
+            keyVersion: 1,
+            createdAt: "2026-12-08T14:38:03.000Z",
+            updatedAt: "2026-12-08T14:38:03.000Z",
+            updatedAtLabel: "8 dic 2026, 2:38 p. m.",
+          },
+        },
+      }),
+    );
+    expect(hubHtml).toContain('data-testid="integration-status-aveonline"');
+    expect(hubHtml).toContain("Conectado");
+    expect(hubHtml).toContain("Probar conexión");
+    expect(hubHtml).toContain("Rotar secretos");
+    expect(hubHtml).not.toContain("Conectar Aveonline");
+    expect(hubHtml).toContain("Conectar Wompi");
+    expect(hubHtml).toContain("Conectar Resend");
+    expect(hubHtml).not.toContain("Usuario Aveonline");
+
+    const staleHubHtml = renderToStaticMarkup(
+      createElement(IntegrationsConnectorHub, {
+        environment: "LOCAL",
+        canWrite: false,
+        mfaStale: true,
+        daneOptions: [],
+      }),
+    );
+    expect(staleHubHtml).toContain("Estado de integraciones protegido por MFA");
+    expect(staleHubHtml).toContain("Vista de solo lectura");
+    expect(staleHubHtml).toContain("Confirmar código");
+    expect(staleHubHtml).not.toContain("Conectar Wompi");
   });
 
   it("dispara requestAdminMfaReauth solo cuando las acciones de integraciones responden mfaStale: true", async () => {

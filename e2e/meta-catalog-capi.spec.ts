@@ -307,13 +307,13 @@ test("Meta credential, catalog feed and Purchase dispatch work through the stand
   await authenticateAdmin(page);
   await page.goto("/admin/integraciones");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Integraciones y bóveda");
-  const wizard = page.getByRole("region", {
-    name: "Conectar logística, correo, facturación, Gemini o Meta",
-  });
+  const connectMeta = page.getByRole("button", { name: "Conectar Meta CAPI" });
+  await expect(connectMeta).toBeEnabled();
+  await connectMeta.click();
+  const wizard = page.getByTestId("integration-drawer-meta");
   await expect(
     wizard.getByRole("button", { name: "Cifrar y guardar credencial", exact: true }),
   ).toBeEnabled();
-  await wizard.getByLabel("Proveedor", { exact: true }).selectOption("meta");
   await wizard.getByLabel("Nombre operativo de la integración").fill("Meta E2E");
   await wizard.getByLabel("ID numérico del píxel").fill(pixelId);
   await wizard.getByLabel("Token de acceso del sistema de Meta").fill(accessToken);

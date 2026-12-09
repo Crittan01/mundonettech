@@ -623,6 +623,10 @@ export function OperationalCredentialForm({
   daneOptions,
   activeProviders,
   mfaStale = false,
+  initialProvider,
+  lockProvider = false,
+  guideHeadingLevel,
+  idPrefix = "",
 }: {
   readonly environment: string;
   readonly credential?: { id: string; provider: OperationalProvider };
@@ -630,10 +634,14 @@ export function OperationalCredentialForm({
   readonly activeProviders?:
     Readonly<Partial<Record<OperationalProvider, ActiveOperationalProviderSummary>>> | undefined;
   readonly mfaStale?: boolean | undefined;
+  readonly initialProvider?: OperationalProvider | undefined;
+  readonly lockProvider?: boolean | undefined;
+  readonly guideHeadingLevel?: "h3" | "h4" | undefined;
+  readonly idPrefix?: string | undefined;
 }) {
   const hydrated = useHydrated();
   const [provider, setProvider] = useState<OperationalProvider>(
-    credential?.provider ?? "aveonline",
+    credential?.provider ?? initialProvider ?? "aveonline",
   );
   const [state, action, pending] = useActionState(
     credential ? rotateOperationalCredentialWithReauth : createOperationalCredentialWithReauth,
@@ -730,8 +738,8 @@ export function OperationalCredentialForm({
     >
       {credential ? <input type="hidden" name="credentialId" value={credential.id} /> : null}
       <input type="hidden" name="provider" value={provider} />
-      <div className="grid min-w-0 grid-cols-1 gap-4 2xl:grid-cols-2">
-        {!credential ? (
+      <div className={`grid min-w-0 grid-cols-1 gap-4 ${lockProvider ? "" : "2xl:grid-cols-2"}`}>
+        {!credential && !lockProvider ? (
           <div className="min-w-0 space-y-2">
             <Label htmlFor="operational-provider">Proveedor</Label>
             <Select
@@ -843,12 +851,12 @@ export function OperationalCredentialForm({
         provider={provider}
         environment={environment}
         compact
-        headingLevel={credential ? "h4" : "h3"}
+        headingLevel={guideHeadingLevel ?? (credential ? "h4" : "h3")}
       />
       <div key={`${provider}-${revision}`} className="min-w-0 space-y-5">
         {currentFields.map((field, index) => {
           const heading = field.section && field.section !== currentFields[index - 1]?.section;
-          const id = `${provider}-${field.name}-${credential?.id ?? "new"}`;
+          const id = `${idPrefix}${provider}-${field.name}-${credential?.id ?? "new"}`;
           const required =
             field.name === "signatureTrustAnchorPem"
               ? environment === "PRD"
@@ -860,7 +868,7 @@ export function OperationalCredentialForm({
             return (
               <DianLocationFields
                 key={`${provider}-dane-location`}
-                id={`${provider}-location-${credential?.id ?? "new"}`}
+                id={`${idPrefix}${provider}-location-${credential?.id ?? "new"}`}
                 options={daneOptions}
                 disabled={pending}
               />

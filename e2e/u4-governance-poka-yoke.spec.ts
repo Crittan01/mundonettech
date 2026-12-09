@@ -170,7 +170,12 @@ test("U4 vault guides validate inline and seal Wompi without contacting a provid
   await authenticateAdmin(page);
   await page.goto("/admin/integraciones?tab=conexiones", { waitUntil: "domcontentloaded" });
 
-  const wompi = page.getByRole("region", { name: "Conectar una cuenta Wompi" });
+  const connectWompiButton = page.getByRole("button", {
+    name: /^(?:Conectar Wompi|Otra cuenta de Wompi)$/,
+  });
+  await expect(connectWompiButton).toBeEnabled();
+  await connectWompiButton.click();
+  const wompi = page.getByTestId("integration-drawer-wompi");
   await expect(wompi.getByText("Guía de conexión: Wompi · Web Checkout")).toBeVisible();
   await expect(wompi.getByText("Qué necesitas", { exact: true })).toBeVisible();
   await expect(wompi.getByText("Dónde obtenerla", { exact: true })).toBeVisible();
@@ -192,10 +197,14 @@ test("U4 vault guides validate inline and seal Wompi without contacting a provid
   await wompi.getByRole("button", { name: "Continuar", exact: true }).click();
   await wompi.getByLabel(/Confirmo que las llaves/).check();
   await wompi.getByRole("button", { name: "Cifrar y guardar credencial" }).click();
-  await expect(page.getByText("Credencial cifrada y registrada en LOCAL.")).toBeVisible();
+  await expect(wompi.getByText("Credencial cifrada y registrada en LOCAL.")).toBeVisible();
+  await wompi.getByRole("button", { name: "Cerrar panel lateral" }).click();
+  await expect(wompi).toBeHidden();
   const wompiStatusTile = page.getByTestId("integration-status-wompi");
   await expect(wompiStatusTile).toContainText("Conectado");
   await expect(wompiStatusTile.getByRole("button", { name: "Probar conexión" })).toBeVisible();
+  await expect(wompiStatusTile.getByRole("button", { name: "Rotar secretos" })).toBeVisible();
+  await expect(wompiStatusTile.getByRole("button", { name: "Conectar Wompi" })).toHaveCount(0);
   const credential = await db.integrationCredential.findFirstOrThrow({
     where: { provider: "wompi", accountName, environment: "LOCAL" },
   });
@@ -218,25 +227,29 @@ test("U4 vault guides validate inline and seal Wompi without contacting a provid
   expect(await page.content()).not.toContain(credentials.eventsSecret);
 
   await page.getByRole("tab", { name: "Conexiones y guías", exact: true }).click();
-  const operational = page.getByRole("region", {
-    name: "Conectar logística, correo, facturación, Gemini o Meta",
-  });
-  await operational.getByLabel("Proveedor", { exact: true }).selectOption("gemini");
+  await page.getByRole("button", { name: "Conectar Gemini" }).click();
+  const geminiDrawer = page.getByTestId("integration-drawer-gemini");
   await expect(
-    operational.getByText("Guía de conexión: Gemini · Copiloto B2B sin PII"),
+    geminiDrawer.getByText("Guía de conexión: Gemini · Copiloto B2B sin PII"),
   ).toBeVisible();
-  await operational.getByLabel("Nombre operativo de la integración").fill(`U4 Gemini ${suffix}`);
-  await operational.getByLabel("Llave API de Gemini").fill(`AIza${suffix}`);
-  await operational.getByLabel("Modelo habilitado").fill("gemini-2.5-flash");
-  await operational.getByLabel("Base oficial de modelos").fill("https://example.com/models");
-  await operational.getByRole("button", { name: "Cifrar y guardar credencial" }).click();
-  await expect(operational.locator("#gemini-apiUrl-new-error")).toContainText("base oficial");
-  await expect(operational.getByLabel("Base oficial de modelos")).toBeFocused();
+  await geminiDrawer.getByLabel("Nombre operativo de la integración").fill(`U4 Gemini ${suffix}`);
+  await geminiDrawer.getByLabel("Llave API de Gemini").fill(`AIza${suffix}`);
+  await geminiDrawer.getByLabel("Modelo habilitado").fill("gemini-2.5-flash");
+  await geminiDrawer.getByLabel("Base oficial de modelos").fill("https://example.com/models");
+  await geminiDrawer.getByRole("button", { name: "Cifrar y guardar credencial" }).click();
+  await expect(geminiDrawer.locator("#gemini-apiUrl-new-error")).toContainText("base oficial");
+  await expect(geminiDrawer.getByLabel("Base oficial de modelos")).toBeFocused();
   expect(
     await db.integrationCredential.count({ where: { accountName: `U4 Gemini ${suffix}` } }),
   ).toBe(0);
+  await geminiDrawer.getByRole("button", { name: "Cerrar panel lateral" }).click();
+  await expect(geminiDrawer).toBeHidden();
 
-  await operational.getByLabel("Proveedor", { exact: true }).selectOption("dian");
+  await page
+    .getByTestId("integration-status-dian")
+    .getByRole("button", { name: /^(?:Conectar DIAN|Rotar secretos)$/ })
+    .click();
+  const operational = page.getByTestId("integration-drawer-dian");
   await expect(
     operational.getByText("Guía de conexión: Proveedor autorizado DIAN · Facturación electrónica"),
   ).toBeVisible();

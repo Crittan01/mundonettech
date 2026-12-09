@@ -117,69 +117,65 @@ test("operational vault, communications and fiscal views stay accessible with MF
 }) => {
   await authenticateAdmin(page);
   await page.goto("/admin/integraciones");
-  const credentialRegion = page.getByRole("region", {
-    name: "Conectar logística, correo, facturación, Gemini o Meta",
-  });
-  const provider = credentialRegion.getByLabel("Proveedor");
-  const submitCredential = credentialRegion.getByRole("button", {
+  const connectResend = page.getByRole("button", { name: "Conectar Resend" });
+  await expect(connectResend).toBeEnabled();
+  await connectResend.click();
+  const resendDrawer = page.getByTestId("integration-drawer-resend");
+  const submitCredential = resendDrawer.getByRole("button", {
     name: "Cifrar y guardar credencial",
   });
   await expect(submitCredential).toBeEnabled();
-  await provider.selectOption("resend");
-  await page.getByLabel("Nombre operativo de la integración").fill(resendAccount);
-  await page.getByLabel("Endpoint de envío").fill("https://api.resend.com/emails?origen=anterior");
-  await provider.selectOption("gemini");
-  await expect(credentialRegion.getByLabel("Base oficial de modelos")).toHaveValue(
+  await resendDrawer.getByLabel("Nombre operativo de la integración").fill(resendAccount);
+  await resendDrawer
+    .getByLabel("Endpoint de envío")
+    .fill("https://api.resend.com/emails?origen=anterior");
+  await resendDrawer.getByRole("button", { name: "Cerrar panel lateral" }).click();
+  await expect(resendDrawer).toBeHidden();
+
+  await page.getByRole("button", { name: "Conectar Gemini" }).click();
+  const geminiDrawer = page.getByTestId("integration-drawer-gemini");
+  await expect(geminiDrawer.getByLabel("Base oficial de modelos")).toHaveValue(
     "https://generativelanguage.googleapis.com/v1beta/models",
   );
-  await expect(credentialRegion.getByLabel("Llave API de Gemini")).toHaveValue("");
-  await provider.selectOption("resend");
-  await expect(page.getByLabel("Endpoint de envío")).toHaveValue("https://api.resend.com/emails");
-  await page.getByLabel("Llave API de Resend").fill("llave-invalida");
-  await page.getByLabel("Correo remitente verificado").fill("ventas@example.test");
-  await page.getByLabel("Nombre del remitente").fill("Tienda E2E");
-  await page.getByLabel("Secreto Svix").fill("whsec_c2VjcmV0LWV2ZW50b3Mtd2l0aC0zMi1ieXRlcw");
-  await page
+  await expect(geminiDrawer.getByLabel("Llave API de Gemini")).toHaveValue("");
+  await geminiDrawer.getByRole("button", { name: "Cerrar panel lateral" }).click();
+  await expect(geminiDrawer).toBeHidden();
+
+  await connectResend.click();
+  await expect(resendDrawer.getByLabel("Endpoint de envío")).toHaveValue(
+    "https://api.resend.com/emails",
+  );
+  await resendDrawer.getByLabel("Nombre operativo de la integración").fill(resendAccount);
+  await resendDrawer.getByLabel("Llave API de Resend").fill("llave-invalida");
+  await resendDrawer.getByLabel("Correo remitente verificado").fill("ventas@example.test");
+  await resendDrawer.getByLabel("Nombre del remitente").fill("Tienda E2E");
+  await resendDrawer
+    .getByLabel("Secreto Svix")
+    .fill("whsec_c2VjcmV0LWV2ZW50b3Mtd2l0aC0zMi1ieXRlcw");
+  await resendDrawer
     .getByLabel(/Secreto HMAC de baja/)
     .fill(Buffer.from("unsubscribe-secret-e2e-with-32bytes").toString("base64"));
   await submitCredential.click();
-  await expect(credentialRegion.locator("#resend-apiKey-new-error")).toContainText(
+  await expect(resendDrawer.locator("#resend-apiKey-new-error")).toContainText(
     "al menos 20 caracteres",
   );
-  await expect(credentialRegion.getByLabel("Llave API de Resend")).toBeFocused();
-  await provider.selectOption("gemini");
-  await expect(credentialRegion.getByLabel("Base oficial de modelos")).toHaveValue(
-    "https://generativelanguage.googleapis.com/v1beta/models",
-  );
-  await expect(credentialRegion.getByLabel("Modelo habilitado", { exact: false })).toHaveValue("");
-  await provider.selectOption("resend");
-  await expect(page.getByLabel("Endpoint de envío")).toHaveValue("https://api.resend.com/emails");
-  await page.getByLabel("Nombre operativo de la integración").fill(resendAccount);
-  await page.getByLabel("Correo remitente verificado").fill("ventas@example.test");
-  await page.getByLabel("Nombre del remitente").fill("Tienda E2E");
-  await page.getByLabel("Llave API de Resend").fill("re_e2e_1234567890abcdef");
-  await page.getByLabel("Secreto Svix").fill("whsec_c2VjcmV0LWV2ZW50b3Mtd2l0aC0zMi1ieXRlcw");
-  await page
-    .getByLabel(/Secreto HMAC de baja/)
-    .fill(Buffer.from("unsubscribe-secret-e2e-with-32bytes").toString("base64"));
+  await expect(resendDrawer.getByLabel("Llave API de Resend")).toBeFocused();
+  await resendDrawer.getByLabel("Llave API de Resend").fill("re_e2e_1234567890abcdef");
   await submitCredential.click();
-  await expect(page.getByText(/Credencial cifrada y registrada en LOCAL/)).toBeVisible();
+  await expect(resendDrawer.getByText(/Credencial cifrada y registrada en LOCAL/)).toBeVisible();
   const credential = await db.integrationCredential.findFirstOrThrow({
     where: { provider: "resend", accountName: resendAccount },
   });
   expect(credential.ciphertext).not.toEqual(Buffer.from("re_e2e_1234567890abcdef"));
   await page.reload();
-  const newCredential = page.getByRole("region", {
-    name: "Conectar logística, correo, facturación, Gemini o Meta",
-  });
-  await newCredential.getByLabel("Proveedor").selectOption("resend");
-  await newCredential
-    .getByLabel("Endpoint de envío")
-    .fill("https://api.resend.com/emails?origen=posterior");
-  await newCredential.getByLabel("Proveedor").selectOption("gemini");
-  await expect(newCredential.getByLabel("Base oficial de modelos")).toHaveValue(
-    "https://generativelanguage.googleapis.com/v1beta/models",
-  );
+  const resendCard = page.getByTestId("integration-status-resend");
+  await expect(resendCard).toContainText("Conectado");
+  await expect(resendCard.getByRole("button", { name: "Conectar Resend" })).toHaveCount(0);
+  await expect(resendCard.getByRole("button", { name: "Rotar secretos" })).toBeVisible();
+  await page.getByRole("button", { name: "Conectar Gemini" }).click();
+  await expect(
+    page.getByTestId("integration-drawer-gemini").getByLabel("Base oficial de modelos"),
+  ).toHaveValue("https://generativelanguage.googleapis.com/v1beta/models");
   await page.goto("/admin/comunicaciones");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Comunicaciones transaccionales",
@@ -291,11 +287,11 @@ test("DIAN wizard encrypts the trust anchor and accepts only cryptographically v
   };
   await authenticateAdmin(page);
   await page.goto("/admin/integraciones");
-  const region = page.getByRole("region", {
-    name: "Conectar logística, correo, facturación, Gemini o Meta",
-  });
+  const connectDian = page.getByRole("button", { name: "Conectar DIAN" });
+  await expect(connectDian).toBeEnabled();
+  await connectDian.click();
+  const region = page.getByTestId("integration-drawer-dian");
   await expect(region.getByRole("button", { name: "Cifrar y guardar credencial" })).toBeEnabled();
-  await region.getByLabel("Proveedor").selectOption("dian");
   await region.getByLabel("Nombre operativo de la integración").fill(accountName);
   const dane = region.getByLabel("Municipio y departamento DANE del emisor");
   await dane.fill("bogota");
@@ -587,9 +583,10 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
 
     await authenticateAdmin(page);
     await page.goto("/admin/integraciones");
-    const credentialRegion = page.getByRole("region", {
-      name: "Conectar logística, correo, facturación, Gemini o Meta",
-    });
+    const connectAveonline = page.getByRole("button", { name: "Conectar Aveonline" });
+    await expect(connectAveonline).toBeEnabled();
+    await connectAveonline.click();
+    const credentialRegion = page.getByTestId("integration-drawer-aveonline");
     await credentialRegion
       .getByLabel("Nombre operativo de la integración")
       .fill(`Aveonline E2E ${runSuffix}`);
