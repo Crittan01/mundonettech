@@ -2,7 +2,19 @@ import { randomUUID } from "node:crypto";
 
 import { storeConfig } from "@mundonettech/config/store";
 import { formatCopCents } from "@mundonettech/core";
-import { ReceiptBalanceError, type OrderStatus, type PaymentStatus } from "@mundonettech/db";
+import {
+  consumeOperationRateLimit,
+  OperationRateLimitError,
+  ReceiptBalanceError,
+  type OrderStatus,
+  type PaymentStatus,
+} from "@mundonettech/db";
+import {
+  PaymentConflictError,
+  PaymentProviderError,
+  PaymentValidationError,
+} from "@mundonettech/integrations";
+import { AlertCircle, CheckCircle2, Clock } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -10,6 +22,7 @@ import { connection } from "next/server";
 import { formatPercentageBps } from "@/components/forms/numeric-utils";
 import { PrintReceiptButton } from "@/components/orders/receipt-actions";
 import { ReceiptPaymentPanel } from "@/components/orders/receipt-payment-panel";
+import { WompiPendingRefresh } from "@/components/orders/wompi-widget-launcher";
 import { Button } from "@/components/ui/button";
 import { optionalCustomerId } from "@/lib/cart";
 import { hashCartToken } from "@/lib/cart-token";
@@ -19,9 +32,13 @@ import { getDatabase } from "@/lib/db";
 import {
   getBankTransferInstructions,
   getIntegrationCredentialVault,
+  getIntegrationEnvironment,
+  getPublicSiteUrl,
   paymentService,
   storeCreditService,
+  wompiWebhookService,
 } from "@/lib/integrations";
+import { getRequestSecurityContext } from "@/lib/security/request-context";
 
 const paymentStatusLabels: Record<PaymentStatus, string> = {
   UNPAID: "Pago pendiente",
@@ -90,6 +107,99 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
     );
   }
   if (!receipt) notFound();
+  const db = getDatabase();
+  const rawTxId = typeof query.id === "string" ? query.id.trim() : "";
+  const validTxId = /^[A-Za-z0-9_-]{3,128}$/.test(rawTxId) ? rawTxId : null;
+  type AutoVerifyState =
+    "none" | "approved" | "pending" | "verifying" | "rate_limited" | "declined" | "mismatch";
+  let autoVerifyState: AutoVerifyState = "none";
+  if (validTxId && receipt.orderStatus !== "CANCELLED") {
+    if (receipt.paymentStatus === "PAID") {
+      const paidWompi = await db.paymentTransaction.findFirst({
+        where: {
+          provider: "WOMPI",
+          kind: "CAPTURE",
+          status: "SUCCEEDED",
+          externalId: validTxId,
+          attempt: { orderId: receipt.orderId },
+        },
+        select: { id: true },
+      });
+      if (paidWompi) autoVerifyState = "approved";
+    } else {
+      try {
+        const { ipHash } = await getRequestSecurityContext();
+        await consumeOperationRateLimit(db, {
+          operation: "payments.wompi.return-verify.ip",
+          subject: { type: "IP" },
+          ipHash,
+          limit: 20,
+          windowSeconds: 60,
+        });
+        await consumeOperationRateLimit(db, {
+          operation: "payments.wompi.return-verify.order",
+          subject: { type: "ORDER", orderId: receipt.orderId },
+          ipHash,
+          limit: 10,
+          windowSeconds: 60,
+        });
+        const matchedTx = await db.paymentTransaction.findFirst({
+          where: { provider: "WOMPI", externalId: validTxId },
+          select: { attempt: { select: { orderId: true, credentialId: true } } },
+        });
+        if (matchedTx && matchedTx.attempt.orderId !== receipt.orderId) {
+          autoVerifyState = "mismatch";
+        } else {
+          let credentialId = matchedTx?.attempt.credentialId ?? null;
+          if (!credentialId) {
+            const fallbackAttempt = await db.paymentAttempt.findFirst({
+              where: { orderId: receipt.orderId, provider: "WOMPI", credentialId: { not: null } },
+              orderBy: { createdAt: "desc" },
+              select: { credentialId: true },
+            });
+            credentialId = fallbackAttempt?.credentialId ?? null;
+          }
+          if (credentialId) {
+            await wompiWebhookService(db).synchronize({
+              externalId: validTxId,
+              environment: getIntegrationEnvironment(),
+              credentialId,
+              expectedOrderId: receipt.orderId,
+            });
+            const refreshed = await orderService().getReceiptByToken(hashCartToken(token));
+            if (refreshed) receipt = refreshed;
+            if (receipt.paymentStatus === "PAID") {
+              autoVerifyState = "approved";
+            } else {
+              const latestAttempt = await db.paymentAttempt.findFirst({
+                where: { orderId: receipt.orderId, provider: "WOMPI" },
+                orderBy: { createdAt: "desc" },
+                select: { status: true },
+              });
+              if (latestAttempt && ["FAILED", "CANCELLED"].includes(latestAttempt.status)) {
+                autoVerifyState = "declined";
+              } else {
+                autoVerifyState = "pending";
+              }
+            }
+          }
+        }
+      } catch (error) {
+        if (error instanceof OperationRateLimitError) {
+          autoVerifyState = "rate_limited";
+        } else if (
+          error instanceof PaymentValidationError ||
+          error instanceof PaymentConflictError
+        ) {
+          autoVerifyState = "mismatch";
+        } else if (error instanceof PaymentProviderError) {
+          autoVerifyState = "verifying";
+        } else {
+          autoVerifyState = "verifying";
+        }
+      }
+    }
+  }
   const confirmed = query.confirmado === "1";
   const cityLabel =
     !receipt.departmentNameSnapshot ||
@@ -101,6 +211,7 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
     receipt.addressLine1Snapshot,
     receipt.addressLine2Snapshot,
     receipt.neighborhoodSnapshot,
+    receipt.localityNameSnapshot ? `Localidad ${receipt.localityNameSnapshot}` : null,
     cityLabel,
     receipt.postalCodeSnapshot,
   ]
@@ -206,6 +317,19 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
         attempt.status === "REQUIRES_ACTION" &&
         (attempt.expiresAt === null || attempt.expiresAt.getTime() > now.getTime()),
     )?.id ?? null;
+  const wompiWidgetPayload =
+    resumableWompiAttemptId &&
+    receipt.orderStatus !== "CANCELLED" &&
+    receipt.paymentStatus !== "PAID"
+      ? await paymentService(db)
+          .getWompiWidgetPayload({
+            paymentAttemptId: resumableWompiAttemptId,
+            orderId: receipt.orderId,
+            returnUrl: `${getPublicSiteUrl()}/recibo/${token}`,
+          })
+          .catch(() => null)
+      : null;
+  const autoOpenWompi = query.pagar === "wompi" && !validTxId && wompiWidgetPayload !== null;
   const allowNewPayment =
     receipt.orderStatus !== "CANCELLED" &&
     ["UNPAID", "PARTIALLY_PAID", "FAILED"].includes(receipt.paymentStatus) &&
@@ -261,6 +385,88 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
         </p>
       ) : null}
 
+      {autoVerifyState === "approved" ? (
+        <div
+          role="status"
+          data-testid="wompi-return-approved"
+          className="flex items-start gap-3 rounded-xl border border-success/40 bg-success/10 p-4 text-sm print:hidden"
+        >
+          <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-success" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="font-semibold text-foreground">¡Pago confirmado con Wompi!</p>
+            <p className="mt-1 text-muted-foreground">
+              Verificamos tu transacción directamente con Wompi y tu pedido quedó acreditado.
+              {validTxId ? (
+                <>
+                  {" "}
+                  Referencia de transacción:{" "}
+                  <span className="font-mono text-xs text-foreground">{validTxId}</span>.
+                </>
+              ) : null}
+            </p>
+          </div>
+        </div>
+      ) : null}
+      {autoVerifyState === "pending" ||
+      autoVerifyState === "verifying" ||
+      autoVerifyState === "rate_limited" ? (
+        <div
+          role="status"
+          data-testid="wompi-return-pending"
+          className="flex items-start gap-3 rounded-xl border border-border bg-card p-4 text-sm print:hidden"
+        >
+          <Clock className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="font-semibold text-foreground">
+              {autoVerifyState === "pending"
+                ? "Wompi está procesando tu transacción"
+                : "Estamos verificando tu pago con Wompi"}
+            </p>
+            <p className="mt-1 text-muted-foreground">
+              {autoVerifyState === "rate_limited"
+                ? "Recibimos varias consultas seguidas. Espera unos segundos y vuelve a consultar desde el panel de pagos."
+                : "En medios como PSE o Nequi la confirmación puede tomar unos segundos. No vuelvas a pagar mientras validamos el resultado oficial."}
+            </p>
+            <WompiPendingRefresh
+              active={autoVerifyState === "pending" || autoVerifyState === "verifying"}
+            />
+          </div>
+        </div>
+      ) : null}
+      {autoVerifyState === "declined" ? (
+        <div
+          role="alert"
+          data-testid="wompi-return-declined"
+          className="flex items-start gap-3 rounded-xl border border-warning bg-card p-4 text-sm print:hidden"
+        >
+          <AlertCircle className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="font-semibold text-foreground">Wompi no aprobó esta transacción</p>
+            <p className="mt-1 text-muted-foreground">
+              No se realizó ningún cobro sobre este intento. Puedes intentarlo de nuevo o elegir
+              otro medio de pago en el panel inferior.
+            </p>
+          </div>
+        </div>
+      ) : null}
+      {autoVerifyState === "mismatch" ? (
+        <div
+          role="alert"
+          data-testid="wompi-return-mismatch"
+          className="flex items-start gap-3 rounded-xl border border-warning bg-card p-4 text-sm print:hidden"
+        >
+          <AlertCircle className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="font-semibold text-foreground">
+              No pudimos asociar esa transacción a este pedido
+            </p>
+            <p className="mt-1 text-muted-foreground">
+              Usa el botón «Consultar estado en Wompi» en el panel de pagos para validar el último
+              intento oficial de esta orden.
+            </p>
+          </div>
+        </div>
+      ) : null}
       {query.pago === "pendiente" ? (
         <p
           role="status"
@@ -306,7 +512,9 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
         allowNewPayment={allowNewPayment}
         uncommittedCents={uncommittedCents}
         resumableWompiAttemptId={resumableWompiAttemptId}
-        externalId={typeof query.id === "string" ? query.id : ""}
+        wompiWidgetPayload={wompiWidgetPayload}
+        autoOpenWompi={autoOpenWompi}
+        externalId={validTxId ?? ""}
         paymentStatus={receipt.paymentStatus}
       />
 
@@ -322,8 +530,8 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
             {receipt.fulfillmentMethod === "CLICK_COLLECT"
               ? "Recogida en sede"
               : receipt.fulfillmentMethod === "LOCAL_DELIVERY"
-                ? "Entrega propia en Bogotá"
-                : "Dirección de entrega"}
+                ? "Envío propio en Bogotá"
+                : "Dirección de envío"}
           </h2>
           {receipt.pickupLocationName ? (
             <p className="mt-2 text-sm font-medium">{receipt.pickupLocationName}</p>
@@ -415,7 +623,7 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
             <dd className="shrink-0 whitespace-nowrap">{formatCopCents(receipt.taxCents)}</dd>
           </div>
           <div className="flex items-baseline justify-between gap-4">
-            <dt>Entrega</dt>
+            <dt>Envío</dt>
             <dd className="shrink-0 whitespace-nowrap">{formatCopCents(receipt.shippingCents)}</dd>
           </div>
           <div className="flex items-baseline justify-between gap-4 border-t border-border pt-3 text-lg font-bold sm:text-xl">

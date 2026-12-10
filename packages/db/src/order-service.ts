@@ -7,6 +7,7 @@ import {
   assertReceiptBalanced,
   availableStock,
   calculateOrderTaxes,
+  getCityZone,
   normalizeEmail,
   roundDivHalfUp,
   type CalculatedOrderTaxLine,
@@ -516,6 +517,8 @@ function receiptHash(
     departmentNameSnapshot: order.departmentNameSnapshot,
     municipalityCode: order.municipalityCode,
     municipalityNameSnapshot: order.municipalityNameSnapshot,
+    localityCode: order.localityCode,
+    localityNameSnapshot: order.localityNameSnapshot,
     addressLine1Snapshot: order.addressLine1Snapshot,
     addressLine2Snapshot: order.addressLine2Snapshot,
     neighborhoodSnapshot: order.neighborhoodSnapshot,
@@ -606,6 +609,8 @@ function legacyReceiptHash(
     departmentNameSnapshot: order.departmentNameSnapshot,
     municipalityCode: order.municipalityCode,
     municipalityNameSnapshot: order.municipalityNameSnapshot,
+    localityCode: order.localityCode,
+    localityNameSnapshot: order.localityNameSnapshot,
     addressLine1Snapshot: order.addressLine1Snapshot,
     addressLine2Snapshot: order.addressLine2Snapshot,
     neighborhoodSnapshot: order.neighborhoodSnapshot,
@@ -740,6 +745,8 @@ function receiptSnapshot(
       order.municipalityNameSnapshot,
       "municipalityNameSnapshot",
     ),
+    localityCode: order.localityCode,
+    localityNameSnapshot: order.localityNameSnapshot,
     addressLine1Snapshot: requiredSnapshot(order.addressLine1Snapshot, "addressLine1Snapshot"),
     addressLine2Snapshot: order.addressLine2Snapshot,
     neighborhoodSnapshot: order.neighborhoodSnapshot,
@@ -1225,6 +1232,8 @@ export class OrderService {
         } | null = null;
         let pickupLocationName: string | null = null;
         let pickupLocationUpdatedAt: Date | null = null;
+        let localityCode: string | null = null;
+        let localityName: string | null = null;
         let addressLine1: string;
         let addressLine2: string | null = null;
         let neighborhood: string | null = null;
@@ -1269,6 +1278,17 @@ export class OrderService {
           });
           if (!municipality)
             throw new OrderValidationError("The DANE department and municipality do not match.");
+          const rawLocalityCode = optionalText(input.fulfillment.localityCode, "localityCode", 60);
+          if (rawLocalityCode !== null) {
+            const matchedZone = getCityZone(municipality.code, rawLocalityCode);
+            if (!matchedZone) {
+              throw new OrderValidationError(
+                "The selected locality does not match the DANE municipality.",
+              );
+            }
+            localityCode = matchedZone.code;
+            localityName = matchedZone.name;
+          }
           addressLine1 = text(input.fulfillment.addressLine1, "addressLine1", 5, 200);
           addressLine2 = optionalText(input.fulfillment.addressLine2, "addressLine2", 200);
           neighborhood = optionalText(input.fulfillment.neighborhood, "neighborhood", 120);
@@ -1600,6 +1620,8 @@ export class OrderService {
             departmentNameSnapshot: municipality.department.name,
             municipalityCode: municipality.code,
             municipalityNameSnapshot: municipality.name,
+            localityCode,
+            localityNameSnapshot: localityName,
             addressLine1Snapshot: addressLine1,
             addressLine2Snapshot: addressLine2,
             neighborhoodSnapshot: neighborhood,

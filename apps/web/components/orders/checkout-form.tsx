@@ -1,7 +1,20 @@
 "use client";
 
-import { formatCopCents, parseCoordinateE6 } from "@mundonettech/core";
-import { Check, MapPin, ShieldAlert } from "lucide-react";
+import {
+  TOP_COLOMBIAN_MUNICIPALITY_CODES,
+  defaultPostalCodeForMunicipality,
+  formatCopCents,
+  formatDaneDisplayName,
+  getCityZone,
+  getCityZoneCatalog,
+  inferBogotaLocalityFromNeighborhood,
+  inferBogotaLocalityFromPostalCode,
+  normalizePersonName,
+  parseCoordinateE6,
+  validatePersonName,
+  type CityZone,
+} from "@mundonettech/core";
+import { Check, MapPin, ShieldAlert, Sparkles } from "lucide-react";
 import Link from "next/link";
 import {
   startTransition,
@@ -18,10 +31,12 @@ import {
   ColombianDocumentInput,
   ColombianPhoneInput,
   DaneCombobox,
+  TitleCaseInput,
   ValidatedEmailInput,
   type ColombianDocumentType,
   type DaneOption,
 } from "../forms";
+import { ColombianAddressBuilder } from "./colombian-address-builder";
 import {
   validateColombianPhone,
   validateDocumentNumber,
@@ -174,6 +189,7 @@ export interface CheckoutContactValidationInput {
   readonly departmentCode: string;
   readonly municipalityCode: string;
   readonly municipalityDepartmentCode?: string | undefined;
+  readonly localityCode?: string | undefined;
   readonly addressLine1: string;
   readonly postalCode: string;
 }
@@ -184,15 +200,24 @@ export function validateCheckoutContact(
   const errors: Record<string, string> = {};
   const emailError = validateEmail(input.email, true);
   if (emailError) errors.email = emailError;
-  if (input.givenName.trim().length < 2) {
-    errors.givenName = "Ingresa tu nombre (mínimo 2 caracteres).";
-  }
-  if (input.familyName.trim().length < 2) {
-    errors.familyName = "Ingresa tu apellido (mínimo 2 caracteres).";
-  }
-  if (input.recipientName.trim().length < 2) {
-    errors.recipientName = "Ingresa el nombre de quien recibe (mínimo 2 caracteres).";
-  }
+  const givenNameError = validatePersonName(input.givenName, {
+    label: "tu nombre",
+    maxWords: 3,
+    required: true,
+  });
+  if (givenNameError) errors.givenName = givenNameError;
+  const familyNameError = validatePersonName(input.familyName, {
+    label: "tu apellido",
+    maxWords: 3,
+    required: true,
+  });
+  if (familyNameError) errors.familyName = familyNameError;
+  const recipientError = validatePersonName(input.recipientName, {
+    label: "el nombre de quien recibe",
+    maxWords: 5,
+    required: true,
+  });
+  if (recipientError) errors.recipientName = recipientError;
   const phoneError = validateColombianPhone(input.phoneE164, true);
   if (phoneError) errors.phoneE164 = phoneError;
 
@@ -215,15 +240,23 @@ export function validateCheckoutContact(
 
   if (input.method !== "CLICK_COLLECT") {
     if (!input.departmentCode) {
-      errors.departmentCode = "Selecciona un departamento para la entrega.";
+      errors.departmentCode = "Selecciona un departamento para el envío.";
     }
     if (!input.municipalityCode) {
-      errors.municipalityCode = "Selecciona un municipio para la entrega.";
+      errors.municipalityCode = "Selecciona una ciudad o municipio para el envío.";
     } else if (input.municipalityDepartmentCode !== input.departmentCode) {
-      errors.municipalityCode = "Selecciona un municipio del departamento elegido.";
+      errors.municipalityCode = "Selecciona una ciudad del departamento elegido.";
+    }
+    const zoneCatalog = input.municipalityCode ? getCityZoneCatalog(input.municipalityCode) : null;
+    if (zoneCatalog && input.localityCode !== undefined) {
+      if (!input.localityCode.trim()) {
+        errors.localityCode = `Selecciona tu ${zoneCatalog.zoneLabel.toLowerCase()} para el envío.`;
+      } else if (!getCityZone(input.municipalityCode, input.localityCode)) {
+        errors.localityCode = `Selecciona una ${zoneCatalog.zoneLabel.toLowerCase()} válida.`;
+      }
     }
     if (input.addressLine1.trim().length < 5) {
-      errors.addressLine1 = "Ingresa una dirección de entrega de al menos 5 caracteres.";
+      errors.addressLine1 = "Ingresa una dirección de envío de al menos 5 caracteres.";
     }
     if (input.postalCode.trim() && !/^\d{6}$/.test(input.postalCode.trim())) {
       errors.postalCode = "El código postal debe tener exactamente 6 dígitos.";
@@ -247,6 +280,7 @@ export function validateCheckoutContactStep(
   if (!canChoosePickupNext) return errors;
   delete errors.departmentCode;
   delete errors.municipalityCode;
+  delete errors.localityCode;
   delete errors.addressLine1;
   if (
     input.storeTaxRegime !== "RESPONSABLE_IVA" &&
@@ -293,7 +327,7 @@ export function validateCheckoutDelivery(
     !errors.deliveryLongitude
   ) {
     errors.localDeliveryZoneId =
-      "Cotiza una zona de entrega local vigente para estas coordenadas antes de continuar.";
+      "Cotiza una zona de envío propio vigente para estas coordenadas antes de continuar.";
   }
   return errors;
 }
@@ -328,7 +362,8 @@ const fieldFocusIds: Readonly<Record<string, string>> = {
   buyerTaxRegime: "checkout-buyer-tax-regime",
   departmentCode: "checkout-department",
   municipalityCode: "checkout-municipality",
-  addressLine1: "checkout-address",
+  localityCode: "checkout-locality",
+  addressLine1: "checkout-via-number",
   postalCode: "checkout-postal-code",
   clickCollectLocationId: "checkout-pickup-locations",
   localDeliveryZoneId: "checkout-local-delivery-quote",
@@ -340,7 +375,7 @@ const fieldFocusIds: Readonly<Record<string, string>> = {
 
 const steps = [
   { number: 1, label: "Contacto y dirección" },
-  { number: 2, label: "Entrega" },
+  { number: 2, label: "Envío" },
   { number: 3, label: "Pago y confirmación" },
 ] as const;
 
@@ -355,6 +390,7 @@ const stepOneFieldKeys = new Set([
   "buyerTaxRegime",
   "departmentCode",
   "municipalityCode",
+  "localityCode",
   "addressLine1",
   "addressLine2",
   "neighborhood",
@@ -371,6 +407,26 @@ const stepTwoFieldKeys = new Set([
 ]);
 
 const initialFlexQuoteState = { status: "idle", message: "", quotes: [] } as const;
+
+function resolveSavedAddressLocality(
+  address:
+    | {
+        readonly municipalityCode: string;
+        readonly localityCode: string | null;
+        readonly postalCode: string | null;
+        readonly neighborhood: string | null;
+      }
+    | undefined,
+): string {
+  if (!address) return "";
+  if (address.localityCode) return address.localityCode;
+  if (address.municipalityCode !== "11001") return "";
+  return (
+    inferBogotaLocalityFromPostalCode(address.postalCode ?? "")?.code ??
+    inferBogotaLocalityFromNeighborhood(address.neighborhood ?? "")?.code ??
+    ""
+  );
+}
 
 export function CheckoutForm({
   preview,
@@ -398,10 +454,15 @@ export function CheckoutForm({
 
   const [selectedAddressId, setSelectedAddressId] = useState(defaultSavedAddress?.id ?? "");
   const [savedAddressRevision, setSavedAddressRevision] = useState(0);
+  const [departmentSyncRevision, setDepartmentSyncRevision] = useState(0);
+  const [municipalitySyncRevision, setMunicipalitySyncRevision] = useState(0);
   const [email, setEmail] = useState(values?.email ?? customer?.email ?? "");
   const [givenName, setGivenName] = useState(values?.givenName ?? customer?.givenName ?? "");
   const [familyName, setFamilyName] = useState(values?.familyName ?? customer?.familyName ?? "");
   const [recipientName, setRecipientName] = useState(values?.recipientName ?? defaultRecipient);
+  const [recipientCustomized, setRecipientCustomized] = useState(
+    Boolean(values?.recipientName || defaultSavedAddress?.recipientName),
+  );
   const [phoneE164, setPhoneE164] = useState(
     values?.phoneE164 ?? defaultSavedAddress?.phoneE164 ?? customer?.phoneE164 ?? "",
   );
@@ -418,6 +479,11 @@ export function CheckoutForm({
   const [municipalityCode, setMunicipalityCode] = useState(
     values?.municipalityCode ?? defaultSavedAddress?.municipalityCode ?? "",
   );
+  const initialLocalityCode =
+    values?.localityCode ?? resolveSavedAddressLocality(defaultSavedAddress);
+  const [localityCode, setLocalityCode] = useState(initialLocalityCode);
+  const [localityCustomized, setLocalityCustomized] = useState(Boolean(initialLocalityCode));
+  const [localityHint, setLocalityHint] = useState<string | null>(null);
   const [addressLine1, setAddressLine1] = useState(
     values?.addressLine1 ?? defaultSavedAddress?.addressLine1 ?? "",
   );
@@ -468,16 +534,16 @@ export function CheckoutForm({
     preview.paymentMethods.wompiAccounts.length > 0 ||
     preview.paymentMethods.bankTransferEnabled ||
     Boolean(preview.paymentMethods.storeCreditAvailableCents);
-  const defaultPaymentMethod: "WOMPI" | "COD" | "BANK_TRANSFER" | "STORE_CREDIT" = preview
-    .paymentMethods.codEnabled
-    ? "COD"
-    : preview.paymentMethods.wompiAccounts.length > 0
+  const defaultPaymentMethod: "WOMPI" | "COD" | "BANK_TRANSFER" | "STORE_CREDIT" =
+    preview.paymentMethods.wompiAccounts.length > 0
       ? "WOMPI"
-      : preview.paymentMethods.bankTransferEnabled
-        ? "BANK_TRANSFER"
-        : preview.paymentMethods.storeCreditAvailableCents
-          ? "STORE_CREDIT"
-          : "COD";
+      : preview.paymentMethods.codEnabled
+        ? "COD"
+        : preview.paymentMethods.bankTransferEnabled
+          ? "BANK_TRANSFER"
+          : preview.paymentMethods.storeCreditAvailableCents
+            ? "STORE_CREDIT"
+            : "COD";
   const [paymentMethod, setPaymentMethod] = useState<
     "WOMPI" | "COD" | "BANK_TRANSFER" | "STORE_CREDIT"
   >(
@@ -588,10 +654,14 @@ export function CheckoutForm({
   const bundleDiscountCents = BigInt(preview.cart.bundleDiscountCents);
   const couponDiscountCents = BigInt(preview.cart.couponDiscountCents);
   const totalDiscountCents = wholesaleDiscountCents + bundleDiscountCents + couponDiscountCents;
-  const selectedDepartmentName =
-    preview.departments.find((entry) => entry.code === departmentCode)?.name ?? "";
-  const selectedMunicipalityName =
-    preview.municipalities.find((entry) => entry.code === municipalityCode)?.name ?? "";
+  const selectedDepartmentName = formatDaneDisplayName(
+    preview.departments.find((entry) => entry.code === departmentCode)?.name ?? "",
+  );
+  const selectedMunicipalityName = formatDaneDisplayName(
+    preview.municipalities.find((entry) => entry.code === municipalityCode)?.name ?? "",
+  );
+  const zoneCatalog = getCityZoneCatalog(municipalityCode);
+  const selectedZone = getCityZone(municipalityCode, localityCode);
 
   const creditAmount = availableCredit < BigInt(totalCents) ? availableCredit : BigInt(totalCents);
   const reviewFingerprint =
@@ -609,9 +679,13 @@ export function CheckoutForm({
     setFieldErrors({});
     if (!nextAddressId) {
       setRecipientName("");
+      setRecipientCustomized(false);
       setPhoneE164("");
       setDepartmentCode("");
       setMunicipalityCode("");
+      setLocalityCode("");
+      setLocalityCustomized(false);
+      setLocalityHint(null);
       setAddressLine1("");
       setAddressLine2("");
       setNeighborhood("");
@@ -625,9 +699,14 @@ export function CheckoutForm({
     const chosen = savedAddresses.find((entry) => entry.id === nextAddressId);
     if (!chosen) return;
     setRecipientName(chosen.recipientName);
+    setRecipientCustomized(true);
     setPhoneE164(chosen.phoneE164);
     setDepartmentCode(chosen.departmentCode);
     setMunicipalityCode(chosen.municipalityCode);
+    const resolvedLocality = resolveSavedAddressLocality(chosen);
+    setLocalityCode(resolvedLocality);
+    setLocalityCustomized(Boolean(resolvedLocality));
+    setLocalityHint(null);
     setAddressLine1(chosen.addressLine1);
     setAddressLine2(chosen.addressLine2 ?? "");
     setNeighborhood(chosen.neighborhood ?? "");
@@ -635,6 +714,77 @@ export function CheckoutForm({
     setDeliveryNotes(chosen.deliveryNotes ?? "");
     setQuotesStale(true);
     setSavedAddressRevision((current) => current + 1);
+  }
+
+  function syncAutoRecipient(nextGiven: string, nextFamily: string) {
+    if (recipientCustomized) return;
+    const combined = normalizePersonName(`${nextGiven} ${nextFamily}`);
+    setRecipientName(combined);
+    if (combined.length >= 2) clearFieldErrors("recipientName");
+  }
+
+  function applySuggestedBogotaZone(zone: CityZone, sourceLabel: string) {
+    if (municipalityCode !== "11001" || localityCustomized) return;
+    setLocalityCode(zone.code);
+    setPostalCode(zone.defaultPostalCode);
+    setLocalityHint(`Detectamos ${zone.name} (${zone.defaultPostalCode}) por tu ${sourceLabel}.`);
+    clearFieldErrors("localityCode", "postalCode");
+  }
+
+  function handleDepartmentSelected(nextDeptCode: string) {
+    setDepartmentCode(nextDeptCode);
+    setSelectedAddressId("");
+    setQuotesStale(true);
+    setLocalityHint(null);
+    clearFieldErrors("departmentCode", "municipalityCode", "localityCode", "localDeliveryZoneId");
+    if (!nextDeptCode) {
+      setMunicipalityCode("");
+      setLocalityCode("");
+      setLocalityCustomized(false);
+      setMunicipalitySyncRevision((current) => current + 1);
+      return;
+    }
+    const deptMunicipalities = preview.municipalities.filter(
+      (entry) => entry.departmentCode === nextDeptCode,
+    );
+    if (deptMunicipalities.length === 1 && deptMunicipalities[0]) {
+      const onlyCity = deptMunicipalities[0];
+      setMunicipalityCode(onlyCity.code);
+      setLocalityCode("");
+      setLocalityCustomized(false);
+      const defaultZip = defaultPostalCodeForMunicipality(onlyCity.code);
+      if (defaultZip) setPostalCode(defaultZip);
+      setMunicipalitySyncRevision((current) => current + 1);
+    } else if (
+      municipalityCode &&
+      !deptMunicipalities.some((entry) => entry.code === municipalityCode)
+    ) {
+      setMunicipalityCode("");
+      setLocalityCode("");
+      setLocalityCustomized(false);
+      setMunicipalitySyncRevision((current) => current + 1);
+    }
+  }
+
+  function handleMunicipalitySelected(nextMunicipalityCode: string) {
+    setMunicipalityCode(nextMunicipalityCode);
+    setSelectedAddressId("");
+    setQuotesStale(true);
+    setLocalityCode("");
+    setLocalityCustomized(false);
+    setLocalityHint(null);
+    clearFieldErrors("municipalityCode", "departmentCode", "localityCode", "localDeliveryZoneId");
+    if (!nextMunicipalityCode) return;
+    const chosenCity = preview.municipalities.find((entry) => entry.code === nextMunicipalityCode);
+    if (chosenCity && chosenCity.departmentCode !== departmentCode) {
+      setDepartmentCode(chosenCity.departmentCode);
+      setDepartmentSyncRevision((current) => current + 1);
+    }
+    const defaultZip = defaultPostalCodeForMunicipality(nextMunicipalityCode);
+    if (defaultZip) {
+      setPostalCode(defaultZip);
+      clearFieldErrors("postalCode");
+    }
   }
 
   function quoteFlex() {
@@ -742,6 +892,7 @@ export function CheckoutForm({
       municipalityDepartmentCode: preview.municipalities.find(
         (entry) => entry.code === municipalityCode,
       )?.departmentCode,
+      localityCode,
       addressLine1,
       postalCode,
     };
@@ -778,6 +929,15 @@ export function CheckoutForm({
     setPostalCode(next);
     setSelectedAddressId("");
     clearFieldErrors("postalCode");
+    if (municipalityCode === "11001" && next.length === 6) {
+      const matchedZone = inferBogotaLocalityFromPostalCode(next);
+      if (matchedZone && matchedZone.code !== localityCode) {
+        setLocalityCode(matchedZone.code);
+        setLocalityCustomized(true);
+        setLocalityHint(`Localidad completada por código postal: ${matchedZone.name}.`);
+        clearFieldErrors("localityCode");
+      }
+    }
   }
 
   function updateDeliveryLatitude(next: string): void {
@@ -918,7 +1078,7 @@ export function CheckoutForm({
               })}
             </ul>
             <div className="flex justify-between gap-3 border-t border-border/70 pt-2 text-muted-foreground">
-              <span>Entrega</span>
+              <span>Envío</span>
               <span className="shrink-0 whitespace-nowrap">{formatCopCents(shippingCents)}</span>
             </div>
           </div>
@@ -989,7 +1149,7 @@ export function CheckoutForm({
               Datos de contacto y destino
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Usaremos estos datos para el comprobante, la entrega y la atención del pedido.
+              Usaremos estos datos para el comprobante, el envío y la atención del pedido.
             </p>
           </div>
           {savedAddresses.length > 0 ? (
@@ -1054,78 +1214,75 @@ export function CheckoutForm({
                 />
               )}
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="checkout-given-name">Nombres</Label>
-              <Input
-                id="checkout-given-name"
-                name="givenName"
-                autoComplete="given-name"
-                value={givenName}
-                onChange={(event) => {
-                  setGivenName(event.target.value);
-                  clearFieldErrors("givenName");
-                }}
-                onBlur={() => validateContactFieldOnBlur("givenName")}
-                minLength={2}
-                maxLength={100}
-                required
-                aria-invalid={fieldErrors.givenName ? true : undefined}
-                aria-describedby={describedBy(fieldErrors.givenName && "checkout-given-name-error")}
-              />
-              <FieldErrors id="checkout-given-name-error" messages={fieldErrors.givenName} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="checkout-family-name">Apellidos</Label>
-              <Input
-                id="checkout-family-name"
-                name="familyName"
-                autoComplete="family-name"
-                value={familyName}
-                onChange={(event) => {
-                  setFamilyName(event.target.value);
-                  clearFieldErrors("familyName");
-                }}
-                onBlur={() => validateContactFieldOnBlur("familyName")}
-                minLength={2}
-                maxLength={100}
-                required
-                aria-invalid={fieldErrors.familyName ? true : undefined}
-                aria-describedby={describedBy(
-                  fieldErrors.familyName && "checkout-family-name-error",
-                )}
-              />
-              <FieldErrors id="checkout-family-name-error" messages={fieldErrors.familyName} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="checkout-recipient">Persona que recibe</Label>
-              <Input
-                id="checkout-recipient"
-                name="recipientName"
-                autoComplete="name"
-                value={recipientName}
-                onChange={(event) => {
-                  setRecipientName(event.target.value);
-                  setSelectedAddressId("");
-                  clearFieldErrors("recipientName");
-                }}
-                onBlur={() => validateContactFieldOnBlur("recipientName")}
-                minLength={2}
-                maxLength={200}
-                required
-                aria-invalid={fieldErrors.recipientName ? true : undefined}
-                aria-describedby={describedBy(
-                  fieldErrors.recipientName && "checkout-recipient-error",
-                )}
-              />
-              <FieldErrors id="checkout-recipient-error" messages={fieldErrors.recipientName} />
-            </div>
+            <TitleCaseInput
+              id="checkout-given-name"
+              name="givenName"
+              label="Nombres"
+              value={givenName}
+              personName
+              maxWords={3}
+              autoComplete="given-name"
+              placeholder="Ej. Cristian"
+              minLength={2}
+              maxLength={100}
+              required
+              disabled={pending}
+              error={fieldErrors.givenName?.[0]}
+              onValueChange={(nextValue) => {
+                setGivenName(nextValue);
+                syncAutoRecipient(nextValue, familyName);
+                clearFieldErrors("givenName");
+              }}
+            />
+            <TitleCaseInput
+              id="checkout-family-name"
+              name="familyName"
+              label="Apellidos"
+              value={familyName}
+              personName
+              maxWords={3}
+              autoComplete="family-name"
+              placeholder="Ej. Garzón"
+              minLength={2}
+              maxLength={100}
+              required
+              disabled={pending}
+              error={fieldErrors.familyName?.[0]}
+              onValueChange={(nextValue) => {
+                setFamilyName(nextValue);
+                syncAutoRecipient(givenName, nextValue);
+                clearFieldErrors("familyName");
+              }}
+            />
+            <TitleCaseInput
+              id="checkout-recipient"
+              name="recipientName"
+              label="Persona que recibe"
+              value={recipientName}
+              personName
+              maxWords={5}
+              autoComplete="name"
+              placeholder="Ej. Cristian Garzón"
+              description="Se completa con tu nombre; cámbialo solo si recibe otra persona."
+              minLength={2}
+              maxLength={200}
+              required
+              disabled={pending}
+              error={fieldErrors.recipientName?.[0]}
+              onValueChange={(nextValue) => {
+                setRecipientName(nextValue);
+                setRecipientCustomized(nextValue.trim().length > 0);
+                setSelectedAddressId("");
+                clearFieldErrors("recipientName");
+              }}
+            />
             <ColombianPhoneInput
               key={`checkout-phone-${savedAddressRevision}`}
               id="checkout-phone"
               name="phoneE164"
               label="Teléfono"
               defaultValue={phoneE164}
-              description="Móvil o fijo colombiano de 10 dígitos para coordinar la entrega."
+              description="Móvil o fijo colombiano de 10 dígitos para coordinar el envío."
               required
               disabled={pending}
               error={fieldErrors.phoneE164?.[0]}
@@ -1196,74 +1353,125 @@ export function CheckoutForm({
             className="grid gap-4 border-t border-border pt-5 sm:grid-cols-2"
           >
             <DaneCombobox
-              key={`checkout-department-${savedAddressRevision}`}
+              key={`checkout-municipality-${savedAddressRevision}-${municipalitySyncRevision}`}
+              id="checkout-municipality"
+              name="municipalityCode"
+              label="Ciudad o municipio"
+              options={municipalityOptions}
+              departmentCode={departmentCode || undefined}
+              defaultValue={municipalityCode}
+              description="Al elegir tu ciudad completamos automáticamente el departamento y el código postal."
+              placeholder="Ej. Bogotá, Medellín, Cali, Barranquilla…"
+              listboxLabel="Ciudades y municipios de Colombia"
+              missingSelectionMessage="Selecciona una ciudad o municipio de la lista."
+              showCode={false}
+              formatLabels
+              limit={30}
+              priorityCodes={TOP_COLOMBIAN_MUNICIPALITY_CODES}
+              required={method !== "CLICK_COLLECT"}
+              disabled={pending}
+              error={fieldErrors.municipalityCode?.[0]}
+              onValueChange={handleMunicipalitySelected}
+            />
+            <DaneCombobox
+              key={`checkout-department-${savedAddressRevision}-${departmentSyncRevision}`}
               id="checkout-department"
               name="departmentCode"
               label="Departamento"
               options={departmentOptions}
               defaultValue={departmentCode}
-              description="Busca por nombre o código y selecciona una opción de la lista."
-              placeholder="Busca por departamento o código DANE"
-              listboxLabel="Departamentos DANE"
+              description="Se completa al elegir tu ciudad o selecciona uno para filtrar municipios."
+              placeholder="Selecciona un departamento…"
+              listboxLabel="Departamentos de Colombia"
               missingSelectionMessage="Selecciona un departamento de la lista."
               emptyMessage="No hay departamentos disponibles en el catálogo."
+              showCode={false}
+              formatLabels
+              limit={40}
               required={method !== "CLICK_COLLECT"}
               disabled={pending}
               error={fieldErrors.departmentCode?.[0]}
-              onValueChange={(value) => {
-                setDepartmentCode(value);
-                setMunicipalityCode("");
-                setSelectedAddressId("");
-                setQuotesStale(true);
-                clearFieldErrors("departmentCode", "municipalityCode", "localDeliveryZoneId");
-              }}
+              onValueChange={handleDepartmentSelected}
             />
-            <DaneCombobox
-              key={`checkout-municipality-${savedAddressRevision}-${departmentCode}`}
-              id="checkout-municipality"
-              name="municipalityCode"
-              label="Municipio o territorio"
-              options={municipalityOptions}
-              departmentCode={departmentCode}
-              defaultValue={municipalityCode}
-              description="La búsqueda ignora acentos y solo muestra opciones del departamento elegido."
+            {zoneCatalog ? (
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="checkout-locality">
+                  {zoneCatalog.zoneLabel} <span className="text-destructive">*</span>
+                </Label>
+                <Select
+                  id="checkout-locality"
+                  name="localityCode"
+                  value={localityCode}
+                  onChange={(event) => {
+                    const nextCode = event.target.value;
+                    setLocalityCode(nextCode);
+                    setLocalityCustomized(Boolean(nextCode));
+                    setLocalityHint(null);
+                    setSelectedAddressId("");
+                    clearFieldErrors("localityCode");
+                    const zone = getCityZone(municipalityCode, nextCode);
+                    if (zone) {
+                      setPostalCode(zone.defaultPostalCode);
+                      clearFieldErrors("postalCode");
+                    }
+                  }}
+                  required={method !== "CLICK_COLLECT"}
+                  disabled={pending}
+                  aria-invalid={fieldErrors.localityCode ? true : undefined}
+                  aria-describedby={describedBy(
+                    "checkout-locality-help",
+                    fieldErrors.localityCode && "checkout-locality-error",
+                  )}
+                >
+                  <option value="">Selecciona tu {zoneCatalog.zoneLabel.toLowerCase()}…</option>
+                  {zoneCatalog.zones.map((zone) => (
+                    <option key={zone.code} value={zone.code}>
+                      {zone.name}
+                    </option>
+                  ))}
+                </Select>
+                {localityHint ? (
+                  <p
+                    id="checkout-locality-help"
+                    role="status"
+                    className="flex items-center gap-1.5 text-xs font-medium text-primary"
+                  >
+                    <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span>{localityHint}</span>
+                  </p>
+                ) : (
+                  <p id="checkout-locality-help" className="text-xs text-muted-foreground">
+                    Usamos tu {zoneCatalog.zoneLabel.toLowerCase()} para sugerir el código postal y
+                    habilitar cobertura de envío propio.
+                  </p>
+                )}
+                <FieldErrors id="checkout-locality-error" messages={fieldErrors.localityCode} />
+              </div>
+            ) : (
+              <input type="hidden" name="localityCode" value="" readOnly />
+            )}
+            <ColombianAddressBuilder
+              key={`checkout-address-builder-${savedAddressRevision}`}
+              addressLine1={addressLine1}
+              isBogota={municipalityCode === "11001"}
               required={method !== "CLICK_COLLECT"}
-              disabled={pending || !departmentCode}
-              error={fieldErrors.municipalityCode?.[0]}
-              onValueChange={(value) => {
-                setMunicipalityCode(value);
+              disabled={pending}
+              error={fieldErrors.addressLine1?.[0]}
+              onAddressLine1Change={(nextAddress) => {
+                setAddressLine1(nextAddress);
                 setSelectedAddressId("");
-                setQuotesStale(true);
-                clearFieldErrors("municipalityCode", "localDeliveryZoneId");
+                clearFieldErrors("addressLine1");
               }}
+              onBogotaLocalitySuggested={(zone) => applySuggestedBogotaZone(zone, "dirección")}
+              onBlurField={() => validateContactFieldOnBlur("addressLine1")}
             />
-            <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="checkout-address">Dirección</Label>
-              <Input
-                id="checkout-address"
-                name="addressLine1"
-                autoComplete="address-line1"
-                value={addressLine1}
-                onChange={(event) => {
-                  setAddressLine1(event.target.value);
-                  setSelectedAddressId("");
-                  clearFieldErrors("addressLine1");
-                }}
-                onBlur={() => validateContactFieldOnBlur("addressLine1")}
-                minLength={method !== "CLICK_COLLECT" ? 5 : undefined}
-                maxLength={200}
-                required={method !== "CLICK_COLLECT"}
-                aria-invalid={fieldErrors.addressLine1 ? true : undefined}
-                aria-describedby={describedBy(fieldErrors.addressLine1 && "checkout-address-error")}
-              />
-              <FieldErrors id="checkout-address-error" messages={fieldErrors.addressLine1} />
-            </div>
             <div className="space-y-2">
-              <Label htmlFor="checkout-address-2">Complemento (opcional)</Label>
+              <Label htmlFor="checkout-address-2">Complemento adicional (opcional)</Label>
               <Input
                 id="checkout-address-2"
                 name="addressLine2"
                 autoComplete="address-line2"
+                placeholder="Ej. Entregar en recepción"
                 value={addressLine2}
                 onChange={(event) => {
                   setAddressLine2(event.target.value);
@@ -1283,10 +1491,19 @@ export function CheckoutForm({
                 id="checkout-neighborhood"
                 name="neighborhood"
                 autoComplete="address-level3"
+                placeholder="Ej. Cedritos, Chicó, Poblado…"
                 value={neighborhood}
                 onChange={(event) => {
-                  setNeighborhood(event.target.value);
+                  const nextNeighborhood = event.target.value;
+                  setNeighborhood(nextNeighborhood);
                   setSelectedAddressId("");
+                  if (municipalityCode === "11001" && nextNeighborhood.trim().length >= 4) {
+                    const matched = inferBogotaLocalityFromNeighborhood(nextNeighborhood);
+                    if (matched) applySuggestedBogotaZone(matched, "barrio");
+                  }
+                }}
+                onBlur={() => {
+                  if (neighborhood.trim()) setNeighborhood(normalizePersonName(neighborhood));
                 }}
                 maxLength={120}
                 aria-invalid={fieldErrors.neighborhood ? true : undefined}
@@ -1304,6 +1521,7 @@ export function CheckoutForm({
                 type="text"
                 inputMode="numeric"
                 autoComplete="postal-code"
+                placeholder="Ej. 110211"
                 className="tabular-nums"
                 value={postalCode}
                 onKeyDown={(event) => rejectInvalidKey(event, /^[0-9]$/)}
@@ -1337,7 +1555,7 @@ export function CheckoutForm({
                 )}
               />
               <p id="checkout-postal-code-help" className="text-xs text-muted-foreground">
-                Seis dígitos numéricos (ej. 110231).
+                Se sugiere automáticamente según tu ciudad o localidad (6 dígitos, editable).
               </p>
               <FieldErrors id="checkout-postal-code-error" messages={fieldErrors.postalCode} />
             </div>
@@ -1380,6 +1598,7 @@ export function CheckoutForm({
                       : [selectedMunicipalityName, selectedDepartmentName]
                           .filter(Boolean)
                           .join(", ") || "Por definir"}
+                    {selectedZone ? ` · ${selectedZone.name}` : ""}
                   </p>
                   {addressLine1 ? <p className="text-muted-foreground">{addressLine1}</p> : null}
                 </div>
@@ -1396,7 +1615,7 @@ export function CheckoutForm({
             </div>
           ) : null}
           <fieldset>
-            <legend className="sr-only">Modalidad de entrega</legend>
+            <legend className="sr-only">Modalidad de envío</legend>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="flex cursor-pointer gap-3 rounded-xl border border-border p-4 has-checked:border-primary">
                 <input
@@ -1428,7 +1647,7 @@ export function CheckoutForm({
                     required
                   />
                   <span>
-                    <span className="block font-semibold">Entrega propia en Bogotá</span>
+                    <span className="block font-semibold">Envío propio en Bogotá</span>
                     <span className="mt-1 block text-sm text-muted-foreground">
                       Cotización por cobertura y horario de corte
                     </span>
@@ -1469,7 +1688,7 @@ export function CheckoutForm({
               className="space-y-4 rounded-xl border border-border p-4"
             >
               <legend className="px-1 text-sm font-medium">
-                Cotización de entrega propia por coordenadas
+                Cotización de envío propio por coordenadas
               </legend>
               <p className="text-sm text-muted-foreground">
                 Usa tu ubicación actual o escribe coordenadas con hasta seis decimales. La tarifa y
@@ -1585,7 +1804,7 @@ export function CheckoutForm({
                     fieldErrors.localDeliveryZoneId && "checkout-local-delivery-error",
                   )}
                 >
-                  {quotePending ? "Cotizando…" : "Cotizar entrega"}
+                  {quotePending ? "Cotizando…" : "Cotizar envío"}
                 </Button>
               </div>
               <FieldErrors
@@ -1623,10 +1842,8 @@ export function CheckoutForm({
                 </p>
               ) : null}
               {flexQuotes.length ? (
-                <fieldset aria-label="Zonas de entrega propia disponibles" className="space-y-3">
-                  <legend className="text-sm font-medium">
-                    Zonas de entrega propia disponibles
-                  </legend>
+                <fieldset aria-label="Zonas de envío propio disponibles" className="space-y-3">
+                  <legend className="text-sm font-medium">Zonas de envío propio disponibles</legend>
                   {flexQuotes.map((quote) => (
                     <label
                       key={quote.zoneId}
@@ -1706,7 +1923,7 @@ export function CheckoutForm({
             <input type="hidden" name="clickCollectLocationId" value="" />
           )}
           <div className="space-y-2">
-            <Label htmlFor="checkout-notes">Notas para la entrega o recogida (opcional)</Label>
+            <Label htmlFor="checkout-notes">Notas para el envío o recogida (opcional)</Label>
             <Textarea
               id="checkout-notes"
               name="deliveryNotes"
@@ -1869,7 +2086,7 @@ export function CheckoutForm({
                 {method === "HOME_DELIVERY"
                   ? "Envío a domicilio"
                   : method === "LOCAL_DELIVERY"
-                    ? `Entrega propia en Bogotá ${selectedFlexQuote?.zoneCode ?? ""}`
+                    ? `Envío propio en Bogotá ${selectedFlexQuote?.zoneCode ?? ""}`
                     : `Recogida en sede (${selectedLocation?.name ?? "por confirmar"})`}
               </dd>
             </div>
@@ -1878,8 +2095,8 @@ export function CheckoutForm({
               <dd className="mt-1 font-medium">
                 {method === "CLICK_COLLECT"
                   ? (selectedLocation?.name ?? "Sede no seleccionada")
-                  : (preview.municipalities.find((entry) => entry.code === municipalityCode)
-                      ?.name ?? "Dirección registrada en el formulario")}
+                  : [selectedMunicipalityName, selectedZone?.name].filter(Boolean).join(" · ") ||
+                    "Dirección registrada en el formulario"}
               </dd>
             </div>
             <div>
@@ -2129,7 +2346,7 @@ export function CheckoutForm({
             <dd className="shrink-0 whitespace-nowrap">{formatCopCents(taxCents)}</dd>
           </div>
           <div className="flex items-baseline justify-between gap-4">
-            <dt className="text-muted-foreground">Entrega</dt>
+            <dt className="text-muted-foreground">Envío</dt>
             <dd className="shrink-0 whitespace-nowrap">{formatCopCents(shippingCents)}</dd>
           </div>
           <div className="flex items-baseline justify-between gap-4 border-t border-border pt-3 text-lg font-bold">

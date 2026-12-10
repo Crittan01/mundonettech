@@ -96,6 +96,27 @@ export interface WompiCustomerPrefill {
   readonly legalId?: string | null;
 }
 
+export interface WompiWidgetCustomerData {
+  readonly email?: string;
+  readonly fullName?: string;
+  readonly phoneNumber?: string;
+  readonly phoneNumberPrefix?: "+57";
+  readonly legalId?: string;
+  readonly legalIdType?: NonNullable<WompiCustomerPrefill["legalIdType"]>;
+}
+
+export interface WompiWidgetPayload {
+  readonly publicKey: string;
+  readonly currency: "COP";
+  readonly amountInCents: number;
+  readonly reference: string;
+  readonly signatureIntegrity: string;
+  readonly expirationTime: string;
+  readonly redirectUrl: string | null;
+  readonly hostedCheckoutUrl: string;
+  readonly customerData: WompiWidgetCustomerData;
+}
+
 export interface ProviderStartInput {
   readonly attemptId: string;
   readonly reference: string;

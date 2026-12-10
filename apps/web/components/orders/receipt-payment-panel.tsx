@@ -1,10 +1,11 @@
 "use client";
 
 import { formatCopCents } from "@mundonettech/core";
-import type { PaymentAttemptSnapshot } from "@mundonettech/integrations";
+import type { PaymentAttemptSnapshot, WompiWidgetPayload } from "@mundonettech/integrations";
 import { useActionState, useState } from "react";
 
 import { FieldErrors, FormMessage } from "@/components/auth/form-message";
+import { WompiWidgetLauncher } from "./wompi-widget-launcher";
 import { rejectInvalidKey } from "../forms/input-guards";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,6 +61,8 @@ export function ReceiptPaymentPanel({
   allowNewPayment,
   uncommittedCents,
   resumableWompiAttemptId,
+  wompiWidgetPayload = null,
+  autoOpenWompi = false,
   externalId,
   paymentStatus,
 }: {
@@ -74,6 +77,8 @@ export function ReceiptPaymentPanel({
   allowNewPayment: boolean;
   uncommittedCents: string;
   resumableWompiAttemptId: string | null;
+  wompiWidgetPayload?: WompiWidgetPayload | null;
+  autoOpenWompi?: boolean;
   externalId: string;
   paymentStatus: string;
 }) {
@@ -142,6 +147,13 @@ export function ReceiptPaymentPanel({
           Registro actualizado de pagos. Un intento pendiente o fallido nunca equivale a un cobro.
         </p>
       </div>
+      {wompiWidgetPayload ? (
+        <WompiWidgetLauncher
+          receiptToken={token}
+          payload={wompiWidgetPayload}
+          autoOpen={autoOpenWompi}
+        />
+      ) : null}
       {attempts.length ? (
         <ul className="divide-y divide-border border-y border-border">
           {attempts.map((attempt) => (
@@ -187,7 +199,7 @@ export function ReceiptPaymentPanel({
           </p>
         </div>
       ) : null}
-      {resumableWompiAttemptId ? (
+      {resumableWompiAttemptId && !wompiWidgetPayload ? (
         <form
           action={resumeAction}
           aria-busy={resuming}

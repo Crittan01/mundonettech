@@ -1,6 +1,7 @@
 "use client";
 
-import { X } from "lucide-react";
+import { formatDaneDisplayName } from "@mundonettech/core";
+import { Check, ChevronDown, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -32,6 +33,10 @@ export interface DaneComboboxProps extends SmartFieldProps {
   readonly emptyMessage?: string | undefined;
   readonly catalogUnavailableMessage?: string | null | undefined;
   readonly noMatchesHint?: string | undefined;
+  readonly showCode?: boolean | undefined;
+  readonly formatLabels?: boolean | undefined;
+  readonly limit?: number | undefined;
+  readonly priorityCodes?: readonly string[] | undefined;
 }
 
 export function DaneCombobox({
@@ -58,6 +63,10 @@ export function DaneCombobox({
   emptyMessage,
   catalogUnavailableMessage = "El catálogo DANE no está disponible. Recarga el formulario para intentarlo de nuevo.",
   noMatchesHint = "Revisa la escritura o busca por código DANE.",
+  showCode = true,
+  formatLabels = false,
+  limit = DANE_SEARCH_LIMIT,
+  priorityCodes,
 }: DaneComboboxProps) {
   const [initialResolution] = useState(() =>
     resolveDaneDefaults(options, { defaultValue, defaultValues, multiple, departmentCode }),
@@ -65,9 +74,10 @@ export function DaneCombobox({
   const [selected, setSelected] = useState<readonly DaneOption[]>(initialResolution.selected);
   const [query, setQuery] = useState(() =>
     !multiple && initialResolution.selected[0]
-      ? daneOptionLabel(initialResolution.selected[0])
+      ? daneOptionLabel(initialResolution.selected[0], formatLabels)
       : "",
   );
+  const [isFiltering, setIsFiltering] = useState(false);
   const [trackedDepartmentCode, setTrackedDepartmentCode] = useState(departmentCode);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -91,7 +101,8 @@ export function DaneCombobox({
           : selected.filter((option) => option.departmentCode === departmentCode);
     if (filtered.length !== selected.length) {
       setSelected(filtered);
-      setQuery(!multiple && filtered[0] ? daneOptionLabel(filtered[0]) : "");
+      setQuery(!multiple && filtered[0] ? daneOptionLabel(filtered[0], formatLabels) : "");
+      setIsFiltering(false);
       setActiveIndex(-1);
     }
   }
@@ -101,9 +112,11 @@ export function DaneCombobox({
     const selectedCodes = new Set(selected.map((option) => option.code));
     return options.filter((option) => !selectedCodes.has(option.code));
   }, [multiple, options, selected]);
+  const effectiveQuery = !multiple && !isFiltering && selected.length > 0 ? "" : query;
   const search = useMemo(
-    () => searchDaneOptions(searchableOptions, query, departmentCode, DANE_SEARCH_LIMIT),
-    [departmentCode, query, searchableOptions],
+    () =>
+      searchDaneOptions(searchableOptions, effectiveQuery, departmentCode, limit, priorityCodes),
+    [departmentCode, effectiveQuery, limit, priorityCodes, searchableOptions],
   );
   const safeActiveIndex =
     activeIndex >= 0 && activeIndex < search.options.length ? activeIndex : -1;
@@ -147,10 +160,11 @@ export function DaneCombobox({
   }, [activeOption, id, open]);
 
   function restoreSelectedLabel() {
+    setIsFiltering(false);
     if (multiple) {
       setQuery("");
     } else {
-      setQuery(selected[0] ? daneOptionLabel(selected[0]) : "");
+      setQuery(selected[0] ? daneOptionLabel(selected[0], formatLabels) : "");
     }
   }
 
@@ -159,7 +173,8 @@ export function DaneCombobox({
     setSelected(nextSelected);
     setResolutionError(null);
     setTouched(false);
-    setQuery(multiple ? "" : daneOptionLabel(option));
+    setIsFiltering(false);
+    setQuery(multiple ? "" : daneOptionLabel(option, formatLabels));
     setActiveIndex(-1);
     setOpen(false);
     inputRef.current?.focus();
@@ -231,54 +246,89 @@ export function DaneCombobox({
     >
       <div className="relative min-w-0" onBlur={handleBlur}>
         <input type="hidden" name={name} value={serializedValue} disabled={disabled} readOnly />
-        <Input
-          ref={inputRef}
-          id={id}
-          type="text"
-          role="combobox"
-          value={query}
-          placeholder={
-            multiple
-              ? "Busca y agrega municipios por nombre, departamento o código DANE"
-              : (placeholder ?? "Busca por municipio, departamento o código DANE")
-          }
-          autoComplete="off"
-          spellCheck={false}
-          disabled={disabled}
-          required={isRequired && selected.length === 0}
-          aria-required={isRequired || undefined}
-          aria-autocomplete="list"
-          aria-expanded={popoverOpen}
-          aria-controls={popoverOpen ? listboxId : undefined}
-          aria-activedescendant={
-            popoverOpen && activeOption ? `${id}-option-${activeOption.code}` : undefined
-          }
-          aria-invalid={visibleError ? true : undefined}
-          aria-describedby={describedBy}
-          onFocus={() => setOpen(true)}
-          onClick={() => {
-            if (!disabled) setOpen(true);
-          }}
-          onInvalid={() => setTouched(true)}
-          onChange={(event) => {
-            const nextQuery = event.target.value;
-            setQuery(nextQuery);
-            setOpen(true);
-            setActiveIndex(-1);
-            if (!multiple && !nextQuery && selected.length > 0) {
-              setSelected([]);
-              setResolutionError(null);
-            } else if (!nextQuery.trim()) {
-              setResolutionError(null);
+        <div className="relative min-w-0">
+          <Input
+            ref={inputRef}
+            id={id}
+            type="text"
+            role="combobox"
+            value={query}
+            placeholder={
+              multiple
+                ? "Busca y agrega municipios por nombre, departamento o código DANE"
+                : (placeholder ?? "Selecciona o escribe para buscar…")
             }
-          }}
-          onKeyDown={handleKeyDown}
-        />
+            autoComplete="off"
+            spellCheck={false}
+            disabled={disabled}
+            required={isRequired && selected.length === 0}
+            aria-required={isRequired || undefined}
+            aria-autocomplete="list"
+            aria-expanded={popoverOpen}
+            aria-controls={popoverOpen ? listboxId : undefined}
+            aria-activedescendant={
+              popoverOpen && activeOption ? `${id}-option-${activeOption.code}` : undefined
+            }
+            aria-invalid={visibleError ? true : undefined}
+            aria-describedby={describedBy}
+            className="pr-10"
+            onFocus={() => {
+              setIsFiltering(false);
+              setOpen(true);
+            }}
+            onClick={() => {
+              if (!disabled) {
+                setIsFiltering(false);
+                setOpen(true);
+              }
+            }}
+            onInvalid={() => setTouched(true)}
+            onChange={(event) => {
+              const nextQuery = event.target.value;
+              setQuery(nextQuery);
+              setIsFiltering(true);
+              setOpen(true);
+              setActiveIndex(-1);
+              if (!multiple && !nextQuery && selected.length > 0) {
+                setSelected([]);
+                setResolutionError(null);
+              } else if (!nextQuery.trim()) {
+                setResolutionError(null);
+              }
+            }}
+            onKeyDown={handleKeyDown}
+          />
+          <button
+            type="button"
+            tabIndex={-1}
+            disabled={disabled}
+            aria-label={popoverOpen ? "Ocultar opciones" : "Desplegar opciones"}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              if (disabled) return;
+              if (popoverOpen) {
+                setOpen(false);
+                setActiveIndex(-1);
+                restoreSelectedLabel();
+              } else {
+                setIsFiltering(false);
+                setOpen(true);
+                inputRef.current?.focus();
+              }
+            }}
+            className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-xl text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+          >
+            <ChevronDown
+              className={`size-4 transition-transform duration-150 ${popoverOpen ? "rotate-180" : ""}`}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
 
         {popoverOpen ? (
           <div
             onMouseDown={(event) => event.preventDefault()}
-            className="absolute z-50 mt-1 max-h-80 w-full min-w-0 overflow-x-hidden overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+            className="absolute z-50 mt-1.5 max-h-72 w-full min-w-0 overflow-x-hidden overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-border/40"
           >
             {search.options.length === 0 ? (
               <p
@@ -301,11 +351,15 @@ export function DaneCombobox({
               role="listbox"
               aria-label={listboxLabel}
               aria-multiselectable={multiple || undefined}
-              className="space-y-1"
+              className="space-y-0.5"
             >
               {search.options.map((option, index) => {
                 const active = index === safeActiveIndex;
                 const isSelected = selected.some((item) => item.code === option.code);
+                const displayName = formatLabels ? formatDaneDisplayName(option.name) : option.name;
+                const displayDept = formatLabels
+                  ? formatDaneDisplayName(option.departmentName)
+                  : option.departmentName;
                 return (
                   <li
                     key={option.code}
@@ -315,23 +369,34 @@ export function DaneCombobox({
                     aria-selected={isSelected}
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => chooseOption(option)}
-                    className={`cursor-pointer rounded-md px-3 py-2.5 text-sm outline-hidden ${
-                      active ? "bg-accent text-accent-foreground" : "hover:bg-accent/60"
+                    className={`cursor-pointer rounded-lg px-3 py-2 text-sm outline-hidden transition-colors ${
+                      active
+                        ? "bg-accent text-accent-foreground"
+                        : isSelected
+                          ? "bg-primary/10 text-foreground"
+                          : "hover:bg-accent/60"
                     }`}
                   >
-                    <span className="flex min-w-0 items-start justify-between gap-3">
+                    <span className="flex min-w-0 items-center justify-between gap-3">
                       <span className="min-w-0">
-                        <span className="block font-medium break-words">{option.name}</span>
+                        <span className="block font-medium break-words">{displayName}</span>
                         {option.departmentName &&
                         normalizeDaneText(option.name) !==
                           normalizeDaneText(option.departmentName) ? (
                           <span className="block text-xs break-words text-muted-foreground">
-                            {option.departmentName}
+                            {displayDept}
                           </span>
                         ) : null}
                       </span>
-                      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                        {option.code}
+                      <span className="flex shrink-0 items-center gap-2">
+                        {showCode ? (
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {option.code}
+                          </span>
+                        ) : null}
+                        {isSelected ? (
+                          <Check className="size-4 text-primary" aria-hidden="true" />
+                        ) : null}
                       </span>
                     </span>
                   </li>
@@ -341,10 +406,10 @@ export function DaneCombobox({
             {search.truncated ? (
               <p
                 role="status"
-                className="border-t border-border px-3 py-2 text-xs text-muted-foreground"
+                className="mt-1 border-t border-border px-3 py-2 text-xs text-muted-foreground"
               >
                 Hay {search.totalMatching} coincidencias. Mostramos las primeras{" "}
-                {search.options.length}; escribe más para refinar la búsqueda.
+                {search.options.length}; escribe para refinar la búsqueda.
               </p>
             ) : null}
           </div>

@@ -121,17 +121,19 @@ test("U5 checkout blocks invalid steps and supports NIT plus dependent DANE sear
   await expect(document).toHaveValue("800197268-4");
   await page.getByLabel("Tipo de documento").selectOption("CC");
   await document.fill("1020304050");
-  const department = page.getByRole("combobox", { name: /^Departamento/ });
-  await department.fill("bogota");
-  await expect(page.getByRole("listbox", { name: "Departamentos DANE" })).toBeVisible();
-  await department.press("ArrowDown");
-  await department.press("Enter");
-  const municipality = page.getByRole("combobox", { name: /^Municipio o territorio/ });
+  const municipality = page.getByRole("combobox", { name: /^Ciudad o municipio/ });
   await municipality.fill("bogota");
+  await expect(
+    page.getByRole("listbox", { name: "Ciudades y municipios de Colombia" }),
+  ).toBeVisible();
   await municipality.press("ArrowDown");
   await municipality.press("Enter");
   await expect(municipality).toHaveValue(/Bogotá, D\.C\./i);
-  await page.getByLabel("Dirección").fill("Carrera 7 # 71-21");
+  await expect(page.locator('input[name="departmentCode"]')).toHaveValue("11");
+  await page.locator("#checkout-via-type").selectOption("Carrera");
+  await page.locator("#checkout-via-number").fill("7");
+  await page.locator("#checkout-cruce-number").fill("71-21");
+  await expect(page.locator("#checkout-locality")).toHaveValue("chapinero");
   await page.getByRole("button", { name: "Continuar al paso 2" }).click();
   await expect(page.getByRole("button", { name: "Continuar al paso 3" })).toBeVisible();
   await expectAccessibleResponsive(page, "U5 checkout paso 2");

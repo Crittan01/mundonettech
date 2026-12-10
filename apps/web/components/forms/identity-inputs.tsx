@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  detectEmailTypo,
+  normalizePersonName,
+  suggestEmailDomains,
+  validatePersonName,
+} from "@mundonettech/core";
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { Input } from "@/components/ui/input";
@@ -342,11 +348,15 @@ export function ColombianDocumentInput({
               return;
             }
             if (!isColombianDocumentType(nextType)) return;
+            const preserved =
+              nextType === "NIT"
+                ? normalizeNitEditingValue(value)
+                : normalizeDocumentNumber(nextType, value);
             setSelectedType(nextType);
-            setValue("");
+            setValue(preserved);
             setTouched(false);
             onTypeChange?.(nextType);
-            onValueChange?.("");
+            onValueChange?.(preserved);
           }}
           required={isRequired}
           disabled={disabled}
@@ -404,7 +414,11 @@ export function ColombianDocumentInput({
           onInvalid={() => setTouched(true)}
           required={isRequired || (allowEmptyType && currentType !== "")}
           disabled={disabled}
-          inputMode={currentType === "CC" || currentType === "TI" ? "numeric" : "text"}
+          inputMode={
+            currentType === "CC" || currentType === "TI" || currentType === "NIT"
+              ? "numeric"
+              : "text"
+          }
           autoComplete="off"
           autoCapitalize="characters"
           maxLength={
@@ -533,16 +547,36 @@ export function ValidatedEmailInput({
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(() => normalizeEmail(defaultValue ?? ""));
   const [touched, setTouched] = useState(false);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
+  const [typoSuggestion, setTypoSuggestion] = useState<string | null>(null);
   const isRequired = isRequiredField(optional, required);
   const validationError = validateEmail(value, isRequired);
   const combinedError = error ?? (value || touched ? validationError : undefined);
   const describedBy = fieldDescribedBy(id, Boolean(description || impact), combinedError);
+  const suggestions = suggestionsOpen ? suggestEmailDomains(value, 5) : [];
+  const safeSuggestionIndex =
+    activeSuggestionIndex >= 0 && activeSuggestionIndex < suggestions.length
+      ? activeSuggestionIndex
+      : -1;
   useNativeValidity(inputRef, validationError);
 
-  function updateValue(nextValue: string) {
+  function updateValue(nextValue: string, showDomainMenu = true) {
     const normalized = normalizeEmail(nextValue);
     setValue(normalized);
+    setTypoSuggestion(null);
+    setActiveSuggestionIndex(-1);
+    setSuggestionsOpen(showDomainMenu && suggestEmailDomains(normalized, 5).length > 0);
     onValueChange?.(normalized);
+  }
+
+  function applySuggestion(suggestion: string) {
+    setValue(suggestion);
+    setSuggestionsOpen(false);
+    setActiveSuggestionIndex(-1);
+    setTypoSuggestion(null);
+    onValueChange?.(suggestion);
+    inputRef.current?.focus();
   }
 
   return (
@@ -555,29 +589,106 @@ export function ValidatedEmailInput({
       required={isRequired}
       error={combinedError}
     >
-      <Input
-        ref={inputRef}
-        id={id}
-        name={name}
-        type="email"
-        value={value}
-        onChange={(event) => updateValue(event.target.value)}
-        onBlur={() => {
-          setTouched(true);
-          updateValue(value);
-        }}
-        onInvalid={() => setTouched(true)}
-        required={isRequired}
-        disabled={disabled}
-        inputMode="email"
-        autoComplete="email"
-        autoCapitalize="none"
-        spellCheck={false}
-        maxLength={320}
-        placeholder="usuario@dominio.com"
-        aria-invalid={combinedError ? true : undefined}
-        aria-describedby={describedBy}
-      />
+      <div className="relative min-w-0">
+        <Input
+          ref={inputRef}
+          id={id}
+          name={name}
+          type="email"
+          value={value}
+          onChange={(event) => updateValue(event.target.value, true)}
+          onFocus={() => {
+            if (suggestEmailDomains(value, 5).length > 0) setSuggestionsOpen(true);
+          }}
+          onKeyDown={(event) => {
+            if (suggestions.length === 0) return;
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              event.preventDefault();
+              const delta = event.key === "ArrowDown" ? 1 : -1;
+              setActiveSuggestionIndex((current) =>
+                current < 0
+                  ? event.key === "ArrowDown"
+                    ? 0
+                    : suggestions.length - 1
+                  : (current + delta + suggestions.length) % suggestions.length,
+              );
+              return;
+            }
+            if (event.key === "Enter" && safeSuggestionIndex >= 0) {
+              const picked = suggestions[safeSuggestionIndex];
+              if (picked) {
+                event.preventDefault();
+                applySuggestion(picked);
+              }
+              return;
+            }
+            if (event.key === "Escape") {
+              setSuggestionsOpen(false);
+              setActiveSuggestionIndex(-1);
+            }
+          }}
+          onBlur={() => {
+            setTouched(true);
+            setSuggestionsOpen(false);
+            setActiveSuggestionIndex(-1);
+            const normalized = normalizeEmail(value);
+            setValue(normalized);
+            setTypoSuggestion(detectEmailTypo(normalized));
+            onValueChange?.(normalized);
+          }}
+          onInvalid={() => setTouched(true)}
+          required={isRequired}
+          disabled={disabled}
+          inputMode="email"
+          autoComplete="email"
+          autoCapitalize="none"
+          spellCheck={false}
+          maxLength={320}
+          placeholder="usuario@dominio.com"
+          aria-invalid={combinedError ? true : undefined}
+          aria-describedby={describedBy}
+        />
+        {suggestions.length > 0 ? (
+          <ul
+            role="listbox"
+            aria-label="Sugerencias de dominio de correo"
+            className="absolute z-40 mt-1.5 w-full overflow-hidden rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-border/40"
+          >
+            {suggestions.map((suggestion, index) => (
+              <li
+                key={suggestion}
+                role="option"
+                aria-selected={index === safeSuggestionIndex}
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  applySuggestion(suggestion);
+                }}
+                onMouseEnter={() => setActiveSuggestionIndex(index)}
+                className={`cursor-pointer rounded-lg px-3 py-2 text-sm transition-colors ${
+                  index === safeSuggestionIndex
+                    ? "bg-accent text-accent-foreground"
+                    : "hover:bg-accent/60"
+                }`}
+              >
+                {suggestion}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+      {typoSuggestion ? (
+        <p role="status" className="mt-1.5 text-xs text-warning-foreground">
+          ¿Quisiste decir{" "}
+          <button
+            type="button"
+            onClick={() => applySuggestion(typoSuggestion)}
+            className="font-semibold text-primary underline underline-offset-2"
+          >
+            {typoSuggestion}
+          </button>
+          ?
+        </p>
+      ) : null}
     </FieldShell>
   );
 }
@@ -654,16 +765,20 @@ export function SocialUrlInput({
 }
 
 export interface TitleCaseInputProps extends SmartFieldProps {
+  readonly value?: string | undefined;
   readonly minLength?: number | undefined;
   readonly maxLength?: number | undefined;
   readonly autoComplete?: string | undefined;
   readonly placeholder?: string | undefined;
+  readonly personName?: boolean | undefined;
+  readonly maxWords?: number | undefined;
 }
 
 export function TitleCaseInput({
   id,
   name,
   label,
+  value: controlledValue,
   defaultValue,
   description,
   impact,
@@ -676,13 +791,23 @@ export function TitleCaseInput({
   maxLength,
   autoComplete,
   placeholder,
+  personName = false,
+  maxWords = 5,
   onValueChange,
 }: TitleCaseInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [value, setValue] = useState(defaultValue ?? "");
+  const [internalValue, setInternalValue] = useState(defaultValue ?? "");
   const [touched, setTouched] = useState(false);
+  const value = controlledValue !== undefined ? controlledValue : internalValue;
   const isRequired = isRequiredField(optional, required);
   const trimmed = value.trim();
+  const personNameError = personName
+    ? validatePersonName(value, {
+        label: label.toLocaleLowerCase("es-CO"),
+        maxWords,
+        required: isRequired,
+      })
+    : undefined;
   const minLengthError =
     minLength !== undefined && trimmed.length > 0 && trimmed.length < minLength
       ? `Ingresa al menos ${minLength} caracteres.`
@@ -693,11 +818,17 @@ export function TitleCaseInput({
       : undefined;
   const validationError =
     lengthError ??
+    (personName ? personNameError : undefined) ??
     minLengthError ??
     (isRequired && !trimmed ? "Este campo es obligatorio." : undefined);
   const combinedError = error ?? (lengthError || touched ? validationError : undefined);
   const describedBy = fieldDescribedBy(id, Boolean(description || impact), combinedError);
   useNativeValidity(inputRef, validationError);
+
+  function setNextValue(next: string) {
+    if (controlledValue === undefined) setInternalValue(next);
+    onValueChange?.(next);
+  }
 
   return (
     <FieldShell
@@ -714,15 +845,21 @@ export function TitleCaseInput({
         id={id}
         name={name}
         value={value}
+        onKeyDown={(event) => {
+          if (personName) rejectInvalidKey(event, /^[\p{L}\s.''-]$/u);
+        }}
+        onBeforeInput={(event) => {
+          if (personName) rejectInvalidBeforeInput(event, /^[\p{L}\s.''-]+$/u);
+        }}
         onChange={(event) => {
-          setValue(event.target.value);
-          onValueChange?.(event.target.value);
+          const raw = event.target.value;
+          const sanitized = personName ? raw.replace(/[^\p{L}\s.''-]/gu, "") : raw;
+          setNextValue(sanitized);
         }}
         onBlur={() => {
           setTouched(true);
-          const normalized = normalizeTitleCase(value);
-          setValue(normalized);
-          onValueChange?.(normalized);
+          const normalized = personName ? normalizePersonName(value) : normalizeTitleCase(value);
+          setNextValue(normalized);
         }}
         onInvalid={() => setTouched(true)}
         required={isRequired}

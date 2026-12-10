@@ -413,25 +413,29 @@ test("Flex checkout and local fulfillment work end to end", async ({ page }) => 
   await page.getByLabel("Persona que recibe").fill("Laura Rodríguez");
   await page.getByLabel("Teléfono").fill("3001234567");
   await page.getByLabel("Documento de identidad").fill("1020304050");
-  const department = page.getByLabel("Departamento");
-  await department.fill("bogota");
-  await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
-  const municipality = page.getByLabel("Municipio o territorio");
+  const municipality = page.getByLabel("Ciudad o municipio");
   await municipality.fill("bogota");
   await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
-  await page.getByLabel("Dirección").fill("Carrera 7 # 71-21");
+  await page.locator("#checkout-via-type").selectOption("Carrera");
+  await page.locator("#checkout-via-number").fill("7");
+  await page.locator("#checkout-cruce-number").fill("71-21");
+  await expect(page.locator("#checkout-locality")).toHaveValue("chapinero");
   await page.getByRole("button", { name: "Continuar al paso 2" }).click();
-  await page.getByLabel("Entrega propia en Bogotá").check();
+  await page.getByLabel("Envío propio en Bogotá").check();
   await page.getByLabel("Latitud").fill("4.711000");
   await page.getByLabel("Longitud").fill("-74.072100");
-  await page.getByRole("button", { name: "Cotizar entrega", exact: true }).click();
+  await page.getByRole("button", { name: "Cotizar envío", exact: true }).click();
   await expect(page.getByText("Cotizaciones de entrega propia actualizadas.")).toBeVisible();
   await expect(
     page
-      .locator("[aria-label='Zonas de entrega propia disponibles']")
+      .locator("[aria-label='Zonas de envío propio disponibles']")
       .getByText(new RegExp(zoneCode)),
   ).toBeVisible();
   await page.getByRole("button", { name: "Continuar al paso 3" }).click();
+  const codRadio = page.locator('input[name="paymentMethod"][value="COD"]');
+  if ((await codRadio.count()) > 0) {
+    await codRadio.check();
+  }
   await page.getByLabel(/Acepto los términos/).check();
   await page.getByLabel(/Autorizo el tratamiento/).check();
   await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
@@ -682,13 +686,13 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     await page.getByLabel("Persona que recibe").fill("Laura Rodríguez");
     await page.getByLabel("Teléfono").fill("3001234567");
     await page.getByLabel("Documento de identidad").fill("1020304050");
-    const department = page.getByLabel("Departamento");
-    await department.fill("bogota");
-    await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
-    const municipality = page.getByLabel("Municipio o territorio");
+    const municipality = page.getByLabel("Ciudad o municipio");
     await municipality.fill("bogota");
     await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
-    await page.getByLabel("Dirección").fill("Carrera 7 # 71-21");
+    await page.locator("#checkout-via-type").selectOption("Carrera");
+    await page.locator("#checkout-via-number").fill("7");
+    await page.locator("#checkout-cruce-number").fill("71-21");
+    await expect(page.locator("#checkout-locality")).toHaveValue("chapinero");
     await page.getByRole("button", { name: "Continuar al paso 2" }).click();
     await page.getByLabel(/Envío a domicilio/).check();
     await page.getByRole("button", { name: "Continuar al paso 3" }).click();

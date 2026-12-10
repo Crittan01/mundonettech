@@ -90,6 +90,8 @@ model Order {
   departmentNameSnapshot              String?                 @db.VarChar(120)
   municipalityCode                    String?                 @db.Char(5)
   municipalityNameSnapshot            String?                 @db.VarChar(120)
+  localityCode                        String?                 @db.VarChar(60)
+  localityNameSnapshot                String?                 @db.VarChar(120)
   addressLine1Snapshot                String?                 @db.VarChar(200)
   addressLine2Snapshot                String?                 @db.VarChar(200)
   neighborhoodSnapshot                String?                 @db.VarChar(120)

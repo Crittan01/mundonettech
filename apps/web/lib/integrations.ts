@@ -75,7 +75,7 @@ export function getIntegrationCredentialVault(db?: PrismaClient): IntegrationCre
 }
 
 export function getPublicSiteUrl(): string {
-  const raw = (process.env.SITE_URL ?? storeConfig.url).trim();
+  const raw = (process.env.SITE_URL ?? process.env.NEXT_PUBLIC_SITE_URL ?? storeConfig.url).trim();
   const url = new URL(raw);
   const loopback = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(url.hostname.toLowerCase());
   const allowLoopbackHttp =

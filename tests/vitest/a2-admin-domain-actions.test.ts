@@ -56,6 +56,7 @@ const getDatabase = vi.fn(() => ({}));
 const consumeRateLimit = vi.fn();
 const effects = {
   confirmBankTransfer: vi.fn(),
+  setCodEnabled: vi.fn(),
   reconcile: vi.fn(),
   refund: vi.fn(),
   completeManualTransaction: vi.fn(),
@@ -210,7 +211,10 @@ const mocks: Record<string, unknown> = {
     documentIdentityHash: vi.fn(() => new Uint8Array(32)),
   },
   "@/lib/integrations": {
-    paymentService: () => ({ confirmBankTransfer: effects.confirmBankTransfer }),
+    paymentService: () => ({
+      confirmBankTransfer: effects.confirmBankTransfer,
+      setCodEnabled: effects.setCodEnabled,
+    }),
     codReconciliationService: () => ({ reconcile: effects.reconcile }),
     paymentRefundService: () => ({
       refund: effects.refund,
@@ -335,7 +339,7 @@ describe("A2/A4/P2 — autorización y cierre de los 85 actions administrativos 
         expect(options.requireRecentMfa, actionName).toBe(true);
       }
     }
-    expect(count).toBe(94);
+    expect(count).toBe(95);
     for (const [name, effect] of Object.entries(effects)) {
       expect(effect, name).not.toHaveBeenCalled();
     }

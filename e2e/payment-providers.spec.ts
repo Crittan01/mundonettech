@@ -89,13 +89,13 @@ async function fillCheckout(page: Page, email = `wompi-${randomUUID()}@example.t
   await page.getByLabel("Persona que recibe").fill("Laura Rodríguez");
   await page.getByLabel("Teléfono").fill("3001234567");
   await page.getByLabel("Documento de identidad").fill("1020304050");
-  const department = page.getByLabel("Departamento");
-  await department.fill("bogota");
-  await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
-  const municipality = page.getByLabel("Municipio o territorio");
+  const municipality = page.getByLabel("Ciudad o municipio");
   await municipality.fill("bogota");
   await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
-  await page.getByLabel("Dirección").fill("Carrera 7 # 71-21");
+  await page.locator("#checkout-via-type").selectOption("Carrera");
+  await page.locator("#checkout-via-number").fill("7");
+  await page.locator("#checkout-cruce-number").fill("71-21");
+  await expect(page.locator("#checkout-locality")).toHaveValue("chapinero");
   await page.getByRole("button", { name: "Continuar al paso 2" }).click();
   await page.getByRole("button", { name: "Continuar al paso 3" }).click();
 }
@@ -208,20 +208,20 @@ test("integration wizard seals Wompi credentials and keeps an accessible MFA vau
   expect(operationsAxe.violations).toEqual([]);
 });
 
-test("Wompi checkout reaches hosted payment and signed HTTP webhook settles once", async ({
+test("Wompi checkout opens official WidgetCheckout on receipt, preserves hosted fallback, and signed webhook settles once", async ({
   page,
 }) => {
   expect(credentialId).toBeTruthy();
-  await page.route("https://checkout.wompi.co/p/**", async (route) => {
+  await page.route("https://checkout.wompi.co/widget.js", async (route) => {
     await route.fulfill({
       status: 200,
-      contentType: "text/html",
-      body: '<html lang="es"><body><h1>Wompi E2E</h1></body></html>',
+      contentType: "application/javascript",
+      body: `window.__wompiWidgetOpened = []; window.WidgetCheckout = function(cfg){ this.cfg = cfg; }; window.WidgetCheckout.prototype.open = function(cb){ window.__wompiWidgetOpened.push(this.cfg); };`,
     });
   });
   await addProduct(page);
   await fillCheckout(page);
-  await page.getByRole("radio", { name: /^Wompi/ }).check();
+  await expect(page.getByRole("radio", { name: /^Wompi/ })).toBeChecked();
   const accountSelector = page.getByLabel("Cuenta Wompi");
   if (await accountSelector.isVisible()) {
     await accountSelector.selectOption(credentialId);
@@ -229,7 +229,21 @@ test("Wompi checkout reaches hosted payment and signed HTTP webhook settles once
   await page.getByLabel(/Acepto los/).check();
   await page.getByLabel(/Autorizo el tratamiento/).check();
   await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
-  await page.waitForURL(/checkout\.wompi\.co\/p\//);
+  await expect(page).toHaveURL(/\/recibo\/[A-Za-z0-9_-]{43}\?confirmado=1&pagar=wompi/);
+  await expect(page.getByTestId("wompi-widget-launcher")).toBeVisible();
+  const fallbackHref = await page.getByTestId("wompi-hosted-fallback").getAttribute("href");
+  expect(fallbackHref).toContain("https://checkout.wompi.co/p/");
+  expect(fallbackHref).not.toContain("redirect-url");
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const w = window as unknown as {
+          __wompiWidgetOpened?: Array<{ publicKey?: string; reference?: string }>;
+        };
+        return w.__wompiWidgetOpened?.length ?? 0;
+      }),
+    )
+    .toBeGreaterThanOrEqual(1);
   const attempt = await db.paymentAttempt.findFirstOrThrow({
     where: { provider: "WOMPI", credentialId },
     include: { order: true },
@@ -327,11 +341,11 @@ test("enforces recent MFA on financial actions, blocks COD pre-checkout without 
   await expect(blockDrawer.getByText(/Identidad bloqueada para COD/)).toBeVisible();
 
   await page.context().clearCookies();
-  await page.route("https://checkout.wompi.co/p/**", async (route) => {
+  await page.route("https://checkout.wompi.co/widget.js", async (route) => {
     await route.fulfill({
       status: 200,
-      contentType: "text/html",
-      body: '<html lang="es"><body><h1>Wompi Multi-Cuenta E2E</h1></body></html>',
+      contentType: "application/javascript",
+      body: `window.WidgetCheckout = function(){}; window.WidgetCheckout.prototype.open = function(){};`,
     });
   });
   await addProduct(page);
@@ -348,7 +362,8 @@ test("enforces recent MFA on financial actions, blocks COD pre-checkout without 
   await page.getByRole("radio", { name: /^Wompi/ }).check();
   await page.getByLabel("Cuenta Wompi").selectOption(secondaryCredential.id);
   await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
-  await page.waitForURL(/checkout\.wompi\.co\/p\//);
+  await expect(page).toHaveURL(/\/recibo\/[A-Za-z0-9_-]{43}\?confirmado=1&pagar=wompi/);
+  await expect(page.getByTestId("wompi-widget-launcher")).toBeVisible();
 
   const attempt = await db.paymentAttempt.findFirstOrThrow({
     where: { provider: "WOMPI", order: { emailSnapshot: blockedEmail } },
@@ -364,4 +379,33 @@ test("enforces recent MFA on financial actions, blocks COD pre-checkout without 
   expect((await response.json()).status).toBe("PROCESSED");
   const paidOrder = await db.order.findUniqueOrThrow({ where: { id: attempt.orderId } });
   expect(paidOrder.paymentStatus).toBe("PAID");
+});
+
+test("admin can toggle COD on and off directly from /admin/pagos and checkout reflects it immediately", async ({
+  page,
+}) => {
+  await authenticateAdmin(page, 30);
+  await page.goto("/admin/pagos");
+  const toggleBtn = page.getByTestId("toggle-cod-button");
+  await expect(toggleBtn).toBeVisible();
+  await expect(toggleBtn).toHaveText("Desactivar contraentrega");
+  await toggleBtn.click();
+  await expect(page.getByText(/Pago contraentrega desactivado/)).toBeVisible();
+  await expect(toggleBtn).toHaveText("Activar contraentrega");
+
+  try {
+    await page.context().clearCookies();
+    await addProduct(page);
+    await fillCheckout(page);
+    await expect(page.locator('input[name="paymentMethod"][value="COD"]')).toHaveCount(0);
+    await expect(page.getByRole("radio", { name: /^Wompi/ })).toBeChecked();
+  } finally {
+    await authenticateAdmin(page, 30);
+    await page.goto("/admin/pagos");
+    const restoreBtn = page.getByTestId("toggle-cod-button");
+    if ((await restoreBtn.textContent())?.includes("Activar")) {
+      await restoreBtn.click();
+      await expect(page.getByText(/Pago contraentrega activado/)).toBeVisible();
+    }
+  }
 });

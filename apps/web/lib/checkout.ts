@@ -24,6 +24,7 @@ export interface StorefrontCheckoutPreview extends CheckoutPreview {
     readonly phoneE164: string;
     readonly departmentCode: string;
     readonly municipalityCode: string;
+    readonly localityCode: string | null;
     readonly addressLine1: string;
     readonly addressLine2: string | null;
     readonly neighborhood: string | null;
@@ -87,6 +88,7 @@ export async function readCheckoutPreview(): Promise<StorefrontCheckoutPreview |
                   phoneE164: true,
                   departmentCode: true,
                   municipalityCode: true,
+                  localityCode: true,
                   addressLine1: true,
                   addressLine2: true,
                   neighborhood: true,

@@ -9,10 +9,7 @@ import {
 } from "../../apps/web/lib/form-validation";
 
 import { storeConfig } from "../../config/dist/store.config.js";
-import {
-  calculateColombianNitVerificationDigit,
-  parseCoordinateE6,
-} from "../../packages/core/dist/index.js";
+import * as core from "../../packages/core/dist/index.js";
 import {
   IntegrationEnvironment,
   OperationRateLimitError,
@@ -64,7 +61,7 @@ const mocks = {
 type ServerAction = (previous: ActionState, formData: FormData) => Promise<ActionState>;
 const moduleMocks: Record<string, unknown> = {
   "@mundonettech/config/store": { storeConfig },
-  "@mundonettech/core": { calculateColombianNitVerificationDigit, parseCoordinateE6 },
+  "@mundonettech/core": core,
   "@mundonettech/db": {
     OperationRateLimitError,
     PaymentProvider,

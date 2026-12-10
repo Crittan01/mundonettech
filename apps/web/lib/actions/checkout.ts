@@ -5,7 +5,11 @@ import { createHash } from "node:crypto";
 import { storeConfig } from "@mundonettech/config/store";
 import {
   calculateColombianNitVerificationDigit,
+  getCityZone,
+  getCityZoneCatalog,
+  normalizePersonName,
   parseCoordinateE6 as coordinateE6,
+  validatePersonName,
 } from "@mundonettech/core";
 import {
   PaymentProvider,
@@ -59,6 +63,7 @@ const checkoutFields = [
   "buyerTaxRegime",
   "departmentCode",
   "municipalityCode",
+  "localityCode",
   "addressLine1",
   "addressLine2",
   "neighborhood",
@@ -89,7 +94,7 @@ const submissionSchema = z
         "La verificación del resumen venció. Revisa los totales e inténtalo de nuevo.",
       ),
     fulfillmentMethod: z.enum(["HOME_DELIVERY", "LOCAL_DELIVERY", "CLICK_COLLECT"], {
-      error: "Selecciona una modalidad de entrega válida.",
+      error: "Selecciona una modalidad de envío válida.",
     }),
     paymentMethod: z.enum(["WOMPI", "COD", "BANK_TRANSFER", "STORE_CREDIT"], {
       error: "Selecciona un método de pago válido.",
@@ -110,17 +115,35 @@ const submissionSchema = z
       .string()
       .trim()
       .min(2, "Ingresa tu nombre (mínimo 2 caracteres).")
-      .max(100, "El nombre no puede superar 100 caracteres."),
+      .max(100, "El nombre no puede superar 100 caracteres.")
+      .superRefine((value, ctx) => {
+        const message = validatePersonName(value, { label: "tu nombre", maxWords: 3 });
+        if (message) ctx.addIssue({ code: "custom", message });
+      })
+      .transform(normalizePersonName),
     familyName: z
       .string()
       .trim()
       .min(2, "Ingresa tu apellido (mínimo 2 caracteres).")
-      .max(100, "El apellido no puede superar 100 caracteres."),
+      .max(100, "El apellido no puede superar 100 caracteres.")
+      .superRefine((value, ctx) => {
+        const message = validatePersonName(value, { label: "tu apellido", maxWords: 3 });
+        if (message) ctx.addIssue({ code: "custom", message });
+      })
+      .transform(normalizePersonName),
     recipientName: z
       .string()
       .trim()
       .min(2, "Ingresa el nombre de quien recibe (mínimo 2 caracteres).")
-      .max(200, "El nombre de quien recibe no puede superar 200 caracteres."),
+      .max(200, "El nombre de quien recibe no puede superar 200 caracteres.")
+      .superRefine((value, ctx) => {
+        const message = validatePersonName(value, {
+          label: "el nombre de quien recibe",
+          maxWords: 5,
+        });
+        if (message) ctx.addIssue({ code: "custom", message });
+      })
+      .transform(normalizePersonName),
     phoneE164: z
       .string()
       .trim()
@@ -157,7 +180,15 @@ const submissionSchema = z
       .trim()
       .refine(
         (value) => value === "" || /^[0-9]{5}$/.test(value),
-        "Selecciona un municipio válido.",
+        "Selecciona una ciudad o municipio válido.",
+      ),
+    localityCode: z
+      .string()
+      .trim()
+      .max(60, "La localidad seleccionada no es válida.")
+      .refine(
+        (value) => value === "" || /^[a-z0-9-]{2,60}$/.test(value),
+        "La localidad seleccionada no es válida.",
       ),
     addressLine1: z.string().trim().max(200, "La dirección no puede superar 200 caracteres."),
     addressLine2: z
@@ -225,21 +256,39 @@ const submissionSchema = z
         context.addIssue({
           code: "custom",
           path: ["departmentCode"],
-          message: "Selecciona un departamento para la entrega.",
+          message: "Selecciona un departamento para el envío.",
         });
       }
       if (!value.municipalityCode) {
         context.addIssue({
           code: "custom",
           path: ["municipalityCode"],
-          message: "Selecciona un municipio para la entrega.",
+          message: "Selecciona una ciudad o municipio para el envío.",
         });
+      }
+      const zoneCatalog = value.municipalityCode
+        ? getCityZoneCatalog(value.municipalityCode)
+        : null;
+      if (zoneCatalog) {
+        if (!value.localityCode) {
+          context.addIssue({
+            code: "custom",
+            path: ["localityCode"],
+            message: `Selecciona tu ${zoneCatalog.zoneLabel.toLowerCase()} para el envío.`,
+          });
+        } else if (!getCityZone(value.municipalityCode, value.localityCode)) {
+          context.addIssue({
+            code: "custom",
+            path: ["localityCode"],
+            message: `La ${zoneCatalog.zoneLabel.toLowerCase()} seleccionada no corresponde a ${zoneCatalog.cityName}.`,
+          });
+        }
       }
       if (value.addressLine1.length < 5) {
         context.addIssue({
           code: "custom",
           path: ["addressLine1"],
-          message: "Ingresa una dirección de entrega de al menos 5 caracteres.",
+          message: "Ingresa una dirección de envío de al menos 5 caracteres.",
         });
       }
     } else if (!value.clickCollectLocationId) {
@@ -378,6 +427,7 @@ export async function confirmCheckoutAction(
     buyerTaxRegime: raw.buyerTaxRegime ?? "",
     departmentCode: raw.departmentCode ?? "",
     municipalityCode: raw.municipalityCode ?? "",
+    localityCode: raw.localityCode ?? "",
     addressLine1: raw.addressLine1 ?? "",
     addressLine2: raw.addressLine2 ?? "",
     neighborhood: raw.neighborhood ?? "",
@@ -421,9 +471,13 @@ export async function confirmCheckoutAction(
       legalDocument("privacidad"),
       legalDocument("tratamiento-datos-personales"),
     ]);
+    const resolvedLocality = input.municipalityCode
+      ? (getCityZone(input.municipalityCode, input.localityCode)?.code ?? null)
+      : null;
     const destination = {
       departmentCode: input.departmentCode,
       municipalityCode: input.municipalityCode,
+      localityCode: resolvedLocality,
       addressLine1: input.addressLine1,
       addressLine2: input.addressLine2,
       neighborhood: input.neighborhood,
@@ -610,12 +664,12 @@ export async function confirmCheckoutAction(
           existingAttempt.provider === PaymentProvider.WOMPI &&
           ["REQUIRES_ACTION", "PENDING"].includes(existingAttempt.status)
         ) {
-          const resumed = await paymentService().resumeWompiCheckout({
+          await paymentService().resumeWompiCheckout({
             paymentAttemptId: existingAttempt.id,
             orderId: checkout.orderId,
             returnUrl: `${getPublicSiteUrl()}/recibo/${receiptToken}`,
           });
-          receiptUrl = resumed.checkoutUrl ?? `/recibo/${receiptToken}?confirmado=1`;
+          receiptUrl = `/recibo/${receiptToken}?confirmado=1&pagar=wompi`;
         } else {
           receiptUrl = `/recibo/${receiptToken}?confirmado=1`;
         }
@@ -648,7 +702,7 @@ export async function confirmCheckoutAction(
         }
         receiptUrl =
           input.paymentMethod === "WOMPI" && payment.checkoutUrl
-            ? payment.checkoutUrl
+            ? `/recibo/${receiptToken}?confirmado=1&pagar=wompi`
             : `/recibo/${receiptToken}?confirmado=1`;
       }
     } catch {

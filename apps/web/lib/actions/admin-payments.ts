@@ -16,7 +16,7 @@ import {
   PaymentProviderError,
   PaymentValidationError,
 } from "@mundonettech/integrations";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { z } from "zod";
 
 import { formatCopCurrency } from "@/components/forms/numeric-utils";
@@ -471,6 +471,32 @@ export async function unblockIdentityAction(
     );
     revalidatePath("/admin/pagos");
     return actionSuccess("Bloqueo desactivado sin borrar el historial.");
+  } catch (error) {
+    return failure(error, values);
+  }
+}
+
+export async function toggleCodEnabledAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const values = safeSnapshot(formData);
+  try {
+    const audit = await authorize(formData, ["codEnabled"]);
+    const enabled = z
+      .enum(["true", "false"])
+      .transform((value) => value === "true")
+      .parse(formString(formData, "codEnabled"));
+    const result = await paymentService().setCodEnabled({ enabled, audit });
+    updateTag("storefront:settings");
+    revalidatePaymentViews();
+    revalidatePath("/admin/configuracion");
+    revalidatePath("/checkout");
+    return actionSuccess(
+      result.codEnabled
+        ? "Pago contraentrega activado. Ahora se ofrecerá en el checkout junto con los demás medios disponibles."
+        : "Pago contraentrega desactivado. El checkout ya no lo ofrecerá a nuevos pedidos.",
+    );
   } catch (error) {
     return failure(error, values);
   }

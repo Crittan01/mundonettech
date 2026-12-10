@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { storeConfig } from "@mundonettech/config/store";
 import { hasAdminPermission, maskEmail, maskIdentifier } from "@mundonettech/core";
 import {
   assertAdminActorInTransaction,
@@ -10,6 +11,7 @@ import {
 import { CmsStepUp } from "@/components/admin/cms-step-up";
 import { StoreCreditAdjustmentForm } from "@/components/admin/payment-operations-forms";
 import { BlockedIdentitiesPanel } from "@/components/admin/payments/blocked-identities-panel";
+import { CodToggleCard } from "@/components/admin/payments/cod-toggle-card";
 import { CollectionQueuePanel } from "@/components/admin/payments/collection-queue-panel";
 import { CompensationsQueuePanel } from "@/components/admin/payments/compensations-queue-panel";
 import {
@@ -258,7 +260,12 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
               take: pageSize,
             })
           : [];
+      const storeSettings = await tx.storeSettings.findUnique({
+        where: { key: "default" },
+        select: { codEnabled: true },
+      });
       return {
+        codEnabled: storeSettings?.codEnabled ?? storeConfig.storefront.codEnabled,
         bankAttempts,
         codAttempts,
         refunds,
@@ -385,6 +392,8 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
       />
 
       {canWrite ? <CmsStepUp session={session} /> : null}
+
+      <CodToggleCard codEnabled={queueData.codEnabled} canWrite={canWrite} />
 
       <section
         aria-label="Resumen de colas de pago"

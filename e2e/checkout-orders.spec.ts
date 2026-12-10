@@ -35,14 +35,15 @@ async function fillContact(page: import("@playwright/test").Page, homeDelivery: 
   await page.getByLabel("Teléfono").fill("3001234567");
   await page.getByLabel("Documento de identidad").fill("1020304050");
   if (homeDelivery) {
-    const department = page.getByLabel("Departamento");
-    await department.fill("bogota");
-    await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
-    const municipality = page.getByLabel("Municipio o territorio");
+    const municipality = page.getByLabel("Ciudad o municipio");
     await municipality.fill("bogota");
     await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
-    await page.getByLabel("Dirección").fill("Carrera 7 # 71-21");
-    await page.getByLabel("Complemento (opcional)").fill("Apartamento 802");
+    await expect(page.locator('input[name="departmentCode"]')).toHaveValue("11");
+    await page.locator("#checkout-via-type").selectOption("Carrera");
+    await page.locator("#checkout-via-number").fill("7");
+    await page.locator("#checkout-cruce-number").fill("71-21");
+    await expect(page.locator("#checkout-locality")).toHaveValue("chapinero");
+    await page.getByLabel("Complemento adicional (opcional)").fill("Apartamento 802");
     await page.getByLabel("Barrio (opcional)").fill("Chapinero");
     await page.getByLabel("Código postal (opcional)").fill("110231");
   }
@@ -51,6 +52,10 @@ async function fillContact(page: import("@playwright/test").Page, homeDelivery: 
 
 async function acceptAndConfirm(page: import("@playwright/test").Page) {
   await page.getByRole("button", { name: "Continuar al paso 3" }).click();
+  const codRadio = page.locator('input[name="paymentMethod"][value="COD"]');
+  if ((await codRadio.count()) > 0) {
+    await codRadio.check();
+  }
   await page.getByLabel(/Acepto los/).check();
   await page.getByLabel(/Autorizo el tratamiento/).check();
   await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
@@ -150,6 +155,8 @@ test("home delivery checkout persists DANE, totals, receipt and an accessible th
   });
   expect(order.municipalityCode).toBe("11001");
   expect(order.departmentCode).toBe("11");
+  expect(order.localityCode).toBe("chapinero");
+  expect(order.localityNameSnapshot).toBe("Chapinero");
   expect(order.addressLine1Snapshot).toBe("Carrera 7 # 71-21");
   expect(order.paymentStatus).toBe("UNPAID");
   expect(order.shippingCents).toBe(1_000_000n);

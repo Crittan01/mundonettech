@@ -40,6 +40,7 @@ import {
   type PaymentAuditContext,
   type PaymentStartInput,
   type WompiCustomerPrefill,
+  type WompiWidgetPayload,
 } from "./payment-types.js";
 import { resolveWompiProvider, type WompiResolution } from "./wompi-resolver.js";
 
@@ -553,6 +554,80 @@ export class PaymentService {
     return paymentAttemptSnapshot(checked.attempt, true, checkoutUrl);
   }
 
+  async getWompiWidgetPayload(options: {
+    paymentAttemptId: string;
+    orderId: string;
+    returnUrl: string;
+  }): Promise<WompiWidgetPayload | null> {
+    assertPaymentUuid(options.paymentAttemptId, "paymentAttemptId");
+    assertPaymentUuid(options.orderId, "orderId");
+    const [order, attempt, now] = await Promise.all([
+      this.db.order.findUnique({
+        where: { id: options.orderId },
+        select: {
+          id: true,
+          orderStatus: true,
+          paymentStatus: true,
+          reservationExpiresAt: true,
+          emailSnapshot: true,
+          recipientNameSnapshot: true,
+          phoneE164Snapshot: true,
+          buyerDocumentTypeSnapshot: true,
+          buyerDocumentNumberSnapshot: true,
+        },
+      }),
+      this.db.paymentAttempt.findUnique({
+        where: { id: options.paymentAttemptId },
+        select: {
+          id: true,
+          orderId: true,
+          provider: true,
+          status: true,
+          reference: true,
+          amountCents: true,
+          environment: true,
+          credentialId: true,
+          expiresAt: true,
+        },
+      }),
+      databaseNow(this.db),
+    ]);
+    if (
+      !order ||
+      !attempt ||
+      attempt.orderId !== order.id ||
+      attempt.provider !== PaymentProvider.WOMPI ||
+      attempt.status !== "REQUIRES_ACTION" ||
+      order.orderStatus !== "CONFIRMED" ||
+      ["PAID", "PARTIALLY_REFUNDED", "REFUNDED"].includes(order.paymentStatus)
+    ) {
+      return null;
+    }
+    const expiredByWindow =
+      (attempt.expiresAt !== null && attempt.expiresAt.getTime() <= now.getTime()) ||
+      (order.reservationExpiresAt !== null &&
+        order.reservationExpiresAt.getTime() <= now.getTime());
+    if (expiredByWindow) return null;
+    const wompi = await this.wompi(attempt.environment, attempt.credentialId ?? undefined);
+    const effectiveExpiry =
+      attempt.expiresAt ??
+      new Date(
+        Math.min(
+          now.getTime() + 1_800_000,
+          order.reservationExpiresAt?.getTime() ?? now.getTime() + 1_800_000,
+        ),
+      );
+    return wompi.provider.createWidgetPayload({
+      attemptId: attempt.id,
+      reference: attempt.reference,
+      amountCents: attempt.amountCents,
+      returnUrl: options.returnUrl,
+      expiresAt: effectiveExpiry,
+      now,
+      customer: buildWompiCustomerPrefill(order),
+    });
+  }
+
   async confirmBankTransfer(options: {
     paymentAttemptId: string;
     externalReference: string;
@@ -655,6 +730,55 @@ export class PaymentService {
       }
       throw error;
     }
+  }
+
+  async setCodEnabled(options: {
+    readonly enabled: boolean;
+    readonly audit: PaymentAuditContext;
+  }): Promise<{ readonly codEnabled: boolean; readonly previousCodEnabled: boolean }> {
+    if (typeof options.enabled !== "boolean") {
+      throw new PaymentValidationError("COD enabled flag must be a boolean.");
+    }
+    return inInventoryTransaction(this.db, async (tx) => {
+      await assertFinancialActor(tx, options.audit.actorAdminUserId);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('store-settings-default'))`;
+      const existing = await tx.storeSettings.findUnique({
+        where: { key: "default" },
+        select: { id: true, codEnabled: true },
+      });
+      const previousCodEnabled = existing?.codEnabled ?? true;
+      const saved = await tx.storeSettings.upsert({
+        where: { key: "default" },
+        create: {
+          key: "default",
+          taxRegime: "NO_RESPONSABLE_IVA",
+          annualRevenueAlertUvt: 3500,
+          currency: "COP",
+          timeZone: "America/Bogota",
+          orderNumberPrefix: "ORD",
+          orderNumberPadding: 4,
+          codEnabled: options.enabled,
+          updatedByAdminUserId: options.audit.actorAdminUserId,
+        },
+        update: {
+          codEnabled: options.enabled,
+          updatedByAdminUserId: options.audit.actorAdminUserId,
+        },
+        select: { id: true, codEnabled: true },
+      });
+      await writePaymentAudit(tx, {
+        action: "STORE_SETTINGS_COD_TOGGLED",
+        targetType: "StoreSettings",
+        targetId: saved.id,
+        audit: options.audit,
+        selfDealing: false,
+        metadata: {
+          before: { codEnabled: previousCodEnabled },
+          after: { codEnabled: saved.codEnabled },
+        },
+      });
+      return { codEnabled: saved.codEnabled, previousCodEnabled };
+    });
   }
 
   async listOrderPayments(orderId: string): Promise<PaymentAttemptSnapshot[]> {
