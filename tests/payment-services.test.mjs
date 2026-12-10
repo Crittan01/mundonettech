@@ -507,6 +507,58 @@ describe("MNT-SEC-002 — COD risk review and fulfillment gate", () => {
       2,
     );
   });
+  it("serializes first COD admission for two orders without prior risk assessments", async () => {
+    const firstOrderId = await makeOrder();
+    const secondOrderId = await makeOrder();
+    const identityHashes = { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() };
+    const secondDb = createDatabaseClient({
+      databaseUrl: harness.databaseUrl,
+      maxConnections: 4,
+      statementTimeoutMs: 30_000,
+    });
+    const secondPayments = new PaymentService(secondDb, { vault });
+    try {
+      const outcomes = await Promise.allSettled([
+        payments.start({
+          orderId: firstOrderId,
+          provider: PaymentProvider.COD,
+          environment: "LOCAL",
+          idempotencyKey: `cod-first-admission:${randomUUID()}`,
+          identityHashes,
+        }),
+        secondPayments.start({
+          orderId: secondOrderId,
+          provider: PaymentProvider.COD,
+          environment: "LOCAL",
+          idempotencyKey: `cod-first-admission:${randomUUID()}`,
+          identityHashes,
+        }),
+      ]);
+      const fulfilled = outcomes.filter((outcome) => outcome.status === "fulfilled");
+      const rejected = outcomes.filter((outcome) => outcome.status === "rejected");
+      assert.equal(fulfilled.length, 1);
+      assert.equal(rejected.length, 1);
+      assert.ok(rejected[0].reason instanceof PaymentConflictError);
+      assert.equal(rejected[0].reason.code, "COD_OPEN_ORDER_LIMIT");
+      assert.equal(
+        await db.paymentAttempt.count({
+          where: { orderId: { in: [firstOrderId, secondOrderId] } },
+        }),
+        1,
+      );
+    } finally {
+      await secondDb.$disconnect();
+    }
+    await db.order.updateMany({
+      where: { id: { in: [firstOrderId, secondOrderId] } },
+      data: { reservationExpiresAt: new Date(Date.now() - 60_000) },
+    });
+    assert.equal(
+      (await new OrderLifecycleService(db).releaseExpiredOrderReservations()).releasedOrders,
+      2,
+    );
+  });
+
   it("rejects switching an order without sealed COD shipping terms", async () => {
     const orderId = await makeOrder(undefined, undefined, { codEligible: false });
     await assert.rejects(

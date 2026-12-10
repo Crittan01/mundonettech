@@ -309,6 +309,32 @@ describe("F4B.2 production B2B flow", () => {
       assert.equal(publicProposal.totalCents, "1180000");
       const preview = await orders.preview({ cartId: publicProposal.cartId });
       assert.equal(preview.homeDelivery.totalCents, publicProposal.totalCents);
+      for (const override of [
+        {
+          quotedShipping: {
+            shippingCents: 1n,
+            carrierCode: "carrier-override",
+            carrierName: "Carrier Override",
+            carrierId: "1",
+            deliveryDays: 1,
+            quoteId: "untrusted-quote",
+          },
+        },
+        { useConfiguredStandardShipping: true },
+      ]) {
+        const rejectedInput = checkoutInput(publicProposal, preview);
+        Object.assign(rejectedInput.fulfillment, override);
+        await assert.rejects(
+          orders.checkout(rejectedInput),
+          (error) =>
+            error instanceof OrderValidationError && /frozen proposal shipping/.test(error.message),
+        );
+        assert.equal(await db.order.count({ where: { cartId: publicProposal.cartId } }), 0);
+        assert.equal(
+          (await db.cart.findUniqueOrThrow({ where: { id: publicProposal.cartId } })).status,
+          "ACTIVE",
+        );
+      }
       const input = checkoutInput(publicProposal, preview);
       const attempts = await Promise.allSettled([orders.checkout(input), orders.checkout(input)]);
       const succeeded = attempts.filter((attempt) => attempt.status === "fulfilled");

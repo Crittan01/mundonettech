@@ -227,8 +227,7 @@ export function parseAveonlineQuoteResponse(
       const declaredValuePesos = parseAveonlineIntegerPesos(row.valoracion);
       const subtotalPesos = parseAveonlineIntegerPesos(row.valorTotal);
       const collectionFeesPesos = parseAveonlineIntegerPesos(row.valorOtrosRecaudos);
-      const echoedCollectionPesos =
-        row.valorrecaudo === undefined ? undefined : parseAveonlineIntegerPesos(row.valorrecaudo);
+      const echoedCollectionPesos = parseAveonlineIntegerPesos(row.valorrecaudo);
       codEligible =
         row.contraentrega === true &&
         declaredValuePesos === BigInt(context.declaredValuePesos) &&
@@ -237,9 +236,8 @@ export function parseAveonlineQuoteResponse(
         collectionFeesPesos !== null &&
         collectionFeesPesos >= 0n &&
         totalPesos === subtotalPesos + collectionFeesPesos &&
-        (row.valorrecaudo === undefined ||
-          (typeof echoedCollectionPesos === "bigint" &&
-            echoedCollectionPesos * 100n === context.cashOnDeliveryCents)) &&
+        echoedCollectionPesos !== null &&
+        echoedCollectionPesos * 100n === context.cashOnDeliveryCents &&
         context.cashOnDeliveryCents === context.merchandiseTotalCents + shippingCents;
     }
     quotes.push({

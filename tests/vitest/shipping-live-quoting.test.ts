@@ -519,6 +519,7 @@ describe("MNT-SEC-006 — cotización COD exacta y fallback fail-closed", () => 
       valorOtrosRecaudos: "900",
       total: "15400",
       contraentrega: true,
+      valorrecaudo: "365400",
       diasentrega: 2,
       ...overrides,
     };
@@ -650,6 +651,11 @@ describe("MNT-SEC-006 — cotización COD exacta y fallback fail-closed", () => 
       name: "booleano de proveedor no literal",
       companyId: "99118",
       row: validCodRow({ contraentrega: "true" }),
+    },
+    {
+      name: "recaudo no confirmado por el proveedor",
+      companyId: "99119",
+      row: validCodRow({ valorrecaudo: undefined }),
     },
   ])("deja COD no elegible ante $name", async ({ companyId, row }) => {
     const { provider } = makeProviderHarness(companyId, () =>

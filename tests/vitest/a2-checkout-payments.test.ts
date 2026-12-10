@@ -211,37 +211,50 @@ function documentHash(document: string): Uint8Array {
   );
 }
 
-function validShippingOffersToken(): string {
+function validShippingOffersToken(
+  options: {
+    readonly cartId?: string;
+    readonly municipalityCode?: string;
+    readonly nowMs?: number;
+    readonly standard?: boolean;
+  } = {},
+): string {
+  const standard = options.standard === true;
   return shippingOffers.signShippingOffersToken(
     {
-      cartId: "cart-checkout-test",
-      municipalityCode: "05001",
+      cartId: options.cartId ?? "cart-checkout-test",
+      municipalityCode: options.municipalityCode ?? "05001",
       localityCode: "",
       offers: [
         {
-          quoteId: "aveonline:1009",
-          carrierCode: "coordinadora-mercantil",
-          carrierName: "Coordinadora Mercantil",
-          carrierId: "1009",
+          quoteId: standard ? core.STANDARD_CARRIER_CODE : "aveonline:1009",
+          carrierCode: standard ? core.STANDARD_CARRIER_CODE : "coordinadora-mercantil",
+          carrierName: standard ? "Envío estándar nacional" : "Coordinadora Mercantil",
+          carrierId: standard ? core.STANDARD_CARRIER_CODE : "1009",
           shippingCents: "1450000",
           totalCents: "1590000",
           deliveryDays: 2,
           deliveryPromiseAt: new Date(Date.now() + 172_800_000).toISOString(),
-          codEligible: true,
+          codEligible: !standard,
           isOwnCarrier: false,
           estimated: false,
           cutoffHour: null,
           note: null,
           reviewFingerprint: "a".repeat(64),
-          codTerms: {
-            quoteId: "aveonline:1009:cod:1590000",
-            shippingCents: "1450000",
-            totalCents: "1590000",
-            deliveryPromiseAt: new Date(Date.now() + 172_800_000).toISOString(),
-            reviewFingerprint: "a".repeat(64),
-          },
+          ...(standard
+            ? {}
+            : {
+                codTerms: {
+                  quoteId: "aveonline:1009:cod:1590000",
+                  shippingCents: "1450000",
+                  totalCents: "1590000",
+                  deliveryPromiseAt: new Date(Date.now() + 172_800_000).toISOString(),
+                  reviewFingerprint: "a".repeat(64),
+                },
+              }),
         },
       ],
+      ...(options.nowMs === undefined ? {} : { nowMs: options.nowMs }),
     },
     testShippingSecret,
   );
@@ -451,6 +464,23 @@ describe("MNT-SEC-001/002 — exploits de confirmación pública", () => {
     expect(mocks.paymentStart).not.toHaveBeenCalled();
   });
 
+  it("delega al dominio el rechazo de un replay con payload distinto sin crear otro pago", async () => {
+    mocks.getReceiptByToken.mockResolvedValueOnce({ orderId });
+    mocks.checkout.mockRejectedValueOnce(new Error("IDEMPOTENCY_CONFLICT"));
+    const form = checkoutForm();
+    form.set("email", "otro-cliente@example.co");
+    form.set("turnstileToken", "");
+    form.set("shippingOffersToken", "expired-offer");
+
+    const result = await confirmCheckoutAction(idle, form);
+
+    expect(result.status).toBe("error");
+    expect(mocks.consumeRateLimit).not.toHaveBeenCalled();
+    expect(mocks.verifyTurnstileToken).not.toHaveBeenCalled();
+    expect(mocks.checkout).toHaveBeenCalledTimes(1);
+    expect(mocks.paymentStart).not.toHaveBeenCalled();
+  });
+
   it("rechaza un token de ofertas inválido antes de checkout", async () => {
     const form = checkoutForm();
     form.set("shippingOffersToken", "invalid-offer");
@@ -460,6 +490,86 @@ describe("MNT-SEC-001/002 — exploits de confirmación pública", () => {
     expect(result.status).toBe("error");
     expect(mocks.checkout).not.toHaveBeenCalled();
     expect(mocks.paymentStart).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      name: "vencido",
+      token: () => validShippingOffersToken({ nowMs: Date.now() - 16 * 60_000 }),
+    },
+    {
+      name: "de otro carrito",
+      token: () => validShippingOffersToken({ cartId: "another-cart" }),
+    },
+    {
+      name: "de otro destino",
+      token: () => validShippingOffersToken({ municipalityCode: "11001" }),
+    },
+    {
+      name: "alterado",
+      token: () => {
+        const [encoded, signature] = validShippingOffersToken().split(".");
+        const tampered = Buffer.from(
+          Buffer.from(encoded!, "base64url").toString("utf8").replace("1450000", "0"),
+          "utf8",
+        ).toString("base64url");
+        return `${tampered}.${signature}`;
+      },
+    },
+  ])("rechaza un token $name sin ejecutar efectos", async ({ token }) => {
+    const form = checkoutForm();
+    form.set("shippingOffersToken", token());
+
+    const result = await confirmCheckoutAction(idle, form);
+
+    expect(result.status).toBe("error");
+    expect(mocks.checkout).not.toHaveBeenCalled();
+    expect(mocks.paymentStart).not.toHaveBeenCalled();
+  });
+
+  it("usa la tarifa estándar solo cuando el servidor la seleccionó explícitamente", async () => {
+    const form = checkoutForm();
+    form.set("paymentMethod", "BANK_TRANSFER");
+    form.set("shippingOffersToken", validShippingOffersToken({ standard: true }));
+    form.set("selectedShippingQuoteId", core.STANDARD_CARRIER_CODE);
+
+    await expect(confirmCheckoutAction(idle, form)).rejects.toMatchObject({
+      digest: expect.stringContaining("NEXT_REDIRECT"),
+    });
+    expect(mocks.checkout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fulfillment: expect.objectContaining({
+          method: "HOME_DELIVERY",
+          useConfiguredStandardShipping: true,
+          configuredStandardCodEligible: false,
+        }),
+      }),
+    );
+    expect(mocks.checkout.mock.calls[0]?.[0].fulfillment).not.toHaveProperty("quotedShipping");
+  });
+
+  it("sella el importe prepagado exacto de la oferta elegida", async () => {
+    mocks.listCredentials.mockResolvedValueOnce({
+      items: [{ id: credentialId, provider: "wompi", revokedAt: null }],
+    });
+    const form = checkoutForm();
+    form.set("paymentMethod", "WOMPI");
+    form.set("wompiCredentialId", credentialId);
+
+    await expect(confirmCheckoutAction(idle, form)).rejects.toMatchObject({
+      digest: expect.stringContaining("NEXT_REDIRECT"),
+    });
+    expect(mocks.checkout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fulfillment: expect.objectContaining({
+          quotedShipping: expect.objectContaining({
+            quoteId: "aveonline:1009",
+            shippingCents: 1_450_000n,
+            codEligible: false,
+          }),
+        }),
+      }),
+    );
   });
 
   it("limita identificadores y carritos nuevos del mismo sujeto antes de checkout", async () => {
