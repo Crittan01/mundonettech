@@ -311,7 +311,9 @@ test("U4 CMS inserts tokens and blocks at the cursor, validates inline and persi
   await expect(seoTitle).toHaveValue("Borrador conservado entre Tabs U4");
 
   await blocksTab.click();
-  const versionEditor = page.locator(`#version-${created.blocks[0]!.id}-content`);
+  await page.getByTestId(`cms-block-edit-${created.blocks[0]!.id}`).click();
+  const blockDrawer = page.getByTestId("cms-block-editor-drawer");
+  const versionEditor = blockDrawer.locator(`#version-${created.blocks[0]!.id}-content`);
   await versionEditor.fill(
     JSON.stringify(
       { heading: "Nueva versión de {{store.name}}", subheading: "Historial conservado." },
@@ -319,8 +321,10 @@ test("U4 CMS inserts tokens and blocks at the cursor, validates inline and persi
       2,
     ),
   );
-  await page.getByRole("button", { name: /^Crear nueva versión/ }).click();
-  await expect(page.getByText("Versión 2 creada en borrador.", { exact: true })).toBeVisible();
+  await blockDrawer.getByRole("button", { name: /^Crear nueva versión/ }).click();
+  await expect(
+    blockDrawer.getByText("Versión 2 creada en borrador.", { exact: true }),
+  ).toBeVisible();
   await expect
     .poll(async () => db.cmsBlockVersion.count({ where: { blockId: created.blocks[0]!.id } }))
     .toBe(2);
@@ -344,10 +348,11 @@ test("U4 redirects reject unsafe paths and cycles, preview active chains and per
   redirectIds.add(seed.id);
 
   await page.goto("/admin/redirecciones", { waitUntil: "domcontentloaded" });
-  await page.locator("summary").filter({ hasText: "Crear redirección" }).click();
-  const from = page.locator("#redirect-new-from");
-  const to = page.locator("#redirect-new-to");
-  const create = page.getByRole("button", { name: "Crear redirección", exact: true });
+  await page.getByTestId("redirect-create-open").click();
+  const createDrawer = page.getByTestId("redirect-create-drawer");
+  const from = createDrawer.locator("#redirect-new-from");
+  const to = createDrawer.locator("#redirect-new-to");
+  const create = createDrawer.getByRole("button", { name: "Crear redirección", exact: true });
 
   await from.fill("https://example.test/externa");
   await to.fill(destination);

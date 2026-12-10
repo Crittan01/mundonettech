@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { formatCopCents, hasAdminPermission } from "@mundonettech/core";
 import { AdminOrderService } from "@mundonettech/db";
+import { CreditCard, Receipt, ShoppingBag, Truck } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
@@ -210,24 +211,24 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
     {
       href: "#lineas",
       label: canReadFinance ? "Líneas y WAC" : "Líneas",
-      badge: <AdminStatusBadge label={order.items.length} tone="neutral" />,
+      badge: order.items.length,
     },
     {
       href: "#envios",
       label: "Envíos",
-      badge: <AdminStatusBadge label={order.shipments.length} tone="neutral" />,
+      badge: order.shipments.length,
     },
     {
       href: "#seriales",
       label: "Seriales",
-      badge: <AdminStatusBadge label={order.serialUnits.length} tone="neutral" />,
+      badge: order.serialUnits.length,
     },
     ...(canReadPayments && order.payments !== undefined
       ? [
           {
             href: "#pagos",
             label: "Pagos",
-            badge: <AdminStatusBadge label={order.payments.length} tone="neutral" />,
+            badge: order.payments.length,
           },
         ]
       : []),
@@ -236,14 +237,14 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
           {
             href: "#reembolsos",
             label: "Reembolsos",
-            badge: <AdminStatusBadge label={order.refunds.length} tone="neutral" />,
+            badge: order.refunds.length,
           },
         ]
       : []),
     {
       href: "#linea-tiempo",
       label: "Línea de tiempo",
-      badge: <AdminStatusBadge label={order.timeline.length} tone="neutral" />,
+      badge: order.timeline.length,
     },
   ];
 
@@ -251,7 +252,7 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
     canReadFulfillment || canReadPayments || canReadInvoices || canReadPostSale;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Vista 360° del pedido"
         backHref="/admin/pedidos"
@@ -297,25 +298,34 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
 
       {canDispatch || canRefund ? <CmsStepUp session={session} /> : null}
 
-      <AdminLinkTabs ariaLabel="Secciones de la vista 360° del pedido" items={sectionTabs} />
+      <AdminLinkTabs ariaLabel="Secciones de la vista 360° del pedido" items={sectionTabs} sticky />
 
       <section aria-label="Estado y totales" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <AdminKpiCard
+          variant="hero"
+          label="Total"
+          value={formatCopCents(order.totalCents)}
+          hint={`${order.items.length} ${order.items.length === 1 ? "línea" : "líneas"}`}
+          icon={<Receipt className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
         <AdminKpiCard
           label="Estado comercial"
           value={orderStatusLabel}
           tone={resolveAdminStatusTone(order.orderStatus)}
+          icon={<ShoppingBag className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Estado de pago"
           value={paymentStatusLabel}
           tone={resolveAdminStatusTone(order.paymentStatus)}
+          icon={<CreditCard className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Estado logístico"
           value={fulfillmentStatusLabel}
           tone={resolveAdminStatusTone(order.fulfillmentStatus)}
+          icon={<Truck className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
-        <AdminKpiCard label="Total" value={formatCopCents(order.totalCents)} tone="primary" />
       </section>
 
       <AdminCard id="cliente" headingId="order-customer" title="Cliente y destino">

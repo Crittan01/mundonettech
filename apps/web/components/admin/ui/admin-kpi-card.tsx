@@ -46,7 +46,7 @@ export function AdminKpiCard({
   if (variant === "hero") {
     return (
       <article
-        className={`mnt-obsidian-hero-card group relative flex flex-col justify-between overflow-hidden rounded-xl border p-5 text-brand-surface-foreground motion-safe:hover:-translate-y-0.5 ${className}`.trim()}
+        className={`mnt-obsidian-hero-card group relative flex flex-col justify-between overflow-hidden rounded-xl border p-5 text-brand-surface-foreground motion-safe:hover-fine:-translate-y-0.5 ${className}`.trim()}
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -79,7 +79,7 @@ export function AdminKpiCard({
 
   return (
     <article
-      className={`mnt-admin-surface group relative flex flex-col justify-between overflow-hidden rounded-xl border border-border/80 bg-card p-5 text-card-foreground hover:border-primary/35 ${className}`.trim()}
+      className={`mnt-admin-surface group relative flex flex-col justify-between overflow-hidden rounded-xl border border-border/80 bg-card p-5 text-card-foreground hover-fine:border-primary/35 ${className}`.trim()}
     >
       <div className="space-y-2.5">
         <div className="flex items-start justify-between gap-3">

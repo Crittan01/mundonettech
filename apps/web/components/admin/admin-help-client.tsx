@@ -336,7 +336,7 @@ export function AdminHelpClient({
         <div
           role="status"
           data-testid="help-role-simulation-banner"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/40 bg-warning/10 px-5 py-3.5 text-sm text-foreground"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 px-5 py-3.5 text-sm text-foreground"
         >
           <div className="flex items-center gap-2.5">
             <Eye className="size-4 shrink-0 text-warning" aria-hidden="true" />
@@ -507,7 +507,7 @@ export function AdminHelpClient({
                 <div className="grid gap-4 lg:grid-cols-2">
                   <section
                     aria-labelledby="day1-dont-touch"
-                    className="space-y-3 rounded-2xl border border-destructive/30 bg-destructive/10 p-5"
+                    className="space-y-3 rounded-xl border border-destructive/30 bg-destructive/10 p-5"
                   >
                     <h3
                       id="day1-dont-touch"
@@ -525,7 +525,7 @@ export function AdminHelpClient({
 
                   <section
                     aria-labelledby="day1-escalate"
-                    className="space-y-3 rounded-2xl border border-warning/40 bg-warning/10 p-5"
+                    className="space-y-3 rounded-xl border border-warning/40 bg-warning/10 p-5"
                   >
                     <h3
                       id="day1-escalate"
@@ -692,7 +692,7 @@ export function AdminHelpClient({
                         <article
                           key={mod.id}
                           data-testid={`module-guide-card-${mod.id}`}
-                          className="mnt-admin-surface flex flex-col justify-between gap-4 rounded-2xl border border-border/80 bg-card p-5 hover:border-primary/40"
+                          className="mnt-admin-surface flex flex-col justify-between gap-4 rounded-xl border border-border/80 bg-card p-5 hover-fine:border-primary/40"
                         >
                           <div className="space-y-2.5">
                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -767,7 +767,7 @@ export function AdminHelpClient({
                       {filteredRules.map((rule) => (
                         <div
                           key={rule.id}
-                          className="space-y-2 rounded-2xl border border-border/80 bg-secondary/35 p-4"
+                          className="space-y-2 rounded-xl border border-border/80 bg-secondary/35 p-4"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
@@ -906,7 +906,7 @@ export function AdminHelpClient({
                         <li
                           key={note.id}
                           data-testid={`release-note-${note.slug}`}
-                          className="rounded-2xl border border-border/80 bg-secondary/35 p-5"
+                          className="rounded-xl border border-border/80 bg-secondary/35 p-5"
                         >
                           <div className="flex flex-wrap items-start justify-between gap-3">
                             <div className="min-w-0 flex-1 space-y-2">
@@ -978,7 +978,7 @@ export function AdminHelpClient({
         ]}
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-card/80 px-4 py-3 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-card/80 px-4 py-3 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
           <span>

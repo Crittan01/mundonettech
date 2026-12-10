@@ -292,10 +292,8 @@ test("U4 admin users block invalid email and persist a safe role change with aud
     waitUntil: "domcontentloaded",
   });
 
-  const invitation = page.locator("details").filter({
-    has: page.getByText("Invitar un administrador", { exact: true }),
-  });
-  await invitation.locator("summary").click();
+  await page.getByTestId("admin-user-invite-open").click();
+  const invitation = page.getByTestId("admin-user-invite-drawer");
   const email = invitation.getByLabel("Correo del administrador");
   await email.fill("correo-invalido");
   await invitation.getByLabel("Nombre para identificar la cuenta").fill("Nombre U4");
@@ -305,14 +303,18 @@ test("U4 admin users block invalid email and persist a safe role change with aud
   expect(await db.adminUser.count({ where: { email: "correo-invalido" } })).toBe(0);
   await email.fill(" Laura@Example.TEST ");
   await expect(email).toHaveValue("laura@example.test");
+  await invitation.getByRole("button", { name: "Cerrar invitación de administrador" }).click();
+  await expect(invitation).toBeHidden();
 
-  const card = page.locator("article").filter({ hasText: displayName });
-  await expect(card).toHaveCount(1);
-  await card.getByLabel("Nuevo rol").selectOption("CMS_EDITOR");
-  await expect(card.getByLabel("Nuevo estado")).toHaveValue("INVITED");
-  await card.getByRole("button", { name: "Guardar", exact: true }).click();
+  const row = page.getByTestId(`admin-user-row-${target.id}`);
+  await expect(row).toHaveCount(1);
+  await row.getByRole("button", { name: "Gestionar" }).click();
+  const editDrawer = page.getByTestId("admin-user-edit-drawer");
+  await editDrawer.getByLabel("Nuevo rol").selectOption("CMS_EDITOR");
+  await expect(editDrawer.getByLabel("Nuevo estado")).toHaveValue("INVITED");
+  await editDrawer.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(
-    card.getByText("Administrador actualizado y cambio registrado en auditoría."),
+    editDrawer.getByText("Administrador actualizado y cambio registrado en auditoría."),
   ).toBeVisible();
   await expect
     .poll(async () => (await db.adminUser.findUniqueOrThrow({ where: { id: target.id } })).role)
@@ -457,12 +459,6 @@ test("U4 governance tabs pass WCAG 2.1 AA and avoid overflow at 375px and 1440px
 
   for (const route of ["/admin/usuarios", "/admin/auditoria"] as const) {
     await page.goto(route, { waitUntil: "domcontentloaded" });
-    if (route === "/admin/usuarios") {
-      const invitation = page.locator("details").filter({
-        has: page.getByText("Invitar un administrador", { exact: true }),
-      });
-      await invitation.locator("summary").click();
-    }
     for (const viewport of [
       { width: 375, height: 812, label: "375px" },
       { width: 1440, height: 900, label: "1440px" },

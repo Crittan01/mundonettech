@@ -96,7 +96,7 @@ export async function PricingDetailView({
       {query.creado === "1" ? (
         <p
           role="status"
-          className="rounded-2xl border border-success/40 bg-card p-4 text-sm font-medium text-foreground shadow-xs"
+          className="rounded-xl border border-success/40 bg-card p-4 text-sm font-medium text-foreground shadow-2xs"
         >
           Registro creado con persistencia y auditoría completas.
         </p>

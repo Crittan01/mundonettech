@@ -1,6 +1,6 @@
 import { hasAdminPermission, maskEmail, maskIdentifier } from "@mundonettech/core";
 import type { FiscalDocumentStatus, Prisma } from "@mundonettech/db";
-import Link from "next/link";
+import { Clock, FileCheck2, FileMinus2, Receipt } from "lucide-react";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
 import { FiscalDocumentsPanel } from "@/components/admin/invoicing/fiscal-documents-panel";
@@ -23,7 +23,7 @@ import {
   AdminKpiCard,
   AdminLinkTabs,
   AdminPageHeader,
-  AdminStatusBadge,
+  AdminPagination,
 } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -272,7 +272,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
   }));
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Cumplimiento tributario"
         title="Facturación electrónica DIAN"
@@ -283,24 +283,29 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
 
       <section aria-label="Resumen fiscal" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <AdminKpiCard
+          variant="hero"
+          label="Facturas"
+          value={numberFormatter.format(invoicesTotal)}
+          hint="Documentos UBL 2.1 generados"
+          icon={<FileCheck2 className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
           label="Órdenes por facturar"
           value={numberFormatter.format(pendingOrdersTotal)}
           tone={pendingOrdersTotal > 0 ? "warning" : "neutral"}
-        />
-        <AdminKpiCard
-          label="Facturas"
-          value={numberFormatter.format(invoicesTotal)}
-          tone={invoicesTotal > 0 ? "info" : "neutral"}
+          icon={<Clock className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Reembolsos por nota crédito"
           value={numberFormatter.format(pendingRefundsTotal)}
           tone={pendingRefundsTotal > 0 ? "warning" : "neutral"}
+          icon={<Receipt className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Notas crédito"
           value={numberFormatter.format(creditNotesTotal)}
           tone={creditNotesTotal > 0 ? "primary" : "neutral"}
+          icon={<FileMinus2 className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </section>
 
@@ -353,18 +358,14 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
 
       <AdminLinkTabs
         ariaLabel="Secciones de facturación electrónica"
+        sticky
         items={[
           ...(showPendingOrders
             ? [
                 {
                   href: "#ordenes-por-facturar",
                   label: "Por facturar",
-                  badge: (
-                    <AdminStatusBadge
-                      label={numberFormatter.format(pendingOrdersTotal)}
-                      tone="neutral"
-                    />
-                  ),
+                  badge: numberFormatter.format(pendingOrdersTotal),
                 },
               ]
             : []),
@@ -373,12 +374,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
                 {
                   href: "#facturas",
                   label: "Facturas",
-                  badge: (
-                    <AdminStatusBadge
-                      label={numberFormatter.format(invoicesTotal)}
-                      tone="neutral"
-                    />
-                  ),
+                  badge: numberFormatter.format(invoicesTotal),
                 },
               ]
             : []),
@@ -387,12 +383,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
                 {
                   href: "#reembolsos-nota-credito",
                   label: "Notas por preparar",
-                  badge: (
-                    <AdminStatusBadge
-                      label={numberFormatter.format(pendingRefundsTotal)}
-                      tone="neutral"
-                    />
-                  ),
+                  badge: numberFormatter.format(pendingRefundsTotal),
                 },
               ]
             : []),
@@ -401,12 +392,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
                 {
                   href: "#notas-credito",
                   label: "Notas crédito",
-                  badge: (
-                    <AdminStatusBadge
-                      label={numberFormatter.format(creditNotesTotal)}
-                      tone="neutral"
-                    />
-                  ),
+                  badge: numberFormatter.format(creditNotesTotal),
                 },
               ]
             : []),
@@ -449,26 +435,13 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/admin/f
       />
 
       {activeTotalPages > 1 ? (
-        <nav
-          aria-label="Paginación de facturación"
-          className="flex flex-wrap items-center justify-between gap-2"
-        >
-          <span className="text-sm text-muted-foreground tabular-nums">
-            Página {page} de {activeTotalPages}
-          </span>
-          <div className="flex gap-2">
-            {page > 1 ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={fiscalHref(q, estado, cola, page - 1)}>Anterior</Link>
-              </Button>
-            ) : null}
-            {page < activeTotalPages ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={fiscalHref(q, estado, cola, page + 1)}>Siguiente</Link>
-              </Button>
-            ) : null}
-          </div>
-        </nav>
+        <AdminPagination
+          ariaLabel="Paginación de facturación"
+          page={page}
+          totalPages={activeTotalPages}
+          previousHref={page > 1 ? fiscalHref(q, estado, cola, page - 1) : undefined}
+          nextHref={page < activeTotalPages ? fiscalHref(q, estado, cola, page + 1) : undefined}
+        />
       ) : null}
     </div>
   );

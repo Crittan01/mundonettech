@@ -120,7 +120,7 @@ export function AdminSlideOver({
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex justify-end overflow-hidden">
+    <div className="mnt-admin-studio fixed inset-0 z-50 flex justify-end overflow-hidden">
       <div
         aria-hidden="true"
         onMouseDown={() => onCloseRef.current()}
@@ -164,7 +164,7 @@ export function AdminSlideOver({
             type="button"
             onClick={() => onCloseRef.current()}
             aria-label={closeLabel}
-            className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground shadow-2xs outline-hidden transition-colors hover:border-primary/40 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground shadow-2xs outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring hover-fine:border-primary/40 hover-fine:bg-secondary"
           >
             <X className="size-4" aria-hidden="true" />
           </button>

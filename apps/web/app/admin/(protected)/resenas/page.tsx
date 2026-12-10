@@ -1,16 +1,21 @@
 import { hasAdminPermission } from "@mundonettech/core";
 import { PostSaleAdminService } from "@mundonettech/db";
-import Link from "next/link";
+import { CheckCircle2, Clock, Sparkles, Star } from "lucide-react";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
-import { ReviewModerationForm } from "@/components/admin/postsale-moderation-forms";
+import {
+  ReviewsQueueTable,
+  type SerializedReviewRow,
+} from "@/components/admin/postsale/reviews-queue-table";
 import {
   AdminCard,
   AdminEmptyState,
   AdminFilterBar,
+  AdminKpiCard,
+  AdminNoticeBanner,
   AdminPageHeader,
+  AdminPagination,
   AdminStatusBadge,
-  StorefrontVisibilityChip,
   type StorefrontVisibilityState,
 } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
@@ -100,16 +105,29 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
   const canWrite = hasAdminPermission(session.profile.role, "reviews:write");
   const canReadOrders = hasAdminPermission(session.profile.role, "orders:read");
   const canReadCatalog = hasAdminPermission(session.profile.role, "catalog:read");
-  const canReadPostSale = hasAdminPermission(session.profile.role, "postsale:read");
 
-  const service = new PostSaleAdminService(getDatabase());
-  const firstResult = await service.reviewQueuePage(session.profile.id, {
-    ...(q ? { q } : {}),
-    status: estado,
-    featured: destacada,
-    skip: (requestedPage - 1) * pageSize,
-    take: pageSize,
-  });
+  const db = getDatabase();
+  const service = new PostSaleAdminService(db);
+  const [firstResult, statusGroups, featuredCount] = await Promise.all([
+    service.reviewQueuePage(session.profile.id, {
+      ...(q ? { q } : {}),
+      status: estado,
+      featured: destacada,
+      skip: (requestedPage - 1) * pageSize,
+      take: pageSize,
+    }),
+    db.review.groupBy({
+      by: ["status"],
+      _count: { _all: true },
+    }),
+    db.review.count({ where: { status: "PUBLISHED", featured: true } }),
+  ]);
+  const countsByStatus = new Map(statusGroups.map((entry) => [entry.status, entry._count._all]));
+  const pendingTotal = countsByStatus.get("PENDING") ?? 0;
+  const publishedTotal = countsByStatus.get("PUBLISHED") ?? 0;
+  const rejectedTotal = countsByStatus.get("REJECTED") ?? 0;
+  const grandTotal = pendingTotal + publishedTotal + rejectedTotal;
+
   const totalPages = Math.max(1, Math.min(maxPage, Math.ceil(firstResult.total / pageSize)));
   const page = Math.min(requestedPage, totalPages);
   const result =
@@ -125,35 +143,80 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
   const reviews = result.items;
   const hasFilters = Boolean(q || estado !== "ALL" || destacada !== "ALL");
 
+  const serializedReviews: SerializedReviewRow[] = reviews.map((review) => {
+    const productActive = review.product.status === "ACTIVE" && review.product.deletedAt === null;
+    return {
+      id: review.id,
+      title: review.title,
+      body: review.body,
+      rating: review.rating,
+      status: review.status,
+      statusLabel: reviewStatusLabels[review.status] ?? review.status,
+      featured: review.featured,
+      authorDisplayName: review.authorDisplayName,
+      moderationNote: review.moderationNote,
+      updatedAtIso: review.updatedAt.toISOString(),
+      createdAtLabel: dateFormatter.format(review.createdAt),
+      createdAtMs: review.createdAt.getTime(),
+      productId: review.product.id,
+      productName: review.product.name,
+      productSlug: review.product.slug,
+      productActive,
+      visibilityState: resolveReviewVisibilityState(review.status, productActive),
+      visibilityLabel: resolveReviewVisibilityLabel(review.status, productActive),
+      orderId: review.orderItem.order.id,
+      orderNumber: review.orderItem.order.orderNumber,
+    };
+  });
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Prueba social"
         title="Reseñas verificadas"
         description="Cada reseña está vinculada a una línea de pedido entregada. Publicar o rechazar exige MFA reciente y deja auditoría."
-        links={
-          canReadPostSale ? (
-            <>
-              <Button asChild variant="outline" size="sm">
-                <Link href="/admin/soporte">Soporte y PQR</Link>
-              </Button>
-              <Button asChild variant="outline" size="sm">
-                <Link href="/admin/retractos">Retractos y cambios</Link>
-              </Button>
-              <Button asChild variant="outline" size="sm">
-                <Link href="/admin/garantias">Garantías por serial</Link>
-              </Button>
-            </>
-          ) : undefined
-        }
       />
+
+      <section
+        aria-label="Resumen de reseñas verificadas"
+        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        <AdminKpiCard
+          variant="hero"
+          label="Total reseñas"
+          value={numberFormatter.format(grandTotal)}
+          hint="Todas vinculadas a compras entregadas"
+          icon={<Star className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Pendientes de moderar"
+          value={numberFormatter.format(pendingTotal)}
+          tone={pendingTotal > 0 ? "warning" : "success"}
+          hint="Esperan aprobación o rechazo con MFA"
+          icon={<Clock className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Publicadas"
+          value={numberFormatter.format(publishedTotal)}
+          tone="success"
+          hint="Visibles en ficha de producto activa"
+          icon={<CheckCircle2 className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Destacadas en Home"
+          value={numberFormatter.format(featuredCount)}
+          tone={featuredCount > 0 ? "primary" : "neutral"}
+          hint="Mostradas en el bloque de prueba social"
+          icon={<Sparkles className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+      </section>
 
       {canWrite ? (
         <CmsStepUp session={session} />
       ) : (
-        <AdminCard padding="compact">
-          <p className="text-sm text-muted-foreground">Vista de solo lectura para tu rol actual.</p>
-        </AdminCard>
+        <AdminNoticeBanner tone="neutral">
+          Vista de solo lectura para tu rol actual.
+        </AdminNoticeBanner>
       )}
 
       <AdminFilterBar
@@ -223,152 +286,28 @@ export default async function ReviewAdminPage({ searchParams }: PageProps<"/admi
               className="tabular-nums"
             />
           }
+          description="Abre cualquier reseña en el panel lateral para leer el texto completo y aplicar moderación."
         >
-          <div className="space-y-4">
-            {reviews.map((review) => {
-              const productActive =
-                review.product.status === "ACTIVE" && review.product.deletedAt === null;
-              const visibilityState = resolveReviewVisibilityState(review.status, productActive);
-              const visibilityLabel = resolveReviewVisibilityLabel(review.status, productActive);
-              const statusLabel = reviewStatusLabels[review.status] ?? review.status;
-              return (
-                <article
-                  key={review.id}
-                  aria-labelledby={`review-title-${review.id}`}
-                  className="min-w-0 space-y-5 rounded-xl border border-border bg-secondary/20 p-4 sm:p-5"
-                >
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3
-                        id={`review-title-${review.id}`}
-                        className="min-w-0 text-lg font-semibold break-words text-foreground"
-                      >
-                        {review.title}
-                      </h3>
-                      <AdminStatusBadge
-                        label={`${review.rating} de 5 estrellas`}
-                        tone="warning"
-                        className="tabular-nums"
-                      />
-                      <AdminStatusBadge status={review.status} label={statusLabel} dot />
-                      <StorefrontVisibilityChip
-                        state={visibilityState}
-                        label={visibilityLabel}
-                        publicHref={
-                          review.status === "PUBLISHED" && productActive
-                            ? `/producto/${review.product.slug}#resenas`
-                            : undefined
-                        }
-                      />
-                      {review.featured ? (
-                        <AdminStatusBadge tone="primary" label="Destacada en Home" dot />
-                      ) : null}
-                    </div>
-                    <p className="mt-1.5 text-sm break-words text-muted-foreground">
-                      {productActive ? (
-                        <Link
-                          href={`/producto/${review.product.slug}`}
-                          className="text-primary underline-offset-4 hover:underline"
-                        >
-                          {review.product.name}
-                        </Link>
-                      ) : (
-                        <span>{review.product.name}</span>
-                      )}
-                      {canReadCatalog ? (
-                        <>
-                          {" "}
-                          (
-                          <Link
-                            href={`/admin/catalogo/${review.product.id}`}
-                            className="text-primary underline-offset-4 hover:underline"
-                          >
-                            catálogo
-                          </Link>
-                          )
-                        </>
-                      ) : null}{" "}
-                      ·{" "}
-                      {canReadOrders ? (
-                        <Link
-                          href={`/admin/pedidos/${review.orderItem.order.id}`}
-                          className="text-primary underline-offset-4 hover:underline"
-                        >
-                          {review.orderItem.order.orderNumber}
-                        </Link>
-                      ) : (
-                        review.orderItem.order.orderNumber
-                      )}{" "}
-                      · {dateFormatter.format(review.createdAt)}
-                    </p>
-                  </div>
-                  <section
-                    aria-labelledby={`review-content-${review.id}`}
-                    className="space-y-3 rounded-xl border border-border bg-card p-4"
-                  >
-                    <h4 id={`review-content-${review.id}`} className="text-sm font-semibold">
-                      Experiencia verificada
-                    </h4>
-                    <p className="text-sm break-words whitespace-pre-wrap text-foreground">
-                      {review.body}
-                    </p>
-                    <dl className="grid gap-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-3">
-                      <dt className="text-muted-foreground">Nombre público</dt>
-                      <dd className="min-w-0 break-words text-foreground">
-                        {review.authorDisplayName}
-                      </dd>
-                    </dl>
-                    {review.moderationNote ? (
-                      <p className="rounded-lg bg-secondary/50 p-3 text-sm break-words text-foreground">
-                        <span className="font-medium">Nota previa:</span> {review.moderationNote}
-                      </p>
-                    ) : null}
-                  </section>
-                  {canWrite ? (
-                    <section
-                      aria-labelledby={`review-moderation-${review.id}`}
-                      className="space-y-3 border-t border-border pt-4"
-                    >
-                      <h4 id={`review-moderation-${review.id}`} className="text-sm font-semibold">
-                        Moderación y visibilidad
-                      </h4>
-                      <ReviewModerationForm
-                        id={review.id}
-                        expectedUpdatedAt={review.updatedAt.toISOString()}
-                        currentStatus={review.status}
-                        currentFeatured={review.featured}
-                      />
-                    </section>
-                  ) : null}
-                </article>
-              );
-            })}
-          </div>
+          <ReviewsQueueTable
+            reviews={serializedReviews}
+            canWrite={canWrite}
+            canReadCatalog={canReadCatalog}
+            canReadOrders={canReadOrders}
+          />
         </AdminCard>
       )}
 
       {result.total > 0 ? (
-        <nav
-          aria-label="Paginación de reseñas"
-          className="flex flex-wrap items-center justify-between gap-3"
-        >
-          <span className="text-sm text-muted-foreground tabular-nums">
-            Página {page} de {totalPages} · {numberFormatter.format(result.total)}{" "}
-            {result.total === 1 ? "reseña" : "reseñas"}
-          </span>
-          <div className="flex gap-2">
-            {page > 1 ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={reviewsHref(q, estado, destacada, page - 1)}>Anterior</Link>
-              </Button>
-            ) : null}
-            {page < totalPages ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={reviewsHref(q, estado, destacada, page + 1)}>Siguiente</Link>
-              </Button>
-            ) : null}
-          </div>
-        </nav>
+        <AdminPagination
+          ariaLabel="Paginación de reseñas"
+          page={page}
+          totalPages={totalPages}
+          total={result.total}
+          itemLabelSingular="reseña"
+          itemLabelPlural="reseñas"
+          previousHref={page > 1 ? reviewsHref(q, estado, destacada, page - 1) : undefined}
+          nextHref={page < totalPages ? reviewsHref(q, estado, destacada, page + 1) : undefined}
+        />
       ) : null}
     </div>
   );

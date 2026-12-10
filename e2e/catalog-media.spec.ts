@@ -503,7 +503,9 @@ test.describe.serial("Admin CMS media Route Handler → R2 → metadata lifecycl
     const updatedAlt = `CMS imagen actualizada E2E ${runSuffix}`;
     await authenticateAdmin(page, writer);
     await page.goto("/admin/medios");
-    const form = page.getByRole("form", { name: "Subir medio CMS" });
+    await page.getByTestId("cms-media-upload-open").click();
+    const uploadDrawer = page.getByTestId("cms-media-upload-drawer");
+    const form = uploadDrawer.getByRole("form", { name: "Subir medio CMS" });
     await form.getByLabel("Texto alternativo").fill(alt);
     await form.getByLabel("Imagen JPEG, PNG, WebP, HEIC o AVIF").setInputFiles({
       name: "cms.png",
@@ -511,7 +513,7 @@ test.describe.serial("Admin CMS media Route Handler → R2 → metadata lifecycl
       buffer: createPng(72, 48),
     });
     await form.getByRole("button", { name: "Procesar y subir imagen" }).click();
-    await expect(page.getByText(/Imagen procesada, almacenada en R2/)).toBeVisible();
+    await expect(uploadDrawer.getByText(/Imagen procesada, almacenada en R2/)).toBeVisible();
     await expect
       .poll(() => db.cmsMedia.count({ where: { altText: alt, deletedAt: null } }))
       .toBe(1);
@@ -528,7 +530,7 @@ test.describe.serial("Admin CMS media Route Handler → R2 → metadata lifecycl
     });
     await form.getByRole("button", { name: "Procesar y subir imagen" }).click();
     await expect(
-      page.getByText(/La imagen ya existía; se reutilizó el activo persistido/),
+      uploadDrawer.getByText(/La imagen ya existía; se reutilizó el activo persistido/),
     ).toBeVisible();
     expect(await db.cmsMedia.count({ where: { contentHash: stored.contentHash } })).toBe(1);
     expect(objects.size).toBe(objectCountBeforeRetry);
@@ -537,20 +539,21 @@ test.describe.serial("Admin CMS media Route Handler → R2 → metadata lifecycl
         where: { targetType: "CmsMedia", targetId: stored.id, action: "CMS_MEDIA_CREATED" },
       }),
     ).toBe(1);
+    await uploadDrawer.getByRole("button", { name: "Cerrar carga de imagen" }).click();
+    await expect(uploadDrawer).toBeHidden();
 
     const card = page.getByRole("article").filter({ has: page.getByRole("img", { name: alt }) });
     await expect(card).toBeVisible();
-    await card.getByLabel("Texto alternativo").fill(updatedAlt);
-    await card.getByRole("button", { name: "Guardar texto alternativo" }).click();
-    await expect(page.getByText(/Texto alternativo actualizado/)).toBeVisible();
+    await card.getByRole("button", { name: "Gestionar" }).click();
+    const editDrawer = page.getByTestId("cms-media-edit-drawer");
+    await editDrawer.getByLabel("Texto alternativo").fill(updatedAlt);
+    await editDrawer.getByRole("button", { name: "Guardar texto alternativo" }).click();
+    await expect(editDrawer.getByText(/Texto alternativo actualizado/)).toBeVisible();
     await expect
       .poll(() => db.cmsMedia.count({ where: { altText: updatedAlt, deletedAt: null } }))
       .toBe(1);
 
-    const updatedCard = page.getByRole("article").filter({
-      has: page.getByRole("img", { name: updatedAlt }),
-    });
-    await updatedCard.getByRole("button", { name: "Archivar activo" }).click();
+    await editDrawer.getByRole("button", { name: "Archivar activo" }).click();
     await page.getByRole("button", { name: "Confirmar archivo", exact: true }).click();
     await expect(page.getByText(/Activo archivado sin borrar su objeto/)).toBeVisible();
     await expect

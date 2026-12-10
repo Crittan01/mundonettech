@@ -18,6 +18,7 @@ import { requestAdminMfaReauth } from "@/lib/admin-mfa-reauth-event";
 import { useHydrated } from "@/lib/use-hydrated";
 
 import {
+  formatFiscalFailureMessage,
   queueSummary,
   shortFiscalHash,
   type SerializedFiscalDocument,
@@ -117,7 +118,7 @@ function FiscalDocumentSection({
                       </span>
                       {doc.failureCode ? (
                         <span className="text-xs font-medium text-destructive">
-                          {doc.failureCode}
+                          {formatFiscalFailureMessage(doc.failureCode)}
                         </span>
                       ) : null}
                     </div>
@@ -329,10 +330,10 @@ export function FiscalDocumentsPanel({
               {selectedDoc.failureCode ? (
                 <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-3.5">
                   <dt className="text-xs font-semibold text-destructive">
-                    Código de diagnóstico DIAN
+                    Diagnóstico de transmisión DIAN
                   </dt>
-                  <dd className="mt-1 font-mono text-xs break-all text-destructive">
-                    {selectedDoc.failureCode}
+                  <dd className="mt-1 text-xs leading-relaxed text-destructive">
+                    {formatFiscalFailureMessage(selectedDoc.failureCode)}
                   </dd>
                 </div>
               ) : null}

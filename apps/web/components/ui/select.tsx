@@ -10,6 +10,10 @@ export function Select({
   ...props
 }: ComponentProps<"select"> & SelectStyleOptions) {
   return (
-    <select className={selectStyles({ className, compact, fullWidth, focusRing })} {...props} />
+    <select
+      data-slot="select"
+      className={selectStyles({ className, compact, fullWidth, focusRing })}
+      {...props}
+    />
   );
 }

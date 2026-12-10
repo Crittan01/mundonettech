@@ -69,7 +69,7 @@ export function AdminOpsCard({
     <Link
       href={href}
       prefetch={false}
-      className={`mnt-admin-surface group flex flex-col justify-between rounded-xl border bg-card p-4 text-card-foreground outline-hidden transition-all hover:border-primary/45 focus-visible:ring-2 focus-visible:ring-ring motion-safe:hover:-translate-y-0.5 sm:p-5 ${
+      className={`mnt-admin-surface group flex flex-col justify-between rounded-xl border bg-card p-4 text-card-foreground outline-hidden transition-all focus-visible:ring-2 focus-visible:ring-ring sm:p-5 hover-fine:border-primary/45 motion-safe:hover-fine:-translate-y-0.5 ${
         urgent ? styles.urgentBorder : "border-border/80"
       } ${className}`.trim()}
     >
@@ -88,7 +88,7 @@ export function AdminOpsCard({
             />
           ) : null}
           <ArrowRight
-            className="size-3.5 text-muted-foreground opacity-60 transition-all group-hover:translate-x-0.5 group-hover:text-primary group-hover:opacity-100"
+            className="size-3.5 text-muted-foreground opacity-60 transition-all hover-fine:group-hover:translate-x-0.5 hover-fine:group-hover:text-primary hover-fine:group-hover:opacity-100"
             aria-hidden="true"
           />
         </span>

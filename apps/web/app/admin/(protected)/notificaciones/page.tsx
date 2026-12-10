@@ -1,5 +1,5 @@
 import { OperationsService } from "@mundonettech/db";
-import { ArrowRight, Bell, BellRing, Filter } from "lucide-react";
+import { Bell, BellRing, Filter } from "lucide-react";
 import Link from "next/link";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
@@ -12,6 +12,7 @@ import {
   AdminFilterBar,
   AdminKpiCard,
   AdminPageHeader,
+  AdminPagination,
   AdminStatusBadge,
 } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
@@ -83,29 +84,19 @@ export default async function AdminNotificationsPage({
   const hasFilters = unreadOnly || severity !== undefined;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Centro de alertas"
         title="Notificaciones"
         description="Alertas operativas filtradas por tu rol. Cada lectura queda auditada de forma individual sin afectar a otros operadores."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <MarkAllNotificationsReadForm unreadCount={totals.unreadNotifications} />
-            <Link
-              href="/admin/hoy"
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground shadow-xs transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-            >
-              <span>Bandeja de hoy</span>
-              <ArrowRight className="size-3.5" aria-hidden="true" />
-            </Link>
-          </div>
-        }
+        actions={<MarkAllNotificationsReadForm unreadCount={totals.unreadNotifications} />}
       />
 
       <CmsStepUp session={session} />
 
-      <section aria-label="Resumen de notificaciones" className="grid gap-4 sm:grid-cols-3">
+      <section aria-label="Resumen de notificaciones" className="grid gap-3.5 sm:grid-cols-3">
         <AdminKpiCard
+          variant="hero"
           label="Notificaciones sin leer"
           value={numberFormatter.format(totals.unreadNotifications)}
           tone={totals.unreadNotifications > 0 ? "warning" : "success"}
@@ -177,7 +168,7 @@ export default async function AdminNotificationsPage({
               <li
                 key={notification.id}
                 data-read={notification.readAt !== null ? "true" : undefined}
-                className="rounded-2xl border border-border bg-card p-5 shadow-xs data-[read=true]:bg-secondary/50"
+                className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs data-[read=true]:bg-secondary/45 sm:p-5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="max-w-3xl min-w-0">
@@ -213,45 +204,33 @@ export default async function AdminNotificationsPage({
         )}
 
         {notificationsPagination.total > 0 ? (
-          <nav
-            aria-label="Paginación de notificaciones operativas"
-            className="flex flex-wrap items-center justify-between gap-3"
-          >
-            <span className="text-sm text-muted-foreground">
-              Página {numberFormatter.format(notificationsPagination.page)} de{" "}
-              {numberFormatter.format(notificationsPagination.totalPages)} ·{" "}
-              {numberFormatter.format(notificationsPagination.total)}{" "}
-              {notificationsPagination.total === 1 ? "notificación" : "notificaciones"}
-            </span>
-            <div className="flex gap-2">
-              {notificationsPagination.page > 1 ? (
-                <Button asChild variant="outline" size="sm">
-                  <Link
-                    href={notificationsHref({
-                      unreadOnly,
-                      ...(severity ? { severity } : {}),
-                      page: notificationsPagination.page - 1,
-                    })}
-                  >
-                    Anterior
-                  </Link>
-                </Button>
-              ) : null}
-              {notificationsPagination.page < notificationsPagination.totalPages ? (
-                <Button asChild variant="outline" size="sm">
-                  <Link
-                    href={notificationsHref({
-                      unreadOnly,
-                      ...(severity ? { severity } : {}),
-                      page: notificationsPagination.page + 1,
-                    })}
-                  >
-                    Siguiente
-                  </Link>
-                </Button>
-              ) : null}
-            </div>
-          </nav>
+          <AdminPagination
+            mode="page"
+            ariaLabel="Paginación de notificaciones operativas"
+            page={notificationsPagination.page}
+            totalPages={notificationsPagination.totalPages}
+            total={notificationsPagination.total}
+            itemLabelSingular="notificación"
+            itemLabelPlural="notificaciones"
+            previousHref={
+              notificationsPagination.page > 1
+                ? notificationsHref({
+                    unreadOnly,
+                    ...(severity ? { severity } : {}),
+                    page: notificationsPagination.page - 1,
+                  })
+                : null
+            }
+            nextHref={
+              notificationsPagination.page < notificationsPagination.totalPages
+                ? notificationsHref({
+                    unreadOnly,
+                    ...(severity ? { severity } : {}),
+                    page: notificationsPagination.page + 1,
+                  })
+                : null
+            }
+          />
         ) : null}
       </section>
     </div>

@@ -94,7 +94,7 @@ export function AdminHelpFeedback({
           onSubmit={() => {
             setSubmittedFromQuickYes(false);
           }}
-          className="space-y-3 rounded-2xl border border-border/80 bg-secondary/35 p-4"
+          className="space-y-3 rounded-xl border border-border/80 bg-secondary/35 p-4"
         >
           <input type="hidden" name="guideId" value={guideId} />
           <input type="hidden" name="isHelpful" value="false" />

@@ -1,5 +1,6 @@
 import { formatCopCents, hasAdminPermission, priceListStatusLabels } from "@mundonettech/core";
 import { B2bError } from "@mundonettech/db";
+import { Briefcase, Building2, Tags } from "lucide-react";
 import Link from "next/link";
 import { z } from "zod";
 
@@ -17,6 +18,7 @@ import {
   AdminCard,
   AdminEmptyState,
   AdminKpiCard,
+  AdminNoticeBanner,
   AdminPageHeader,
   AdminTabs,
 } from "@/components/admin/ui";
@@ -160,52 +162,49 @@ export default async function B2bPage({ searchParams }: PageProps<"/admin/b2b">)
     : null;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Ventas corporativas"
         title="Canal B2B"
         description="Oportunidades, listas de precios y propuestas versionadas con importes enteros, MFA reciente y trazabilidad hasta el pedido."
-        links={
-          <>
+        actions={
+          hasAdminPermission(session.profile.role, "pricing:read") ? (
             <Button asChild variant="outline" size="sm">
-              <Link href="/admin/crm">CRM 360°</Link>
+              <Link href="/admin/mayorista">Escalas mayoristas</Link>
             </Button>
-            {hasAdminPermission(session.profile.role, "pricing:read") ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href="/admin/mayorista">Escalas mayoristas</Link>
-              </Button>
-            ) : null}
-          </>
+          ) : undefined
         }
       />
 
-      <section aria-label="Resumen canal B2B" className="grid gap-4 sm:grid-cols-3">
+      <section aria-label="Resumen canal B2B" className="grid gap-3.5 sm:grid-cols-3">
         <AdminKpiCard
+          variant="hero"
           label="Oportunidades totales"
           value={opportunities.total}
           tone="primary"
           hint={`Página ${opportunities.page} de ${totalPages}`}
+          icon={<Briefcase className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Listas de precios"
           value={lists.length}
           tone="info"
           hint={`${activeLists.length} activas disponibles`}
+          icon={<Tags className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Organizaciones"
           value={organizations.length}
           tone="neutral"
           hint="Cuentas corporativas activas"
+          icon={<Building2 className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </section>
 
       {canWrite ? (
         <CmsStepUp session={session} />
       ) : (
-        <AdminCard padding="compact">
-          <p className="text-sm text-muted-foreground">Vista de solo lectura para tu rol actual.</p>
-        </AdminCard>
+        <AdminNoticeBanner tone="info">Vista de solo lectura para tu rol actual.</AdminNoticeBanner>
       )}
 
       <AdminTabs

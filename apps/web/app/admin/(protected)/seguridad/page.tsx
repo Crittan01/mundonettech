@@ -1,6 +1,5 @@
-import { adminRing, hasAdminPermission } from "@mundonettech/core";
+import { adminRing } from "@mundonettech/core";
 import { Clock, KeyRound, ShieldCheck } from "lucide-react";
-import Link from "next/link";
 
 import { SecurityEventFilterForm } from "@/components/admin/governance-filter-forms";
 import {
@@ -13,10 +12,11 @@ import {
   AdminCard,
   AdminEmptyState,
   AdminKpiCard,
+  AdminNoticeBanner,
   AdminPageHeader,
+  AdminPagination,
   AdminTabs,
 } from "@/components/admin/ui";
-import { Button } from "@/components/ui/button";
 import {
   keepSpanishMeridiemTogether,
   roleLabels,
@@ -94,8 +94,6 @@ export default async function AdminSecurityPage({ searchParams }: PageProps<"/ad
     Object.values(initialFilters).some(Boolean) ||
     single(raw.pagina) !== undefined;
   const defaultTab = hasActivityQuery ? "actividad" : "proteccion";
-  const canReadUsers = hasAdminPermission(session.profile.role, "users:read");
-  const canReadAudit = hasAdminPermission(session.profile.role, "audit:read");
   const db = getDatabase();
   const now = await getDatabaseClock(db);
   const where = {
@@ -142,44 +140,15 @@ export default async function AdminSecurityPage({ searchParams }: PageProps<"/ad
   const initialRemainingMs =
     recentMfa && mfaAge !== null ? Math.max(0, 600_000 - Math.max(0, mfaAge)) : 0;
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Protección de cuenta"
         title="Seguridad"
         description="Administra tu segundo factor y revisa tu propia actividad."
-        links={
-          canReadUsers || canReadAudit ? (
-            <>
-              {canReadUsers ? (
-                <Link
-                  className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-                  href="/admin/usuarios"
-                >
-                  Administrar usuarios
-                </Link>
-              ) : null}
-              {canReadAudit ? (
-                <>
-                  <Link
-                    className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-                    href="/admin/auditoria"
-                  >
-                    Consultar registros de auditoría
-                  </Link>
-                  <Link
-                    className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-                    href="/admin/salud"
-                  >
-                    Ver estado de salud y respaldos
-                  </Link>
-                </>
-              ) : null}
-            </>
-          ) : undefined
-        }
       />
-      <section aria-label="Estado de autenticación" className="grid gap-4 sm:grid-cols-3">
+      <section aria-label="Estado de autenticación" className="grid gap-3.5 sm:grid-cols-3">
         <AdminKpiCard
+          variant="hero"
           label="Autenticador"
           value={factorsUnavailable ? "Error temporal" : factor ? "Verificado" : "No disponible"}
           tone={factorsUnavailable ? "warning" : factor ? "success" : "destructive"}
@@ -223,13 +192,10 @@ export default async function AdminSecurityPage({ searchParams }: PageProps<"/ad
             id: "proteccion",
             label: "Protección de tu cuenta",
             content: factorsUnavailable ? (
-              <p
-                role="alert"
-                className="rounded-2xl border border-destructive bg-card p-4 text-sm text-destructive"
-              >
+              <AdminNoticeBanner tone="destructive" role="alert">
                 No pudimos consultar tus factores de seguridad en este momento. Recarga la página e
                 inténtalo de nuevo.
-              </p>
+              </AdminNoticeBanner>
             ) : factor ? (
               <SecurityManager
                 factorId={factor.id}
@@ -238,13 +204,10 @@ export default async function AdminSecurityPage({ searchParams }: PageProps<"/ad
                 checkedAtMs={now.getTime()}
               />
             ) : (
-              <p
-                role="alert"
-                className="rounded-2xl border border-destructive bg-card p-4 text-sm text-destructive"
-              >
+              <AdminNoticeBanner tone="destructive" role="alert">
                 No hay un autenticador verificado. Cierra sesión y completa el enrolamiento de
                 nuevo.
-              </p>
+              </AdminNoticeBanner>
             ),
           },
           {
@@ -294,27 +257,17 @@ export default async function AdminSecurityPage({ searchParams }: PageProps<"/ad
                         ))}
                       </ul>
                     </AdminCard>
-                    <nav
-                      aria-label="Paginación de eventos de seguridad"
-                      className="flex flex-wrap items-center justify-between gap-3"
-                    >
-                      <span className="text-sm text-muted-foreground">
-                        Página {page} de {totalPages} · {numberFormatter.format(totalEvents)}{" "}
-                        {totalEvents === 1 ? "evento" : "eventos"}
-                      </span>
-                      <div className="flex gap-2">
-                        {page > 1 ? (
-                          <Button asChild variant="outline" size="sm">
-                            <Link href={securityHref(initialFilters, page - 1)}>Anterior</Link>
-                          </Button>
-                        ) : null}
-                        {page < totalPages ? (
-                          <Button asChild variant="outline" size="sm">
-                            <Link href={securityHref(initialFilters, page + 1)}>Siguiente</Link>
-                          </Button>
-                        ) : null}
-                      </div>
-                    </nav>
+                    <AdminPagination
+                      mode="page"
+                      ariaLabel="Paginación de eventos de seguridad"
+                      page={page}
+                      totalPages={totalPages}
+                      total={totalEvents}
+                      itemLabelSingular="evento"
+                      itemLabelPlural="eventos"
+                      previousHref={page > 1 ? securityHref(initialFilters, page - 1) : null}
+                      nextHref={page < totalPages ? securityHref(initialFilters, page + 1) : null}
+                    />
                   </>
                 ) : (
                   <AdminEmptyState

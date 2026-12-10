@@ -7,6 +7,7 @@ import {
   inInventoryTransaction,
   type Prisma,
 } from "@mundonettech/db";
+import { Banknote, Ban, Landmark, RefreshCw, RotateCcw } from "lucide-react";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
 import { StoreCreditAdjustmentForm } from "@/components/admin/payment-operations-forms";
@@ -37,7 +38,6 @@ import {
   AdminFilterBar,
   AdminKpiCard,
   AdminPageHeader,
-  AdminStatusBadge,
   AdminTabs,
 } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
@@ -400,29 +400,35 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
         className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
       >
         <AdminKpiCard
+          variant="hero"
           label="Transferencias"
           value={numberFormatter.format(totals.bank)}
-          tone={totals.bank > 0 ? "warning" : "neutral"}
+          hint="Por verificar en banco"
+          icon={<Landmark className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Remesas COD"
           value={numberFormatter.format(totals.cod)}
           tone={totals.cod > 0 ? "warning" : "neutral"}
+          icon={<Banknote className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Reembolsos"
           value={numberFormatter.format(totals.refunds)}
           tone={totals.refunds > 0 ? "info" : "neutral"}
+          icon={<RotateCcw className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Compensaciones"
           value={numberFormatter.format(totals.compensations)}
           tone={totals.compensations > 0 ? "warning" : "neutral"}
+          icon={<RefreshCw className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Bloqueos COD"
           value={numberFormatter.format(blockedPage.total)}
           tone={blockedPage.total > 0 ? "destructive" : "neutral"}
+          icon={<Ban className="size-4" strokeWidth={1.9} aria-hidden="true" />}
           className="sm:col-span-2 lg:col-span-1"
         />
       </section>
@@ -486,13 +492,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
           {
             id: "recaudo",
             label: "Recaudo y remesas",
-            badge: (
-              <AdminStatusBadge
-                label={numberFormatter.format(totals.bank + totals.cod)}
-                tone="neutral"
-                className="tabular-nums"
-              />
-            ),
+            badge: numberFormatter.format(totals.bank + totals.cod),
             content: (
               <CollectionQueuePanel
                 showBank={showBank}
@@ -510,13 +510,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
           {
             id: "compensaciones",
             label: "Reembolsos y anulaciones",
-            badge: (
-              <AdminStatusBadge
-                label={numberFormatter.format(totals.refunds + totals.compensations + totals.voids)}
-                tone="neutral"
-                className="tabular-nums"
-              />
-            ),
+            badge: numberFormatter.format(totals.refunds + totals.compensations + totals.voids),
             content: (
               <CompensationsQueuePanel
                 showRefunds={showRefunds}
@@ -557,13 +551,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
           {
             id: "bloqueos",
             label: "Bloqueos COD",
-            badge: (
-              <AdminStatusBadge
-                label={numberFormatter.format(blockedPage.total)}
-                tone="neutral"
-                className="tabular-nums"
-              />
-            ),
+            badge: numberFormatter.format(blockedPage.total),
             content: (
               <BlockedIdentitiesPanel
                 items={serializedBlocked}

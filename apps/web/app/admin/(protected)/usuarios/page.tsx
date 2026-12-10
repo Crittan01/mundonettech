@@ -1,17 +1,21 @@
 import { canAssignAdminRole, hasAdminPermission, isAdminRole, maskEmail } from "@mundonettech/core";
-import Link from "next/link";
+import { ShieldAlert, ShieldCheck, UserCheck, Users } from "lucide-react";
 
-import { AdministratorEditor, InviteAdministratorForm } from "@/components/admin/admin-user-forms";
 import { CmsStepUp } from "@/components/admin/cms-step-up";
 import { UserFilterForm } from "@/components/admin/governance-filter-forms";
+import {
+  AdminUsersInviteTrigger,
+  AdminUsersWorkspace,
+  type SerializedAdminUserRow,
+} from "@/components/admin/governance/users-management-panel";
 import { hasFilterErrors, validateUserFilters } from "@/components/admin/governance-validation";
 import {
-  AdminCard,
   AdminEmptyState,
+  AdminKpiCard,
+  AdminNoticeBanner,
   AdminPageHeader,
-  AdminStatusBadge,
+  AdminPagination,
 } from "@/components/admin/ui";
-import { Button } from "@/components/ui/button";
 import { roleLabels } from "@/lib/admin-presenters";
 import { single } from "@/lib/admin-search-params";
 import { getDatabase } from "@/lib/db";
@@ -21,6 +25,10 @@ export const metadata = { title: "Usuarios administrativos" };
 const pageSize = 20;
 const maxPage = 10_000;
 const numberFormatter = new Intl.NumberFormat("es-CO");
+const dateFormatter = new Intl.DateTimeFormat("es-CO", {
+  timeZone: "America/Bogota",
+  dateStyle: "medium",
+});
 
 function pageHref(params: Record<string, string>, page: number): string {
   const query = new URLSearchParams(params);
@@ -72,7 +80,20 @@ export default async function AdministratorsPage({ searchParams }: PageProps<"/a
       : {}),
   };
   const db = getDatabase();
-  const total = invalidQuery ? 0 : await db.adminUser.count({ where });
+  const [total, statusGroups] = await Promise.all([
+    invalidQuery ? Promise.resolve(0) : db.adminUser.count({ where }),
+    db.adminUser.groupBy({
+      by: ["status"],
+      where: { deletedAt: null },
+      _count: { _all: true },
+    }),
+  ]);
+  const countsByStatus = new Map(statusGroups.map((entry) => [entry.status, entry._count._all]));
+  const activeTotal = countsByStatus.get("ACTIVE") ?? 0;
+  const invitedTotal = countsByStatus.get("INVITED") ?? 0;
+  const suspendedTotal = countsByStatus.get("SUSPENDED") ?? 0;
+  const grandTotal = activeTotal + invitedTotal + suspendedTotal;
+
   const totalPages = Math.max(1, Math.min(maxPage, Math.ceil(total / pageSize)));
   const page = Math.min(requestedPage, totalPages);
   const users = invalidQuery
@@ -106,166 +127,131 @@ export default async function AdministratorsPage({ searchParams }: PageProps<"/a
     ...(status ? { status } : {}),
   };
   const canWrite = hasAdminPermission(session.profile.role, "users:write");
-  const canReadOwnSecurity = hasAdminPermission(session.profile.role, "security:read_own");
-  const canReadAudit = hasAdminPermission(session.profile.role, "audit:read");
+
+  const serializedUsers: SerializedAdminUserRow[] = users.map((user) => {
+    const statusLabel =
+      user.status === "ACTIVE" ? "Activo" : user.status === "INVITED" ? "Invitado" : "Suspendido";
+    const isSelf = user.id === session.profile.id;
+    const canAssign = canAssignAdminRole(session.profile.role, user.role);
+    const canManage = canWrite && !isSelf && canAssign;
+    const readOnlyReason = !canWrite
+      ? "Solo lectura: tu rol no permite modificar cuentas administrativas."
+      : isSelf
+        ? "Tu propia cuenta requiere otro superadministrador."
+        : !canAssign
+          ? "Solo lectura: tu rol no permite administrar una cuenta de este anillo."
+          : null;
+    return {
+      id: user.id,
+      displayName: user.displayName,
+      maskedEmail: maskEmail(user.email),
+      role: user.role,
+      roleLabel: roleLabels[user.role],
+      status: user.status,
+      statusLabel,
+      canReactivate:
+        user.status !== "SUSPENDED" ||
+        Boolean(user.mfaEnrolledAt || user.lastSignInAt || activatedSuspendedIds.has(user.id)),
+      canManage,
+      readOnlyReason,
+      mfaEnrolledLabel: user.mfaEnrolledAt ? "MFA TOTP activo" : "MFA pendiente",
+      lastSignInLabel: user.lastSignInAt
+        ? `Último acceso ${dateFormatter.format(user.lastSignInAt)}`
+        : "Sin acceso registrado",
+    };
+  });
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Gobierno de accesos"
         title="Usuarios administrativos"
         description="Invitaciones, roles y estados protegidos por anillos y MFA reciente."
-        links={
-          canReadOwnSecurity || canReadAudit ? (
-            <>
-              {canReadOwnSecurity ? (
-                <Link
-                  className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-                  href="/admin/seguridad"
-                >
-                  Configurar mi seguridad y MFA
-                </Link>
-              ) : null}
-              {canReadAudit ? (
-                <>
-                  <Link
-                    className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-                    href="/admin/auditoria"
-                  >
-                    Consultar registros de auditoría
-                  </Link>
-                  <Link
-                    className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-                    href="/admin/salud"
-                  >
-                    Ver estado de salud y respaldos
-                  </Link>
-                </>
-              ) : null}
-            </>
+        actions={
+          canWrite ? (
+            <AdminUsersInviteTrigger actorRole={session.profile.role} labels={roleLabels} />
           ) : undefined
         }
       />
+
+      <section
+        aria-label="Resumen de usuarios administrativos"
+        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        <AdminKpiCard
+          variant="hero"
+          label="Total administradores"
+          value={numberFormatter.format(grandTotal)}
+          hint="Cuentas vigentes en los 3 anillos RBAC"
+          icon={<Users className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Activos"
+          value={numberFormatter.format(activeTotal)}
+          tone="success"
+          hint="Operando con acceso y MFA obligatorio"
+          icon={<UserCheck className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Invitados pendientes"
+          value={numberFormatter.format(invitedTotal)}
+          tone={invitedTotal > 0 ? "info" : "neutral"}
+          hint="A la espera de activar su primer factor"
+          icon={<ShieldCheck className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Suspendidos"
+          value={numberFormatter.format(suspendedTotal)}
+          tone={suspendedTotal > 0 ? "warning" : "neutral"}
+          hint="Autenticación bloqueada y sesiones revocadas"
+          icon={<ShieldAlert className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+      </section>
+
       {canWrite ? (
-        <>
-          <CmsStepUp session={session} />
-          <AdminCard padding="none">
-            <details>
-              <summary className="cursor-pointer p-4 font-semibold sm:px-6">
-                Invitar un administrador
-              </summary>
-              <div className="border-t border-border p-4 sm:p-6">
-                <InviteAdministratorForm actorRole={session.profile.role} labels={roleLabels} />
-              </div>
-            </details>
-          </AdminCard>
-        </>
+        <CmsStepUp session={session} />
       ) : (
-        <AdminCard
-          padding="compact"
-          badge={<AdminStatusBadge tone="neutral" label="Solo lectura" />}
-        >
-          <p className="text-sm text-muted-foreground">
-            Vista de solo lectura: tu rol permite consultar administradores, pero no invitar ni
-            modificar cuentas.
-          </p>
-        </AdminCard>
+        <AdminNoticeBanner tone="neutral">
+          Vista de solo lectura: tu rol permite consultar administradores, pero no invitar ni
+          modificar cuentas.
+        </AdminNoticeBanner>
       )}
+
       <UserFilterForm
         key={`${initialFilters.q}|${initialFilters.role}|${initialFilters.status}`}
         initialValues={initialFilters}
         roles={roles}
       />
+
       {invalidQuery ? (
         <AdminEmptyState
           title="Revisa los filtros"
           description="Corrige los campos señalados para consultar usuarios administrativos."
         />
-      ) : users.length ? (
-        <div className="space-y-4">
-          {users.map((user) => {
-            const statusLabel =
-              user.status === "ACTIVE"
-                ? "Activo"
-                : user.status === "INVITED"
-                  ? "Invitado"
-                  : "Suspendido";
-            return (
-              <AdminCard
-                key={user.id}
-                as="article"
-                headingLevel="h2"
-                title={user.displayName}
-                description={
-                  <span>
-                    <span className="break-all">{maskEmail(user.email)}</span> ·{" "}
-                    {roleLabels[user.role]}
-                  </span>
-                }
-                badge={<AdminStatusBadge status={user.status} label={statusLabel} dot />}
-              >
-                {!canWrite ? (
-                  <p className="text-sm text-muted-foreground">
-                    Solo lectura: tu rol no permite modificar cuentas administrativas.
-                  </p>
-                ) : user.id === session.profile.id ? (
-                  <p className="text-sm text-muted-foreground">
-                    Tu propia cuenta solo se administra mediante otro superadministrador autorizado.
-                  </p>
-                ) : !canAssignAdminRole(session.profile.role, user.role) ? (
-                  <p className="text-sm text-muted-foreground">
-                    Solo lectura: tu rol no permite administrar una cuenta de este anillo.
-                  </p>
-                ) : (
-                  <AdministratorEditor
-                    key={user.id}
-                    target={{
-                      id: user.id,
-                      role: user.role,
-                      status: user.status,
-                      canReactivate:
-                        user.status !== "SUSPENDED" ||
-                        Boolean(
-                          user.mfaEnrolledAt ||
-                          user.lastSignInAt ||
-                          activatedSuspendedIds.has(user.id),
-                        ),
-                    }}
-                    actorRole={session.profile.role}
-                    labels={roleLabels}
-                  />
-                )}
-              </AdminCard>
-            );
-          })}
-        </div>
+      ) : serializedUsers.length ? (
+        <AdminUsersWorkspace
+          users={serializedUsers}
+          actorRole={session.profile.role}
+          labels={roleLabels}
+        />
       ) : (
         <AdminEmptyState
           title="No hay resultados"
           description="Cambia los filtros o invita al primer administrador autorizado."
         />
       )}
+
       {!invalidQuery ? (
-        <nav
-          className="flex flex-wrap items-center justify-between gap-3"
-          aria-label="Paginación de usuarios administrativos"
-        >
-          <span className="text-sm text-muted-foreground">
-            Página {page} de {totalPages} · {numberFormatter.format(total)}{" "}
-            {total === 1 ? "registro" : "registros"}
-          </span>
-          <div className="flex gap-2">
-            {page > 1 ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={pageHref(filters, page - 1)}>Anterior</Link>
-              </Button>
-            ) : null}
-            {page < totalPages ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={pageHref(filters, page + 1)}>Siguiente</Link>
-              </Button>
-            ) : null}
-          </div>
-        </nav>
+        <AdminPagination
+          ariaLabel="Paginación de usuarios administrativos"
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          itemLabelSingular="registro"
+          itemLabelPlural="registros"
+          previousHref={page > 1 ? pageHref(filters, page - 1) : undefined}
+          nextHref={page < totalPages ? pageHref(filters, page + 1) : undefined}
+        />
       ) : null}
     </div>
   );

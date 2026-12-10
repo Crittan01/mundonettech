@@ -4,6 +4,7 @@ import { storeConfig } from "@mundonettech/config/store";
 import { hasAdminPermission, maskEmail } from "@mundonettech/core";
 import type { EmailEventStatus } from "@mundonettech/db";
 import { defaultEmailTemplate, emailTemplateKeys } from "@mundonettech/integrations";
+import { FileText, Inbox, Mail } from "lucide-react";
 import Link from "next/link";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
@@ -19,14 +20,13 @@ import { EmailEventsPanel } from "@/components/admin/communications/events-panel
 import { EmailTemplatesPanel } from "@/components/admin/communications/templates-panel";
 import type { EmailTemplateView } from "@/components/admin/email-template-form";
 import {
-  AdminCard,
   AdminKpiCard,
+  AdminNoticeBanner,
   AdminPageHeader,
   AdminStatusBadge,
   AdminTabs,
   type AdminDataTableRow,
 } from "@/components/admin/ui";
-import { Button } from "@/components/ui/button";
 import { emailTemplateLabels, emailTopicLabels } from "@/lib/admin-presenters";
 import { single } from "@/lib/admin-search-params";
 import { getDatabase } from "@/lib/db";
@@ -179,52 +179,42 @@ export default async function CommunicationsPage({
   });
 
   return (
-    <div className="min-w-0 space-y-8">
+    <div className="min-w-0 space-y-6">
       <AdminPageHeader
         eyebrow="Correo operativo y plantillas"
         title="Comunicaciones transaccionales"
         description="Resend idempotente, eventos Svix monotónicos, supresión permanente por tema y baja de un clic. Cada correo conserva su contenido sellado para reintentos seguros."
-        links={
-          hasAdminPermission(session.profile.role, "crm:read") ? (
-            <>
-              <Button asChild variant="outline" size="sm">
-                <Link href="/admin/newsletter">Newsletter</Link>
-              </Button>
-              <Button asChild variant="outline" size="sm">
-                <Link href="/admin/lifecycle">Recorridos de ciclo de vida</Link>
-              </Button>
-            </>
-          ) : undefined
-        }
       />
 
-      <section aria-label="Resumen de comunicaciones" className="grid gap-4 sm:grid-cols-3">
+      <section aria-label="Resumen de comunicaciones" className="grid gap-3.5 sm:grid-cols-3">
         <AdminKpiCard
+          variant="hero"
           label="Eventos registrados"
           value={commNumberFormatter.format(total)}
           tone="primary"
           hint={hasFilters ? "Según los filtros activos" : "Total histórico consultable"}
+          icon={<Mail className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Versiones personalizadas"
           value={commNumberFormatter.format(templates.length)}
           tone="info"
           hint="Plantillas con versión propia"
+          icon={<FileText className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Eventos en página"
           value={commNumberFormatter.format(events.length)}
           tone="neutral"
           hint={`Página ${page} de ${totalPages}`}
+          icon={<Inbox className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </section>
 
       {canWrite ? (
         <CmsStepUp session={session} />
       ) : (
-        <AdminCard padding="compact">
-          <p className="text-sm text-muted-foreground">Vista de solo lectura para tu rol actual.</p>
-        </AdminCard>
+        <AdminNoticeBanner tone="info">Vista de solo lectura para tu rol actual.</AdminNoticeBanner>
       )}
 
       <AdminTabs
@@ -235,11 +225,7 @@ export default async function CommunicationsPage({
           {
             id: "plantillas",
             label: "Plantillas y versiones",
-            badge: (
-              <span className="text-xs tabular-nums">
-                {commNumberFormatter.format(templates.length)}
-              </span>
-            ),
+            badge: commNumberFormatter.format(templates.length),
             content: (
               <EmailTemplatesPanel
                 canWrite={canWrite}
@@ -253,9 +239,7 @@ export default async function CommunicationsPage({
           {
             id: "eventos",
             label: "Eventos de correo",
-            badge: (
-              <span className="text-xs tabular-nums">{commNumberFormatter.format(total)}</span>
-            ),
+            badge: commNumberFormatter.format(total),
             content: (
               <EmailEventsPanel
                 q={q}

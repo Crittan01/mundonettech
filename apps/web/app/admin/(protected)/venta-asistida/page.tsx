@@ -1,5 +1,6 @@
 import { formatCopCents, hasAdminPermission, maskEmail, maskName } from "@mundonettech/core";
 import { CartService } from "@mundonettech/db";
+import { CheckCircle2, ShoppingBag, Wallet } from "lucide-react";
 import Link from "next/link";
 
 import { AssistedSaleCreateForm } from "@/components/admin/assisted-sale-forms";
@@ -11,6 +12,7 @@ import {
   AdminFilterBar,
   AdminKpiCard,
   AdminPageHeader,
+  AdminPagination,
   AdminStatusBadge,
   type AdminDataTableColumn,
   type AdminDataTableRow,
@@ -175,24 +177,28 @@ export default async function AssistedSalesPage({
         description="Carritos preparados por asesores con tokens opacos, vigencia, precios vigentes y aceptación de un solo uso."
       />
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-3.5 sm:grid-cols-3">
         <AdminKpiCard
+          variant="hero"
           label="Total de ventas"
           value={numberFormatter.format(result.total)}
           hint={status ? `Estado: ${statusLabels[status]}` : "Todos los estados"}
           tone="primary"
+          icon={<ShoppingBag className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Activas / aceptadas en página"
           value={`${activeCountOnPage} / ${claimedCountOnPage}`}
           hint="Activas vigentes vs. aceptadas"
           tone="success"
+          icon={<CheckCircle2 className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Valor total en página"
           value={formatCopCents(totalCentsOnPage)}
           hint="Suma de carritos listados"
           tone="info"
+          icon={<Wallet className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </div>
 
@@ -254,26 +260,14 @@ export default async function AssistedSalesPage({
       )}
 
       {result.totalPages > 1 ? (
-        <nav
-          aria-label="Paginación de ventas"
-          className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-4"
-        >
-          <span className="text-sm text-muted-foreground">
-            Página {result.page} de {result.totalPages}
-          </span>
-          <div className="flex gap-2">
-            {result.page > 1 ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={href(result.page - 1)}>Anterior</Link>
-              </Button>
-            ) : null}
-            {result.page < result.totalPages ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={href(result.page + 1)}>Siguiente</Link>
-              </Button>
-            ) : null}
-          </div>
-        </nav>
+        <AdminPagination
+          mode="page"
+          ariaLabel="Paginación de ventas"
+          page={result.page}
+          totalPages={result.totalPages}
+          previousHref={result.page > 1 ? href(result.page - 1) : null}
+          nextHref={result.page < result.totalPages ? href(result.page + 1) : null}
+        />
       ) : null}
     </div>
   );

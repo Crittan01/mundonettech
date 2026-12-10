@@ -8,6 +8,7 @@ import {
 } from "@mundonettech/core";
 import type { Prisma, ShippingProviderCode } from "@mundonettech/db";
 import type { AveonlineCarrierSummary } from "@mundonettech/integrations";
+import { MapPin, Navigation, Truck } from "lucide-react";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
 import { AveonlineCarriersPanel } from "@/components/admin/logistics/aveonline-carriers-panel";
@@ -358,9 +359,11 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
 
       <section aria-label="Resumen operativo" className="grid gap-3.5 sm:grid-cols-3">
         <AdminKpiCard
+          variant="hero"
           label="Envíos en esta vista"
           value={numberFormatter.format(total)}
           tone={total > 0 ? "info" : "neutral"}
+          icon={<Truck className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Localidades envío propio"
@@ -374,11 +377,13 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
               ? "success"
               : "neutral"
           }
+          icon={<MapPin className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Zonas GPS registradas"
           value={`${numberFormatter.format(activeZonesCount)} / ${numberFormatter.format(zones.length)}`}
           tone={activeZonesCount > 0 ? "success" : "neutral"}
+          icon={<Navigation className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </section>
 

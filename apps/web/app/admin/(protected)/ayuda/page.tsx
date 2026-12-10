@@ -15,6 +15,7 @@ import {
   type AdminRoleValue,
 } from "@mundonettech/core";
 import { AdminHelpService } from "@mundonettech/db";
+import { Bell, GraduationCap, LayoutGrid, Route } from "lucide-react";
 import { z } from "zod";
 
 import { AdminHelpClient } from "@/components/admin/admin-help-client";
@@ -179,7 +180,7 @@ export default async function AdminHelpPage({ searchParams }: PageProps<"/admin/
     trackableIds.length > 0 ? Math.round((completedCount / trackableIds.length) * 100) : 0;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Capacitación y operación asistida"
         title="Centro de ayuda y novedades"
@@ -206,9 +207,10 @@ export default async function AdminHelpPage({ searchParams }: PageProps<"/admin/
 
       <section
         aria-label="Resumen de capacitación y ayuda"
-        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4"
       >
         <AdminKpiCard
+          variant="hero"
           label="Avance de capacitación"
           value={`${numberFormatter.format(trainingPct)}%`}
           tone={trainingPct === 100 ? "success" : trainingPct > 0 ? "primary" : "neutral"}
@@ -217,24 +219,28 @@ export default async function AdminHelpPage({ searchParams }: PageProps<"/admin/
               ? "Vista simulada en solo lectura"
               : `${numberFormatter.format(completedCount)} de ${numberFormatter.format(trackableIds.length)} guías completadas`
           }
+          icon={<GraduationCap className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Módulos autorizados"
           value={numberFormatter.format(modules.length)}
           tone="info"
           hint={`Anillo ${ring} · ${roleLabels[effectiveRole]}`}
+          icon={<LayoutGrid className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Flujos E2E de tu rol"
           value={numberFormatter.format(playbooks.length)}
           tone="neutral"
           hint="Procesos de punta a punta con permisos"
+          icon={<Route className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Novedades sin leer"
           value={numberFormatter.format(releaseNotes.unreadCount)}
           tone={releaseNotes.unreadCount > 0 ? "primary" : "success"}
           hint={`${numberFormatter.format(releaseNotes.notes.length)} disponibles para este rol`}
+          icon={<Bell className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </section>
 

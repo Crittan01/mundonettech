@@ -124,7 +124,8 @@ describe("Obsidian Floating Studio — /admin UX/UI 10/10 contracts", () => {
     expect(navSource).toContain("admin-sidebar-collapse-toggle");
     expect(navSource).toContain("admin-user-menu-trigger");
     expect(navSource).toContain("admin-hub-nav");
-    expect(navSource).toContain("max-w-7xl");
+    expect(navSource).toContain("max-w-[1600px]");
+    expect(navSource).toContain("mnt-admin-studio");
     expect(navSource).not.toContain("lg:rounded-[26px]");
 
     const tableSource = readFileSync(

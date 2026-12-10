@@ -1,5 +1,6 @@
 import { hasAdminPermission } from "@mundonettech/core";
 import { CredentialKeyRingError } from "@mundonettech/integrations";
+import { Globe, Package, RefreshCw, Store } from "lucide-react";
 import Link from "next/link";
 import { z } from "zod";
 
@@ -15,7 +16,14 @@ import {
 } from "@/components/admin/channels/channel-presenters";
 import { ChannelListingsPanel } from "@/components/admin/channels/listings-panel";
 import { CmsStepUp } from "@/components/admin/cms-step-up";
-import { AdminKpiCard, AdminPageHeader, AdminStatusBadge, AdminTabs } from "@/components/admin/ui";
+import {
+  AdminKpiCard,
+  AdminNoticeBanner,
+  AdminPageHeader,
+  AdminStatusBadge,
+  AdminTabs,
+} from "@/components/admin/ui";
+import { Button } from "@/components/ui/button";
 import { single } from "@/lib/admin-search-params";
 import {
   channelAccountService,
@@ -145,54 +153,56 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
         title="Canales de venta"
         description="Conecta vendedores de Mercado Libre Colombia y administra User Products, ofertas, inventario y precios con trabajos persistentes. Ningún secreto aparece en descriptores, trabajos ni auditoría."
         badge={<AdminStatusBadge label={environment} tone="primary" dot />}
-        actions={canWrite ? <ProcessChannelJobsButton /> : undefined}
-        links={
-          hasAdminPermission(session.profile.role, "integrations:read") ? (
-            <Link
-              className="text-sm font-medium text-primary underline underline-offset-4"
-              href="/admin/integraciones"
-            >
-              Ir a integraciones y bóveda
-            </Link>
-          ) : undefined
+        actions={
+          <>
+            {hasAdminPermission(session.profile.role, "integrations:read") ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href="/admin/integraciones">Integraciones y bóveda</Link>
+              </Button>
+            ) : null}
+            {canWrite ? <ProcessChannelJobsButton /> : null}
+          </>
         }
       />
 
       {outcome ? (
-        <p
+        <AdminNoticeBanner
+          tone={outcome.error ? "destructive" : "success"}
           role={outcome.error ? "alert" : "status"}
-          className={`rounded-xl border bg-card p-4 text-sm font-medium shadow-2xs ${
-            outcome.error ? "border-destructive text-destructive" : "border-success text-foreground"
-          }`}
         >
           {outcome.message}
-        </p>
+        </AdminNoticeBanner>
       ) : null}
 
       <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <AdminKpiCard
-          label="Ambiente activo"
-          value={environment}
-          hint="Cada conexión queda ligada a MCO"
-          tone="primary"
-        />
-        <AdminKpiCard
+          variant="hero"
           label="Cuentas activas"
           value={`${activeAccounts.length} / ${serializedAccounts.length}`}
           hint="Tokens cifrados con llavero local"
           tone={activeAccounts.length > 0 ? "success" : "warning"}
+          icon={<Store className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Publicaciones"
           value={`${numberFormatter.format(filteredListings.length)} / ${numberFormatter.format(listings.length)}`}
           hint="Ventana de hasta 100 más recientes"
           tone="info"
+          icon={<Package className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Trabajos evaluados"
           value={numberFormatter.format(serializedJobs.length)}
           hint="Con huella y conciliación"
           tone="neutral"
+          icon={<RefreshCw className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Ambiente activo"
+          value={environment}
+          hint="Cada conexión queda ligada a MCO"
+          tone="primary"
+          icon={<Globe className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </div>
 
@@ -206,7 +216,7 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
           {
             id: "cuentas",
             label: "Cuentas y conexión",
-            badge: <AdminStatusBadge label={serializedAccounts.length} tone="neutral" />,
+            badge: serializedAccounts.length,
             content: (
               <ChannelAccountsPanel
                 environment={environment}
@@ -219,7 +229,7 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
           {
             id: "publicaciones",
             label: "Publicaciones y precios",
-            badge: <AdminStatusBadge label={filteredListings.length} tone="neutral" />,
+            badge: filteredListings.length,
             content: (
               <ChannelListingsPanel
                 accounts={serializedAccounts}
@@ -238,7 +248,7 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/c
           {
             id: "pedidos",
             label: "Pedidos y conciliación",
-            badge: <AdminStatusBadge label={orderDashboard.orders.length} tone="neutral" />,
+            badge: orderDashboard.orders.length,
             content: (
               <ChannelOrderDashboardView
                 dashboard={orderDashboard}

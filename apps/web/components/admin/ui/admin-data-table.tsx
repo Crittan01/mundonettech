@@ -166,7 +166,7 @@ export function AdminDataTable({
   return (
     <div className="min-w-0 space-y-3">
       {isDesktop ? (
-        <div className="mnt-admin-surface overflow-hidden rounded-xl border border-border/80 bg-card">
+        <div className="mnt-admin-surface hidden overflow-hidden rounded-xl border border-border/80 bg-card lg:block">
           {toolbar ? (
             <div className="border-b border-border/75 bg-secondary/35 px-4 py-3">{toolbar}</div>
           ) : null}
@@ -201,7 +201,7 @@ export function AdminDataTable({
                             <button
                               type="button"
                               onClick={() => toggleSort(column.key)}
-                              className={`-mx-2 inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 py-1 font-semibold text-foreground outline-hidden transition-colors hover:bg-card hover:text-primary focus-visible:ring-2 focus-visible:ring-ring ${
+                              className={`-mx-2 inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 py-1 font-semibold text-foreground outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring hover-fine:bg-card hover-fine:text-primary ${
                                 column.align === "right" ? "flex-row-reverse" : ""
                               }`}
                             >
@@ -241,7 +241,7 @@ export function AdminDataTable({
                     <tr
                       key={row.id}
                       data-testid={row.testId}
-                      className="align-top transition-colors duration-150 hover:bg-accent/35"
+                      className="align-top transition-colors duration-150 hover-fine:bg-accent/35"
                     >
                       {columns.map((column, index) => {
                         const content = row.cells[column.key] ?? "—";
@@ -318,7 +318,7 @@ export function AdminDataTable({
                         : null,
                     )
                   }
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-secondary px-3 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary/40 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-secondary px-3 text-xs font-semibold text-foreground outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring hover-fine:border-primary/40 hover-fine:bg-accent hover-fine:text-accent-foreground"
                 >
                   {sort.direction === "asc" ? (
                     <>

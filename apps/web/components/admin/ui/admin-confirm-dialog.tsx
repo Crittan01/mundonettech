@@ -108,7 +108,7 @@ export function AdminConfirmDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-brand-surface/75 p-4 backdrop-blur-xs"
+      className="mnt-admin-studio fixed inset-0 z-50 flex items-center justify-center bg-brand-surface/75 p-4 backdrop-blur-xs"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !busy) {
           onOpenChange(false);
@@ -122,7 +122,7 @@ export function AdminConfirmDialog({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         onKeyDown={handleDialogKeyDown}
-        className="w-full max-w-md space-y-5 rounded-2xl border border-border/80 bg-card p-6 text-card-foreground shadow-2xl"
+        className="w-full max-w-md space-y-5 rounded-xl border border-border/80 bg-card p-6 text-card-foreground shadow-2xl"
       >
         <div className="flex items-start gap-3.5">
           <span

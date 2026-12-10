@@ -35,7 +35,7 @@ export function AdminPageHeader({
             <Link
               href={backHref}
               prefetch={false}
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg text-xs font-medium text-muted-foreground outline-hidden transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg text-xs font-medium text-muted-foreground outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring hover-fine:text-primary"
             >
               <ArrowLeft className="size-3.5 shrink-0" strokeWidth={2.1} aria-hidden="true" />
               <span>{backLabel}</span>

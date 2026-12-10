@@ -36,7 +36,7 @@ export function CmsDetailTabs({
         {
           id: "bloques",
           label: "Bloques y versiones",
-          badge: <span className="text-xs tabular-nums">{blockCount}</span>,
+          badge: blockCount,
           content: blocksContent,
         },
       ]}

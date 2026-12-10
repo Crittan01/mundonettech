@@ -500,16 +500,21 @@ test("Bloque A exclusive 9-module accordion, Dashboard Insights and /admin/categ
 
   const categoryName = `Periféricos E2E ${runSuffix}`;
   const categorySlug = `perifericos-e2e-${runSuffix}`;
-  const categoryForm = page.locator("form").filter({
+  await page.getByTestId("taxonomy-new-category-open").click();
+  const categoryDrawer = page.getByTestId("taxonomy-create-category-drawer");
+  const categoryForm = categoryDrawer.locator("form").filter({
     has: page.getByRole("button", { name: "Crear categoría" }),
   });
   await categoryForm.getByLabel("Nombre de la categoría").fill(categoryName);
   await expect(categoryForm.getByLabel("Slug URL")).toHaveValue(categorySlug);
   await categoryForm.getByRole("button", { name: "Crear categoría" }).click();
-  await expect(page.getByText(`Categoría «${categoryName}» creada correctamente.`)).toBeVisible();
+  await expect(
+    categoryDrawer.getByText(`Categoría «${categoryName}» creada correctamente.`),
+  ).toBeVisible();
+  await categoryDrawer.getByRole("button", { name: "Cerrar creación de categoría" }).click();
 
   await page.reload({ waitUntil: "domcontentloaded" });
-  const createdCategoryItem = page.locator("li").filter({ hasText: `/categoria/${categorySlug}` });
+  const createdCategoryItem = page.getByTestId(`taxonomy-category-row-${categorySlug}`);
   await expect(createdCategoryItem).toBeVisible();
   await createdCategoryItem.getByRole("button", { name: "Archivar" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Confirmar archivo" }).click();
@@ -518,17 +523,20 @@ test("Bloque A exclusive 9-module accordion, Dashboard Insights and /admin/categ
   await page.getByRole("tab", { name: /^Marcas/ }).click();
   const brandName = `Marca E2E ${runSuffix}`;
   const brandSlug = `marca-e2e-${runSuffix}`;
-  const brandForm = page.locator("form").filter({
+  await page.getByTestId("taxonomy-new-brand-open").click();
+  const brandDrawer = page.getByTestId("taxonomy-create-brand-drawer");
+  const brandForm = brandDrawer.locator("form").filter({
     has: page.getByRole("button", { name: "Crear marca" }),
   });
   await brandForm.getByLabel("Nombre de la marca").fill(brandName);
   await expect(brandForm.getByLabel("Slug URL")).toHaveValue(brandSlug);
   await brandForm.getByRole("button", { name: "Crear marca" }).click();
-  await expect(page.getByText(`Marca «${brandName}» creada correctamente.`)).toBeVisible();
+  await expect(brandDrawer.getByText(`Marca «${brandName}» creada correctamente.`)).toBeVisible();
+  await brandDrawer.getByRole("button", { name: "Cerrar creación de marca" }).click();
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByRole("tab", { name: /^Marcas/ }).click();
-  const createdBrandItem = page.locator("li").filter({ hasText: `/marca/${brandSlug}` });
+  const createdBrandItem = page.getByTestId(`taxonomy-brand-row-${brandSlug}`);
   await expect(createdBrandItem).toBeVisible();
   await createdBrandItem.getByRole("button", { name: "Archivar" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Confirmar archivo" }).click();

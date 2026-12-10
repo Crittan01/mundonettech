@@ -46,7 +46,7 @@ export function AdminCard({
       aria-labelledby={resolvedAriaLabelledBy}
       data-testid={dataTestId}
       className={`mnt-admin-surface rounded-xl border border-border/80 bg-card text-card-foreground ${
-        interactive ? "hover:border-primary/40 motion-safe:hover:-translate-y-0.5" : ""
+        interactive ? "hover-fine:border-primary/40 motion-safe:hover-fine:-translate-y-0.5" : ""
       } ${paddingMap[padding]} ${className}`.trim()}
     >
       {title || description || actions || badge ? (

@@ -1,5 +1,6 @@
 import { formatCopCents, hasAdminPermission } from "@mundonettech/core";
 import { PricingService, type Prisma } from "@mundonettech/db";
+import { CheckCircle2, Layers, Tag } from "lucide-react";
 import Link from "next/link";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
@@ -8,7 +9,9 @@ import {
   AdminEmptyState,
   AdminFilterBar,
   AdminKpiCard,
+  AdminNoticeBanner,
   AdminPageHeader,
+  AdminPagination,
   AdminStatusBadge,
   type AdminDataTableColumn,
   type AdminDataTableRow,
@@ -473,64 +476,46 @@ export async function PricingListView({
         eyebrow="Promociones"
         title={meta.title}
         description={meta.description}
-        links={
-          <>
-            {resource !== "cupones" ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href="/admin/cupones">Cupones</Link>
-              </Button>
-            ) : null}
-            {resource !== "mayorista" ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href="/admin/mayorista">Escalas mayoristas</Link>
-              </Button>
-            ) : null}
-            {resource !== "paquetes" ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href="/admin/paquetes">Paquetes y bundles</Link>
-              </Button>
-            ) : null}
-          </>
-        }
         actions={
           canWrite ? (
-            <Button asChild>
+            <Button asChild size="sm">
               <Link href={`${meta.basePath}/nuevo`}>{meta.createLabel}</Link>
             </Button>
           ) : undefined
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-3.5 sm:grid-cols-3">
         <AdminKpiCard
-          label="Módulo activo"
-          value={meta.title}
-          hint="Reglas comerciales en COP"
-          tone="primary"
-        />
-        <AdminKpiCard
+          variant="hero"
           label="Total de registros"
           value={numberFormatter.format(result.total)}
           hint={hasFilters ? "Coincidencias filtradas" : "Registros vigentes"}
-          tone="info"
+          tone="primary"
+          icon={<Layers className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Activos en página"
           value={`${activeCountOnPage} / ${result.items.length}`}
           hint="Disponibles para evaluación"
           tone={activeCountOnPage > 0 ? "success" : "neutral"}
+          icon={<CheckCircle2 className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Módulo activo"
+          value={meta.title}
+          hint="Reglas comerciales en COP"
+          tone="info"
+          icon={<Tag className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </div>
 
       {canWrite ? <CmsStepUp session={session} /> : null}
 
       {query.creado === "1" || query.archivado === "1" ? (
-        <p
-          role="status"
-          className="rounded-2xl border border-success/40 bg-card p-4 text-sm font-medium text-foreground shadow-xs"
-        >
+        <AdminNoticeBanner tone="success" role="status">
           La operación se completó y quedó registrada en auditoría.
-        </p>
+        </AdminNoticeBanner>
       ) : null}
 
       <AdminFilterBar
@@ -609,26 +594,20 @@ export async function PricingListView({
       )}
 
       {result.total > 0 ? (
-        <nav
-          aria-label={meta.paginationLabel}
-          className="flex items-center justify-between border-t border-border/80 pt-4"
-        >
-          <span className="text-sm text-muted-foreground">
-            Página {result.page} de {result.totalPages}
-          </span>
-          <div className="flex gap-2">
-            {result.page > 1 ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={listHref(meta.basePath, result.page - 1, q, estado)}>Anterior</Link>
-              </Button>
-            ) : null}
-            {result.page < result.totalPages ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={listHref(meta.basePath, result.page + 1, q, estado)}>Siguiente</Link>
-              </Button>
-            ) : null}
-          </div>
-        </nav>
+        <AdminPagination
+          mode="page"
+          ariaLabel={meta.paginationLabel}
+          page={result.page}
+          totalPages={result.totalPages}
+          previousHref={
+            result.page > 1 ? listHref(meta.basePath, result.page - 1, q, estado) : null
+          }
+          nextHref={
+            result.page < result.totalPages
+              ? listHref(meta.basePath, result.page + 1, q, estado)
+              : null
+          }
+        />
       ) : null}
     </div>
   );

@@ -1,12 +1,14 @@
 import { resolveStorefrontConfig, StoreSettingsService } from "@mundonettech/cms";
 import { storeConfig } from "@mundonettech/config/store";
-import { formatCopCents, hasAdminPermission } from "@mundonettech/core";
-import Link from "next/link";
+import { formatCopCents, hasAdminPermission, maskEmail, maskName } from "@mundonettech/core";
+import { Banknote, Megaphone, Receipt, Truck } from "lucide-react";
 
 import { StoreSettingsForm } from "@/components/admin/store-settings-form";
 import { CmsStepUp } from "@/components/admin/cms-step-up";
 import {
   AdminCard,
+  AdminKpiCard,
+  AdminNoticeBanner,
   AdminPageHeader,
   AdminStatusBadge,
   StorefrontVisibilityChip,
@@ -130,13 +132,15 @@ export default async function StoreSettingsPage() {
     },
   };
   const canWrite = hasAdminPermission(session.profile.role, "settings:write");
-  const canReadIntegrations = hasAdminPermission(session.profile.role, "integrations:read");
-  const canReadAudit = hasAdminPermission(session.profile.role, "audit:read");
   const storefrontFlags = [
     settings.codEnabled ? "COD activo" : null,
     settings.storefrontConfig.announcementBar.enabled ? "Barra activa" : null,
     settings.storefrontConfig.promoBanner.enabled ? "Banner promo activo" : null,
   ].filter((item): item is string => item !== null);
+  const activeStorefrontModulesCount =
+    Number(settings.storefrontConfig.announcementBar.enabled) +
+    Number(settings.storefrontConfig.promoBanner.enabled) +
+    Number(settings.storefrontConfig.whatsapp.floatingEnabled);
   return (
     <div className="space-y-6">
       <AdminPageHeader
@@ -155,65 +159,45 @@ export default async function StoreSettingsPage() {
             publicLabel="Ver tienda"
           />
         }
-        links={
-          canReadIntegrations || canReadAudit ? (
-            <>
-              {canReadIntegrations ? (
-                <Link
-                  className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-                  href="/admin/integraciones"
-                >
-                  Ir a integraciones y bóveda
-                </Link>
-              ) : null}
-              {canReadAudit ? (
-                <Link
-                  className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-                  href="/admin/auditoria"
-                >
-                  Consultar registros de auditoría
-                </Link>
-              ) : null}
-            </>
-          ) : undefined
-        }
       />
 
-      <AdminCard
-        title="Estado rápido de tienda"
-        headingId="storefront-status-title"
-        padding="compact"
+      <section
+        aria-label="Resumen operativo de configuración"
+        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
       >
-        <div className="flex flex-wrap items-center gap-2.5">
-          <AdminStatusBadge
-            status={settings.codEnabled ? "ENABLED" : "DISABLED"}
-            label={
-              settings.codEnabled
-                ? "Contraentrega (COD): habilitado"
-                : "Contraentrega (COD): desactivado"
-            }
-            dot
-          />
-          <AdminStatusBadge
-            status={settings.storefrontConfig.announcementBar.enabled ? "ENABLED" : "DISABLED"}
-            label={
-              settings.storefrontConfig.announcementBar.enabled
-                ? "Barra de anuncios: activa"
-                : "Barra de anuncios: desactivada"
-            }
-            dot
-          />
-          <AdminStatusBadge
-            status={settings.storefrontConfig.promoBanner.enabled ? "ENABLED" : "DISABLED"}
-            label={
-              settings.storefrontConfig.promoBanner.enabled
-                ? "Banner promocional: activo"
-                : "Banner promocional: desactivado"
-            }
-            dot
-          />
-        </div>
-      </AdminCard>
+        <AdminKpiCard
+          variant="hero"
+          label="Régimen tributario"
+          value={settings.taxRegime === "RESPONSABLE_IVA" ? "Responsable IVA" : "No responsable"}
+          hint={`UVT ${settings.uvtYear} · ${formatCopCents(settings.uvtValueCents)}`}
+          icon={<Receipt className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Pago contraentrega"
+          value={settings.codEnabled ? "Habilitado" : "Desactivado"}
+          tone={settings.codEnabled ? "success" : "neutral"}
+          hint={
+            settings.codEnabled
+              ? "Disponible en checkout según cobertura"
+              : "Solo pagos en línea o transferencia"
+          }
+          icon={<Banknote className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Tarifa envío estándar"
+          value={formatCopCents(settings.standardShippingCents)}
+          tone="primary"
+          hint={`Promesa base: ${settings.deliveryPromiseDays} días · reserva ${settings.reservationMinutes} min`}
+          icon={<Truck className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Módulos de escaparate"
+          value={`${activeStorefrontModulesCount} de 3`}
+          tone={activeStorefrontModulesCount > 0 ? "info" : "neutral"}
+          hint="Barra superior, banner promo y botón WhatsApp"
+          icon={<Megaphone className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+      </section>
 
       {canWrite ? (
         <>
@@ -292,18 +276,16 @@ export default async function StoreSettingsPage() {
           </dl>
         </AdminCard>
       )}
-      <AdminCard padding="compact">
+      <AdminNoticeBanner tone="neutral">
         {stored?.updatedBy ? (
-          <p className="text-sm break-all text-muted-foreground">
+          <p className="break-words">
             Última actualización (hora de Colombia): {bogotaFormatter.format(stored.updatedAt)} ·{" "}
-            {stored.updatedBy.displayName} ({stored.updatedBy.email})
+            {maskName(stored.updatedBy.displayName)} ({maskEmail(stored.updatedBy.email)})
           </p>
         ) : (
-          <p className="text-sm text-muted-foreground">
-            Todavía se usan los valores canónicos de configuración.
-          </p>
+          <p>Todavía se usan los valores canónicos de configuración.</p>
         )}
-      </AdminCard>
+      </AdminNoticeBanner>
     </div>
   );
 }

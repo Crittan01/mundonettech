@@ -1,9 +1,16 @@
 import { hasAdminPermission } from "@mundonettech/core";
 import { CatalogService } from "@mundonettech/db";
+import { AlertTriangle, Boxes, Lock, PackageCheck } from "lucide-react";
 import Link from "next/link";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
-import { AdminFilterBar, AdminKpiCard, AdminPageHeader } from "@/components/admin/ui";
+import {
+  AdminFilterBar,
+  AdminKpiCard,
+  AdminNoticeBanner,
+  AdminPageHeader,
+  AdminPagination,
+} from "@/components/admin/ui";
 import { InventoryProductList } from "@/components/admin/ui/inventory-product-list";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,7 +51,7 @@ export default async function AdminInventoryPage({ searchParams }: PageProps<"/a
         title="Inventario"
         description="Consulta existencias reales por producto y ajusta la variante principal en su bodega local. El disponible resta las unidades comprometidas y el colchón de seguridad."
         actions={
-          <Button asChild variant="outline">
+          <Button asChild variant="outline" size="sm">
             <Link href="/admin/catalogo" prefetch={false}>
               Administrar catálogo
             </Link>
@@ -52,49 +59,53 @@ export default async function AdminInventoryPage({ searchParams }: PageProps<"/a
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section
+        aria-label="Resumen de inventario"
+        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      >
         <AdminKpiCard
+          variant="hero"
           label="Productos"
           value={numberFormatter.format(result.total)}
           hint={hasFilters ? "Coincidencias con los filtros" : "Productos registrados"}
-          tone="primary"
+          icon={<Boxes className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Disponible en página"
           value={numberFormatter.format(stockOnPage)}
           hint="Unidades vendibles de variantes activas"
           tone={stockOnPage > 0 ? "success" : "warning"}
+          icon={<PackageCheck className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Alertas en página"
           value={numberFormatter.format(alertsOnPage)}
           hint="Productos activos sin unidades disponibles"
           tone={alertsOnPage > 0 ? "warning" : "success"}
+          icon={<AlertTriangle className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Comprometido en página"
           value={numberFormatter.format(committedOnDefaultVariants)}
           hint="Reservas en las variantes principales visibles"
           tone="info"
+          icon={<Lock className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
-      </div>
+      </section>
 
-      <p className="rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground shadow-xs">
-        El ajuste rápido actúa sobre la variante principal. Usa «Ver todas las variantes» para
-        revisar otros SKU y sus bodegas. Los cambios exigen MFA reciente y quedan en el kardex y la
-        auditoría.
-      </p>
+      <AdminNoticeBanner tone="neutral">
+        El ajuste rápido actúa sobre la variante principal desde el panel lateral. Usa «Variantes»
+        para revisar otros SKU y sus bodegas. Los cambios exigen MFA reciente y quedan en el kardex
+        y la auditoría.
+      </AdminNoticeBanner>
 
       {canWrite ? (
         <CmsStepUp session={session} />
       ) : (
-        <p
-          role="status"
-          className="rounded-2xl border border-info/40 bg-card p-4 text-sm text-info"
-        >
+        <AdminNoticeBanner tone="info" role="status">
           Tu rol permite consultar inventario, pero no modificarlo. Las cantidades se muestran en
           modo solo lectura.
-        </p>
+        </AdminNoticeBanner>
       )}
 
       <AdminFilterBar
@@ -139,30 +150,17 @@ export default async function AdminInventoryPage({ searchParams }: PageProps<"/a
       <InventoryProductList products={result.items} canWrite={canWrite} hasFilters={hasFilters} />
 
       {result.total > 0 ? (
-        <nav
-          className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-4"
-          aria-label="Paginación del inventario"
-        >
-          <span className="text-sm text-muted-foreground">
-            Página {result.page} de {result.totalPages}
-          </span>
-          <div className="flex flex-wrap gap-2">
-            {result.page > 1 ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={inventoryPageHref(filters, result.page - 1)} prefetch={false}>
-                  Anterior
-                </Link>
-              </Button>
-            ) : null}
-            {result.page < result.totalPages ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={inventoryPageHref(filters, result.page + 1)} prefetch={false}>
-                  Siguiente
-                </Link>
-              </Button>
-            ) : null}
-          </div>
-        </nav>
+        <AdminPagination
+          ariaLabel="Paginación del inventario"
+          page={result.page}
+          totalPages={result.totalPages}
+          previousHref={result.page > 1 ? inventoryPageHref(filters, result.page - 1) : undefined}
+          nextHref={
+            result.page < result.totalPages
+              ? inventoryPageHref(filters, result.page + 1)
+              : undefined
+          }
+        />
       ) : null}
     </div>
   );

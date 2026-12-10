@@ -1,6 +1,7 @@
 import { hasAdminPermission } from "@mundonettech/core";
 import type { MetaCapiEventStatus } from "@mundonettech/db";
 import { CredentialCursorError, CredentialKeyRingError } from "@mundonettech/integrations";
+import { Activity, Plug, Server, ShoppingBag } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -289,12 +290,7 @@ export default async function IntegrationsPage({
 
       <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <AdminKpiCard
-          label="Ambiente activo"
-          value={environment}
-          hint={environmentIsProd ? "Producción con cifrado aislado" : "Sandbox / pruebas aislado"}
-          tone={environmentIsProd ? "success" : "info"}
-        />
-        <AdminKpiCard
+          variant="hero"
           label="Conectores activos"
           value={protectedData ? `${connectedProvidersCount}/6` : "Verificación requerida"}
           hint={
@@ -303,6 +299,7 @@ export default async function IntegrationsPage({
               : "Descriptores protegidos por verificación MFA"
           }
           tone={protectedData ? (connectedProvidersCount > 0 ? "success" : "neutral") : "warning"}
+          icon={<Plug className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Feed Meta elegible"
@@ -319,6 +316,7 @@ export default async function IntegrationsPage({
                 : "success"
               : "warning"
           }
+          icon={<ShoppingBag className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Eventos Meta CAPI"
@@ -327,6 +325,14 @@ export default async function IntegrationsPage({
           }
           hint={protectedData ? "Derivados de pagos reales" : "Confirma MFA para consultar cola"}
           tone={protectedData ? "info" : "warning"}
+          icon={<Activity className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Ambiente activo"
+          value={environment}
+          hint={environmentIsProd ? "Producción con cifrado aislado" : "Sandbox / pruebas aislado"}
+          tone={environmentIsProd ? "success" : "info"}
+          icon={<Server className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </div>
 
@@ -372,15 +378,8 @@ export default async function IntegrationsPage({
           {
             id: "credenciales",
             label: "Credenciales registradas",
-            badge: protectedData ? (
-              <span aria-hidden="true">
-                <AdminStatusBadge
-                  label={numberFormatter.format(items.length)}
-                  tone={activeCredentialsCount > 0 ? "success" : "neutral"}
-                  className="tabular-nums"
-                />
-              </span>
-            ) : undefined,
+            badge: protectedData ? numberFormatter.format(items.length) : undefined,
+            badgeAriaHidden: true,
             content: (
               <VaultCredentialsPanel
                 protectedAccess={Boolean(protectedData)}

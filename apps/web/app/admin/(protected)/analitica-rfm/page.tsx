@@ -1,12 +1,11 @@
 import {
   formatSignedCopCents,
-  hasAdminPermission,
   parseWholeCopToCents,
   rfmClasses,
   rfmClassLabels,
 } from "@mundonettech/core";
 import { RfmAnalyticsError } from "@mundonettech/db";
-import Link from "next/link";
+import { AlertTriangle, Crown, DollarSign, Users } from "lucide-react";
 import { z } from "zod";
 
 import { SegmentBarChart } from "@/components/admin/charts/segment-bar-chart";
@@ -15,7 +14,9 @@ import {
   AdminEmptyState,
   AdminFilterBar,
   AdminKpiCard,
+  AdminNoticeBanner,
   AdminPageHeader,
+  AdminPagination,
   AdminStatusBadge,
   type AdminDataTableColumn,
   type AdminDataTableRow,
@@ -84,7 +85,6 @@ export default async function RfmAnalyticsPage({
   searchParams,
 }: PageProps<"/admin/analitica-rfm">) {
   const session = await requireAdminPage("finance:read");
-  const canReadCrm = hasAdminPermission(session.profile.role, "crm:read");
   const raw = await searchParams;
   const rawRfmClass = single(raw.rfmClass) || undefined;
   const rawMinLtvCop = single(raw.minLtvCop)?.trim() || undefined;
@@ -198,75 +198,64 @@ export default async function RfmAnalyticsPage({
     };
   });
 
+  const totalCustomers = summary.reduce((sum, row) => sum + row.customers, 0);
+  const totalNetLtvCents = summary.reduce((sum, row) => sum + BigInt(row.ltvCents), 0n);
+  const championsAndLoyal = summary
+    .filter((row) => row.rfmClass === "CHAMPIONS" || row.rfmClass === "LOYAL")
+    .reduce((sum, row) => sum + row.customers, 0);
+  const atRiskCount = summary
+    .filter(
+      (row) =>
+        row.rfmClass === "AT_RISK" ||
+        row.rfmClass === "HIBERNATING" ||
+        row.rfmClass === "NEEDS_ATTENTION",
+    )
+    .reduce((sum, row) => sum + row.customers, 0);
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Inteligencia de clientes"
         title="Analítica RFM y LTV"
         description="Recencia desde la primera captura de cada pedido con saldo neto positivo, frecuencia de pedidos con recaudo neto y LTV neto de anulaciones y reembolsos completados. Los importes se calculan con precisión entera en pesos colombianos (COP)."
-        links={
-          <>
-            <Link
-              className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-              href="/admin/finanzas"
-            >
-              Abrir informe financiero
-            </Link>
-            {canReadCrm ? (
-              <>
-                <Link
-                  className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-                  href="/admin/crm"
-                >
-                  Abrir consola CRM 360°
-                </Link>
-                <Link
-                  className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-                  href="/admin/fidelizacion"
-                >
-                  Ver fidelización y referidos
-                </Link>
-                <Link
-                  className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-                  href="/admin/segmentos"
-                >
-                  Administrar segmentos
-                </Link>
-                <Link
-                  className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-                  href="/admin/lifecycle"
-                >
-                  Administrar recorridos de ciclo de vida
-                </Link>
-              </>
-            ) : null}
-          </>
-        }
       />
 
-      <section aria-labelledby="rfm-summary" className="space-y-5">
-        <h2 id="rfm-summary" className="text-xl font-semibold tracking-tight">
+      <section aria-label="Indicadores RFM" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <AdminKpiCard
+          variant="hero"
+          label="LTV neto acumulado"
+          value={formatSummaryCopCents(totalNetLtvCents.toString())}
+          hint={`${numberFormatter.format(totalCustomers)} clientes evaluados`}
+          icon={<DollarSign className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Clientes clasificados"
+          value={numberFormatter.format(totalCustomers)}
+          tone="primary"
+          hint="Segmentados en 8 cohortes RFM"
+          icon={<Users className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Campeones y leales"
+          value={numberFormatter.format(championsAndLoyal)}
+          tone="success"
+          hint="Mayor recurrencia y valor acumulado"
+          icon={<Crown className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="En riesgo / atención"
+          value={numberFormatter.format(atRiskCount)}
+          tone={atRiskCount > 0 ? "warning" : "neutral"}
+          hint="Candidatos a reactivación o retención"
+          icon={<AlertTriangle className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+      </section>
+
+      <section aria-labelledby="rfm-summary" className="space-y-4">
+        <h2 id="rfm-summary" className="text-lg font-bold tracking-tight text-foreground">
           Distribución actual
         </h2>
         <SegmentBarChart rows={chartRows} />
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {summary.map((row) => (
-            <AdminKpiCard
-              key={row.rfmClass}
-              label={rfmClassLabel(row.rfmClass)}
-              value={numberFormatter.format(row.customers)}
-              tone={rfmToneByClass[row.rfmClass] ?? "neutral"}
-              hint={
-                <>
-                  LTV {formatSummaryCopCents(row.ltvCents)}
-                  {BigInt(row.refundExcessCents) > 0n
-                    ? ` · Exceso de reembolsos ${formatSummaryCopCents(row.refundExcessCents)}`
-                    : ""}
-                </>
-              }
-            />
-          ))}
-        </div>
       </section>
 
       <section aria-labelledby="rfm-customers" className="space-y-4">
@@ -306,9 +295,9 @@ export default async function RfmAnalyticsPage({
           </Button>
         </AdminFilterBar>
         {invalidQuery ? (
-          <p role="alert" className="text-sm text-destructive">
+          <AdminNoticeBanner tone="destructive" role="alert">
             Los filtros o el cursor no son válidos.
-          </p>
+          </AdminNoticeBanner>
         ) : report.items.length === 0 ? (
           <AdminEmptyState>No hay clientes que coincidan con estos filtros.</AdminEmptyState>
         ) : (
@@ -320,23 +309,12 @@ export default async function RfmAnalyticsPage({
             rows={rfmRows}
           />
         )}
-        {rawCursor || report.nextCursor ? (
-          <nav
-            aria-label="Paginación de clientes RFM"
-            className="flex flex-wrap items-center gap-3"
-          >
-            {rawCursor ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={firstPageHref}>Primera página</Link>
-              </Button>
-            ) : null}
-            {report.nextCursor ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={`/admin/analitica-rfm?${nextParams.toString()}`}>Página siguiente</Link>
-              </Button>
-            ) : null}
-          </nav>
-        ) : null}
+        <AdminPagination
+          mode="cursor"
+          ariaLabel="Paginación de clientes RFM"
+          firstHref={rawCursor ? firstPageHref : undefined}
+          nextHref={report.nextCursor ? `/admin/analitica-rfm?${nextParams.toString()}` : undefined}
+        />
       </section>
     </div>
   );

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { hasAdminPermission, opportunityStatusLabels } from "@mundonettech/core";
 import { B2bError } from "@mundonettech/db";
+import { Briefcase, FileText, Layers, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
@@ -14,6 +15,7 @@ import { CmsStepUp } from "@/components/admin/cms-step-up";
 import {
   AdminCard,
   AdminKpiCard,
+  AdminNoticeBanner,
   AdminPageHeader,
   AdminStatusBadge,
   AdminTabs,
@@ -81,7 +83,7 @@ export default async function B2bOpportunityPage({ params }: PageProps<"/admin/b
   const statusTone = resolveAdminStatusTone(opportunity.status);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         backHref="/admin/b2b"
         backLabel="Volver al canal B2B"
@@ -117,13 +119,15 @@ export default async function B2bOpportunityPage({ params }: PageProps<"/admin/b
 
       <section
         aria-label="Resumen de la oportunidad B2B"
-        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4"
       >
         <AdminKpiCard
+          variant="hero"
           label="Estado"
           value={opportunityStatusLabels[opportunity.status]}
           tone={statusTone}
           hint={`Versión de control ${opportunity.version}`}
+          icon={<Briefcase className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Propuesta actual"
@@ -134,27 +138,28 @@ export default async function B2bOpportunityPage({ params }: PageProps<"/admin/b
               ? `Lista ${opportunity.organization.priceList.code}`
               : "Tarifa de catálogo"
           }
+          icon={<FileText className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Versiones emitidas"
           value={opportunity.proposals.length}
           tone="info"
           hint="Propuestas versionadas"
+          icon={<Layers className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Ejecuciones Copiloto"
           value={opportunity.copilotRuns.length}
           tone="neutral"
           hint="Análisis 0-PII"
+          icon={<Sparkles className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </section>
 
       {canWrite ? (
         <CmsStepUp session={session} />
       ) : (
-        <AdminCard padding="compact">
-          <p className="text-sm text-muted-foreground">Vista de solo lectura para tu rol actual.</p>
-        </AdminCard>
+        <AdminNoticeBanner tone="info">Vista de solo lectura para tu rol actual.</AdminNoticeBanner>
       )}
 
       <AdminTabs

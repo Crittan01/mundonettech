@@ -1,16 +1,22 @@
 import { hasAdminPermission } from "@mundonettech/core";
 import { UrlRedirectService } from "@mundonettech/db";
+import { CheckCircle2, ExternalLink, Route, SlidersHorizontal } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { CmsStepUp } from "@/components/admin/cms-step-up";
-import { CreateRedirectForm, EditRedirectForm } from "@/components/admin/redirect-forms";
 import {
-  AdminCard,
+  RedirectCreateTrigger,
+  RedirectsWorkspace,
+  type SerializedRedirectRow,
+} from "@/components/admin/cms/redirects-workspace";
+import { CmsStepUp } from "@/components/admin/cms-step-up";
+import {
   AdminEmptyState,
   AdminFilterBar,
+  AdminKpiCard,
+  AdminNoticeBanner,
   AdminPageHeader,
-  AdminStatusBadge,
+  AdminPagination,
 } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +26,7 @@ import { requireAdminPage } from "@/lib/security/admin-auth";
 
 export const metadata: Metadata = { title: "Redirecciones" };
 
+const numberFormatter = new Intl.NumberFormat("es-CO");
 const bogotaFormatter = new Intl.DateTimeFormat("es-CO", {
   dateStyle: "medium",
   timeStyle: "short",
@@ -57,8 +64,19 @@ export default async function RedirectsPage({ searchParams }: PageProps<"/admin/
     redirectService.listActive(),
   ]);
   const canWrite = hasAdminPermission(session.profile.role, "content:write");
+
+  const serializedRedirects: SerializedRedirectRow[] = result.items.map((redirect) => ({
+    id: redirect.id,
+    fromPath: redirect.fromPath,
+    toPath: redirect.toPath,
+    statusCode: redirect.statusCode,
+    active: redirect.active,
+    updatedAtLabel: bogotaFormatter.format(redirect.updatedAt),
+    updatedAtMs: redirect.updatedAt.getTime(),
+  }));
+
   return (
-    <div className="min-w-0 space-y-8">
+    <div className="min-w-0 space-y-6">
       <AdminPageHeader
         backHref="/admin/paginas"
         backLabel="Volver al contenido"
@@ -66,29 +84,48 @@ export default async function RedirectsPage({ searchParams }: PageProps<"/admin/
         title="Redirecciones persistentes"
         description="Rutas locales seguras, control automático de ciclos y actualización inmediata en la tienda."
         actions={
-          <Button asChild variant="outline">
-            <Link href="/sitemap.xml">Ver sitemap</Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {canWrite ? <RedirectCreateTrigger edges={activeEdges} /> : null}
+            <Button asChild variant="outline" size="sm">
+              <Link href="/sitemap.xml" target="_blank" rel="noopener noreferrer">
+                <ExternalLink className="size-3.5" aria-hidden="true" />
+                <span>Ver sitemap</span>
+              </Link>
+            </Button>
+          </div>
         }
       />
 
-      {canWrite ? <CmsStepUp session={session} /> : null}
+      <section aria-label="Resumen de redirecciones" className="grid gap-4 sm:grid-cols-3">
+        <AdminKpiCard
+          variant="hero"
+          label="Redirecciones filtradas"
+          value={numberFormatter.format(result.total)}
+          hint={`Página ${numberFormatter.format(result.page)} de ${numberFormatter.format(result.totalPages)}`}
+          icon={<Route className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Activas en tienda"
+          value={numberFormatter.format(activeEdges.length)}
+          tone="success"
+          hint="Evaluadas en tiempo real con protección de ciclos"
+          icon={<CheckCircle2 className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="En esta página"
+          value={numberFormatter.format(serializedRedirects.length)}
+          tone="info"
+          hint="Abre cualquier regla en panel lateral para editar"
+          icon={<SlidersHorizontal className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+      </section>
 
       {canWrite ? (
-        <AdminCard padding="none">
-          <details>
-            <summary className="cursor-pointer p-5 font-semibold">Crear redirección</summary>
-            <div className="p-4 pt-0 sm:p-5 sm:pt-0">
-              <CreateRedirectForm edges={activeEdges} />
-            </div>
-          </details>
-        </AdminCard>
+        <CmsStepUp session={session} />
       ) : (
-        <AdminCard padding="compact">
-          <p className="text-sm text-muted-foreground">
-            Vista de solo lectura: tu rol no permite modificar redirecciones.
-          </p>
-        </AdminCard>
+        <AdminNoticeBanner tone="neutral">
+          Vista de solo lectura: tu rol no permite modificar redirecciones.
+        </AdminNoticeBanner>
       )}
 
       <AdminFilterBar
@@ -126,51 +163,12 @@ export default async function RedirectsPage({ searchParams }: PageProps<"/admin/
         </Button>
       </AdminFilterBar>
 
-      {result.items.length ? (
-        <section aria-label="Redirecciones registradas" className="space-y-4">
-          {result.items.map((redirect) => (
-            <article
-              key={redirect.id}
-              className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-xs sm:p-5"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="min-w-0 space-y-1.5">
-                  <h2 className="font-mono text-sm font-semibold break-all">
-                    {redirect.fromPath} → {redirect.toPath}
-                  </h2>
-                  <p className="text-sm text-muted-foreground">
-                    Actualizada {bogotaFormatter.format(redirect.updatedAt)}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <AdminStatusBadge tone="info" label={`HTTP ${redirect.statusCode}`} />
-                  <AdminStatusBadge
-                    status={redirect.active ? "ACTIVE" : "INACTIVE"}
-                    label={redirect.active ? "Activa" : "Inactiva"}
-                    dot
-                  />
-                </div>
-              </div>
-              {canWrite ? (
-                <details className="mt-4 border-t border-border pt-4">
-                  <summary className="cursor-pointer text-sm font-medium">Editar</summary>
-                  <div className="mt-4 min-w-0">
-                    <EditRedirectForm
-                      redirect={{
-                        id: redirect.id,
-                        fromPath: redirect.fromPath,
-                        toPath: redirect.toPath,
-                        statusCode: redirect.statusCode,
-                        active: redirect.active,
-                      }}
-                      edges={activeEdges}
-                    />
-                  </div>
-                </details>
-              ) : null}
-            </article>
-          ))}
-        </section>
+      {serializedRedirects.length ? (
+        <RedirectsWorkspace
+          redirects={serializedRedirects}
+          edges={activeEdges}
+          canWrite={canWrite}
+        />
       ) : (
         <AdminEmptyState
           title="No hay redirecciones con estos criterios"
@@ -179,26 +177,15 @@ export default async function RedirectsPage({ searchParams }: PageProps<"/admin/
       )}
 
       {result.total > 0 ? (
-        <nav
-          aria-label="Paginación de redirecciones"
-          className="flex flex-wrap items-center justify-between gap-3"
-        >
-          <span className="text-sm text-muted-foreground">
-            Página {result.page} de {result.totalPages}
-          </span>
-          <div className="flex gap-2">
-            {result.page > 1 ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={redirectHref(q, active, result.page - 1)}>Anterior</Link>
-              </Button>
-            ) : null}
-            {result.page < result.totalPages ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={redirectHref(q, active, result.page + 1)}>Siguiente</Link>
-              </Button>
-            ) : null}
-          </div>
-        </nav>
+        <AdminPagination
+          ariaLabel="Paginación de redirecciones"
+          page={result.page}
+          totalPages={result.totalPages}
+          previousHref={result.page > 1 ? redirectHref(q, active, result.page - 1) : undefined}
+          nextHref={
+            result.page < result.totalPages ? redirectHref(q, active, result.page + 1) : undefined
+          }
+        />
       ) : null}
     </div>
   );
