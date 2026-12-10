@@ -298,31 +298,14 @@ export function DaneCombobox({
             }}
             onKeyDown={handleKeyDown}
           />
-          <button
-            type="button"
-            tabIndex={-1}
-            disabled={disabled}
-            aria-label={popoverOpen ? "Ocultar opciones" : "Desplegar opciones"}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => {
-              if (disabled) return;
-              if (popoverOpen) {
-                setOpen(false);
-                setActiveIndex(-1);
-                restoreSelectedLabel();
-              } else {
-                setIsFiltering(false);
-                setOpen(true);
-                inputRef.current?.focus();
-              }
-            }}
-            className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-xl text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted-foreground"
           >
             <ChevronDown
               className={`size-4 transition-transform duration-150 ${popoverOpen ? "rotate-180" : ""}`}
-              aria-hidden="true"
             />
-          </button>
+          </span>
         </div>
 
         {popoverOpen ? (

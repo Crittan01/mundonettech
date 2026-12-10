@@ -75,14 +75,18 @@ export function getIntegrationCredentialVault(db?: PrismaClient): IntegrationCre
 }
 
 export function getPublicSiteUrl(): string {
-  const raw = (process.env.SITE_URL ?? process.env.NEXT_PUBLIC_SITE_URL ?? storeConfig.url).trim();
-  const url = new URL(raw);
-  const loopback = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(url.hostname.toLowerCase());
   const allowLoopbackHttp =
     process.env.INTEGRATION_ENVIRONMENT === IntegrationEnvironment.LOCAL &&
     process.env.VERCEL_ENV !== "production" &&
     process.env.VERCEL_ENV !== "preview" &&
     process.env.VERCEL !== "1";
+  const raw = (
+    process.env.SITE_URL ??
+    (allowLoopbackHttp ? process.env.NEXT_PUBLIC_SITE_URL : undefined) ??
+    storeConfig.url
+  ).trim();
+  const url = new URL(raw);
+  const loopback = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(url.hostname.toLowerCase());
   if (
     (url.protocol !== "https:" && !(url.protocol === "http:" && loopback && allowLoopbackHttp)) ||
     url.username ||
