@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { expect, test, type Page } from "@playwright/test";
+import { passCheckoutTurnstile } from "./checkout-turnstile";
 
 import { createTimeoutToken } from "../packages/core/dist/index.js";
 import {
@@ -199,6 +200,7 @@ test("operations, serialized dispatch, completed refund and finance work end to 
   await page.getByRole("radio", { name: /Transferencia bancaria/ }).check();
   await page.getByLabel(/Acepto los términos/).check();
   await page.getByLabel(/Autorizo el tratamiento/).check();
+  await passCheckoutTurnstile(page);
   await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
   await expect(page).toHaveURL(/\/recibo\//);
   const order = await db.order.findFirstOrThrow({

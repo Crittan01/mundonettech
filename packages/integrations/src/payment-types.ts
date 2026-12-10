@@ -30,6 +30,9 @@ export class PaymentConflictError extends Error {
       | "AMOUNT_EXCEEDED"
       | "BLOCKED_IDENTITY"
       | "COD_DISABLED"
+      | "COD_OPEN_ORDER_LIMIT"
+      | "COD_SHIPPING_NOT_ELIGIBLE"
+      | "COD_RISK_REJECTED"
       | "INSUFFICIENT_CREDIT"
       | "PROVIDER_UNCERTAIN"
       | "DUPLICATE_REFERENCE" = "INVALID_STATE",

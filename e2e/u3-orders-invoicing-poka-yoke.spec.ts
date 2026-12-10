@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { passCheckoutTurnstile } from "./checkout-turnstile";
 
 test.describe.configure({ mode: "serial" });
 
@@ -248,6 +249,7 @@ test("U3 blocks invalid refunds and persists serial assignment and exact refund 
   await page.getByRole("radio", { name: /Transferencia bancaria/ }).check();
   await page.getByLabel(/Acepto los términos/).check();
   await page.getByLabel(/Autorizo el tratamiento/).check();
+  await passCheckoutTurnstile(page);
   await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
   await expect(page).toHaveURL(/\/recibo\//);
 

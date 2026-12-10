@@ -153,6 +153,7 @@ describe("Corte 3 — Integrations & Sandbox hardening", () => {
         id: "00000000-0000-4000-8000-000000000001",
         orderStatus: "CONFIRMED",
         paymentStatus: "UNPAID",
+        codRiskStatus: "APPROVED",
         totalCents: 1_000_000n,
       } as Parameters<typeof assertPaidOrder>[1]),
     ).resolves.toBeUndefined();

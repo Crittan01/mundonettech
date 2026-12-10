@@ -51,6 +51,7 @@ try {
       TEST_DATABASE_URL: harness.databaseUrl,
       SUPABASE_URL: authFixture.origin,
       NEXT_PUBLIC_SUPABASE_URL: authFixture.origin,
+      TURNSTILE_VERIFY_ENDPOINT: `${authFixture.origin}/siteverify`,
       MEDIA_BASE_URL: "http://127.0.0.1:54427",
       R2_ENDPOINT: "http://127.0.0.1:54427",
       R2_BUCKET: "media-test",

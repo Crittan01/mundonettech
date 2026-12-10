@@ -530,6 +530,8 @@ test.beforeAll(async () => {
     },
     fulfillment: {
       method: "HOME_DELIVERY",
+      useConfiguredStandardShipping: true,
+      configuredStandardCodEligible: true,
       departmentCode: "11",
       municipalityCode: "11001",
       addressLine1: "Carrera 11 # 82-01",

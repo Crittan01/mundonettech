@@ -1,9 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { expect, test, type Page } from "@playwright/test";
+import { passCheckoutTurnstile } from "./checkout-turnstile";
 
 import { createTimeoutToken } from "../packages/core/dist/index.js";
 import { createDatabaseClient } from "../packages/db/dist/index.js";
@@ -11,6 +12,7 @@ import {
   DianInvoiceProvider,
   EmailService,
   parseDianCredentials,
+  PaymentService,
 } from "../packages/integrations/dist/index.js";
 import { createXmlDsigSigner, signFiscalDocument } from "../tests/helpers/xml-dsig-fixtures.mjs";
 import {
@@ -73,6 +75,27 @@ async function authenticateAdmin(page: Page, mfaAgeSeconds = 30) {
       sameSite: "Strict",
     },
   ]);
+}
+
+async function approveCodRiskForFulfillment(orderId: string): Promise<void> {
+  const order = await db.order.findUniqueOrThrow({
+    where: { id: orderId },
+    select: { codRiskStatus: true },
+  });
+  if (order.codRiskStatus === "APPROVED") return;
+  if (order.codRiskStatus !== "PENDING_REVIEW") {
+    throw new Error(`Unexpected COD risk state: ${order.codRiskStatus ?? "null"}.`);
+  }
+  await new PaymentService(db).reviewCodRisk({
+    orderId,
+    operationId: randomUUID(),
+    decision: "APPROVED",
+    audit: {
+      actorAdminUserId: admin.id,
+      ipHash: Uint8Array.from(randomBytes(32)),
+      userAgentHash: Uint8Array.from(randomBytes(32)),
+    },
+  });
 }
 
 test.beforeAll(async () => {
@@ -411,8 +434,8 @@ test("Flex checkout and local fulfillment work end to end", async ({ page }) => 
   await page.getByLabel("Nombres").fill("Laura");
   await page.getByLabel("Apellidos").fill("Rodríguez");
   await page.getByLabel("Persona que recibe").fill("Laura Rodríguez");
-  await page.getByLabel("Teléfono").fill("3001234567");
-  await page.getByLabel("Documento de identidad").fill("1020304050");
+  await page.getByLabel("Teléfono").fill("3005550101");
+  await page.getByLabel("Documento de identidad").fill("1098765402");
   const municipality = page.getByLabel("Ciudad o municipio");
   await municipality.fill("bogota");
   await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
@@ -438,6 +461,7 @@ test("Flex checkout and local fulfillment work end to end", async ({ page }) => 
   }
   await page.getByLabel(/Acepto los términos/).check();
   await page.getByLabel(/Autorizo el tratamiento/).check();
+  await passCheckoutTurnstile(page);
   await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
   await expect(page).toHaveURL(/\/recibo\//);
   const order = await db.order.findFirstOrThrow({
@@ -446,6 +470,7 @@ test("Flex checkout and local fulfillment work end to end", async ({ page }) => 
   });
   expect(order.fulfillmentMethod).toBe("LOCAL_DELIVERY");
   expect(order.shipments[0]?.localDeliveryZoneId).not.toBeNull();
+  await approveCodRiskForFulfillment(order.id);
 
   await authenticateAdmin(page);
   await page.goto("/admin/logistica");
@@ -499,7 +524,8 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
       const operation = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
         tipo?: string;
         dsreferencia?: string;
-        valorrecaudo?: string;
+        valorrecaudo?: string | number;
+        productos?: Array<{ valorDeclarado?: number }>;
         contraentrega?: number;
         idasumecosto?: number;
         bloquegenerarguia?: string;
@@ -526,6 +552,40 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
               email: "logistica@example.test",
               identificacion: "9010000001",
               principal: "SI",
+            },
+          ],
+        });
+        return;
+      }
+      if (operation.tipo === "cotizarDoble") {
+        const collectionPesos = Number(operation.valorrecaudo ?? 0);
+        const declaredValuePesos = operation.productos?.[0]?.valorDeclarado;
+        if (
+          !Number.isSafeInteger(collectionPesos) ||
+          collectionPesos < 0 ||
+          typeof declaredValuePesos !== "number" ||
+          !Number.isSafeInteger(declaredValuePesos)
+        ) {
+          send(400, { status: "error", message: "Invalid quote fixture operation" });
+          return;
+        }
+        const cod = collectionPesos > 0;
+        const transportPesos = 12_500;
+        const collectionFeePesos = cod ? 500 : 0;
+        send(200, {
+          status: "ok",
+          cotizaciones: [
+            {
+              numbererror: "-0-",
+              codTransportadora: "29",
+              nombreTransportadora: "ENVIA",
+              diasentrega: 2,
+              contraentrega: cod,
+              valoracion: declaredValuePesos,
+              valorTotal: transportPesos,
+              valorOtrosRecaudos: collectionFeePesos,
+              total: transportPesos + collectionFeePesos,
+              ...(cod ? { valorrecaudo: String(collectionPesos) } : {}),
             },
           ],
         });
@@ -684,8 +744,8 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     await page.getByLabel("Nombres").fill("Laura");
     await page.getByLabel("Apellidos").fill("Rodríguez");
     await page.getByLabel("Persona que recibe").fill("Laura Rodríguez");
-    await page.getByLabel("Teléfono").fill("3001234567");
-    await page.getByLabel("Documento de identidad").fill("1020304050");
+    await page.getByLabel("Teléfono").fill("3005550102");
+    await page.getByLabel("Documento de identidad").fill("1098765403");
     const municipality = page.getByLabel("Ciudad o municipio");
     await municipality.fill("bogota");
     await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
@@ -695,10 +755,14 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     await expect(page.locator("#checkout-locality")).toHaveValue("chapinero");
     await page.getByRole("button", { name: "Continuar al paso 2" }).click();
     await page.getByLabel(/Envío a domicilio/).check();
+    await expect(page.locator('input[name="selectedShippingQuoteId"]:checked')).toHaveCount(1, {
+      timeout: 15_000,
+    });
     await page.getByRole("button", { name: "Continuar al paso 3" }).click();
     await page.getByLabel(/Pago contraentrega/).check();
     await page.getByLabel(/Acepto los términos/).check();
     await page.getByLabel(/Autorizo el tratamiento/).check();
+    await passCheckoutTurnstile(page);
     await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
     await expect(page).toHaveURL(/\/recibo\//);
     const order = await db.order.findFirstOrThrow({
@@ -706,6 +770,7 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
       include: { shipments: true },
     });
     expect(order.fulfillmentMethod).toBe("HOME_DELIVERY");
+    await approveCodRiskForFulfillment(order.id);
 
     await authenticateAdmin(page);
     await page.goto("/admin/logistica");

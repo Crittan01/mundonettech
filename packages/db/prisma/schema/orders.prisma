@@ -113,6 +113,17 @@ model Order {
   shippingCarrierId                   String?                 @db.VarChar(30)
   shippingEstimatedDays               Int?
   shippingQuoteId                     String?                 @db.VarChar(80)
+  shippingCodEligible                 Boolean                 @default(false)
+  codRiskStatus                       CodRiskStatus?
+  codRiskReason                       CodRiskReason?
+  codOpenOrderCount                   Int?
+  codSuccessfulOrderCount             Int?
+  codNegativeOrderCount               Int?
+  codEmailHash                        Bytes?                  @db.ByteA
+  codPhoneHash                        Bytes?                  @db.ByteA
+  codDocumentHash                     Bytes?                  @db.ByteA
+  codRiskReviewedByAdminUserId        String?                 @db.Uuid
+  codRiskReviewedAt                   DateTime?               @db.Timestamptz(6)
   totalCents                          BigInt                  @default(0)
   reservationKey                      String?                 @unique @db.VarChar(128)
   reservationExpiresAt                DateTime?               @db.Timestamptz(6)
@@ -155,7 +166,12 @@ model Order {
   loyaltyTxns                         LoyaltyTxn[]
   referral                            Referral?
   metaCapiEvent                       MetaCapiEvent?
+  codRiskReviewedBy                   AdminUser?              @relation("CodRiskReviewer", fields: [codRiskReviewedByAdminUserId], references: [id], onDelete: Restrict)
 
+  @@index([codEmailHash, codRiskStatus, orderStatus, reservationExpiresAt], map: "Order_cod_email_open_idx")
+  @@index([codPhoneHash, codRiskStatus, orderStatus, reservationExpiresAt], map: "Order_cod_phone_open_idx")
+  @@index([codDocumentHash, codRiskStatus, orderStatus, reservationExpiresAt], map: "Order_cod_document_open_idx")
+  @@index([codRiskReviewedByAdminUserId])
   @@index([customerId, createdAt])
   @@index([orderStatus, paymentStatus, fulfillmentStatus, createdAt])
   @@index([paymentStatus, reservationExpiresAt])

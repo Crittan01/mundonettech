@@ -1796,6 +1796,9 @@ export class ShippingService {
     readonly destination: AveonlineQuoteLocation;
     readonly items: readonly ShippingQuoteItem[];
     readonly cashOnDelivery: boolean;
+    readonly cashOnDeliveryCents?: bigint;
+    readonly merchandiseTotalCents?: bigint;
+    readonly carrierId?: string;
   }): Promise<{
     readonly configured: boolean;
     readonly result: AveonlineQuoteResult | null;
@@ -1837,6 +1840,13 @@ export class ShippingService {
       destination: input.destination,
       items: input.items,
       cashOnDelivery: input.cashOnDelivery,
+      ...(input.cashOnDeliveryCents === undefined
+        ? {}
+        : { cashOnDeliveryCents: input.cashOnDeliveryCents }),
+      ...(input.merchandiseTotalCents === undefined
+        ? {}
+        : { merchandiseTotalCents: input.merchandiseTotalCents }),
+      ...(input.carrierId === undefined ? {} : { carrierId: input.carrierId }),
     });
     return { configured: true, result };
   }

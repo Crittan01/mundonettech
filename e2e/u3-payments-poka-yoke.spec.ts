@@ -188,6 +188,7 @@ test.beforeAll(async () => {
       paymentStatus: "UNPAID",
       fulfillmentStatus: "UNFULFILLED",
       fulfillmentMethod: "HOME_DELIVERY",
+      shippingCodEligible: true,
       taxRegime: "NO_RESPONSABLE_IVA",
       emailSnapshot: customer.email,
       recipientNameSnapshot: "Cliente Reversible U3",

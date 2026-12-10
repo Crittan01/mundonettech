@@ -27,6 +27,7 @@ import {
 } from "react";
 
 import { FieldErrors, FormMessage } from "@/components/auth/form-message";
+import { TurnstileField } from "@/components/auth/turnstile-field";
 import {
   ColombianDocumentInput,
   ColombianPhoneInput,
@@ -446,9 +447,13 @@ function resolveSavedAddressLocality(
 export function CheckoutForm({
   preview,
   submissionId,
+  turnstileSiteKey,
+  turnstileNonce,
 }: {
   preview: StorefrontCheckoutPreview;
   submissionId: string;
+  turnstileSiteKey: string;
+  turnstileNonce: string;
 }) {
   const hydrated = useHydrated();
   const [state, action, pending] = useActionState(confirmCheckoutAction, initialActionState);
@@ -661,7 +666,7 @@ export function CheckoutForm({
       : null;
   const codAllowedForSelection =
     preview.paymentMethods.codEnabled &&
-    (method !== "HOME_DELIVERY" || !selectedShippingOffer || selectedShippingOffer.codEligible);
+    (method !== "HOME_DELIVERY" || Boolean(selectedShippingOffer?.codEligible));
   const hasAnyAvailablePaymentMethod =
     codAllowedForSelection ||
     preview.paymentMethods.wompiAccounts.length > 0 ||
@@ -677,6 +682,10 @@ export function CheckoutForm({
             ? "STORE_CREDIT"
             : "COD"
       : paymentMethod;
+  const selectedCodTerms =
+    method === "HOME_DELIVERY" && effectivePaymentMethod === "COD"
+      ? selectedShippingOffer?.codTerms
+      : undefined;
   const flexQuotes = quoteState.quotes ?? [];
   const selectedZoneId = flexQuotes.some((quote) => quote.zoneId === flexZoneId)
     ? flexZoneId
@@ -688,13 +697,17 @@ export function CheckoutForm({
   const taxCents = preview.taxLines.reduce((sum, line) => sum + BigInt(line.taxCents), 0n);
   const shippingCents =
     method === "HOME_DELIVERY"
-      ? (selectedShippingOffer?.shippingCents ?? preview.homeDelivery.shippingCents)
+      ? (selectedCodTerms?.shippingCents ??
+        selectedShippingOffer?.shippingCents ??
+        preview.homeDelivery.shippingCents)
       : method === "LOCAL_DELIVERY"
         ? (selectedFlexQuote?.shippingCents ?? "0")
         : "0";
   const totalCents =
     method === "HOME_DELIVERY"
-      ? (selectedShippingOffer?.totalCents ?? preview.homeDelivery.totalCents)
+      ? (selectedCodTerms?.totalCents ??
+        selectedShippingOffer?.totalCents ??
+        preview.homeDelivery.totalCents)
       : method === "LOCAL_DELIVERY"
         ? (selectedFlexQuote?.totalCents ?? preview.merchandiseTotalCents)
         : preview.merchandiseTotalCents;
@@ -715,7 +728,9 @@ export function CheckoutForm({
   const creditAmount = availableCredit < BigInt(totalCents) ? availableCredit : BigInt(totalCents);
   const reviewFingerprint =
     method === "HOME_DELIVERY"
-      ? (selectedShippingOffer?.reviewFingerprint ?? preview.homeDelivery.reviewFingerprint)
+      ? (selectedCodTerms?.reviewFingerprint ??
+        selectedShippingOffer?.reviewFingerprint ??
+        preview.homeDelivery.reviewFingerprint)
       : method === "LOCAL_DELIVERY"
         ? (selectedFlexQuote?.reviewFingerprint ?? "")
         : (selectedLocation?.reviewFingerprint ?? "");
@@ -2395,6 +2410,17 @@ export function CheckoutForm({
           </div>
         </section>
 
+        {step === 3 ? (
+          <div className="mnt-store-surface rounded-2xl border border-border/80 bg-card p-4">
+            <p className="mb-3 text-sm font-medium">Verifica que estás realizando esta compra</p>
+            <TurnstileField
+              siteKey={turnstileSiteKey}
+              action="checkout_confirm"
+              nonce={turnstileNonce}
+              state={state}
+            />
+          </div>
+        ) : null}
         <div ref={errorContainerRef} id="checkout-error" tabIndex={-1} className="outline-hidden">
           <FormMessage state={state} />
         </div>

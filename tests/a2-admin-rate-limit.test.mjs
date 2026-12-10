@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 
@@ -222,6 +223,109 @@ describe("A2 — cuota administrativa persistente y distribuida", () => {
       }),
       TypeError,
     );
+  });
+
+  it("comparte sujetos HMAC entre clientes e IPs sin almacenar el identificador original", async () => {
+    const subjectHash = randomBytes(32);
+    const results = await Promise.all(
+      Array.from({ length: 12 }, (_, index) =>
+        consumeOperationRateLimit(index % 2 === 0 ? first : second, {
+          operation: "checkout.confirm.identity",
+          subject: { type: "SUBJECT", subjectHash },
+          ipHash: randomBytes(32),
+          limit: 5,
+          windowSeconds: 60,
+          throwOnLimit: false,
+        }),
+      ),
+    );
+    assert.equal(results.filter((result) => result.allowed).length, 5);
+    assert.equal(results.filter((result) => !result.allowed).length, 7);
+    const buckets = await sql.query(
+      `SELECT "count", "subjectHash", "ipHash" FROM "OperationRateLimit"
+       WHERE "operation" = 'checkout.confirm.identity'`,
+    );
+    assert.equal(buckets.rows.length, 1);
+    assert.equal(buckets.rows[0].count, 12);
+    assert.equal(Buffer.compare(buckets.rows[0].subjectHash, subjectHash), 0);
+    assert.equal(Buffer.compare(buckets.rows[0].ipHash, Buffer.alloc(32)), 0);
+    assert.equal(
+      (
+        await consumeOperationRateLimit(second, {
+          operation: "checkout.confirm.identity",
+          subject: { type: "SUBJECT", subjectHash: randomBytes(32) },
+          ipHash,
+          limit: 5,
+          windowSeconds: 60,
+          throwOnLimit: false,
+        })
+      ).allowed,
+      true,
+    );
+  });
+
+  it("coordina el mismo bucket entre procesos Node independientes", async () => {
+    const subjectHash = randomBytes(32);
+    const moduleUrl = new URL("../packages/db/dist/index.js", import.meta.url).href;
+    const source = `
+      import { randomBytes } from "node:crypto";
+      import { consumeOperationRateLimit, createDatabaseClient } from ${JSON.stringify(moduleUrl)};
+      const db = createDatabaseClient({ databaseUrl: process.env.DATABASE_URL, maxConnections: 2 });
+      let allowed = 0;
+      try {
+        for (let index = 0; index < 6; index += 1) {
+          const result = await consumeOperationRateLimit(db, {
+            operation: "checkout.confirm.process",
+            subject: { type: "SUBJECT", subjectHash: Buffer.from(process.argv[1], "hex") },
+            ipHash: randomBytes(32),
+            limit: 5,
+            windowSeconds: 60,
+            throwOnLimit: false,
+          });
+          if (result.allowed) allowed += 1;
+        }
+      } finally {
+        await db.$disconnect();
+      }
+      console.log(JSON.stringify({ allowed }));
+    `;
+    const execute = () =>
+      new Promise((resolve, reject) => {
+        const child = spawn(
+          process.execPath,
+          ["--input-type=module", "-e", source, subjectHash.toString("hex")],
+          {
+            env: { ...process.env, DATABASE_URL: harness.databaseUrl },
+            stdio: ["ignore", "pipe", "pipe"],
+          },
+        );
+        let stdout = "";
+        let stderr = "";
+        child.stdout.on("data", (chunk) => {
+          stdout += String(chunk);
+        });
+        child.stderr.on("data", (chunk) => {
+          stderr += String(chunk);
+        });
+        child.once("error", reject);
+        child.once("close", (code) => {
+          if (code !== 0) {
+            reject(new Error(`Rate-limit child failed (${code}): ${stderr}`));
+            return;
+          }
+          resolve(JSON.parse(stdout));
+        });
+      });
+    const results = await Promise.all([execute(), execute()]);
+    assert.equal(
+      results.reduce((sum, result) => sum + result.allowed, 0),
+      5,
+    );
+    const bucket = await sql.query(
+      `SELECT "count" FROM "OperationRateLimit" WHERE "operation" = 'checkout.confirm.process'`,
+    );
+    assert.equal(bucket.rows.length, 1);
+    assert.equal(bucket.rows[0].count, 12);
   });
 
   it("purga expirados por lotes y mantiene RLS/Data API deny-by-default", async () => {

@@ -1,0 +1,1 @@
+ALTER TYPE "OperationRateLimitSubjectType" ADD VALUE IF NOT EXISTS 'SUBJECT';

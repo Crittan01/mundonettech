@@ -247,7 +247,13 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
     }),
     getDatabase().order.findUnique({
       where: { id: receipt.orderId },
-      select: { customerId: true },
+      select: {
+        customerId: true,
+        shippingCodEligible: true,
+        codRiskStatus: true,
+        fulfillmentMethod: true,
+        sourceProposal: { select: { id: true } },
+      },
     }),
     getDatabase().taxInvoice.findFirst({
       where: { orderId: receipt.orderId, status: "ACCEPTED" },
@@ -282,7 +288,17 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
       select: { codEnabled: true },
     }),
   ]);
-  const codEnabled = storeSettings?.codEnabled ?? storeConfig.storefront.codEnabled;
+  const codEnabled =
+    (storeSettings?.codEnabled ?? storeConfig.storefront.codEnabled) &&
+    Boolean(
+      order &&
+      (order.shippingCodEligible ||
+        order.fulfillmentMethod === "CLICK_COLLECT" ||
+        order.fulfillmentMethod === "LOCAL_DELIVERY" ||
+        order.sourceProposal) &&
+      order.codRiskStatus !== "PENDING_REVIEW" &&
+      order.codRiskStatus !== "REJECTED",
+    );
   const codSealed = Boolean(fulfillmentStarted || shipmentStarted || packageStarted);
   const credit =
     customerId && order?.customerId === customerId

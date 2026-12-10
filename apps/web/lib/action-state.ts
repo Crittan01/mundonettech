@@ -4,6 +4,7 @@ export interface ActionState {
   fieldErrors?: Record<string, string[]>;
   values?: Record<string, string>;
   mfaStale?: boolean;
+  retryAfterSeconds?: number;
 }
 
 export const initialActionState: ActionState = { status: "idle", message: "" };

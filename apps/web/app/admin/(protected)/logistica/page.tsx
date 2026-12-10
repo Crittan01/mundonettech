@@ -260,7 +260,13 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
             localDriverName: true,
             localDriverPhoneE164: true,
             order: {
-              select: { id: true, orderNumber: true, emailSnapshot: true, paymentStatus: true },
+              select: {
+                id: true,
+                orderNumber: true,
+                emailSnapshot: true,
+                paymentStatus: true,
+                codRiskStatus: true,
+              },
             },
             fulfillment: { select: { status: true, provider: true } },
             items: {

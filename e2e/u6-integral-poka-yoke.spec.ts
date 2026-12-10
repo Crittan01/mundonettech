@@ -2,6 +2,7 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { passCheckoutTurnstile } from "./checkout-turnstile";
 
 import { createTimeoutToken } from "../packages/core/dist/index.js";
 import { createDatabaseClient, Prisma, type StoreSettings } from "../packages/db/dist/index.js";
@@ -836,6 +837,7 @@ test("U6 checkout and tracking use real Server Actions with inline identity bloc
     await expectAccessibleResponsive(page, "U6 checkout step 3 payment");
     await page.locator('input[name="termsAccepted"]').check();
     await page.locator('input[name="dataProcessingAccepted"]').check();
+    await passCheckoutTurnstile(page);
     await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
     await expect(page).toHaveURL(/\/recibo\/[A-Za-z0-9_-]+\?confirmado=1/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tu pedido quedó registrado");

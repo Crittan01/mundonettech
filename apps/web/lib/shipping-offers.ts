@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { getSessionHmacSecret } from "./env";
 
-const SHIPPING_OFFERS_TOKEN_VERSION = 1;
+const SHIPPING_OFFERS_TOKEN_VERSION = 2;
 const SHIPPING_OFFERS_TTL_MS = 15 * 60_000;
 
 export interface SerializedShippingOffer {
@@ -20,6 +20,13 @@ export interface SerializedShippingOffer {
   readonly cutoffHour: number | null;
   readonly note: string | null;
   readonly reviewFingerprint: string;
+  readonly codTerms?: {
+    readonly quoteId: string;
+    readonly shippingCents: string;
+    readonly totalCents: string;
+    readonly deliveryPromiseAt: string;
+    readonly reviewFingerprint: string;
+  };
 }
 
 export interface SealedShippingOffersPayload {
@@ -33,7 +40,7 @@ export interface SealedShippingOffersPayload {
 
 function signPayload(encodedPayload: string, secret: Uint8Array): string {
   return createHmac("sha256", secret)
-    .update(`shipping-offers:v1:${encodedPayload}`, "utf8")
+    .update(`shipping-offers:v2:${encodedPayload}`, "utf8")
     .digest("base64url");
 }
 
@@ -100,20 +107,70 @@ export function verifyShippingOffersToken(
         !offer ||
         typeof offer !== "object" ||
         typeof offer.quoteId !== "string" ||
+        offer.quoteId.length < 1 ||
+        offer.quoteId.length > 120 ||
         typeof offer.carrierCode !== "string" ||
+        offer.carrierCode.length < 2 ||
+        offer.carrierCode.length > 60 ||
         typeof offer.carrierName !== "string" ||
+        offer.carrierName.length < 2 ||
+        offer.carrierName.length > 120 ||
         typeof offer.carrierId !== "string" ||
+        offer.carrierId.length < 1 ||
+        offer.carrierId.length > 30 ||
         typeof offer.shippingCents !== "string" ||
         !/^[0-9]{1,19}$/.test(offer.shippingCents) ||
+        typeof offer.totalCents !== "string" ||
+        !/^[0-9]{1,19}$/.test(offer.totalCents) ||
+        typeof offer.deliveryPromiseAt !== "string" ||
+        !Number.isFinite(Date.parse(offer.deliveryPromiseAt)) ||
         typeof offer.deliveryDays !== "number" ||
         !Number.isInteger(offer.deliveryDays) ||
         offer.deliveryDays < 0 ||
         offer.deliveryDays > 60 ||
         typeof offer.codEligible !== "boolean" ||
+        typeof offer.isOwnCarrier !== "boolean" ||
+        typeof offer.estimated !== "boolean" ||
+        (offer.cutoffHour !== null &&
+          (typeof offer.cutoffHour !== "number" ||
+            !Number.isInteger(offer.cutoffHour) ||
+            offer.cutoffHour < 0 ||
+            offer.cutoffHour > 23)) ||
+        (offer.note !== null && (typeof offer.note !== "string" || offer.note.length > 500)) ||
+        (offer.codEligible && offer.estimated) ||
         typeof offer.reviewFingerprint !== "string" ||
         !/^[0-9a-f]{64}$/.test(offer.reviewFingerprint)
       ) {
         return null;
+      }
+      const codTerms = offer.codTerms;
+      if (
+        offer.codEligible &&
+        !offer.isOwnCarrier &&
+        offer.carrierCode !== "STANDARD" &&
+        codTerms === undefined
+      ) {
+        return null;
+      }
+      if (codTerms !== undefined) {
+        if (
+          !offer.codEligible ||
+          !codTerms ||
+          typeof codTerms !== "object" ||
+          typeof codTerms.quoteId !== "string" ||
+          codTerms.quoteId.length < 1 ||
+          codTerms.quoteId.length > 120 ||
+          typeof codTerms.shippingCents !== "string" ||
+          !/^[0-9]{1,19}$/.test(codTerms.shippingCents) ||
+          typeof codTerms.totalCents !== "string" ||
+          !/^[0-9]{1,19}$/.test(codTerms.totalCents) ||
+          typeof codTerms.deliveryPromiseAt !== "string" ||
+          !Number.isFinite(Date.parse(codTerms.deliveryPromiseAt)) ||
+          typeof codTerms.reviewFingerprint !== "string" ||
+          !/^[0-9a-f]{64}$/.test(codTerms.reviewFingerprint)
+        ) {
+          return null;
+        }
       }
     }
     return record as SealedShippingOffersPayload;

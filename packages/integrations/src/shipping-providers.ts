@@ -65,6 +65,43 @@ function centsToPesosString(amountCents: bigint, minimumPesos = 0n): string {
   return (roundedPesos < minimumPesos ? minimumPesos : roundedPesos).toString();
 }
 
+function resolveAveonlineQuoteTerms(request: AveonlineQuoteRequest): {
+  readonly cashOnDeliveryCents: bigint;
+  readonly merchandiseTotalCents: bigint;
+  readonly carrierId: string | null;
+} {
+  const carrierId = request.carrierId?.trim() ?? null;
+  if (carrierId !== null && !/^[A-Za-z0-9_-]{1,30}$/.test(carrierId)) {
+    throw new ShippingProviderError("Aveonline quote carrierId is invalid.", "REJECTED");
+  }
+  if (!request.cashOnDelivery) {
+    return { cashOnDeliveryCents: 0n, merchandiseTotalCents: 0n, carrierId };
+  }
+  const cashOnDeliveryCents = request.cashOnDeliveryCents;
+  const merchandiseTotalCents = request.merchandiseTotalCents;
+  if (
+    typeof cashOnDeliveryCents !== "bigint" ||
+    cashOnDeliveryCents <= 0n ||
+    cashOnDeliveryCents % 100n !== 0n
+  ) {
+    throw new ShippingProviderError(
+      "COD quoting requires an explicit positive whole-peso cashOnDeliveryCents amount.",
+      "REJECTED",
+    );
+  }
+  if (
+    typeof merchandiseTotalCents !== "bigint" ||
+    merchandiseTotalCents < 0n ||
+    merchandiseTotalCents % 100n !== 0n
+  ) {
+    throw new ShippingProviderError(
+      "COD quoting requires an explicit non-negative whole-peso merchandiseTotalCents amount.",
+      "REJECTED",
+    );
+  }
+  return { cashOnDeliveryCents, merchandiseTotalCents, carrierId };
+}
+
 function formatAveonlineLocation(party: ShippingParty): string {
   const code = party.municipalityCode.trim();
   if (/^[0-9]{5}$/.test(code)) {
@@ -845,6 +882,7 @@ export class AveonlineShippingProvider implements ShippingProvider {
 
   async quoteRates(request: AveonlineQuoteRequest): Promise<AveonlineQuoteResult> {
     const packed = computePackedPackage(request.items);
+    const terms = resolveAveonlineQuoteTerms(request);
     const originCity = formatAveonlineQuoteCity(request.origin);
     const destinationCity = formatAveonlineQuoteCity(request.destination);
     const companyKey = this.credentials.companyId;
@@ -854,6 +892,9 @@ export class AveonlineShippingProvider implements ShippingProvider {
       destinationCity,
       packed,
       cashOnDelivery: request.cashOnDelivery,
+      cashOnDeliveryCents: terms.cashOnDeliveryCents,
+      merchandiseTotalCents: terms.merchandiseTotalCents,
+      carrierId: terms.carrierId,
     });
     const nowMs = this.nowMs();
     if (isQuoteBreakerOpen(companyKey, nowMs)) {
@@ -883,16 +924,25 @@ export class AveonlineShippingProvider implements ShippingProvider {
             origen: originCity,
             destino: destinationCity,
             productos,
-            contraentrega: request.cashOnDelivery ? 1 : 0,
+            ...(terms.carrierId === null ? {} : { idtransportador: terms.carrierId }),
+            contraentrega: 0,
             contraentregaPayment: 0,
-            valorrecaudo: 0,
+            valorrecaudo: request.cashOnDelivery
+              ? centsToPesosString(terms.cashOnDeliveryCents)
+              : 0,
             valorMinimo: 0,
             idasumecosto: 0,
             plugin: "apiave",
           },
           this.options.timeoutMs ?? 15_000,
         );
-        const quotes = parseAveonlineQuoteResponse(response, request.cashOnDelivery);
+        const quotes = parseAveonlineQuoteResponse(response, {
+          cashOnDelivery: request.cashOnDelivery,
+          cashOnDeliveryCents: terms.cashOnDeliveryCents,
+          merchandiseTotalCents: terms.merchandiseTotalCents,
+          declaredValuePesos: packed.declaredValuePesos,
+          carrierId: terms.carrierId,
+        });
         recordQuoteBreakerSuccess(companyKey);
         saveLastGoodQuotes(cacheKey, quotes, this.nowMs());
         return { quotes, packed, estimated: false };

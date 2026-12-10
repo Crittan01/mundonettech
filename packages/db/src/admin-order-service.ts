@@ -221,6 +221,11 @@ export class AdminOrderService {
             taxCents: true,
             shippingCents: true,
             shippingCarrierName: true,
+            codRiskStatus: access.payments,
+            codRiskReason: access.payments,
+            codOpenOrderCount: access.payments,
+            codSuccessfulOrderCount: access.payments,
+            codNegativeOrderCount: access.payments,
             totalCents: true,
             emailSnapshot: true,
             recipientNameSnapshot: true,
@@ -394,6 +399,17 @@ export class AdminOrderService {
           taxCents: order.taxCents.toString(),
           shippingCents: order.shippingCents.toString(),
           shippingCarrierName: order.shippingCarrierName,
+          ...(access.payments && order.codRiskStatus && order.codRiskReason
+            ? {
+                codRisk: {
+                  status: order.codRiskStatus,
+                  reason: order.codRiskReason,
+                  openOrderCount: order.codOpenOrderCount ?? 0,
+                  successfulOrderCount: order.codSuccessfulOrderCount ?? 0,
+                  negativeOrderCount: order.codNegativeOrderCount ?? 0,
+                },
+              }
+            : {}),
           totalCents: order.totalCents.toString(),
           contact: {
             email: maskEmail(order.emailSnapshot),

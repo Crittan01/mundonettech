@@ -1,4 +1,5 @@
 import type {
+  CodRiskStatus,
   OrderFulfillmentStatus,
   PaymentStatus,
   ShipmentStatus,
@@ -118,6 +119,7 @@ export interface LogisticsShipmentRecord {
     readonly orderNumber: string;
     readonly emailSnapshot: string | null;
     readonly paymentStatus: PaymentStatus;
+    readonly codRiskStatus: CodRiskStatus | null;
   };
   readonly fulfillment: {
     readonly status: OrderFulfillmentStatus;

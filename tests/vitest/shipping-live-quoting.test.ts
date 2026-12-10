@@ -15,6 +15,7 @@ import {
   computePackedPackage,
   ShippingProviderError,
   type AveonlineCredentials,
+  type AveonlineQuoteRequest,
 } from "../../packages/integrations/dist/index.js";
 import {
   signShippingOffersToken,
@@ -96,7 +97,7 @@ describe("PR2 — AveonlineShippingProvider cotizarDoble, fallback 10 min, carri
   it("cotiza en vivo con BOGOTA(CUNDINAMARCA), filtra numbererror='-0-' y usa caché 10 min ante fallo 503", async () => {
     let nowMs = Date.UTC(2026, 11, 10, 15, 0, 0);
     const validToken = `${Buffer.from('{"alg":"HS256"}').toString("base64url")}.${Buffer.from(
-      JSON.stringify({ exp: Math.floor(nowMs / 1000) + 3600 }),
+      JSON.stringify({ exp: Math.floor(Math.max(nowMs, Date.now()) / 1000) + 3600 }),
     ).toString("base64url")}.signature-value-padded-to-exceed-forty-characters`;
 
     const seenBodies: Record<string, unknown>[] = [];
@@ -209,10 +210,152 @@ describe("PR2 — AveonlineShippingProvider cotizarDoble, fallback 10 min, carri
     await expect(provider.quoteRates(request)).rejects.toThrow(ShippingProviderError);
   });
 
+  it("no reutiliza fallback entre valores declarados distintos con el mismo bulto", async () => {
+    const nowMs = Date.UTC(2026, 11, 10, 15, 0, 0);
+    const validToken = `${Buffer.from('{"alg":"HS256"}').toString("base64url")}.${Buffer.from(
+      JSON.stringify({ exp: Math.floor(Math.max(nowMs, Date.now()) / 1000) + 3600 }),
+    ).toString("base64url")}.signature-value-padded-to-exceed-forty-characters`;
+    const declaredValues: number[] = [];
+    let quoteCallCount = 0;
+    const fetchImpl = vi.fn(async (_input: unknown, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      if (parsed.tipo === "auth") {
+        return makeJsonResponse({
+          status: "ok",
+          token: validToken,
+          cuentas: [{ usuarios: [{ id: 99003, razon: "Demo" }] }],
+        });
+      }
+      if (parsed.tipo === "cotizarDoble") {
+        quoteCallCount += 1;
+        const products = parsed.productos as Array<{ valorDeclarado: number }>;
+        declaredValues.push(products[0]!.valorDeclarado);
+        if (quoteCallCount === 1) {
+          return makeJsonResponse({
+            status: "ok",
+            cotizaciones: [
+              {
+                numbererror: "-0-",
+                codTransportadora: "1009",
+                nombreTransportadora: "COORDINADORA MERCANTIL",
+                total: 14500,
+                diasentrega: 2,
+              },
+            ],
+          });
+        }
+        return makeJsonResponse({ status: "error" }, 503);
+      }
+      return makeJsonResponse({ status: "error" }, 404);
+    }) as unknown as typeof fetch;
+    const provider = new AveonlineShippingProvider(
+      { ...baseCredentials, companyId: "99003" },
+      { fetchImpl, now: () => nowMs },
+    );
+    const baseRequest = {
+      origin: {
+        municipalityCode: "11001",
+        municipalityName: "Bogotá, D.C.",
+        departmentName: "Bogotá, D.C.",
+      },
+      destination: {
+        municipalityCode: "05001",
+        municipalityName: "Medellín",
+        departmentName: "Antioquia",
+      },
+      cashOnDelivery: false,
+    } as const;
+    const item = {
+      sku: "SSD-1TB",
+      title: "SSD NVMe 1TB",
+      quantity: 1,
+      weightGrams: 300,
+      lengthMillimeters: 180,
+      widthMillimeters: 120,
+      heightMillimeters: 40,
+    } as const;
+
+    await provider.quoteRates({
+      ...baseRequest,
+      items: [{ ...item, unitDeclaredValueCents: 35_000_000n }],
+    });
+    const expensiveQuote = provider.quoteRates({
+      ...baseRequest,
+      items: [{ ...item, unitDeclaredValueCents: 350_000_000n }],
+    });
+
+    await expect(expensiveQuote).rejects.toThrow(ShippingProviderError);
+    expect(declaredValues).toEqual([350_000, 3_500_000, 3_500_000]);
+  });
+
+  it("no convierte una respuesta COD ambigua en elegibilidad afirmativa", async () => {
+    const nowMs = Date.UTC(2026, 11, 10, 15, 0, 0);
+    const validToken = `${Buffer.from('{"alg":"HS256"}').toString("base64url")}.${Buffer.from(
+      JSON.stringify({ exp: Math.floor(Math.max(nowMs, Date.now()) / 1000) + 3600 }),
+    ).toString("base64url")}.signature-value-padded-to-exceed-forty-characters`;
+    const fetchImpl = vi.fn(async (_input: unknown, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      if (parsed.tipo === "auth") {
+        return makeJsonResponse({
+          status: "ok",
+          token: validToken,
+          cuentas: [{ usuarios: [{ id: 99004, razon: "Demo" }] }],
+        });
+      }
+      return makeJsonResponse({
+        status: "ok",
+        cotizaciones: [
+          {
+            numbererror: "-0-",
+            codTransportadora: "1009",
+            nombreTransportadora: "COORDINADORA MERCANTIL",
+            total: 14500,
+            diasentrega: 2,
+          },
+        ],
+      });
+    }) as unknown as typeof fetch;
+    const provider = new AveonlineShippingProvider(
+      { ...baseCredentials, companyId: "99004" },
+      { fetchImpl, now: () => nowMs },
+    );
+
+    const result = await provider.quoteRates({
+      origin: {
+        municipalityCode: "11001",
+        municipalityName: "Bogotá, D.C.",
+        departmentName: "Bogotá, D.C.",
+      },
+      destination: {
+        municipalityCode: "05001",
+        municipalityName: "Medellín",
+        departmentName: "Antioquia",
+      },
+      items: [
+        {
+          sku: "SSD-1TB",
+          title: "SSD NVMe 1TB",
+          quantity: 1,
+          weightGrams: 300,
+          lengthMillimeters: 180,
+          widthMillimeters: 120,
+          heightMillimeters: 40,
+          unitDeclaredValueCents: 35_000_000n,
+        },
+      ],
+      cashOnDelivery: true,
+      cashOnDeliveryCents: 36_450_000n,
+      merchandiseTotalCents: 35_000_000n,
+    });
+
+    expect(result.quotes).toHaveLength(1);
+    expect(result.quotes.every((quote) => quote.codEligible === false)).toBe(true);
+  });
+
   it("createLabel usa input.carrierId elegido en checkout y ajusta relacion_envios='0' para Envía (29)", async () => {
     const nowMs = Date.UTC(2026, 11, 10, 15, 0, 0);
     const validToken = `${Buffer.from('{"alg":"HS256"}').toString("base64url")}.${Buffer.from(
-      JSON.stringify({ exp: Math.floor(nowMs / 1000) + 3600 }),
+      JSON.stringify({ exp: Math.floor(Math.max(nowMs, Date.now()) / 1000) + 3600 }),
     ).toString("base64url")}.signature-value-padded-to-exceed-forty-characters`;
 
     let capturedGuideBody: Record<string, unknown> | undefined;
@@ -289,7 +432,7 @@ describe("PR2 — AveonlineShippingProvider cotizarDoble, fallback 10 min, carri
   it("listEnabledCarriers consulta transportadora.php y cachea por 24 horas", async () => {
     const nowMs = Date.UTC(2026, 11, 10, 15, 0, 0);
     const validToken = `${Buffer.from('{"alg":"HS256"}').toString("base64url")}.${Buffer.from(
-      JSON.stringify({ exp: Math.floor(nowMs / 1000) + 3600 }),
+      JSON.stringify({ exp: Math.floor(Math.max(nowMs, Date.now()) / 1000) + 3600 }),
     ).toString("base64url")}.signature-value-padded-to-exceed-forty-characters`;
 
     let carrierCalls = 0;
@@ -321,6 +464,226 @@ describe("PR2 — AveonlineShippingProvider cotizarDoble, fallback 10 min, carri
     expect(first).toHaveLength(2);
     expect(second).toHaveLength(2);
     expect(carrierCalls).toBe(1);
+  });
+});
+
+describe("MNT-SEC-006 — cotización COD exacta y fallback fail-closed", () => {
+  const nowMs = Date.UTC(2026, 11, 10, 15, 0, 0);
+  const merchandiseTotalCents = 35_000_000n;
+  const exactCashOnDeliveryCents = 36_540_000n;
+  const origin = {
+    municipalityCode: "11001",
+    municipalityName: "Bogotá, D.C.",
+    departmentName: "Bogotá, D.C.",
+  } as const;
+  const destination = {
+    municipalityCode: "05001",
+    municipalityName: "Medellín",
+    departmentName: "Antioquia",
+  } as const;
+  const items = [
+    {
+      sku: "SSD-1TB",
+      title: "SSD NVMe 1TB",
+      quantity: 1,
+      weightGrams: 300,
+      lengthMillimeters: 180,
+      widthMillimeters: 120,
+      heightMillimeters: 40,
+      unitDeclaredValueCents: merchandiseTotalCents,
+    },
+  ] as const;
+
+  function makeCodRequest(
+    cashOnDeliveryCents: bigint | undefined,
+    carrierId: string | undefined = "1009",
+  ): AveonlineQuoteRequest {
+    return {
+      origin,
+      destination,
+      items,
+      cashOnDelivery: true,
+      merchandiseTotalCents,
+      ...(cashOnDeliveryCents === undefined ? {} : { cashOnDeliveryCents }),
+      ...(carrierId === undefined ? {} : { carrierId }),
+    };
+  }
+
+  function validCodRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      numbererror: "-0-",
+      codTransportadora: "1009",
+      nombreTransportadora: "COORDINADORA MERCANTIL",
+      valoracion: "350000",
+      valorTotal: "14500",
+      valorOtrosRecaudos: "900",
+      total: "15400",
+      contraentrega: true,
+      diasentrega: 2,
+      ...overrides,
+    };
+  }
+
+  function makeProviderHarness(
+    companyId: string,
+    onQuote: (body: Record<string, unknown>, call: number) => Response,
+  ) {
+    const validToken = `${Buffer.from('{"alg":"HS256"}').toString("base64url")}.${Buffer.from(
+      JSON.stringify({ exp: Math.floor(Math.max(nowMs, Date.now()) / 1000) + 3600 }),
+    ).toString("base64url")}.signature-value-padded-to-exceed-forty-characters`;
+    const seenBodies: Record<string, unknown>[] = [];
+    let quoteCallCount = 0;
+    const fetchImpl = vi.fn(async (_input: unknown, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      seenBodies.push(parsed);
+      if (parsed.tipo === "auth") {
+        return makeJsonResponse({
+          status: "ok",
+          token: validToken,
+          cuentas: [{ usuarios: [{ id: companyId, razon: "Demo" }] }],
+        });
+      }
+      if (parsed.tipo === "cotizarDoble") {
+        quoteCallCount += 1;
+        return onQuote(parsed, quoteCallCount);
+      }
+      return makeJsonResponse({ status: "error" }, 404);
+    }) as unknown as typeof fetch;
+    const provider = new AveonlineShippingProvider(
+      { ...baseCredentials, companyId },
+      { fetchImpl, now: () => nowMs },
+    );
+    return { provider, seenBodies, quoteCalls: () => quoteCallCount };
+  }
+
+  it("exige importes COD explícitos, positivos y exactos en pesos antes de llamar al proveedor", async () => {
+    const { provider, seenBodies } = makeProviderHarness("99110", () =>
+      makeJsonResponse({ status: "ok", cotizaciones: [validCodRow()] }),
+    );
+
+    await expect(provider.quoteRates(makeCodRequest(undefined))).rejects.toMatchObject({
+      code: "REJECTED",
+    });
+    await expect(
+      provider.quoteRates({
+        origin,
+        destination,
+        items,
+        cashOnDelivery: true,
+        cashOnDeliveryCents: exactCashOnDeliveryCents,
+      }),
+    ).rejects.toMatchObject({ code: "REJECTED" });
+    await expect(
+      provider.quoteRates(makeCodRequest(exactCashOnDeliveryCents + 50n)),
+    ).rejects.toMatchObject({ code: "REJECTED" });
+    expect(seenBodies).toHaveLength(0);
+  });
+
+  it("confirma COD solo con recaudo exacto, evidencia oficial íntegra y quoteId diferenciado", async () => {
+    const { provider, seenBodies } = makeProviderHarness("99111", () =>
+      makeJsonResponse({ status: "ok", cotizaciones: [validCodRow()] }),
+    );
+
+    const result = await provider.quoteRates(makeCodRequest(exactCashOnDeliveryCents));
+
+    expect(result.estimated).toBe(false);
+    expect(result.quotes).toHaveLength(1);
+    expect(result.quotes[0]).toMatchObject({
+      carrierId: "1009",
+      quoteId: "aveonline:1009:cod:36540000",
+      shippingCents: 1_540_000n,
+      codEligible: true,
+      estimated: false,
+    });
+    expect(seenBodies.find((body) => body.tipo === "cotizarDoble")).toMatchObject({
+      contraentrega: 0,
+      idasumecosto: 0,
+      valorrecaudo: "365400",
+      idtransportador: "1009",
+    });
+  });
+
+  it.each([
+    {
+      name: "un importe que no cuadra mercancía más envío",
+      companyId: "99112",
+      requestedCash: 36_450_000n,
+      echoedCollection: "364500",
+    },
+    {
+      name: "un recaudo devuelto distinto al solicitado",
+      companyId: "99113",
+      requestedCash: exactCashOnDeliveryCents,
+      echoedCollection: "364500",
+    },
+  ])("no confirma COD con $name", async ({ companyId, requestedCash, echoedCollection }) => {
+    const { provider } = makeProviderHarness(companyId, () =>
+      makeJsonResponse({
+        status: "ok",
+        cotizaciones: [validCodRow({ valorrecaudo: echoedCollection })],
+      }),
+    );
+
+    const result = await provider.quoteRates(makeCodRequest(requestedCash));
+
+    expect(result.quotes).toHaveLength(1);
+    expect(result.quotes[0]?.codEligible).toBe(false);
+  });
+
+  it.each([
+    {
+      name: "valoración distinta del bulto",
+      companyId: "99114",
+      row: validCodRow({ valoracion: "349999" }),
+    },
+    {
+      name: "cuadre total discordante",
+      companyId: "99115",
+      row: validCodRow({ valorTotal: "14501" }),
+    },
+    {
+      name: "cuadre con importe fraccionario",
+      companyId: "99116",
+      row: validCodRow({ valorOtrosRecaudos: "900.5" }),
+    },
+    {
+      name: "booleano de proveedor no literal",
+      companyId: "99118",
+      row: validCodRow({ contraentrega: "true" }),
+    },
+  ])("deja COD no elegible ante $name", async ({ companyId, row }) => {
+    const { provider } = makeProviderHarness(companyId, () =>
+      makeJsonResponse({ status: "ok", cotizaciones: [row] }),
+    );
+
+    const result = await provider.quoteRates(makeCodRequest(exactCashOnDeliveryCents));
+
+    expect(result.quotes).toHaveLength(1);
+    expect(result.quotes[0]?.codEligible).toBe(false);
+  });
+
+  it("separa fallback por recaudo y nunca devuelve un fallback COD elegible", async () => {
+    const { provider, seenBodies, quoteCalls } = makeProviderHarness("99117", (_body, call) => {
+      if (call === 1) {
+        return makeJsonResponse({ status: "ok", cotizaciones: [validCodRow()] });
+      }
+      return makeJsonResponse({ status: "error" }, 503);
+    });
+
+    const live = await provider.quoteRates(makeCodRequest(exactCashOnDeliveryCents));
+    expect(live.quotes[0]?.codEligible).toBe(true);
+
+    await expect(
+      provider.quoteRates(makeCodRequest(exactCashOnDeliveryCents + 10_000n)),
+    ).rejects.toThrow(ShippingProviderError);
+
+    const fallback = await provider.quoteRates(makeCodRequest(exactCashOnDeliveryCents));
+    expect(fallback.estimated).toBe(true);
+    expect(fallback.quotes[0]).toMatchObject({ codEligible: false, estimated: true });
+    expect(quoteCalls()).toBe(5);
+    expect(
+      seenBodies.filter((body) => body.tipo === "cotizarDoble").map((body) => body.valorrecaudo),
+    ).toEqual(["365400", "365500", "365500", "365400", "365400"]);
   });
 });
 
@@ -467,6 +830,13 @@ describe("PR2 — Sello HMAC offersToken (anti-manipulación de tarifa y transpo
       cutoffHour: null,
       note: null,
       reviewFingerprint: "a".repeat(64),
+      codTerms: {
+        quoteId: "aveonline:1009:cod:36450000",
+        shippingCents: "1450000",
+        totalCents: "36450000",
+        deliveryPromiseAt: "2026-12-12T15:00:00.000Z",
+        reviewFingerprint: "a".repeat(64),
+      },
     },
   ];
 
@@ -494,6 +864,21 @@ describe("PR2 — Sello HMAC offersToken (anti-manipulación de tarifa y transpo
       secret,
     );
     expect(verified?.offers[0]?.shippingCents).toBe("1450000");
+
+    expect(
+      verifyShippingOffersToken(
+        token,
+        { cartId: "cart-2", municipalityCode: "11001", localityCode: "chapinero", nowMs },
+        secret,
+      ),
+    ).toBeNull();
+    expect(
+      verifyShippingOffersToken(
+        token,
+        { cartId: "cart-1", municipalityCode: "05001", localityCode: "chapinero", nowMs },
+        secret,
+      ),
+    ).toBeNull();
 
     // Tampered payload (cambiando flete a 0)
     const [encoded, sig] = token.split(".");

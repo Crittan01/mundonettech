@@ -12,6 +12,7 @@ import {
   CartService,
   CheckoutConflictError,
   CheckoutReviewRequiredError,
+  CodRiskError,
   CrmRetentionService,
   CrmService,
   FinanceService,
@@ -113,6 +114,8 @@ async function conversion(cart, email = `buyer-${randomUUID()}@example.test`) {
     contact: contact(email),
     fulfillment: {
       method: "HOME_DELIVERY",
+      useConfiguredStandardShipping: true,
+      configuredStandardCodEligible: true,
       departmentCode: "11",
       municipalityCode: "11001",
       addressLine1: "Carrera 7 # 71-21",
@@ -502,6 +505,57 @@ after(
   },
   { timeout: 30_000 },
 );
+
+describe("MNT-SEC-002 — distributed COD admission", () => {
+  it("allows only one concurrent open COD order for the same identity across clients", async () => {
+    const secondDb = createDatabaseClient({
+      databaseUrl: harness.databaseUrl,
+      maxConnections: 4,
+      statementTimeoutMs: 30_000,
+    });
+    try {
+      const secondOrders = new OrderService(secondDb, defaults);
+      const email = `cod-race-${randomUUID()}@example.test`;
+      const identityHashes = { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() };
+      const firstCart = await makeCart();
+      const secondCart = await makeCart();
+      const firstInput = await conversion(firstCart, email);
+      const secondInput = await conversion(secondCart, email);
+      firstInput.cod = { identityHashes };
+      secondInput.cod = { identityHashes };
+      const outcomes = await Promise.allSettled([
+        orders.checkout(firstInput),
+        secondOrders.checkout(secondInput),
+      ]);
+      const fulfilled = outcomes.filter((outcome) => outcome.status === "fulfilled");
+      const rejected = outcomes.filter((outcome) => outcome.status === "rejected");
+      assert.equal(fulfilled.length, 1);
+      assert.equal(rejected.length, 1);
+      assert.ok(rejected[0].reason instanceof CodRiskError);
+      assert.equal(rejected[0].reason.code, "OPEN_ORDER_LIMIT");
+      assert.equal(await db.order.count({ where: { codEmailHash: identityHashes.EMAIL } }), 1);
+      assert.equal(
+        await db.orderItemReservation.count({
+          where: { orderItem: { order: { codEmailHash: identityHashes.EMAIL } } },
+        }),
+        1,
+      );
+      const convertedCarts = await db.cart.count({
+        where: { id: { in: [firstCart.id, secondCart.id] }, status: "CONVERTED" },
+      });
+      assert.equal(convertedCarts, 1);
+      const winner = fulfilled[0];
+      assert.equal(winner.status, "fulfilled");
+      await db.order.update({
+        where: { id: winner.value.orderId },
+        data: { reservationExpiresAt: new Date(Date.now() - 60_000) },
+      });
+      assert.equal((await lifecycle.releaseExpiredOrderReservations()).releasedOrders, 1);
+    } finally {
+      await secondDb.$disconnect();
+    }
+  });
+});
 
 describe("A3 — canonical cart and coupon lock hierarchy", () => {
   it("serializes abandonment with checkout without a deadlock or duplicate activity", async () => {
@@ -2292,6 +2346,8 @@ describe("A7 — direct SQL write-skew barriers for B2B and lifecycle", () => {
         },
         fulfillment: {
           method: "HOME_DELIVERY",
+          useConfiguredStandardShipping: true,
+          configuredStandardCodEligible: true,
           departmentCode: "11",
           municipalityCode: "11001",
           addressLine1: "Calle 85 # 12-34",

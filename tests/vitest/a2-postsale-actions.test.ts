@@ -31,16 +31,22 @@ const mocks = {
   clearGuestOrderSession: vi.fn(),
   requireCustomerPage: vi.fn(),
   getRequestSecurityContext: vi.fn(),
+  consumeRateLimit: vi.fn(),
 };
 
 type ServerAction = (previous: ActionState, formData: FormData) => Promise<ActionState>;
 const actions = loadActionModule<Record<string, ServerAction>>("postsale", {
   "@mundonettech/config/store": { storeConfig },
-  "@mundonettech/db": { PostSaleError },
+  "@mundonettech/db": {
+    PostSaleError,
+    consumeOperationRateLimit: mocks.consumeRateLimit,
+    OperationRateLimitError: class OperationRateLimitError extends Error {},
+  },
   "@mundonettech/integrations": { GuestOrderAccessError },
   "next/cache": { revalidatePath: mocks.revalidatePath },
   "next/navigation": { redirect: mocks.redirect },
   "@/lib/action-state": { actionError, actionSuccess, closedFormObject, formSnapshot, formString },
+  "@/lib/db": { getDatabase: () => ({}) },
   "@/lib/account": {
     postSaleService: () => ({
       requestReturn: mocks.requestReturn,
@@ -119,6 +125,7 @@ beforeEach(() => {
     ipHash: new Uint8Array(32).fill(1),
     userAgentHash: null,
   });
+  mocks.consumeRateLimit.mockResolvedValue({ allowed: true, retryAfterSeconds: 0, remaining: 9 });
   mocks.requestReturn.mockResolvedValue({ replayed: false });
   mocks.requestWarranty.mockResolvedValue({ replayed: false });
   mocks.createReview.mockResolvedValue({ replayed: false });

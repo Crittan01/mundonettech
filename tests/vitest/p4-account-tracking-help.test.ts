@@ -40,6 +40,7 @@ const mocks = {
   createSupportTicket: vi.fn(),
   requireCustomerPage: vi.fn(),
   getRequestSecurityContext: vi.fn(),
+  consumeRateLimit: vi.fn(),
   getOrderReorderItems: vi.fn(),
   cartForMutation: vi.fn(),
   setCartQuantityHintCookie: vi.fn(),
@@ -53,7 +54,11 @@ const postsaleActions = loadActionModule<
   Record<string, ServerAction> & { signOutOrderTrackingAction: () => Promise<void> }
 >("postsale", {
   "@mundonettech/config/store": { storeConfig },
-  "@mundonettech/db": { PostSaleError: db.PostSaleError },
+  "@mundonettech/db": {
+    PostSaleError: db.PostSaleError,
+    consumeOperationRateLimit: mocks.consumeRateLimit,
+    OperationRateLimitError: db.OperationRateLimitError,
+  },
   "@mundonettech/integrations": { GuestOrderAccessError },
   "next/cache": { revalidatePath: mocks.revalidatePath },
   "next/navigation": { redirect: mocks.redirect },
@@ -63,6 +68,7 @@ const postsaleActions = loadActionModule<
     }),
   },
   "@/lib/action-state": { actionError, actionSuccess, closedFormObject, formSnapshot, formString },
+  "@/lib/db": { getDatabase: () => ({}) },
   "@/lib/account": {
     postSaleService: () => ({
       createSupportTicket: mocks.createSupportTicket,
@@ -145,6 +151,7 @@ beforeEach(() => {
     ipHash: new Uint8Array(32).fill(5),
     userAgentHash: null,
   });
+  mocks.consumeRateLimit.mockResolvedValue({ allowed: true, retryAfterSeconds: 0, remaining: 9 });
   mocks.cartForMutation.mockResolvedValue({
     accessTokenHash: new Uint8Array(32).fill(7),
   });

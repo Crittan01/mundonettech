@@ -17,8 +17,9 @@
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Al diseñar o modificar paquetes `packages/*`, rutas `apps/web`, esquemas Prisma, medios 360°/3D, inventario, impuestos, pagos, logística o seguridad |
 | [`CONVENTIONS.md`](CONVENTIONS.md) | Estándares TypeScript/BigInt/Next.js 16, caché `'use cache'`/`updateTag`, idioma `es-CO`, Git/PRs, pirámide de pruebas y los 8 guardas CI |
 | [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md) | Identidad «Titanium & Electric Sky», tokens semánticos, biblioteca `components/forms/` (16 controles *Poka-Yoke*), `components/admin/ui/`, gráficas SVG y WCAG 2.1 AA |
-| [`DECISIONS.md`](DECISIONS.md) | Al consultar o actualizar decisiones arquitectónicas (`ADR-001`…`ADR-077`) |
+| [`DECISIONS.md`](DECISIONS.md) | Al consultar o actualizar decisiones arquitectónicas (`ADR-001`…`ADR-079`) |
 | [`SECURITY.md`](SECURITY.md) | Modelo de amenazas OWASP/STRIDE, sesiones, RBAC 8 roles, MFA `aal2`, RLS y bóveda `AES-256-GCM` |
+| [`SECURITY_AUDIT.md`](SECURITY_AUDIT.md) | Hallazgos de seguridad priorizados, evidencias, criterios de aceptación y prompt de remediación/refutación |
 | [`COMPLIANCE.md`](COMPLIANCE.md) | Leyes 1480/2439/2300/1581, documentos/SLA legales, identidad legal en BD, régimen dual IVA/UVT/DIAN y SEO técnico |
 | [`INTEGRATIONS.md`](INTEGRATIONS.md) | Configuración operativa y playbook Sandbox (`LOCAL` → `STG` → `PRD`) para Cloudflare, Resend/Svix, Wompi, Aveonline, Mercado Libre `MCO`, Meta CAPI y DIAN |
 | [`OPERATIONS.md`](OPERATIONS.md) | Variables de entorno, Podman local, migraciones, suites PG17/RLS/E2E, CI/CD y despliegue standalone |

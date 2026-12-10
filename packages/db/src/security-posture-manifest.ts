@@ -6602,6 +6602,42 @@ export const securityPostureManifest = {
     },
     {
       table: "Order",
+      name: "Order_codRiskReviewedByAdminUserId_fkey",
+      kind: "f",
+      columns: ["codRiskReviewedByAdminUserId"],
+      referencedTable: "AdminUser",
+      referencedColumns: ["id"],
+      deleteAction: "RESTRICT",
+      validated: true,
+      definition:
+        'FOREIGN KEY ("codRiskReviewedByAdminUserId") REFERENCES "AdminUser"(id) ON UPDATE CASCADE ON DELETE RESTRICT',
+    },
+    {
+      table: "Order",
+      name: "Order_cod_risk_payload_valid",
+      kind: "c",
+      columns: [
+        "codRiskStatus",
+        "codRiskReason",
+        "codOpenOrderCount",
+        "codSuccessfulOrderCount",
+        "codNegativeOrderCount",
+        "codEmailHash",
+        "codPhoneHash",
+        "codDocumentHash",
+        "codRiskReviewedByAdminUserId",
+        "codRiskReviewedAt",
+        "anonymizedAt",
+      ],
+      referencedTable: null,
+      referencedColumns: [],
+      deleteAction: null,
+      validated: true,
+      definition:
+        'CHECK ("codRiskStatus" IS NULL AND "codRiskReason" IS NULL AND "codOpenOrderCount" IS NULL AND "codSuccessfulOrderCount" IS NULL AND "codNegativeOrderCount" IS NULL AND "codEmailHash" IS NULL AND "codPhoneHash" IS NULL AND "codDocumentHash" IS NULL AND "codRiskReviewedByAdminUserId" IS NULL AND "codRiskReviewedAt" IS NULL OR "codRiskStatus" IS NOT NULL AND "codRiskReason" IS NOT NULL AND "codOpenOrderCount" >= 0 AND "codSuccessfulOrderCount" >= 0 AND "codNegativeOrderCount" >= 0 AND ("codRiskReviewedByAdminUserId" IS NULL) = ("codRiskReviewedAt" IS NULL) AND ("codRiskStatus" <> \'PENDING_REVIEW\'::"CodRiskStatus" OR "codRiskReviewedAt" IS NULL) AND ("codRiskStatus" <> \'REJECTED\'::"CodRiskStatus" OR "codRiskReviewedAt" IS NOT NULL) AND ("codRiskReason" = \'LEGACY\'::"CodRiskReason" OR "anonymizedAt" IS NOT NULL OR octet_length("codEmailHash") = 32 AND octet_length("codPhoneHash") = 32 AND ("codDocumentHash" IS NULL OR octet_length("codDocumentHash") = 32)))',
+    },
+    {
+      table: "Order",
       name: "Order_checkout_money_nonnegative",
       kind: "c",
       columns: [
@@ -16777,6 +16813,54 @@ export const securityPostureManifest = {
         'CREATE INDEX "Order_clickCollectLocationId_idx" ON public."Order" USING btree ("clickCollectLocationId")',
     },
     {
+      name: "Order_codRiskReviewedByAdminUserId_idx",
+      table: "Order",
+      method: "btree",
+      unique: false,
+      valid: true,
+      ready: true,
+      columns: ['"codRiskReviewedByAdminUserId"'],
+      predicate: null,
+      definition:
+        'CREATE INDEX "Order_codRiskReviewedByAdminUserId_idx" ON public."Order" USING btree ("codRiskReviewedByAdminUserId")',
+    },
+    {
+      name: "Order_cod_document_open_idx",
+      table: "Order",
+      method: "btree",
+      unique: false,
+      valid: true,
+      ready: true,
+      columns: ['"codDocumentHash"', '"codRiskStatus"', '"orderStatus"', '"reservationExpiresAt"'],
+      predicate: null,
+      definition:
+        'CREATE INDEX "Order_cod_document_open_idx" ON public."Order" USING btree ("codDocumentHash", "codRiskStatus", "orderStatus", "reservationExpiresAt")',
+    },
+    {
+      name: "Order_cod_email_open_idx",
+      table: "Order",
+      method: "btree",
+      unique: false,
+      valid: true,
+      ready: true,
+      columns: ['"codEmailHash"', '"codRiskStatus"', '"orderStatus"', '"reservationExpiresAt"'],
+      predicate: null,
+      definition:
+        'CREATE INDEX "Order_cod_email_open_idx" ON public."Order" USING btree ("codEmailHash", "codRiskStatus", "orderStatus", "reservationExpiresAt")',
+    },
+    {
+      name: "Order_cod_phone_open_idx",
+      table: "Order",
+      method: "btree",
+      unique: false,
+      valid: true,
+      ready: true,
+      columns: ['"codPhoneHash"', '"codRiskStatus"', '"orderStatus"', '"reservationExpiresAt"'],
+      predicate: null,
+      definition:
+        'CREATE INDEX "Order_cod_phone_open_idx" ON public."Order" USING btree ("codPhoneHash", "codRiskStatus", "orderStatus", "reservationExpiresAt")',
+    },
+    {
       name: "Order_couponId_idx",
       table: "Order",
       method: "btree",
@@ -23091,6 +23175,8 @@ export const securityPostureManifest = {
     "20261205180000_pdp_media_framing",
     "20261210010000_checkout_localities",
     "20261210020000_shipping_live_quoting_own_carrier",
+    "20261210030000_checkout_abuse_controls",
+    "20261210040000_cod_risk_controls",
   ],
   signedColumns: [
     {

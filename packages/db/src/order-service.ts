@@ -16,6 +16,7 @@ import {
 } from "@mundonettech/core";
 
 import { CartService, CartNotFoundError } from "./cart-service.js";
+import { evaluateCodRiskInTransaction, type CodRiskEvaluation } from "./cod-risk.js";
 import { assertProposalIntegrity } from "./b2b-shared.js";
 import { CrmService } from "./crm-service.js";
 import { LocalDeliveryConflictError, quoteLocalDeliveryZone } from "./local-delivery-service.js";
@@ -1519,8 +1520,29 @@ export class OrderService {
             carrierId,
             deliveryDays: rawQuote.deliveryDays,
             quoteId,
+            codEligible: rawQuote.codEligible === true,
             ...(promiseAt ? { deliveryPromiseAt: promiseAt } : {}),
           };
+        }
+        const configuredStandardShipping =
+          input.fulfillment.method === "HOME_DELIVERY" &&
+          input.fulfillment.useConfiguredStandardShipping === true;
+        if (input.fulfillment.method === "HOME_DELIVERY") {
+          if (quotedShipping && configuredStandardShipping) {
+            throw new OrderValidationError(
+              "Home delivery cannot combine a carrier quote with the configured standard tariff.",
+            );
+          }
+          if (cart.kind === "B2B" && configuredStandardShipping) {
+            throw new OrderValidationError(
+              "B2B checkout must retain its frozen proposal shipping.",
+            );
+          }
+          if (cart.kind !== "B2B" && !quotedShipping && !configuredStandardShipping) {
+            throw new OrderValidationError(
+              "Storefront home delivery requires explicit sealed shipping terms.",
+            );
+          }
         }
         const shippingCents = isPickup
           ? 0n
@@ -1771,6 +1793,23 @@ export class OrderService {
             "Order total must be greater than zero COP to initiate payment.",
           );
         }
+        const shippingCodEligible =
+          isPickup ||
+          isLocal ||
+          cart.kind === "B2B" ||
+          quotedShipping?.codEligible === true ||
+          (configuredStandardShipping &&
+            input.fulfillment.method === "HOME_DELIVERY" &&
+            input.fulfillment.configuredStandardCodEligible === true);
+        let codRisk: CodRiskEvaluation | null = null;
+        if (input.cod) {
+          codRisk = await evaluateCodRiskInTransaction(tx, {
+            identityHashes: input.cod.identityHashes,
+            totalCents,
+            shippingEligible: shippingCodEligible,
+            now,
+          });
+        }
         const reservationExpiresAt = new Date(now.getTime() + settings.reservationMinutes * 60_000);
         const created = await tx.order.create({
           data: {
@@ -1824,6 +1863,19 @@ export class OrderService {
             shippingCarrierId: quotedShipping?.carrierId ?? null,
             shippingEstimatedDays: quotedShipping?.deliveryDays ?? null,
             shippingQuoteId: quotedShipping?.quoteId ?? null,
+            shippingCodEligible,
+            ...(codRisk
+              ? {
+                  codRiskStatus: codRisk.status,
+                  codRiskReason: codRisk.reason,
+                  codOpenOrderCount: codRisk.openOrderCount,
+                  codSuccessfulOrderCount: codRisk.successfulOrderCount,
+                  codNegativeOrderCount: codRisk.negativeOrderCount,
+                  codEmailHash: codRisk.identityHashes.EMAIL,
+                  codPhoneHash: codRisk.identityHashes.PHONE,
+                  codDocumentHash: codRisk.identityHashes.DOCUMENT ?? null,
+                }
+              : {}),
             totalCents,
             reservationKey,
             reservationExpiresAt,

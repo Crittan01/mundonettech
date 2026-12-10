@@ -454,6 +454,8 @@ describe("F3.4 Flex quote and checkout conversion", () => {
       contact: contact(`multi-${randomUUID()}@example.test`),
       fulfillment: {
         method: "HOME_DELIVERY",
+        useConfiguredStandardShipping: true,
+        configuredStandardCodEligible: true,
         departmentCode: "11",
         municipalityCode: "11001",
         addressLine1: "Carrera 7 # 71-21",
@@ -572,6 +574,8 @@ describe("F3.4 Flex quote and checkout conversion", () => {
       contact: contact(`expiring-cod-${randomUUID()}@example.test`),
       fulfillment: {
         method: "HOME_DELIVERY",
+        useConfiguredStandardShipping: true,
+        configuredStandardCodEligible: true,
         departmentCode: "11",
         municipalityCode: "11001",
         addressLine1: "Carrera 7 # 71-21",
@@ -675,6 +679,8 @@ describe("A5 Aveonline credential environment isolation", () => {
       contact: contact(`cod-pick-fulfill-${randomUUID()}@example.test`),
       fulfillment: {
         method: "HOME_DELIVERY",
+        useConfiguredStandardShipping: true,
+        configuredStandardCodEligible: true,
         departmentCode: "11",
         municipalityCode: "11001",
         addressLine1: "Carrera 7 # 71-21",

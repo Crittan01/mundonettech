@@ -19,6 +19,7 @@ vi.mock("@/components/auth/form-message", () => ({
         )
       : null,
 }));
+vi.mock("@/components/auth/turnstile-field", () => ({ TurnstileField: () => null }));
 vi.mock("@/components/layout/payment-method-badges", () => ({
   PaymentMethodBadges: () => null,
 }));
@@ -194,7 +195,12 @@ const validContact: CheckoutContactValidationInput = {
 describe("U5 checkout: render e integración de controles", () => {
   it("renderiza los cuatro controles inteligentes, dos comboboxes y conserva los campos de idempotencia", () => {
     const html = renderToStaticMarkup(
-      createElement(CheckoutForm, { preview: checkoutPreview(), submissionId }),
+      createElement(CheckoutForm, {
+        preview: checkoutPreview(),
+        submissionId,
+        turnstileSiteKey: "test-site-key",
+        turnstileNonce: "test-nonce",
+      }),
     );
 
     expect(html.match(/role="combobox"/g)).toHaveLength(2);
@@ -257,7 +263,12 @@ describe("U5 checkout: render e integración de controles", () => {
       ],
     };
     const html = renderToStaticMarkup(
-      createElement(CheckoutForm, { preview: authenticatedPreview, submissionId }),
+      createElement(CheckoutForm, {
+        preview: authenticatedPreview,
+        submissionId,
+        turnstileSiteKey: "test-site-key",
+        turnstileNonce: "test-nonce",
+      }),
     );
 
     expect(html).toContain('name="departmentCode" value="11"');
@@ -273,7 +284,12 @@ describe("U5 checkout: render e integración de controles", () => {
 
   it("expone ayudas y relaciones accesibles sin errores ansiosos en el render inicial", () => {
     const html = renderToStaticMarkup(
-      createElement(CheckoutForm, { preview: checkoutPreview(), submissionId }),
+      createElement(CheckoutForm, {
+        preview: checkoutPreview(),
+        submissionId,
+        turnstileSiteKey: "test-site-key",
+        turnstileNonce: "test-nonce",
+      }),
     );
 
     expect(html).toContain('aria-autocomplete="list"');
@@ -754,6 +770,8 @@ describe("U5 recibo: pagos conservados y verificación accesible", () => {
       createElement(CheckoutForm, {
         preview: previewWithDoc,
         submissionId,
+        turnstileSiteKey: "test-site-key",
+        turnstileNonce: "test-nonce",
       }),
     );
     expect(html).toContain('name="buyerDocumentNumber" value="AB123456"');
@@ -772,7 +790,12 @@ describe("U5 checkout: defensa de código postal y coordenadas", () => {
 
   it("renderiza el postal como texto numérico y sanea cualquier cambio residual", () => {
     const html = renderToStaticMarkup(
-      createElement(CheckoutForm, { preview: checkoutPreview(), submissionId }),
+      createElement(CheckoutForm, {
+        preview: checkoutPreview(),
+        submissionId,
+        turnstileSiteKey: "test-site-key",
+        turnstileNonce: "test-nonce",
+      }),
     );
     const postalCode = html.match(/<input[^>]*id="checkout-postal-code"[^>]*>/)?.[0];
 

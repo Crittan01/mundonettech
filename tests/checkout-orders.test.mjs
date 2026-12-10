@@ -10,6 +10,7 @@ import {
   CheckoutConflictError,
   CheckoutCouponError,
   CheckoutReviewRequiredError,
+  CodRiskError,
   OrderLifecycleService,
   OrderRefundService,
   OrderService,
@@ -161,6 +162,8 @@ async function conversion(cart, email, options = {}) {
     ? { method: "CLICK_COLLECT", locationId: options.pickupLocationId }
     : {
         method: "HOME_DELIVERY",
+        useConfiguredStandardShipping: true,
+        configuredStandardCodEligible: true,
         departmentCode: "11",
         municipalityCode: "11001",
         addressLine1: "Carrera 7 # 71-21",
@@ -172,6 +175,7 @@ async function conversion(cart, email, options = {}) {
     cart: { cartId: cart.id },
     contact: contact(email),
     fulfillment,
+    ...(options.cod ? { cod: options.cod } : {}),
     idempotency: options.idempotency ?? idempotency(),
     receiptAccessTokenHash: options.receiptAccessTokenHash ?? hash(),
     expectedReviewFingerprint:
@@ -305,6 +309,87 @@ describe("F3.2 — atomic checkout, receipt and inventory snapshots", () => {
       receiptAccessTokenHash: Uint8Array.from(createHash("sha256").update(receiptToken).digest()),
     };
     await assert.rejects(orders.checkout(tokenInput), CheckoutConflictError);
+  });
+
+  it("rejects home delivery without explicit shipping terms before any persistent effect", async () => {
+    const { cart, email } = await makeCart(1);
+    const input = await conversion(cart, email);
+    delete input.fulfillment.useConfiguredStandardShipping;
+    delete input.fulfillment.configuredStandardCodEligible;
+    const ordersBefore = await db.order.count();
+    const reservationsBefore = await db.orderItemReservation.count();
+    const paymentsBefore = await db.paymentAttempt.count();
+    const outboxBefore = await db.domainOutbox.count();
+    const emailEventsBefore = await db.emailEvent.count();
+    const committedBefore = await db.stockLevel.aggregate({ _sum: { committed: true } });
+
+    await assert.rejects(orders.checkout(input), (error) => {
+      return (
+        error instanceof OrderValidationError &&
+        error.message.includes("explicit sealed shipping terms")
+      );
+    });
+    assert.equal(await db.order.count(), ordersBefore);
+    assert.equal(await db.orderItemReservation.count(), reservationsBefore);
+    assert.equal(await db.paymentAttempt.count(), paymentsBefore);
+    assert.equal(await db.domainOutbox.count(), outboxBefore);
+    assert.equal(await db.emailEvent.count(), emailEventsBefore);
+    assert.equal(
+      (await db.stockLevel.aggregate({ _sum: { committed: true } }))._sum.committed,
+      committedBefore._sum.committed,
+    );
+    assert.equal((await db.cart.findUniqueOrThrow({ where: { id: cart.id } })).status, "ACTIVE");
+  });
+
+  it("limits open COD orders by stable identity while preserving checkout replays", async () => {
+    const identityHashes = { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() };
+    const firstCart = await makeCart(1);
+    const firstInput = await conversion(firstCart.cart, firstCart.email, {
+      cod: { identityHashes },
+    });
+    const first = await orders.checkout(firstInput);
+    const firstOrder = await db.order.findUniqueOrThrow({ where: { id: first.orderId } });
+    assert.equal(firstOrder.codRiskStatus, "APPROVED");
+    assert.equal(firstOrder.codOpenOrderCount, 0);
+    assert.equal(firstOrder.shippingCodEligible, true);
+    assert.deepEqual(await orders.checkout(firstInput), { ...first, replayed: true });
+
+    const committedBefore = (
+      await db.stockLevel.findFirstOrThrow({ where: { locationId: inventory.locationId } })
+    ).committed;
+    const ordersBefore = await db.order.count();
+    const reservationsBefore = await db.orderItemReservation.count();
+    const outboxBefore = await db.domainOutbox.count();
+    const secondCart = await makeCart(1);
+    const secondInput = await conversion(secondCart.cart, secondCart.email, {
+      cod: { identityHashes },
+    });
+    secondInput.contact.email = firstCart.email;
+
+    await assert.rejects(orders.checkout(secondInput), (error) => {
+      return error instanceof CodRiskError && error.code === "OPEN_ORDER_LIMIT";
+    });
+    assert.equal(await db.order.count(), ordersBefore);
+    assert.equal(await db.orderItemReservation.count(), reservationsBefore);
+    assert.equal(await db.domainOutbox.count(), outboxBefore);
+    assert.equal(await db.paymentAttempt.count(), 0);
+    assert.equal(
+      (await db.stockLevel.findFirstOrThrow({ where: { locationId: inventory.locationId } }))
+        .committed,
+      committedBefore,
+    );
+    assert.equal(
+      (await db.cart.findUniqueOrThrow({ where: { id: secondCart.cart.id } })).status,
+      "ACTIVE",
+    );
+    await db.order.update({
+      where: { id: first.orderId },
+      data: { reservationExpiresAt: new Date(Date.now() - 60_000) },
+    });
+    assert.equal(
+      (await new OrderLifecycleService(db).releaseExpiredOrderReservations()).releasedOrders,
+      1,
+    );
   });
 
   it("splits stock in deterministic location order and seals weighted average cost", async () => {

@@ -501,6 +501,7 @@ export const securitySurfaceManifest = {
     adjustStoreCreditAction: [],
     blockIdentityAction: [],
     unblockIdentityAction: [],
+    reviewCodRiskAction: [],
     toggleCodEnabledAction: [],
   },
   "apps/web/lib/actions/admin-postsale.ts": {
@@ -532,18 +533,24 @@ export const securitySurfaceManifest = {
     acceptB2bProposalAction: [],
   },
   "apps/web/lib/actions/cart.ts": {
-    addCartVariantAction: [],
-    addCartBundleAction: [],
+    addCartVariantAction: ["closedFormObject", "consumeCartBudget"],
+    addCartBundleAction: ["closedFormObject", "consumeCartBudget"],
     updateCartQuantityAction: [],
     removeCartItemAction: [],
     clearCartAction: [],
     applyCartCouponAction: [],
     removeCartCouponAction: [],
-    claimAssistedCartAction: [],
+    claimAssistedCartAction: ["closedFormObject", "consumeCartBudget"],
   },
   "apps/web/lib/actions/checkout.ts": {
-    confirmCheckoutAction: ["closedFormObject"],
-    quoteLocalDeliveryAction: ["closedFormObject"],
+    confirmCheckoutAction: [
+      "closedFormObject",
+      "getRequestSecurityContext",
+      "verifyTurnstileToken",
+      "consumeOperationRateLimit",
+      "recordSecurityEvent",
+    ],
+    quoteLocalDeliveryAction: ["closedFormObject", "consumeOperationRateLimit"],
     quoteCheckoutShippingAction: ["closedFormObject", "consumeOperationRateLimit"],
   },
   "apps/web/lib/actions/customer-auth.ts": {
@@ -589,8 +596,8 @@ export const securitySurfaceManifest = {
     requestReturnAction: ["parseClosed", "orderActor"],
     requestWarrantyAction: ["parseClosed", "orderActor"],
     createReviewAction: ["parseClosed", "orderActor"],
-    createSupportTicketAction: ["parseClosed", "orderActor"],
-    replySupportTicketAction: ["parseClosed", "orderActor"],
+    createSupportTicketAction: ["parseClosed", "orderActor", "consumeSupportRateLimit"],
+    replySupportTicketAction: ["parseClosed", "orderActor", "consumeSupportRateLimit"],
   },
   "apps/web/proxy.ts": {
     proxy: [],

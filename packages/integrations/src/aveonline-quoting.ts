@@ -158,9 +158,29 @@ export function buildAveonlineCotizarProductos(
   ];
 }
 
+interface AveonlineQuoteResponseContext {
+  readonly cashOnDelivery: boolean;
+  readonly cashOnDeliveryCents: bigint;
+  readonly merchandiseTotalCents: bigint;
+  readonly declaredValuePesos: number;
+  readonly carrierId: string | null;
+}
+
+function parseAveonlineIntegerPesos(value: unknown): bigint | null {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) ? BigInt(value) : null;
+  }
+  if (typeof value !== "string" || !/^-?\d+$/.test(value.trim())) return null;
+  try {
+    return BigInt(value.trim());
+  } catch {
+    return null;
+  }
+}
+
 export function parseAveonlineQuoteResponse(
   data: Record<string, unknown>,
-  cashOnDelivery: boolean,
+  context: AveonlineQuoteResponseContext,
 ): ShippingRateQuote[] {
   if (data.status !== "ok" || !Array.isArray(data.cotizaciones)) {
     throw new ShippingProviderError(
@@ -179,8 +199,9 @@ export function parseAveonlineQuoteResponse(
         ? String(row.codTransportadora).trim()
         : "";
     if (!rawCarrierId || !/^[A-Za-z0-9_-]{1,30}$/.test(rawCarrierId)) continue;
-    const rawTotal = Number(row.total);
-    if (!Number.isFinite(rawTotal) || rawTotal < 0) continue;
+    if (context.carrierId !== null && rawCarrierId !== context.carrierId) continue;
+    const totalPesos = parseAveonlineIntegerPesos(row.total);
+    if (totalPesos === null || totalPesos < 0n) continue;
     const rawName =
       typeof row.nombreTransportadora === "string"
         ? row.nombreTransportadora
@@ -191,14 +212,36 @@ export function parseAveonlineQuoteResponse(
         : "";
     const carrierName = rawName || `Transportadora #${rawCarrierId}`;
     const carrierCode = normalizeCarrierSlug(carrierName) || `carrier-${rawCarrierId}`;
-    const quoteId = `aveonline:${rawCarrierId}`;
+    const quoteId = context.cashOnDelivery
+      ? `aveonline:${rawCarrierId}:cod:${context.cashOnDeliveryCents.toString()}`
+      : `aveonline:${rawCarrierId}`;
     if (seenIds.has(quoteId)) continue;
     seenIds.add(quoteId);
     const rawDays = Number(row.diasentrega);
     const deliveryDays = Number.isFinite(rawDays)
       ? Math.min(30, Math.max(0, Math.round(rawDays)))
       : 3;
-    const shippingCents = BigInt(Math.round(rawTotal * 100));
+    const shippingCents = totalPesos * 100n;
+    let codEligible = false;
+    if (context.cashOnDelivery) {
+      const declaredValuePesos = parseAveonlineIntegerPesos(row.valoracion);
+      const subtotalPesos = parseAveonlineIntegerPesos(row.valorTotal);
+      const collectionFeesPesos = parseAveonlineIntegerPesos(row.valorOtrosRecaudos);
+      const echoedCollectionPesos =
+        row.valorrecaudo === undefined ? undefined : parseAveonlineIntegerPesos(row.valorrecaudo);
+      codEligible =
+        row.contraentrega === true &&
+        declaredValuePesos === BigInt(context.declaredValuePesos) &&
+        subtotalPesos !== null &&
+        subtotalPesos >= 0n &&
+        collectionFeesPesos !== null &&
+        collectionFeesPesos >= 0n &&
+        totalPesos === subtotalPesos + collectionFeesPesos &&
+        (row.valorrecaudo === undefined ||
+          (typeof echoedCollectionPesos === "bigint" &&
+            echoedCollectionPesos * 100n === context.cashOnDeliveryCents)) &&
+        context.cashOnDeliveryCents === context.merchandiseTotalCents + shippingCents;
+    }
     quotes.push({
       carrierCode,
       carrierName,
@@ -206,7 +249,7 @@ export function parseAveonlineQuoteResponse(
       quoteId,
       shippingCents,
       deliveryDays,
-      codEligible: cashOnDelivery,
+      codEligible,
       isOwnCarrier: false,
       estimated: false,
     });
@@ -297,6 +340,9 @@ export function buildQuoteFallbackCacheKey(input: {
   readonly destinationCity: string;
   readonly packed: PackedShippingPackage;
   readonly cashOnDelivery: boolean;
+  readonly cashOnDeliveryCents: bigint;
+  readonly merchandiseTotalCents: bigint;
+  readonly carrierId: string | null;
 }): string {
   return [
     input.companyId,
@@ -304,7 +350,11 @@ export function buildQuoteFallbackCacheKey(input: {
     input.destinationCity,
     input.packed.weightKg.toFixed(1),
     `${input.packed.lengthCm}x${input.packed.widthCm}x${input.packed.heightCm}`,
+    input.packed.declaredValuePesos.toString(),
     input.cashOnDelivery ? "cod1" : "cod0",
+    input.cashOnDeliveryCents.toString(),
+    input.merchandiseTotalCents.toString(),
+    input.carrierId ?? "*",
   ].join("|");
 }
 
@@ -334,7 +384,7 @@ export function readLastGoodQuotes(
     lastGoodQuotesCache.delete(cacheKey);
     return null;
   }
-  return entry.quotes.map((quote) => ({ ...quote, estimated: true }));
+  return entry.quotes.map((quote) => ({ ...quote, codEligible: false, estimated: true }));
 }
 
 export function readCachedCarriers(

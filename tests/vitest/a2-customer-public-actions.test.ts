@@ -29,6 +29,7 @@ const mocks = {
   claimAssistedCart: vi.fn(),
   cartForMutation: vi.fn(),
   existingCartReference: vi.fn(),
+  consumeRateLimit: vi.fn(),
   createReferralCode: vi.fn(),
   attributeReferral: vi.fn(),
   clearReferralCode: vi.fn(),
@@ -66,11 +67,7 @@ const moduleMocks: Record<string, unknown> = {
   "@mundonettech/core": core,
   "@mundonettech/db": {
     ...db,
-    consumeOperationRateLimit: vi.fn(async () => ({
-      allowed: true,
-      retryAfterSeconds: 0,
-      remaining: 19,
-    })),
+    consumeOperationRateLimit: mocks.consumeRateLimit,
   },
   "next/cache": { revalidatePath: mocks.revalidatePath, updateTag: mocks.updateTag },
   "next/navigation": { redirect: mocks.redirect },
@@ -288,6 +285,7 @@ beforeEach(() => {
   mocks.signOut.mockResolvedValue({ error: null });
   mocks.readCustomerAuthRequest.mockResolvedValue({ purpose: "login", email: "cookie@example.co" });
   mocks.verifyTurnstileToken.mockResolvedValue(undefined);
+  mocks.consumeRateLimit.mockResolvedValue({ allowed: true, retryAfterSeconds: 0, remaining: 19 });
   mocks.captureOpportunity.mockResolvedValue({ opportunityId, replayed: false });
   mocks.getPublicProposal.mockResolvedValue({
     id: proposalId,
@@ -329,6 +327,29 @@ describe("A2 — carrito, cuenta y crecimiento", () => {
     add.set("quantity", "10000000");
     const rejected = await addCartVariantAction(idle, add);
     expect(rejected.status).toBe("error");
+    expect(mocks.cartForMutation).not.toHaveBeenCalled();
+  });
+
+  it("agota la cuota distribuida de creación sin materializar un carrito", async () => {
+    mocks.existingCartReference.mockResolvedValue(null);
+    mocks.consumeRateLimit.mockResolvedValueOnce({
+      allowed: true,
+      retryAfterSeconds: 0,
+      remaining: 59,
+    });
+    mocks.consumeRateLimit.mockRejectedValueOnce(new db.OperationRateLimitError(29, 0));
+    const add = new FormData();
+    add.set("variantId", customerId);
+    add.set("quantity", "1");
+
+    const result = await addCartVariantAction(idle, add);
+
+    expect(result).toMatchObject({ status: "error", retryAfterSeconds: 29 });
+    expect(mocks.consumeRateLimit).toHaveBeenCalledTimes(2);
+    expect(mocks.consumeRateLimit).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ operation: "cart.create.ip" }),
+    );
     expect(mocks.cartForMutation).not.toHaveBeenCalled();
   });
 

@@ -7,6 +7,7 @@ import type {
 
 import type { B2bProposalAcceptance } from "./b2b-types.js";
 import type { CartReference, CartSnapshot } from "./cart-types.js";
+import type { CodIdentityHashes } from "./cod-risk.js";
 import type { OrderStatus, PaymentStatus } from "./generated/client.js";
 
 export interface CheckoutDefaults {
@@ -48,6 +49,7 @@ export interface QuotedHomeDeliveryShipping {
   readonly deliveryDays: number;
   readonly quoteId: string;
   readonly deliveryPromiseAt?: Date;
+  readonly codEligible?: boolean;
 }
 
 export interface HomeDeliveryInput {
@@ -61,6 +63,8 @@ export interface HomeDeliveryInput {
   readonly postalCode?: string | null;
   readonly deliveryNotes?: string | null;
   readonly quotedShipping?: QuotedHomeDeliveryShipping;
+  readonly useConfiguredStandardShipping?: boolean;
+  readonly configuredStandardCodEligible?: boolean;
 }
 
 export interface LocalDeliveryInput extends Omit<HomeDeliveryInput, "method"> {
@@ -92,6 +96,7 @@ export interface CheckoutConversionInput {
   readonly receiptAccessTokenHash: Uint8Array;
   readonly receiptDeliveryReference?: string;
   readonly b2bAcceptance?: B2bProposalAcceptance;
+  readonly cod?: { readonly identityHashes: CodIdentityHashes };
   readonly expectedReviewFingerprint: string;
 }
 

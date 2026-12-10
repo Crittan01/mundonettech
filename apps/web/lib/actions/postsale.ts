@@ -1,8 +1,15 @@
 "use server";
 
+import { createHash } from "node:crypto";
+
 import { storeConfig } from "@mundonettech/config/store";
 import { GuestOrderAccessError } from "@mundonettech/integrations";
-import { PostSaleError, type PostSaleActor } from "@mundonettech/db";
+import {
+  consumeOperationRateLimit,
+  OperationRateLimitError,
+  PostSaleError,
+  type PostSaleActor,
+} from "@mundonettech/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -16,6 +23,7 @@ import {
   type ActionState,
 } from "@/lib/action-state";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
+import { getDatabase } from "@/lib/db";
 import { requireCustomerPage } from "@/lib/security/customer-auth";
 import {
   clearGuestOrderSession,
@@ -66,6 +74,15 @@ function failure(error: unknown, values?: Record<string, string>): ActionState {
       "Revisa los campos, cantidades enteras e identificadores de la solicitud.",
       values,
     );
+  }
+  if (error instanceof OperationRateLimitError) {
+    return {
+      ...actionError(
+        `Realizaste varias solicitudes seguidas. Inténtalo de nuevo en ${error.retryAfterSeconds} segundos.`,
+        values,
+      ),
+      retryAfterSeconds: error.retryAfterSeconds,
+    };
   }
   if (error instanceof PostSaleError) {
     const messages = {
@@ -130,6 +147,31 @@ async function orderActor(
   const access = await getGuestOrderAccess(token);
   if (!access) throw new Error(guestSessionMessage);
   return { actor: access.actor, orderId: access.orderId, token };
+}
+
+async function consumeSupportRateLimit(
+  actor: PostSaleActor,
+  operation: "support.ticket.create" | "support.ticket.reply",
+  limit: number,
+): Promise<void> {
+  const security = await getRequestSecurityContext();
+  const subject = actor.kind === "CUSTOMER" ? actor.customerId : actor.guestSessionId;
+  const subjectHash = createHash("sha256").update(`${actor.kind}:${subject}`, "utf8").digest();
+  const db = getDatabase();
+  await consumeOperationRateLimit(db, {
+    operation: `${operation}.ip`,
+    subject: { type: "IP" },
+    ipHash: security.ipHash,
+    limit,
+    windowSeconds: 900,
+  });
+  await consumeOperationRateLimit(db, {
+    operation: `${operation}.subject`,
+    subject: { type: "SUBJECT", subjectHash },
+    ipHash: security.ipHash,
+    limit,
+    windowSeconds: 900,
+  });
 }
 
 export async function requestGuestCodeAction(
@@ -459,6 +501,7 @@ export async function createSupportTicketAction(
       "idempotencyKey",
     ]);
     const { actor, orderId: resolvedOrderId, token } = await orderActor(raw, true);
+    await consumeSupportRateLimit(actor, "support.ticket.create", 10);
     const orderId = resolvedOrderId || null;
     const result = await postSaleService().createSupportTicket(actor, {
       orderId,
@@ -493,6 +536,7 @@ export async function replySupportTicketAction(
       "expectedVersion",
     ]);
     const { actor, orderId, token } = await orderActor(raw, true);
+    await consumeSupportRateLimit(actor, "support.ticket.reply", 30);
     const result = await postSaleService().replySupportTicket(actor, {
       ticketId: z.string().uuid().parse(raw.ticketId),
       body: z.string().trim().min(2).max(5000).parse(raw.body),

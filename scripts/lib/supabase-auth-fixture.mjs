@@ -168,6 +168,27 @@ export async function startSupabaseAuthFixture({ host = "127.0.0.1", port = 5442
     const pathname = (request.url ?? "").split("?")[0];
 
     try {
+      if (request.method === "POST" && pathname === "/siteverify") {
+        const chunks = [];
+        let total = 0;
+        for await (const chunk of request) {
+          total += chunk.length;
+          if (total > 16 * 1024) throw new Error("Turnstile body too large.");
+          chunks.push(chunk);
+        }
+        const token =
+          new URLSearchParams(Buffer.concat(chunks).toString("utf8")).get("response") ?? "";
+        const action = token.startsWith("e2e_") ? token.slice(4) : null;
+        response.writeHead(200).end(
+          JSON.stringify({
+            success: token.length > 0,
+            ...(action ? { action } : { metadata: { result_with_testing_key: true } }),
+            hostname: "127.0.0.1",
+            "error-codes": token.length > 0 ? [] : ["invalid-input-response"],
+          }),
+        );
+        return;
+      }
       const authorization = request.headers.authorization ?? "";
       if (!authorization.startsWith("Bearer ")) throw new Error("Missing bearer token.");
       const payload = payloadFromToken(authorization.slice(7));

@@ -682,6 +682,8 @@ describe("F6.4 — checkout advertising consent", () => {
       },
       fulfillment: {
         method: "HOME_DELIVERY",
+        useConfiguredStandardShipping: true,
+        configuredStandardCodEligible: true,
         departmentCode: "11",
         municipalityCode: "11001",
         addressLine1: "Carrera 7 # 71-21",
