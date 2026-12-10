@@ -517,8 +517,12 @@ function receiptHash(
     departmentNameSnapshot: order.departmentNameSnapshot,
     municipalityCode: order.municipalityCode,
     municipalityNameSnapshot: order.municipalityNameSnapshot,
-    localityCode: order.localityCode,
-    localityNameSnapshot: order.localityNameSnapshot,
+    ...(order.localityCode !== null || order.localityNameSnapshot !== null
+      ? {
+          localityCode: order.localityCode,
+          localityNameSnapshot: order.localityNameSnapshot,
+        }
+      : {}),
     addressLine1Snapshot: order.addressLine1Snapshot,
     addressLine2Snapshot: order.addressLine2Snapshot,
     neighborhoodSnapshot: order.neighborhoodSnapshot,
@@ -609,8 +613,6 @@ function legacyReceiptHash(
     departmentNameSnapshot: order.departmentNameSnapshot,
     municipalityCode: order.municipalityCode,
     municipalityNameSnapshot: order.municipalityNameSnapshot,
-    localityCode: order.localityCode,
-    localityNameSnapshot: order.localityNameSnapshot,
     addressLine1Snapshot: order.addressLine1Snapshot,
     addressLine2Snapshot: order.addressLine2Snapshot,
     neighborhoodSnapshot: order.neighborhoodSnapshot,
