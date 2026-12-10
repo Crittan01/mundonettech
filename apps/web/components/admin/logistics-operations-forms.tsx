@@ -1,6 +1,7 @@
 "use client";
 
 import { isValidImei, normalizeSerial } from "@mundonettech/core";
+import { RefreshCw } from "lucide-react";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
 import type { DeliveryZoneView } from "./logistics-delivery-zone-form";
@@ -26,9 +27,11 @@ import {
   processLabelAction,
   reconcileLabelAction,
   startPickingAction,
+  syncOriginFromAveonlineAction,
   updateOriginLocationAction,
 } from "@/lib/actions/admin-logistics";
 import { initialActionState, type ActionState } from "@/lib/action-state";
+import { requestAdminMfaReauth } from "@/lib/admin-mfa-reauth-event";
 import { useHydrated } from "@/lib/use-hydrated";
 
 const MAX_PACKAGE_WEIGHT_GRAMS = 10_000_000;
@@ -815,6 +818,11 @@ export function OriginLocationForm({
   const [addressLine1, setAddressLine1] = useState(location.addressLine1 ?? "");
   const [phoneE164, setPhoneE164] = useState(location.phoneE164 ?? "");
   const [addressError, setAddressError] = useState<string>();
+  useEffect(() => {
+    if (state.mfaStale) {
+      requestAdminMfaReauth();
+    }
+  }, [state]);
 
   return (
     <form
@@ -898,6 +906,57 @@ export function OriginLocationForm({
       </div>
       <Button type="submit" size="sm" disabled={!hydrated || pending}>
         {pending ? "Guardando origen…" : "Guardar dirección de origen"}
+      </Button>
+      <FormMessage state={state} />
+    </form>
+  );
+}
+
+export function SyncOriginFromAveonlineForm({
+  locationId,
+  locationCode,
+  ready,
+}: {
+  readonly locationId: string;
+  readonly locationCode: string;
+  readonly ready: boolean;
+}) {
+  const hydrated = useHydrated();
+  const [state, action, pending] = useActionState(
+    syncOriginFromAveonlineAction,
+    initialActionState,
+  );
+  useEffect(() => {
+    if (state.mfaStale) {
+      requestAdminMfaReauth();
+    }
+  }, [state]);
+
+  return (
+    <form
+      method="post"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!hydrated || pending) return;
+        const formData = new FormData(event.currentTarget);
+        startTransition(() => action(formData));
+      }}
+      aria-busy={pending}
+      className="space-y-2"
+    >
+      <input type="hidden" name="locationId" value={locationId} />
+      <Button
+        type="submit"
+        variant={ready ? "outline" : "default"}
+        size="sm"
+        disabled={!hydrated || pending}
+      >
+        <RefreshCw
+          className={`mr-1.5 size-3.5 ${pending ? "animate-spin" : ""}`}
+          aria-hidden="true"
+        />
+        {pending ? "Sincronizando agente…" : "Sincronizar desde Aveonline"}
+        <span className="sr-only"> para {locationCode}</span>
       </Button>
       <FormMessage state={state} />
     </form>

@@ -4,16 +4,23 @@ import { randomUUID } from "node:crypto";
 
 import { canManageDeliveryZones, parseCoordinateE6 as coordinateE6 } from "@mundonettech/core";
 import {
+  consumeOperationRateLimit,
+  IntegrationEnvironment,
   LocalDeliveryConflictError,
   LocalDeliveryService,
   LocalDeliveryValidationError,
+  OperationRateLimitError,
 } from "@mundonettech/db";
 import {
+  AveonlineShippingProvider,
+  parseAveonlineCredentials,
+  resolveDaneFromAveonlineCity,
   ShippingAuthorizationError,
   ShippingConflictError,
   ShippingNotFoundError,
   ShippingProviderError,
   ShippingValidationError,
+  type AveonlineDaneCandidate,
 } from "@mundonettech/integrations";
 import { revalidatePath, updateTag } from "next/cache";
 import { z } from "zod";
@@ -27,7 +34,11 @@ import {
   type ActionState,
 } from "@/lib/action-state";
 import { getDatabase } from "@/lib/db";
-import { shippingService } from "@/lib/integrations";
+import {
+  getIntegrationCredentialVault,
+  getIntegrationEnvironment,
+  shippingService,
+} from "@/lib/integrations";
 import { AdminAuthorizationError, getAdminSession } from "@/lib/security/admin-auth";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
 
@@ -602,5 +613,151 @@ export async function updateOriginLocationAction(
     return actionSuccess("Datos de despacho de la bodega actualizados para Aveonline.");
   } catch (error) {
     return failure(error, {});
+  }
+}
+
+export async function syncOriginFromAveonlineAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  let revealed: Uint8Array | undefined;
+  try {
+    const audit = await authorize(formData, ["locationId"]);
+    const db = getDatabase();
+    await consumeOperationRateLimit(db, {
+      operation: "admin.logistics.aveonline.sync-origin",
+      subject: { type: "IP" },
+      ipHash: audit.ipHash,
+      limit: 15,
+      windowSeconds: 60,
+    });
+    const locationId = z.string().uuid().parse(formString(formData, "locationId"));
+    const existing = await db.stockLocation.findFirst({
+      where: {
+        id: locationId,
+        deletedAt: null,
+        type: { in: ["LOCAL_MAIN", "CLICK_COLLECT"] },
+      },
+      select: { id: true, code: true },
+    });
+    if (!existing) {
+      return actionError("La bodega seleccionada no está disponible.");
+    }
+    const environment = getIntegrationEnvironment();
+    const vault = getIntegrationCredentialVault(db).forSystemProvider("aveonline");
+    const listed = await vault.list({ limit: 20 });
+    const activeCredential = listed.items.find(
+      (item) => item.provider === "aveonline" && !item.revokedAt,
+    );
+    if (!activeCredential) {
+      return actionError(
+        `No hay una credencial activa de Aveonline en ${environment}. Conéctala primero en Integraciones.`,
+      );
+    }
+    revealed = await vault.reveal(activeCredential.id);
+    const credentials = parseAveonlineCredentials(revealed, environment);
+    const agentDirectory = await new AveonlineShippingProvider(credentials, {
+      allowLoopback: environment === IntegrationEnvironment.LOCAL,
+      timeoutMs: 10_000,
+    }).listAgents();
+    const agent = agentDirectory.resolvedAgent;
+    if (!agent) {
+      return actionError(
+        "La cuenta de Aveonline no reportó agentes activos. Crea un agente en Aveonline o completa el origen manualmente.",
+      );
+    }
+    const missingFields: string[] = [];
+    const parsedAddress = agent.addressLine1
+      ? originAddressSchema.safeParse(agent.addressLine1)
+      : null;
+    if (!parsedAddress?.success) {
+      missingFields.push("dirección física válida (mínimo 5 caracteres)");
+    }
+    const parsedPhone = agent.phoneE164 ? originPhoneSchema.safeParse(agent.phoneE164) : null;
+    if (!parsedPhone?.success) {
+      missingFields.push("teléfono colombiano de 10 dígitos");
+    }
+    const municipalities = await db.daneMunicipality.findMany({
+      select: {
+        code: true,
+        name: true,
+        departmentCode: true,
+        department: { select: { name: true } },
+      },
+    });
+    const daneCandidates: AveonlineDaneCandidate[] = municipalities.map((entry) => ({
+      code: entry.code,
+      name: entry.name,
+      departmentCode: entry.departmentCode,
+      departmentName: entry.department.name,
+    }));
+    const resolvedMunicipality = agent.cityRaw
+      ? resolveDaneFromAveonlineCity(agent.cityRaw, daneCandidates)
+      : null;
+    if (!resolvedMunicipality) {
+      missingFields.push("ciudad resoluble contra el catálogo DANE");
+    }
+    if (
+      missingFields.length > 0 ||
+      !parsedAddress?.success ||
+      !parsedPhone?.success ||
+      !resolvedMunicipality
+    ) {
+      return actionError(
+        `El agente #${agent.id} (${agent.name}) en Aveonline no trae ${missingFields.join(", ")}. Ajústalo en Aveonline o usa «Editar manualmente».`,
+      );
+    }
+    await db.$transaction(async (tx) => {
+      await tx.stockLocation.update({
+        where: { id: existing.id },
+        data: {
+          departmentCode: resolvedMunicipality.departmentCode,
+          municipalityCode: resolvedMunicipality.code,
+          addressLine1: parsedAddress.data,
+          phoneE164: parsedPhone.data,
+        },
+      });
+      await tx.adminActionLog.create({
+        data: {
+          actorAdminUserId: audit.actorAdminUserId,
+          action: "STOCK_LOCATION_ORIGIN_SYNCED_AVEONLINE",
+          targetType: "StockLocation",
+          targetId: existing.id,
+          requestId: audit.requestId,
+          ipHash: audit.ipHash,
+          userAgentHash: audit.userAgentHash ?? null,
+          metadata: {
+            code: existing.code,
+            agentId: agent.id,
+            agentIsPrincipal: agent.isPrincipal,
+            departmentCode: resolvedMunicipality.departmentCode,
+            municipalityCode: resolvedMunicipality.code,
+          },
+        },
+      });
+    });
+    revalidatePath("/admin/logistica");
+    return actionSuccess(
+      `Bodega ${existing.code} sincronizada con el agente #${agent.id} (${agent.name}) en ${resolvedMunicipality.name}, ${resolvedMunicipality.departmentName} (${resolvedMunicipality.code}).`,
+    );
+  } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return actionError(
+        `Has realizado demasiadas sincronizaciones seguidas. Inténtalo de nuevo en ${error.retryAfterSeconds} segundos.`,
+      );
+    }
+    if (error instanceof ShippingProviderError) {
+      if (error.code === "HTTP_ERROR") {
+        return actionError(
+          "Aveonline rechazó las credenciales al consultar los agentes. Revisa la conexión en Integraciones.",
+        );
+      }
+      return actionError(
+        "No pudimos consultar los agentes en Aveonline en este momento. Inténtalo de nuevo en unos segundos.",
+      );
+    }
+    return failure(error, {});
+  } finally {
+    revealed?.fill(0);
   }
 }

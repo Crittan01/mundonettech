@@ -23,11 +23,16 @@ import {
   calculateCude,
   calculateCufe,
   defaultEmailTemplate,
+  normalizeColombianPhoneE164,
   parseAveonlineCredentials,
   parseDianCredentials,
   parseEmailCredentials,
   renderEmailTemplate,
+  resolveDaneFromAveonlineCity,
   verifySvixWebhook,
+  type AveonlineAgent,
+  type AveonlineAgentsListResult,
+  type AveonlineDaneCandidate,
   type FiscalParty,
   type ShippingLabelRequest,
 } from "../../packages/integrations/dist/index.js";
@@ -395,6 +400,8 @@ describe("F3.4 provider HTTP contracts", () => {
     expect(probe.companyId).toBe("6077");
     expect(probe.companyIdMatches).toBe(true);
     expect(probe.agentMatched).toBe(true);
+    expect(probe.resolvedAgentId).toBe("2600");
+    expect(probe.resolvedAgentName).toBe("Principal");
     expect(probe.carrierMatched).toBe(true);
     expect(probe.carrierName).toBe("ENVIA");
     expect(probe.isDemoAccount).toBe(false);
@@ -403,6 +410,141 @@ describe("F3.4 provider HTTP contracts", () => {
     expect(tracking.status).toBe("IN_TRANSIT");
     expect(tracking.isVoided).toBe(false);
     expect(tracking.history[0]?.occurredAt.toISOString()).toBe("2026-12-07T16:30:00.000Z");
+  });
+
+  it("parses Aveonline agents, normalizes Colombian phones and resolves DANE municipalities fail-closed", async () => {
+    expect(normalizeColombianPhoneE164("3000000000")).toBe("+573000000000");
+    expect(normalizeColombianPhoneE164("+57 (314) 662-2696")).toBe("+573146622696");
+    expect(normalizeColombianPhoneE164("+573031221")).toBeNull();
+    expect(normalizeColombianPhoneE164("")).toBeNull();
+
+    const daneDirectory: readonly AveonlineDaneCandidate[] = [
+      { code: "05001", name: "MEDELLÍN", departmentCode: "05", departmentName: "ANTIOQUIA" },
+      { code: "11001", name: "BOGOTÁ, D.C.", departmentCode: "11", departmentName: "BOGOTÁ, D.C." },
+      {
+        code: "76001",
+        name: "SANTIAGO DE CALI",
+        departmentCode: "76",
+        departmentName: "VALLE DEL CAUCA",
+      },
+      {
+        code: "13001",
+        name: "CARTAGENA DE INDIAS",
+        departmentCode: "13",
+        departmentName: "BOLÍVAR",
+      },
+      { code: "05615", name: "RIONEGRO", departmentCode: "05", departmentName: "ANTIOQUIA" },
+      { code: "68615", name: "RIONEGRO", departmentCode: "68", departmentName: "SANTANDER" },
+    ];
+    expect(resolveDaneFromAveonlineCity("05001000", daneDirectory)?.code).toBe("05001");
+    expect(resolveDaneFromAveonlineCity("05001", daneDirectory)?.code).toBe("05001");
+    expect(resolveDaneFromAveonlineCity("MEDELLIN(ANTIOQUIA)", daneDirectory)?.code).toBe("05001");
+    expect(resolveDaneFromAveonlineCity("BOGOTA(CUNDINAMARCA)", daneDirectory)?.code).toBe("11001");
+    expect(resolveDaneFromAveonlineCity("CALI(VALLE)", daneDirectory)?.code).toBe("76001");
+    expect(resolveDaneFromAveonlineCity("CARTAGENA(BOLIVAR)", daneDirectory)?.code).toBe("13001");
+    expect(resolveDaneFromAveonlineCity("RIONEGRO(SANTANDER)", daneDirectory)?.code).toBe("68615");
+    // Ambiguous municipality without department must fail closed.
+    expect(resolveDaneFromAveonlineCity("RIONEGRO", daneDirectory)).toBeNull();
+    expect(resolveDaneFromAveonlineCity("CIUDAD INEXISTENTE(ANTIOQUIA)", daneDirectory)).toBeNull();
+
+    const expiration = Math.floor(Date.now() / 1000) + 3600;
+    const token = `${Buffer.from("{}").toString("base64url")}.${Buffer.from(JSON.stringify({ exp: expiration })).toString("base64url")}.signature-with-enough-length`;
+    const provider = new AveonlineShippingProvider(
+      parseAveonlineCredentials(encodedCredentials({ ...aveonline, agentId: "20362" })),
+      {
+        fetchImpl: async (input, init) => {
+          const body = JSON.parse(String(init?.body ?? "{}")) as { tipo?: string };
+          if (body.tipo === "auth") {
+            return new Response(
+              JSON.stringify({
+                status: "ok",
+                token,
+                cuentas: [{ usuarios: [{ id: 15289, razon: "Demo" }] }],
+              }),
+              { status: 200 },
+            );
+          }
+          if (String(input).includes("/agentes.php")) {
+            return new Response(
+              JSON.stringify({
+                status: "ok",
+                agentes: [
+                  {
+                    id: 6135,
+                    nombre: "Demo- Integracion",
+                    direccion: "calle 50 50 10",
+                    telefono: "3000000000",
+                    idciudad: "MEDELLIN(ANTIOQUIA)",
+                    principal: "SI",
+                  },
+                  {
+                    id: 20362,
+                    nombre: "Aveonline\u0000",
+                    nombrecontacto: "Aveonline",
+                    direccion: "calle 50 50 50",
+                    telefono: "3146622696",
+                    idciudad: "MEDELLIN(ANTIOQUIA)",
+                    email: "desarrollo1@aveonline.co",
+                    identificacion: 120001000,
+                    principal: "NO",
+                  },
+                ],
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response("{}", { status: 404 });
+        },
+      },
+    );
+    const listed: AveonlineAgentsListResult = await provider.listAgents();
+    expect(listed.companyId).toBe("15289");
+    expect(listed.agents).toHaveLength(2);
+    const resolved: AveonlineAgent | null = listed.resolvedAgent;
+    expect(resolved).toMatchObject({
+      id: "20362",
+      name: "Aveonline",
+      addressLine1: "calle 50 50 50",
+      phoneE164: "+573146622696",
+      cityRaw: "MEDELLIN(ANTIOQUIA)",
+      isPrincipal: false,
+    });
+
+    // When configured agentId is absent, falls back to principal="SI".
+    const principalFallbackProvider = new AveonlineShippingProvider(
+      parseAveonlineCredentials(encodedCredentials({ ...aveonline, agentId: "99999" })),
+      {
+        fetchImpl: async (input, init) => {
+          const body = JSON.parse(String(init?.body ?? "{}")) as { tipo?: string };
+          if (body.tipo === "auth") {
+            return new Response(
+              JSON.stringify({
+                status: "ok",
+                token,
+                cuentas: [{ usuarios: [{ id: 15289, razon: "Demo" }] }],
+              }),
+              { status: 200 },
+            );
+          }
+          if (String(input).includes("/agentes.php")) {
+            return new Response(
+              JSON.stringify({
+                status: "ok",
+                agentes: [
+                  { id: 1001, nombre: "Secundario", principal: "NO" },
+                  { id: 6135, nombre: "Principal Demo", principal: "SI" },
+                ],
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response("{}", { status: 404 });
+        },
+      },
+    );
+    const fallbackListed = await principalFallbackProvider.listAgents();
+    expect(fallbackListed.resolvedAgent?.id).toBe("6135");
+    expect(fallbackListed.resolvedAgent?.isPrincipal).toBe(true);
   });
 
   it("keeps the reconciliation token out of the URL and binds the lookup to requestKey", async () => {

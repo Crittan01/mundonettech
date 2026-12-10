@@ -4,7 +4,10 @@ import { Building2, Pencil, Phone } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
-import { OriginLocationForm } from "@/components/admin/logistics-operations-forms";
+import {
+  OriginLocationForm,
+  SyncOriginFromAveonlineForm,
+} from "@/components/admin/logistics-operations-forms";
 import { AdminCard, AdminKpiCard, AdminSlideOver, AdminStatusBadge } from "@/components/admin/ui";
 import type { DaneOption } from "@/components/forms";
 import { Button } from "@/components/ui/button";
@@ -70,8 +73,8 @@ export function AveonlinePanel({
           </div>
           <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
             <li>
-              Completa el municipio DANE, dirección y teléfono de la bodega de despacho antes de
-              solicitar tu primera guía.
+              Sincroniza tu bodega con el agente configurado en Aveonline (o edita manualmente el
+              municipio DANE, dirección y teléfono) antes de solicitar tu primera guía.
             </li>
             <li>Sella los bultos con su contenido y valor declarado antes de pedir una guía.</li>
             <li>Solicita cada guía desde Despachos y guías; la referencia queda auditada.</li>
@@ -102,7 +105,7 @@ export function AveonlinePanel({
       <AdminCard
         headingId="aveonline-origin-locations"
         title="Bodegas de origen para despacho"
-        description="Aveonline exige municipio DANE, dirección física y teléfono colombiano en la bodega de origen para emitir cada guía."
+        description="Trae automáticamente municipio DANE, dirección y teléfono desde tu agente configurado en Aveonline, o ajústalos manualmente por bodega."
       >
         <ul className="grid gap-3.5 sm:grid-cols-2">
           {stockLocations.map((location) => {
@@ -168,17 +171,31 @@ export function AveonlinePanel({
                   </div>
                 </div>
                 {canWrite ? (
-                  <div className="border-t border-border/70 pt-3">
-                    <Button
-                      type="button"
-                      variant={ready ? "outline" : "default"}
-                      size="sm"
-                      disabled={!hydrated}
-                      onClick={() => setEditingLocation(location)}
-                    >
-                      <Pencil className="mr-1.5 size-3.5" aria-hidden="true" />
-                      {ready ? "Editar origen" : "Completar datos de origen"}
-                    </Button>
+                  <div className="space-y-2.5 border-t border-border/70 pt-3">
+                    {aveonlineCredentialActive ? (
+                      <SyncOriginFromAveonlineForm
+                        locationId={location.id}
+                        locationCode={location.code}
+                        ready={ready}
+                      />
+                    ) : null}
+                    <div>
+                      <Button
+                        type="button"
+                        variant={ready || aveonlineCredentialActive ? "outline" : "default"}
+                        size="sm"
+                        disabled={!hydrated}
+                        onClick={() => setEditingLocation(location)}
+                      >
+                        <Pencil className="mr-1.5 size-3.5" aria-hidden="true" />
+                        {ready
+                          ? "Editar origen"
+                          : aveonlineCredentialActive
+                            ? "Editar manualmente"
+                            : "Completar datos de origen"}
+                        <span className="sr-only"> de {location.code}</span>
+                      </Button>
+                    </div>
                   </div>
                 ) : null}
               </li>

@@ -12,8 +12,11 @@ import {
 } from "./integration-utils.js";
 import {
   ShippingProviderError,
+  type AveonlineAgent,
+  type AveonlineAgentsListResult,
   type AveonlineConnectionProbeResult,
   type AveonlineCredentials,
+  type AveonlineDaneCandidate,
   type AveonlineTrackingEvent,
   type AveonlineTrackingResult,
   type AveonlineTrackingState,
@@ -70,6 +73,146 @@ function formatAveonlinePhone(phoneE164: string): string {
   const digits = phoneE164.replace(/\D/g, "");
   if (digits.length === 12 && digits.startsWith("57")) return digits.slice(2);
   return digits.slice(0, 15);
+}
+
+export function normalizeColombianPhoneE164(raw: string): string | null {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 10) return `+57${digits}`;
+  if (digits.length === 12 && digits.startsWith("57")) return `+${digits}`;
+  return null;
+}
+
+function normalizeDaneToken(value: string): string {
+  return value
+    .normalize("NFD")
+    .replaceAll(/[\u0000-\u001f\u007f\u0300-\u036f]/g, "")
+    .replaceAll(/\bD\.?\s*C\.?\b/gi, " ")
+    .replaceAll(/[^A-Za-z0-9]+/g, " ")
+    .trim()
+    .toUpperCase();
+}
+
+const aveonlineDepartmentAliases: Readonly<Record<string, string>> = {
+  VALLE: "VALLE DEL CAUCA",
+  NORTE_SANTANDER: "NORTE DE SANTANDER",
+  SAN_ANDRES: "ARCHIPIELAGO DE SAN ANDRES PROVIDENCIA Y SANTA CATALINA",
+  BOGOTA: "BOGOTA",
+};
+
+const aveonlineCityAliases: Readonly<Record<string, string>> = {
+  CALI: "SANTIAGO DE CALI",
+  CARTAGENA: "CARTAGENA DE INDIAS",
+  CUCUTA: "SAN JOSE DE CUCUTA",
+  MARIQUITA: "SAN SEBASTIAN DE MARIQUITA",
+  BOGOTA: "BOGOTA",
+};
+
+function canonicalDepartmentToken(value: string): string {
+  const normalized = normalizeDaneToken(value);
+  const underscore = normalized.replaceAll(" ", "_");
+  return aveonlineDepartmentAliases[underscore] ?? normalized;
+}
+
+function canonicalCityToken(value: string): string {
+  const normalized = normalizeDaneToken(value);
+  return aveonlineCityAliases[normalized] ?? normalized;
+}
+
+export function resolveDaneFromAveonlineCity(
+  rawCity: string,
+  municipalities: readonly AveonlineDaneCandidate[],
+): AveonlineDaneCandidate | null {
+  const trimmed = rawCity.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  if (!trimmed) return null;
+
+  const numericCode = trimmed.replace(/\D/g, "");
+  if (/^[0-9]{8}$/.test(trimmed) || (/^[0-9]{8}$/.test(numericCode) && numericCode === trimmed)) {
+    const code5 = numericCode.slice(0, 5);
+    return municipalities.find((item) => item.code === code5) ?? null;
+  }
+  if (/^[0-9]{5}$/.test(trimmed)) {
+    return municipalities.find((item) => item.code === trimmed) ?? null;
+  }
+
+  const parenMatch = /^([^()]+?)\s*\(([^()]+)\)\s*$/.exec(trimmed);
+  const rawMunicipality = parenMatch ? parenMatch[1]! : trimmed;
+  const rawDepartment = parenMatch ? parenMatch[2]! : null;
+  const targetCity = canonicalCityToken(rawMunicipality);
+  if (!targetCity) return null;
+
+  // Aveonline represents Bogotá D.C. as "BOGOTA(CUNDINAMARCA)" while DANE stores 11001 under dept 11.
+  if (
+    targetCity === "BOGOTA" &&
+    (!rawDepartment || ["BOGOTA", "CUNDINAMARCA"].includes(canonicalDepartmentToken(rawDepartment)))
+  ) {
+    const bogota = municipalities.find((item) => item.code === "11001");
+    if (bogota) return bogota;
+  }
+
+  const cityMatches = municipalities.filter(
+    (item) =>
+      canonicalCityToken(item.name) === targetCity || normalizeDaneToken(item.name) === targetCity,
+  );
+  if (cityMatches.length === 0) return null;
+  if (rawDepartment) {
+    const targetDept = canonicalDepartmentToken(rawDepartment);
+    const deptMatches = cityMatches.filter((item) => {
+      const normalizedDept = normalizeDaneToken(item.departmentName);
+      return (
+        normalizedDept === targetDept ||
+        canonicalDepartmentToken(item.departmentName) === targetDept
+      );
+    });
+    return deptMatches.length === 1 ? (deptMatches[0] ?? null) : null;
+  }
+  return cityMatches.length === 1 ? (cityMatches[0] ?? null) : null;
+}
+
+function cleanAveonlineText(value: unknown, maxLength: number): string | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const cleaned = String(value)
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLength);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+function parseAveonlineAgent(entry: unknown): AveonlineAgent | null {
+  const record = recordValue(entry);
+  if (!record) return null;
+  const rawId = cleanAveonlineText(record.id, 30);
+  if (!rawId || !/^[A-Za-z0-9_-]{1,30}$/.test(rawId)) return null;
+  const principalFlag = (cleanAveonlineText(record.principal, 16) ?? "").toUpperCase();
+  const phoneRaw = cleanAveonlineText(record.telefono ?? record.celular, 32);
+  const name =
+    cleanAveonlineText(record.nombre, 120) ??
+    cleanAveonlineText(record.nombrecontacto, 120) ??
+    `Agente #${rawId}`;
+  return {
+    id: rawId,
+    name,
+    contactName: cleanAveonlineText(record.nombrecontacto, 120),
+    addressLine1: cleanAveonlineText(record.direccion, 200),
+    phoneRaw,
+    phoneE164: phoneRaw ? normalizeColombianPhoneE164(phoneRaw) : null,
+    cityRaw: cleanAveonlineText(record.idciudad ?? record.ciudad, 120),
+    email: cleanAveonlineText(record.email, 320),
+    documentNumber: cleanAveonlineText(record.identificacion, 30),
+    isPrincipal: ["SI", "S", "1", "TRUE"].includes(principalFlag),
+  };
+}
+
+function selectPreferredAveonlineAgent(
+  agents: readonly AveonlineAgent[],
+  configuredAgentId: string,
+): AveonlineAgent | null {
+  return (
+    agents.find((agent) => agent.id === configuredAgentId) ??
+    agents.find((agent) => agent.isPrincipal) ??
+    agents[0] ??
+    null
+  );
 }
 
 function formatAveonlineDocument(documentNumber: string): string {
@@ -612,6 +755,37 @@ export class AveonlineShippingProvider implements ShippingProvider {
     return guide;
   }
 
+  async listAgents(): Promise<AveonlineAgentsListResult> {
+    const session = await this.authenticateSession();
+    const resolvedCompanyId = session.companyId ?? this.credentials.companyId;
+    const numericCompanyId = /^\d+$/.test(resolvedCompanyId)
+      ? Number(resolvedCompanyId)
+      : resolvedCompanyId;
+    const agentsResponse = await this.request(`${this.apiOrigin()}/api/comunes/v1.0/agentes.php`, {
+      tipo: "listarAgentesPorEmpresaAuth",
+      token: session.value,
+      idempresa: numericCompanyId,
+    });
+    if (agentsResponse.status === "error") {
+      throw new ShippingProviderError("Aveonline rejected the agent directory query.", "REJECTED");
+    }
+    if (agentsResponse.status !== "ok" || !Array.isArray(agentsResponse.agentes)) {
+      throw new ShippingProviderError(
+        "Aveonline returned an invalid agent directory payload.",
+        "INVALID_RESPONSE",
+      );
+    }
+    const agents = agentsResponse.agentes
+      .map(parseAveonlineAgent)
+      .filter((agent): agent is AveonlineAgent => agent !== null);
+    return {
+      companyId: resolvedCompanyId,
+      configuredAgentId: this.credentials.agentId,
+      agents,
+      resolvedAgent: selectPreferredAveonlineAgent(agents, this.credentials.agentId),
+    };
+  }
+
   async verifyConnection(): Promise<AveonlineConnectionProbeResult> {
     const startedAt = Date.now();
     this.token = null;
@@ -633,14 +807,15 @@ export class AveonlineShippingProvider implements ShippingProvider {
         id: numericCompanyId,
       }),
     ]);
-    const agents =
+    const rawAgents =
       agentsResponse.status === "ok" && Array.isArray(agentsResponse.agentes)
         ? agentsResponse.agentes
         : [];
-    const agentMatched = agents.some((entry) => {
-      const record = recordValue(entry);
-      return record !== null && String(record.id ?? "") === this.credentials.agentId;
-    });
+    const agents = rawAgents
+      .map(parseAveonlineAgent)
+      .filter((agent): agent is AveonlineAgent => agent !== null);
+    const agentMatched = agents.some((agent) => agent.id === this.credentials.agentId);
+    const resolvedAgent = selectPreferredAveonlineAgent(agents, this.credentials.agentId);
     const carriers =
       carriersResponse.status === "ok" && Array.isArray(carriersResponse.transportadoras)
         ? carriersResponse.transportadoras
@@ -669,6 +844,9 @@ export class AveonlineShippingProvider implements ShippingProvider {
       companyIdMatches: resolvedCompanyId === this.credentials.companyId,
       agentMatched,
       agentCount: agents.length,
+      resolvedAgentId: resolvedAgent?.id ?? null,
+      resolvedAgentName: resolvedAgent?.name ?? null,
+      resolvedAgentCity: resolvedAgent?.cityRaw ?? null,
       carrierMatched,
       carrierName,
       carrierCount: carriers.length,

@@ -71,7 +71,9 @@ export type { LabelProcessResult, PackShipmentResult } from "./shipping-service.
 export {
   AveonlineShippingProvider,
   FlexShippingProvider,
+  normalizeColombianPhoneE164,
   parseAveonlineCredentials,
+  resolveDaneFromAveonlineCity,
 } from "./shipping-providers.js";
 export {
   ShippingAuthorizationError,
@@ -81,8 +83,11 @@ export {
   ShippingValidationError,
 } from "./shipping-types.js";
 export type {
+  AveonlineAgent,
+  AveonlineAgentsListResult,
   AveonlineConnectionProbeResult,
   AveonlineCredentials,
+  AveonlineDaneCandidate,
   AveonlineTrackingEvent,
   AveonlineTrackingResult,
   AveonlineTrackingState,
