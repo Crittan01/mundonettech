@@ -210,6 +210,7 @@ export interface AdminOrderDetail {
   readonly discountCents: string;
   readonly taxCents: string;
   readonly shippingCents: string;
+  readonly shippingCarrierName: string | null;
   readonly totalCents: string;
   readonly contact: {
     readonly email: string;

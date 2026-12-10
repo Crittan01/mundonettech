@@ -2,7 +2,17 @@
 
 import { randomUUID } from "node:crypto";
 
-import { canManageDeliveryZones, parseCoordinateE6 as coordinateE6 } from "@mundonettech/core";
+import { storeConfig } from "@mundonettech/config/store";
+import {
+  canManageDeliveryZones,
+  countOwnCarrierZones,
+  getCityZone,
+  normalizeCarrierKey,
+  parseCoordinateE6 as coordinateE6,
+  parseShippingOperationalConfig,
+  type ShippingCarrierRule,
+  type ShippingOperationalConfig,
+} from "@mundonettech/core";
 import {
   consumeOperationRateLimit,
   IntegrationEnvironment,
@@ -10,6 +20,7 @@ import {
   LocalDeliveryService,
   LocalDeliveryValidationError,
   OperationRateLimitError,
+  type Prisma,
 } from "@mundonettech/db";
 import {
   AveonlineShippingProvider,
@@ -759,5 +770,336 @@ export async function syncOriginFromAveonlineAction(
     return failure(error, {});
   } finally {
     revealed?.fill(0);
+  }
+}
+
+async function mutateShippingConfig(
+  audit: Awaited<ReturnType<typeof authorize>>,
+  actionName: string,
+  mutator: (current: ShippingOperationalConfig) =>
+    | {
+        readonly ok: true;
+        readonly next: ShippingOperationalConfig;
+        readonly metadata: Record<string, unknown>;
+        readonly message: string;
+      }
+    | { readonly ok: false; readonly message: string },
+): Promise<ActionState> {
+  const db = getDatabase();
+  const defaultOwnLabel = `Envío propio ${storeConfig.name}`;
+  const outcome = await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('store-settings-default'))`;
+    const existing = await tx.storeSettings.findUnique({
+      where: { key: "default" },
+      select: { id: true, shippingConfig: true },
+    });
+    const current = parseShippingOperationalConfig(existing?.shippingConfig, defaultOwnLabel);
+    const result = mutator(current);
+    if (!result.ok) return result;
+
+    const jsonPayload: Prisma.InputJsonValue = {
+      disabledCarriers: [...result.next.disabledCarriers],
+      carrierRules: Object.fromEntries(
+        Object.entries(result.next.carrierRules).map(([key, rule]) => [
+          key,
+          {
+            minWeightKg: rule.minWeightKg,
+            maxWeightKg: rule.maxWeightKg,
+            note: rule.note,
+          },
+        ]),
+      ),
+      ownCarrier: {
+        enabled: result.next.ownCarrier.enabled,
+        label: result.next.ownCarrier.label,
+        priceCents: result.next.ownCarrier.priceCents,
+        freeShippingThresholdCents: result.next.ownCarrier.freeShippingThresholdCents,
+        cutoffHour: result.next.ownCarrier.cutoffHour,
+        codEnabled: result.next.ownCarrier.codEnabled,
+        zones: Object.fromEntries(
+          Object.entries(result.next.ownCarrier.zones).map(([city, list]) => [city, [...list]]),
+        ),
+      },
+    };
+
+    const saved = await tx.storeSettings.upsert({
+      where: { key: "default" },
+      create: {
+        key: "default",
+        taxRegime: storeConfig.tax.regime,
+        annualRevenueAlertUvt: 3500,
+        currency: storeConfig.currency,
+        timeZone: storeConfig.timeZone,
+        orderNumberPrefix: storeConfig.orderNumber.prefix,
+        orderNumberPadding: 4,
+        shippingConfig: jsonPayload,
+        updatedByAdminUserId: audit.actorAdminUserId,
+      },
+      update: {
+        shippingConfig: jsonPayload,
+        updatedByAdminUserId: audit.actorAdminUserId,
+      },
+      select: { id: true },
+    });
+
+    await tx.adminActionLog.create({
+      data: {
+        actorAdminUserId: audit.actorAdminUserId,
+        action: actionName,
+        targetType: "StoreSettings",
+        targetId: saved.id,
+        requestId: audit.requestId,
+        ipHash: audit.ipHash,
+        userAgentHash: audit.userAgentHash ?? null,
+        metadata: result.metadata as Prisma.InputJsonValue,
+      },
+    });
+    return result;
+  });
+
+  if (!outcome.ok) {
+    return actionError(outcome.message);
+  }
+  revalidatePath("/admin/logistica");
+  revalidatePath("/checkout");
+  updateTag("storefront:shipping");
+  return actionSuccess(outcome.message);
+}
+
+export async function toggleOwnCarrierAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  try {
+    const audit = await authorize(formData, ["enabled"], true);
+    const enabled = z.enum(["true", "false"]).parse(formString(formData, "enabled")) === "true";
+    return await mutateShippingConfig(audit, "SHIPPING_OWN_CARRIER_TOGGLED", (current) => {
+      const zoneCount = countOwnCarrierZones(current.ownCarrier.zones);
+      if (enabled && zoneCount === 0) {
+        return {
+          ok: false,
+          message:
+            "Selecciona y guarda al menos una localidad de cobertura antes de activar el envío propio.",
+        };
+      }
+      return {
+        ok: true,
+        next: {
+          ...current,
+          ownCarrier: {
+            ...current.ownCarrier,
+            enabled,
+          },
+        },
+        metadata: {
+          before: { enabled: current.ownCarrier.enabled },
+          after: { enabled, zoneCount },
+        },
+        message: enabled
+          ? "Envío propio activado en el checkout para las localidades configuradas."
+          : "Envío propio desactivado. Ya no se ofrecerá en el checkout.",
+      };
+    });
+  } catch (error) {
+    return failure(error, {});
+  }
+}
+
+export async function saveOwnCarrierConfigAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  try {
+    const audit = await authorize(
+      formData,
+      [
+        "enabled",
+        "label",
+        "priceCents",
+        "freeShippingThresholdCents",
+        "cutoffHour",
+        "codEnabled",
+        "zonesJson",
+      ],
+      true,
+    );
+    const enabled = z.enum(["true", "false"]).parse(formString(formData, "enabled")) === "true";
+    const label = z
+      .string()
+      .trim()
+      .min(2)
+      .max(80)
+      .regex(/^[^\u0000-\u001f\u007f]+$/)
+      .parse(formString(formData, "label"));
+    const priceCents = cents(formString(formData, "priceCents")).toString();
+    const rawFreeThreshold = formString(formData, "freeShippingThresholdCents").trim();
+    const freeShippingThresholdCents = rawFreeThreshold ? cents(rawFreeThreshold).toString() : null;
+    if (freeShippingThresholdCents !== null && BigInt(freeShippingThresholdCents) === 0n) {
+      return actionError(
+        "El umbral de envío gratis debe ser mayor a $0 o quedar vacío para desactivarlo.",
+      );
+    }
+    const cutoffHour = integer(formString(formData, "cutoffHour"), 0, 23);
+    const codEnabled =
+      z.enum(["true", "false"]).parse(formString(formData, "codEnabled")) === "true";
+    const parsedZones = z
+      .record(z.string().regex(/^[0-9]{5}$/), z.array(z.string().min(2).max(60)).max(200))
+      .parse(
+        JSON.parse(
+          z
+            .string()
+            .max(100_000)
+            .parse(formString(formData, "zonesJson") || "{}"),
+        ),
+      );
+    const validatedZoneEntries: Array<readonly [string, string[]]> = [];
+    for (const [cityCode, rawZones] of Object.entries(parsedZones)) {
+      const cleaned: string[] = [];
+      const seen = new Set<string>();
+      for (const zoneCode of rawZones) {
+        const matched = getCityZone(cityCode, zoneCode);
+        if (matched && !seen.has(matched.code)) {
+          seen.add(matched.code);
+          cleaned.push(matched.code);
+        }
+      }
+      if (cleaned.length > 0) {
+        validatedZoneEntries.push([cityCode, cleaned]);
+      }
+    }
+    const validatedZones: Record<string, string[]> = Object.fromEntries(validatedZoneEntries);
+    const totalZones = countOwnCarrierZones(validatedZones);
+    if (enabled && totalZones === 0) {
+      return actionError(
+        "Selecciona al menos una localidad de cobertura para mantener activo el envío propio.",
+      );
+    }
+    return await mutateShippingConfig(audit, "SHIPPING_OWN_CARRIER_UPDATED", (current) => ({
+      ok: true,
+      next: {
+        ...current,
+        ownCarrier: {
+          enabled: enabled && totalZones > 0,
+          label,
+          priceCents,
+          freeShippingThresholdCents,
+          cutoffHour,
+          codEnabled,
+          zones: validatedZones,
+        },
+      },
+      metadata: {
+        enabled: enabled && totalZones > 0,
+        priceCents,
+        freeShippingThresholdCents,
+        cutoffHour,
+        codEnabled,
+        zoneCount: totalZones,
+      },
+      message:
+        totalZones > 0
+          ? `Configuración de envío propio guardada (${totalZones} ${totalZones === 1 ? "localidad" : "localidades"} cubiertas).`
+          : "Configuración de envío propio guardada (inactivo hasta elegir localidades).",
+    }));
+  } catch (error) {
+    return failure(error, {});
+  }
+}
+
+export async function toggleAveonlineCarrierAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  try {
+    const audit = await authorize(formData, ["carrierKey", "enabled"], true);
+    const carrierKey = normalizeCarrierKey(
+      z.string().trim().min(1).max(80).parse(formString(formData, "carrierKey")),
+    );
+    if (!carrierKey) {
+      return actionError("La transportadora seleccionada no es válida.");
+    }
+    const enabled = z.enum(["true", "false"]).parse(formString(formData, "enabled")) === "true";
+    return await mutateShippingConfig(audit, "SHIPPING_CARRIER_TOGGLED", (current) => {
+      const nextSet = new Set(current.disabledCarriers);
+      if (enabled) nextSet.delete(carrierKey);
+      else nextSet.add(carrierKey);
+      return {
+        ok: true,
+        next: {
+          ...current,
+          disabledCarriers: [...nextSet],
+        },
+        metadata: { carrierKey, enabled },
+        message: enabled
+          ? "Transportadora habilitada nuevamente para cotizaciones en checkout."
+          : "Transportadora pausada en checkout. Puedes reactivarla cuando quieras.",
+      };
+    });
+  } catch (error) {
+    return failure(error, {});
+  }
+}
+
+function parseOptionalWeightInput(raw: string): number | null {
+  const trimmed = raw.trim().replace(",", ".");
+  if (!trimmed) return null;
+  if (!/^\d{1,5}(?:\.\d{1,2})?$/.test(trimmed)) {
+    throw new TypeError("Weight must be a valid non-negative decimal number.");
+  }
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || value < 0 || value > 10_000) {
+    throw new RangeError("Weight out of range.");
+  }
+  return Math.round(value * 100) / 100;
+}
+
+export async function saveAveonlineCarrierRuleAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  try {
+    const audit = await authorize(
+      formData,
+      ["carrierKey", "minWeightKg", "maxWeightKg", "note"],
+      true,
+    );
+    const carrierKey = normalizeCarrierKey(
+      z.string().trim().min(1).max(80).parse(formString(formData, "carrierKey")),
+    );
+    if (!carrierKey) {
+      return actionError("La transportadora seleccionada no es válida.");
+    }
+    const minWeightKg = parseOptionalWeightInput(formString(formData, "minWeightKg"));
+    const maxWeightKg = parseOptionalWeightInput(formString(formData, "maxWeightKg"));
+    if (minWeightKg !== null && maxWeightKg !== null && maxWeightKg < minWeightKg) {
+      return actionError("El peso máximo (kg) debe ser mayor o igual al peso mínimo.");
+    }
+    const rawNote = formString(formData, "note")
+      .replace(/[\r\n\t]+/g, " ")
+      .trim();
+    if (/[\u0000-\u001f\u007f]/.test(rawNote) || rawNote.length > 200) {
+      return actionError("La nota operativa debe tener máximo 200 caracteres imprimibles.");
+    }
+    const note = rawNote || null;
+
+    return await mutateShippingConfig(audit, "SHIPPING_CARRIER_RULE_UPDATED", (current) => {
+      const nextRules: Record<string, ShippingCarrierRule> = { ...current.carrierRules };
+      if (minWeightKg === null && maxWeightKg === null && note === null) {
+        delete nextRules[carrierKey];
+      } else {
+        nextRules[carrierKey] = { minWeightKg, maxWeightKg, note };
+      }
+      return {
+        ok: true,
+        next: {
+          ...current,
+          carrierRules: nextRules,
+        },
+        metadata: { carrierKey, minWeightKg, maxWeightKg, hasNote: note !== null },
+        message: "Reglas de peso y nota operativa guardadas para la transportadora.",
+      };
+    });
+  } catch (error) {
+    return failure(error, {});
   }
 }

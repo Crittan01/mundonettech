@@ -51,6 +51,15 @@ const { syncOriginFromAveonlineAction } = loadActionModule<AdminLogisticsActions
       revalidatePath: mocks.revalidatePath,
       updateTag: mocks.updateTag,
     },
+    "@mundonettech/config/store": {
+      storeConfig: {
+        name: "MundoNetTech",
+        currency: "COP",
+        timeZone: "America/Bogota",
+        tax: { regime: "NO_RESPONSABLE_IVA" },
+        orderNumber: { prefix: "MNT" },
+      },
+    },
     "@mundonettech/core": core,
     "@mundonettech/db": {
       ...dbModule,

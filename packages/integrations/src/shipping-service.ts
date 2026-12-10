@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { hasAdminPermission, isAdminRole } from "@mundonettech/core";
+import { hasAdminPermission, isAdminRole, OWN_CARRIER_CODE } from "@mundonettech/core";
 import {
   compareStrings,
   fulfillStock,
@@ -42,11 +42,15 @@ import {
   ShippingNotFoundError,
   ShippingProviderError,
   ShippingValidationError,
+  type AveonlineCarrierSummary,
+  type AveonlineQuoteLocation,
+  type AveonlineQuoteResult,
   type ShippingAuditContext,
   type ShippingLabelRequest,
   type ShippingLabelResult,
   type ShippingPackageInput,
   type ShippingProvider,
+  type ShippingQuoteItem,
   type ShippingServiceOptions,
 } from "./shipping-types.js";
 
@@ -204,7 +208,9 @@ export class ShippingService {
       );
     }
     let aveonlineCredentialId: string | null = null;
-    if (needsNewFulfillment && order.fulfillmentMethod === "HOME_DELIVERY") {
+    const isOwnCarrierOrder =
+      order.fulfillmentMethod === "HOME_DELIVERY" && order.shippingCarrierCode === OWN_CARRIER_CODE;
+    if (needsNewFulfillment && order.fulfillmentMethod === "HOME_DELIVERY" && !isOwnCarrierOrder) {
       const credentials = await this.options.vault.list({ includeRevoked: false, limit: 100 });
       const active = credentials.items.filter(
         (item) => item.provider === "aveonline" && !item.revokedAt,
@@ -256,7 +262,8 @@ export class ShippingService {
         const provider =
           locked.fulfillmentMethod === "CLICK_COLLECT"
             ? ShippingProviderCode.PICKUP
-            : locked.fulfillmentMethod === "LOCAL_DELIVERY"
+            : locked.fulfillmentMethod === "LOCAL_DELIVERY" ||
+                locked.shippingCarrierCode === OWN_CARRIER_CODE
               ? ShippingProviderCode.FLEX
               : ShippingProviderCode.AVEONLINE;
         if (provider === ShippingProviderCode.AVEONLINE && !credentialVerified) {
@@ -280,7 +287,11 @@ export class ShippingService {
           }
           credentialVerified = true;
         }
-        if (provider === ShippingProviderCode.FLEX && !shipment.localDeliveryZoneId) {
+        if (
+          provider === ShippingProviderCode.FLEX &&
+          !shipment.localDeliveryZoneId &&
+          locked.shippingCarrierCode !== OWN_CARRIER_CODE
+        ) {
           throw new ShippingConflictError(
             "Local delivery shipment is missing its sealed zone.",
             "ZONE_UNAVAILABLE",
@@ -739,10 +750,17 @@ export class ShippingService {
       );
     }
     const credentials = await this.credentials(record.credentialId);
+    const requestedCarrierId =
+      record.shipment.requestedCarrierId &&
+      record.shipment.requestedCarrierId !== OWN_CARRIER_CODE &&
+      /^[A-Za-z0-9_-]{1,30}$/.test(record.shipment.requestedCarrierId)
+        ? record.shipment.requestedCarrierId
+        : undefined;
     const request: ShippingLabelRequest = {
       packageId: record.id,
       requestKey: record.requestKey,
       orderNumber: order.orderNumber,
+      ...(requestedCarrierId ? { carrierId: requestedCarrierId } : {}),
       origin: {
         name: credentials.originLegalName,
         documentNumber: credentials.companyDocument,
@@ -1749,5 +1767,77 @@ export class ShippingService {
 
   async markDelivered(shipmentId: string, audit: ShippingAuditContext): Promise<void> {
     return this.transitionShipment(shipmentId, "DELIVERED", audit);
+  }
+
+  private async activeAveonlineCredentialId(): Promise<string | null> {
+    const listed = await this.options.vault.list({ includeRevoked: false, limit: 100 });
+    const active = listed.items.find((item) => item.provider === "aveonline" && !item.revokedAt);
+    return active?.id ?? null;
+  }
+
+  async listAveonlineCarriers(): Promise<{
+    readonly configured: boolean;
+    readonly carriers: readonly AveonlineCarrierSummary[];
+  }> {
+    const credentialId = await this.activeAveonlineCredentialId();
+    if (!credentialId) {
+      return { configured: false, carriers: [] };
+    }
+    const credentials = await this.credentials(credentialId);
+    const provider = new AveonlineShippingProvider(credentials, {
+      allowLoopback: this.options.environment === IntegrationEnvironment.LOCAL,
+      timeoutMs: 10_000,
+    });
+    const carriers = await provider.listEnabledCarriers();
+    return { configured: true, carriers };
+  }
+
+  async quoteAveonlineRates(input: {
+    readonly destination: AveonlineQuoteLocation;
+    readonly items: readonly ShippingQuoteItem[];
+    readonly cashOnDelivery: boolean;
+  }): Promise<{
+    readonly configured: boolean;
+    readonly result: AveonlineQuoteResult | null;
+  }> {
+    const credentialId = await this.activeAveonlineCredentialId();
+    if (!credentialId) {
+      return { configured: false, result: null };
+    }
+    const locations = await this.db.stockLocation.findMany({
+      where: {
+        deletedAt: null,
+        type: { in: ["LOCAL_MAIN", "CLICK_COLLECT"] },
+        municipalityCode: { not: null },
+      },
+      include: {
+        municipality: { include: { department: true } },
+      },
+      orderBy: [{ type: "asc" }, { code: "asc" }],
+      take: 20,
+    });
+    const originLocation =
+      locations.find((entry) => entry.code === "MAIN" && entry.municipality) ??
+      locations.find((entry) => entry.type === "LOCAL_MAIN" && entry.municipality) ??
+      locations.find((entry) => entry.municipality);
+    if (!originLocation?.municipality || !originLocation.municipalityCode) {
+      return { configured: false, result: null };
+    }
+    const credentials = await this.credentials(credentialId);
+    const provider = new AveonlineShippingProvider(credentials, {
+      allowLoopback: this.options.environment === IntegrationEnvironment.LOCAL,
+      timeoutMs: 15_000,
+    });
+    const result = await provider.quoteRates({
+      origin: {
+        municipalityCode: originLocation.municipalityCode,
+        municipalityName: originLocation.municipality.name,
+        departmentName: originLocation.municipality.department.name,
+      },
+      destination: input.destination,
+      items: input.items,
+      cashOnDelivery: input.cashOnDelivery,
+    });
+    return { configured: true, result };
   }
 }

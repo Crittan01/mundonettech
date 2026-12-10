@@ -37,6 +37,7 @@ import {
   type DaneOption,
 } from "../forms";
 import { ColombianAddressBuilder } from "./colombian-address-builder";
+import { ShippingCarrierSelector } from "./shipping-carrier-selector";
 import {
   validateColombianPhone,
   validateDocumentNumber,
@@ -56,7 +57,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { confirmCheckoutAction, quoteLocalDeliveryAction } from "@/lib/actions/checkout";
+import {
+  confirmCheckoutAction,
+  quoteCheckoutShippingAction,
+  quoteLocalDeliveryAction,
+  type CheckoutShippingQuoteActionState,
+} from "@/lib/actions/checkout";
 import { initialActionState } from "@/lib/action-state";
 import type { StorefrontCheckoutPreview } from "@/lib/checkout";
 import { useHydrated } from "@/lib/use-hydrated";
@@ -399,6 +405,7 @@ const stepOneFieldKeys = new Set([
 
 const stepTwoFieldKeys = new Set([
   "fulfillmentMethod",
+  "selectedShippingQuoteId",
   "clickCollectLocationId",
   "localDeliveryZoneId",
   "deliveryLatitude",
@@ -407,6 +414,14 @@ const stepTwoFieldKeys = new Set([
 ]);
 
 const initialFlexQuoteState = { status: "idle", message: "", quotes: [] } as const;
+const initialCarrierQuoteState: CheckoutShippingQuoteActionState = {
+  status: "idle",
+  message: "",
+  offers: [],
+  offersToken: "",
+  quotedKey: "",
+  estimated: false,
+};
 
 function resolveSavedAddressLocality(
   address:
@@ -524,16 +539,18 @@ export function CheckoutForm({
     quoteLocalDeliveryAction,
     initialFlexQuoteState,
   );
+  const [carrierQuoteState, carrierQuoteAction, carrierQuotePending] = useActionState(
+    quoteCheckoutShippingAction,
+    initialCarrierQuoteState,
+  );
+  const [selectedShippingQuoteId, setSelectedShippingQuoteId] = useState(
+    values?.selectedShippingQuoteId ?? "",
+  );
   const [locationId, setLocationId] = useState(
     values?.clickCollectLocationId ??
       preview.pickupLocations.find((location) => location.available)?.id ??
       "",
   );
-  const hasAnyPaymentMethod =
-    preview.paymentMethods.codEnabled ||
-    preview.paymentMethods.wompiAccounts.length > 0 ||
-    preview.paymentMethods.bankTransferEnabled ||
-    Boolean(preview.paymentMethods.storeCreditAvailableCents);
   const defaultPaymentMethod: "WOMPI" | "COD" | "BANK_TRANSFER" | "STORE_CREDIT" =
     preview.paymentMethods.wompiAccounts.length > 0
       ? "WOMPI"
@@ -628,6 +645,38 @@ export function CheckoutForm({
     }));
   }, [preview.departments, preview.municipalities]);
   const selectedLocation = preview.pickupLocations.find((location) => location.id === locationId);
+  const currentDestinationKey = `${departmentCode}:${municipalityCode}:${localityCode}`;
+  const carrierQuotesStale =
+    carrierQuoteState.quotedKey !== "" && carrierQuoteState.quotedKey !== currentDestinationKey;
+  const carrierOffers =
+    carrierQuoteState.status === "success" && !carrierQuotesStale ? carrierQuoteState.offers : [];
+  const effectiveShippingQuoteId = carrierOffers.some(
+    (offer) => offer.quoteId === selectedShippingQuoteId,
+  )
+    ? selectedShippingQuoteId
+    : (carrierOffers[0]?.quoteId ?? "");
+  const selectedShippingOffer =
+    method === "HOME_DELIVERY"
+      ? (carrierOffers.find((offer) => offer.quoteId === effectiveShippingQuoteId) ?? null)
+      : null;
+  const codAllowedForSelection =
+    preview.paymentMethods.codEnabled &&
+    (method !== "HOME_DELIVERY" || !selectedShippingOffer || selectedShippingOffer.codEligible);
+  const hasAnyAvailablePaymentMethod =
+    codAllowedForSelection ||
+    preview.paymentMethods.wompiAccounts.length > 0 ||
+    preview.paymentMethods.bankTransferEnabled ||
+    Boolean(preview.paymentMethods.storeCreditAvailableCents);
+  const effectivePaymentMethod: "WOMPI" | "COD" | "BANK_TRANSFER" | "STORE_CREDIT" =
+    paymentMethod === "COD" && !codAllowedForSelection
+      ? preview.paymentMethods.wompiAccounts.length > 0
+        ? "WOMPI"
+        : preview.paymentMethods.bankTransferEnabled
+          ? "BANK_TRANSFER"
+          : preview.paymentMethods.storeCreditAvailableCents
+            ? "STORE_CREDIT"
+            : "COD"
+      : paymentMethod;
   const flexQuotes = quoteState.quotes ?? [];
   const selectedZoneId = flexQuotes.some((quote) => quote.zoneId === flexZoneId)
     ? flexZoneId
@@ -639,13 +688,13 @@ export function CheckoutForm({
   const taxCents = preview.taxLines.reduce((sum, line) => sum + BigInt(line.taxCents), 0n);
   const shippingCents =
     method === "HOME_DELIVERY"
-      ? preview.homeDelivery.shippingCents
+      ? (selectedShippingOffer?.shippingCents ?? preview.homeDelivery.shippingCents)
       : method === "LOCAL_DELIVERY"
         ? (selectedFlexQuote?.shippingCents ?? "0")
         : "0";
   const totalCents =
     method === "HOME_DELIVERY"
-      ? preview.homeDelivery.totalCents
+      ? (selectedShippingOffer?.totalCents ?? preview.homeDelivery.totalCents)
       : method === "LOCAL_DELIVERY"
         ? (selectedFlexQuote?.totalCents ?? preview.merchandiseTotalCents)
         : preview.merchandiseTotalCents;
@@ -666,7 +715,7 @@ export function CheckoutForm({
   const creditAmount = availableCredit < BigInt(totalCents) ? availableCredit : BigInt(totalCents);
   const reviewFingerprint =
     method === "HOME_DELIVERY"
-      ? preview.homeDelivery.reviewFingerprint
+      ? (selectedShippingOffer?.reviewFingerprint ?? preview.homeDelivery.reviewFingerprint)
       : method === "LOCAL_DELIVERY"
         ? (selectedFlexQuote?.reviewFingerprint ?? "")
         : (selectedLocation?.reviewFingerprint ?? "");
@@ -976,15 +1025,51 @@ export function CheckoutForm({
     return false;
   }
 
+  function requestCarrierQuotes(
+    nextDept = departmentCode,
+    nextCity = municipalityCode,
+    nextLocality = localityCode,
+  ) {
+    if (!nextDept || !nextCity) return;
+    const cityZones = getCityZoneCatalog(nextCity);
+    if (cityZones && !nextLocality) return;
+    const payload = new FormData();
+    payload.set("departmentCode", nextDept);
+    payload.set("municipalityCode", nextCity);
+    payload.set("localityCode", nextLocality);
+    clearFieldErrors("selectedShippingQuoteId");
+    startTransition(() => {
+      carrierQuoteAction(payload);
+    });
+  }
+
   function continueForward() {
     if (step === 1) {
       const errors = contactValidationErrors(true);
       if (!showInlineErrors(errors, 1)) return;
       setStep(2);
+      if (
+        method === "HOME_DELIVERY" &&
+        (carrierQuoteState.quotedKey !== currentDestinationKey ||
+          carrierQuoteState.status !== "success")
+      ) {
+        requestCarrierQuotes();
+      }
       return;
     }
     const contactErrors = contactValidationErrors();
-    const errors = { ...contactErrors, ...deliveryValidationErrors() };
+    const deliveryErrors = deliveryValidationErrors();
+    if (
+      method === "HOME_DELIVERY" &&
+      (carrierQuotePending ||
+        (carrierQuoteState.status === "error" && !selectedShippingOffer) ||
+        carrierQuotesStale)
+    ) {
+      deliveryErrors.selectedShippingQuoteId =
+        carrierQuoteState.message ||
+        "Actualiza y selecciona una opción de envío vigente antes de continuar.";
+    }
+    const errors = { ...contactErrors, ...deliveryErrors };
     const targetStep = Object.keys(contactErrors).length > 0 ? 1 : 2;
     if (!showInlineErrors(errors, targetStep)) return;
     setStep(3);
@@ -997,7 +1082,7 @@ export function CheckoutForm({
       submittingRef.current ||
       !submissionId ||
       !reviewFingerprint ||
-      !hasAnyPaymentMethod
+      !hasAnyAvailablePaymentMethod
     ) {
       return;
     }
@@ -1035,6 +1120,24 @@ export function CheckoutForm({
       >
         <input type="hidden" name="submissionId" value={submissionId} />
         <input type="hidden" name="reviewFingerprint" value={reviewFingerprint} />
+        <input
+          type="hidden"
+          name="shippingOffersToken"
+          value={
+            method === "HOME_DELIVERY" && selectedShippingOffer ? carrierQuoteState.offersToken : ""
+          }
+        />
+        {method !== "HOME_DELIVERY" || carrierOffers.length === 0 ? (
+          <input
+            type="hidden"
+            name="selectedShippingQuoteId"
+            value={
+              method === "HOME_DELIVERY" && selectedShippingOffer
+                ? selectedShippingOffer.quoteId
+                : ""
+            }
+          />
+        ) : null}
         {method !== "LOCAL_DELIVERY" || flexQuotes.length === 0 ? (
           <input
             type="hidden"
@@ -1623,15 +1726,28 @@ export function CheckoutForm({
                   name="fulfillmentMethod"
                   value="HOME_DELIVERY"
                   checked={method === "HOME_DELIVERY"}
-                  onChange={() => setMethod("HOME_DELIVERY")}
+                  onChange={() => {
+                    setMethod("HOME_DELIVERY");
+                    if (
+                      carrierQuoteState.quotedKey !== currentDestinationKey ||
+                      carrierQuoteState.status !== "success"
+                    ) {
+                      requestCarrierQuotes();
+                    }
+                  }}
                   className="mt-1 size-4 shrink-0 accent-primary"
                   required
                 />
                 <span>
                   <span className="block font-semibold">Envío a domicilio</span>
                   <span className="mt-1 block text-sm text-muted-foreground tabular-nums">
-                    {formatCopCents(preview.homeDelivery.shippingCents)} · tarifa estándar
-                    configurada
+                    {selectedShippingOffer
+                      ? `${selectedShippingOffer.carrierName} · ${
+                          BigInt(selectedShippingOffer.shippingCents) === 0n
+                            ? "Gratis"
+                            : formatCopCents(selectedShippingOffer.shippingCents)
+                        }`
+                      : "Cotización por destino, peso y medidas"}
                   </span>
                 </span>
               </label>
@@ -1680,6 +1796,29 @@ export function CheckoutForm({
               </label>
             </div>
           </fieldset>
+          {method === "HOME_DELIVERY" ? (
+            <div className="space-y-2">
+              <ShippingCarrierSelector
+                offers={carrierOffers}
+                selectedQuoteId={effectiveShippingQuoteId}
+                onSelect={(quoteId) => {
+                  setSelectedShippingQuoteId(quoteId);
+                  clearFieldErrors("selectedShippingQuoteId");
+                }}
+                loading={carrierQuotePending}
+                error={carrierQuoteState.status === "error" ? carrierQuoteState.message : null}
+                estimated={carrierQuoteState.estimated}
+                stale={carrierQuotesStale}
+                storeCodEnabled={preview.paymentMethods.codEnabled}
+                onRefresh={() => requestCarrierQuotes()}
+                disabled={pending || carrierQuotePending}
+              />
+              <FieldErrors
+                id="checkout-shipping-quote-error"
+                messages={fieldErrors.selectedShippingQuoteId}
+              />
+            </div>
+          ) : null}
           {method === "LOCAL_DELIVERY" ? (
             <fieldset
               aria-describedby={describedBy(
@@ -1970,7 +2109,7 @@ export function CheckoutForm({
                   type="radio"
                   name="paymentMethod"
                   value="WOMPI"
-                  checked={paymentMethod === "WOMPI"}
+                  checked={effectivePaymentMethod === "WOMPI"}
                   onChange={() => setPaymentMethod("WOMPI")}
                   className="mt-1 size-4 shrink-0 accent-primary"
                   required
@@ -1984,7 +2123,8 @@ export function CheckoutForm({
                 </span>
               </label>
             ) : null}
-            {paymentMethod === "WOMPI" && preview.paymentMethods.wompiAccounts.length > 1 ? (
+            {effectivePaymentMethod === "WOMPI" &&
+            preview.paymentMethods.wompiAccounts.length > 1 ? (
               <div className="space-y-2">
                 <Label htmlFor="wompi-credential">Cuenta Wompi</Label>
                 <Select
@@ -2004,13 +2144,13 @@ export function CheckoutForm({
             ) : (
               <input type="hidden" name="wompiCredentialId" value={wompiCredentialId} />
             )}
-            {preview.paymentMethods.codEnabled ? (
+            {codAllowedForSelection ? (
               <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-4 has-checked:border-primary">
                 <input
                   type="radio"
                   name="paymentMethod"
                   value="COD"
-                  checked={paymentMethod === "COD"}
+                  checked={effectivePaymentMethod === "COD"}
                   onChange={() => setPaymentMethod("COD")}
                   className="mt-1 size-4 shrink-0 accent-primary"
                   required
@@ -2023,17 +2163,26 @@ export function CheckoutForm({
                   </span>
                 </span>
               </label>
+            ) : preview.paymentMethods.codEnabled && selectedShippingOffer ? (
+              <p
+                role="status"
+                data-testid="cod-disabled-for-carrier"
+                className="rounded-xl border border-border bg-secondary/40 p-3.5 text-xs text-muted-foreground"
+              >
+                El pago contraentrega no está habilitado para{" "}
+                <strong className="font-medium text-foreground">
+                  {selectedShippingOffer.carrierName}
+                </strong>
+                . Selecciona otro método de pago o cambia de transportadora en el paso anterior.
+              </p>
             ) : null}
-            {!preview.paymentMethods.codEnabled &&
-            preview.paymentMethods.wompiAccounts.length === 0 &&
-            !preview.paymentMethods.bankTransferEnabled &&
-            !preview.paymentMethods.storeCreditAvailableCents ? (
+            {!hasAnyAvailablePaymentMethod ? (
               <p
                 role="alert"
                 className="rounded-xl border border-warning bg-card p-4 text-sm text-foreground"
               >
-                No hay métodos de pago activos en este momento. Inténtalo más tarde o contáctanos
-                para asistencia.
+                No hay métodos de pago activos para esta modalidad de envío. Cambia de
+                transportadora o contáctanos para asistencia.
               </p>
             ) : null}
             {preview.paymentMethods.bankTransferEnabled ? (
@@ -2042,7 +2191,7 @@ export function CheckoutForm({
                   type="radio"
                   name="paymentMethod"
                   value="BANK_TRANSFER"
-                  checked={paymentMethod === "BANK_TRANSFER"}
+                  checked={effectivePaymentMethod === "BANK_TRANSFER"}
                   onChange={() => setPaymentMethod("BANK_TRANSFER")}
                   className="mt-1 size-4 shrink-0 accent-primary"
                   required
@@ -2062,7 +2211,7 @@ export function CheckoutForm({
                   type="radio"
                   name="paymentMethod"
                   value="STORE_CREDIT"
-                  checked={paymentMethod === "STORE_CREDIT"}
+                  checked={effectivePaymentMethod === "STORE_CREDIT"}
                   onChange={() => setPaymentMethod("STORE_CREDIT")}
                   className="mt-1 size-4 shrink-0 accent-primary"
                   required
@@ -2084,7 +2233,9 @@ export function CheckoutForm({
               <dt className="text-muted-foreground">Modalidad</dt>
               <dd className="mt-1 font-medium">
                 {method === "HOME_DELIVERY"
-                  ? "Envío a domicilio"
+                  ? selectedShippingOffer
+                    ? selectedShippingOffer.carrierName
+                    : "Envío a domicilio"
                   : method === "LOCAL_DELIVERY"
                     ? `Envío propio en Bogotá ${selectedFlexQuote?.zoneCode ?? ""}`
                     : `Recogida en sede (${selectedLocation?.name ?? "por confirmar"})`}
@@ -2110,7 +2261,7 @@ export function CheckoutForm({
             <div>
               <dt className="text-muted-foreground">Estado inicial del pago</dt>
               <dd className="mt-1 font-medium">
-                {paymentMethod === "STORE_CREDIT"
+                {effectivePaymentMethod === "STORE_CREDIT"
                   ? "Débito inmediato del saldo disponible"
                   : "Pendiente hasta validar el medio de pago"}
               </dd>
@@ -2262,16 +2413,24 @@ export function CheckoutForm({
             <Button
               key="continue"
               type="submit"
-              disabled={!hydrated || pending || (step === 2 && quotePending)}
+              disabled={
+                !hydrated || pending || (step === 2 && (quotePending || carrierQuotePending))
+              }
             >
-              {step === 2 && quotePending ? "Cotizando envío…" : `Continuar al paso ${step + 1}`}
+              {step === 2 && (quotePending || carrierQuotePending)
+                ? "Cotizando envío…"
+                : `Continuar al paso ${step + 1}`}
             </Button>
           ) : (
             <Button
               key="submit"
               type="submit"
               disabled={
-                !hydrated || pending || !submissionId || !reviewFingerprint || !hasAnyPaymentMethod
+                !hydrated ||
+                pending ||
+                !submissionId ||
+                !reviewFingerprint ||
+                !hasAnyAvailablePaymentMethod
               }
               aria-busy={pending}
               aria-describedby="checkout-confirmation-note"
@@ -2346,8 +2505,19 @@ export function CheckoutForm({
             <dd className="shrink-0 whitespace-nowrap">{formatCopCents(taxCents)}</dd>
           </div>
           <div className="flex items-baseline justify-between gap-4">
-            <dt className="text-muted-foreground">Envío</dt>
-            <dd className="shrink-0 whitespace-nowrap">{formatCopCents(shippingCents)}</dd>
+            <dt className="min-w-0 text-muted-foreground">
+              Envío
+              {method === "HOME_DELIVERY" && selectedShippingOffer ? (
+                <span className="block truncate text-xs text-muted-foreground/85">
+                  {selectedShippingOffer.carrierName}
+                </span>
+              ) : null}
+            </dt>
+            <dd className="shrink-0 whitespace-nowrap">
+              {BigInt(shippingCents) === 0n && method === "HOME_DELIVERY" && selectedShippingOffer
+                ? "Gratis"
+                : formatCopCents(shippingCents)}
+            </dd>
           </div>
           <div className="flex items-baseline justify-between gap-4 border-t border-border pt-3 text-lg font-bold">
             <dt>Total</dt>

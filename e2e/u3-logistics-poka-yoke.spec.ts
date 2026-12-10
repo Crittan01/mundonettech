@@ -360,3 +360,129 @@ test("U3 logistics tabs support keyboard, WCAG 2.1 AA and zero overflow at 375px
   await expect(dispatchTab).toHaveAttribute("aria-selected", "true");
   await expect(page.getByLabel("Filtrar por proveedor", { exact: true })).toHaveValue("AVEONLINE");
 });
+
+test("PR2 own-carrier localities config in Admin drives live Checkout quoting, COD gating and receipt", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const previousSettings = await db.storeSettings.findUnique({
+    where: { key: "default" },
+    select: { shippingConfig: true, codEnabled: true },
+  });
+  try {
+    await db.storeSettings.updateMany({
+      where: { key: "default" },
+      data: { codEnabled: true, shippingConfig: {} },
+    });
+
+    // 1. Admin configures Own Carrier for Chapinero & Usaquén with $15.000 COP and COD disabled
+    await authenticateAdmin(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/admin/logistica", { waitUntil: "domcontentloaded" });
+
+    const ownForm = page.getByTestId("own-carrier-form");
+    await expect(ownForm).toBeVisible();
+    await ownForm.locator("#own-carrier-label").fill("Mensajería Express Propia");
+    await ownForm.locator("#own-carrier-price").fill("15000");
+    await ownForm.getByTestId("own-carrier-enabled-checkbox").check();
+    await ownForm.getByTestId("own-carrier-cod-checkbox").uncheck();
+    await ownForm.getByTestId("own-zone-11001-chapinero").check();
+    await ownForm.getByTestId("own-zone-11001-usaquen").check();
+    await ownForm.getByTestId("own-carrier-save-button").click();
+
+    await expect(page.getByText(/2 localidades cubiertas/i)).toBeVisible();
+    await expect(page.getByText("Activo en checkout")).toBeVisible();
+
+    // 2. Storefront shopper selects Bogotá + Chapinero → Step 2 quotes Own Carrier ($15.000) and Step 3 hides COD
+    const shopperContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const shopperPage = await shopperContext.newPage();
+    try {
+      await shopperPage.goto("/producto/sony-wh-1000xm5");
+      await shopperPage.getByLabel("Cantidad").fill("1");
+      await shopperPage.getByRole("button", { name: "Añadir al carrito" }).click();
+      await expect(shopperPage.getByText(/Producto añadido/)).toBeVisible();
+      await shopperPage.goto("/checkout");
+
+      await shopperPage
+        .getByLabel("Correo electrónico")
+        .fill(`own-carrier-${randomUUID().slice(0, 8)}@example.test`);
+      await shopperPage.getByLabel("Nombres").fill("Camila");
+      await shopperPage.getByLabel("Apellidos").fill("Gómez");
+      await shopperPage.getByLabel("Persona que recibe").fill("Camila Gómez");
+      await shopperPage.getByLabel("Teléfono").fill("3005554433");
+      await shopperPage.getByLabel("Documento de identidad").fill("1020304050");
+      await shopperPage.getByLabel("Ciudad o municipio").fill("bogota");
+      await shopperPage.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
+      await shopperPage.locator("#checkout-via-type").selectOption("Carrera");
+      await shopperPage.locator("#checkout-via-number").fill("7");
+      await shopperPage.locator("#checkout-cruce-number").fill("71-21");
+      await expect(shopperPage.locator("#checkout-locality")).toHaveValue("chapinero");
+      await shopperPage.getByRole("button", { name: "Continuar al paso 2" }).click();
+
+      await expect(shopperPage.getByTestId("shipping-offer-own_carrier")).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(shopperPage.getByTestId("shipping-offer-own_carrier")).toContainText(
+        "Mensajería Express Propia",
+      );
+      await expect(shopperPage.getByTestId("shipping-offer-own_carrier")).toContainText("15.000");
+
+      // Step 3 hides COD because Own Carrier has codEnabled=false
+      await shopperPage.getByRole("button", { name: "Continuar al paso 3" }).click();
+      await expect(shopperPage.getByTestId("cod-disabled-for-carrier")).toBeVisible();
+      await expect(shopperPage.locator('input[name="paymentMethod"][value="COD"]')).toHaveCount(0);
+
+      // 3. Admin enables COD on Own Carrier → shopper refreshes quotes and completes COD order
+      await ownForm.getByTestId("own-carrier-cod-checkbox").check();
+      await ownForm.getByTestId("own-carrier-save-button").click();
+      await expect(page.getByText(/Permitido/)).toBeVisible();
+
+      await shopperPage.getByRole("button", { name: "Anterior" }).click();
+      await shopperPage.getByRole("button", { name: "Actualizar tarifas" }).click();
+      await expect(shopperPage.getByTestId("shipping-offer-own_carrier")).toContainText(
+        "Admite contraentrega",
+        { timeout: 15_000 },
+      );
+
+      await shopperPage.getByRole("button", { name: "Continuar al paso 3" }).click();
+      const codRadio = shopperPage.locator('input[name="paymentMethod"][value="COD"]');
+      await expect(codRadio).toBeVisible();
+      await codRadio.check();
+      await shopperPage.getByLabel(/Acepto los/).check();
+      await shopperPage.getByLabel(/Autorizo el tratamiento/).check();
+      await shopperPage.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
+
+      await expect(shopperPage).toHaveURL(/\/recibo\/[A-Za-z0-9_-]{43}\?confirmado=1/);
+      await expect(
+        shopperPage.getByText(/Transportadora: Mensajería Express Propia/),
+      ).toBeVisible();
+      await expect(shopperPage.getByText(/Envío \(Mensajería Express Propia\)/)).toBeVisible();
+
+      const savedOrder = await db.order.findFirst({
+        where: { shippingCarrierCode: "own_carrier" },
+        orderBy: { createdAt: "desc" },
+        select: {
+          shippingCarrierCode: true,
+          shippingCarrierName: true,
+          shippingCents: true,
+        },
+      });
+      expect(savedOrder).toEqual({
+        shippingCarrierCode: "own_carrier",
+        shippingCarrierName: "Mensajería Express Propia",
+        shippingCents: 1_500_000n,
+      });
+    } finally {
+      await shopperContext.close();
+    }
+  } finally {
+    await db.storeSettings.updateMany({
+      where: { key: "default" },
+      data: {
+        shippingConfig: (previousSettings?.shippingConfig ?? {}) as object,
+        codEnabled: previousSettings?.codEnabled ?? true,
+      },
+    });
+  }
+});

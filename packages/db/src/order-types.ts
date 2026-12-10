@@ -40,6 +40,16 @@ export interface CheckoutContactInput {
   readonly acceptanceUserAgentHash?: Uint8Array | null;
 }
 
+export interface QuotedHomeDeliveryShipping {
+  readonly shippingCents: bigint;
+  readonly carrierCode: string;
+  readonly carrierName: string;
+  readonly carrierId: string;
+  readonly deliveryDays: number;
+  readonly quoteId: string;
+  readonly deliveryPromiseAt?: Date;
+}
+
 export interface HomeDeliveryInput {
   readonly method: "HOME_DELIVERY";
   readonly departmentCode: string;
@@ -50,6 +60,7 @@ export interface HomeDeliveryInput {
   readonly neighborhood?: string | null;
   readonly postalCode?: string | null;
   readonly deliveryNotes?: string | null;
+  readonly quotedShipping?: QuotedHomeDeliveryShipping;
 }
 
 export interface LocalDeliveryInput extends Omit<HomeDeliveryInput, "method"> {
@@ -234,9 +245,43 @@ export interface OrderReceiptSnapshot {
   readonly discountCents: string;
   readonly taxCents: string;
   readonly shippingCents: string;
+  readonly shippingCarrierCode: string | null;
+  readonly shippingCarrierName: string | null;
+  readonly shippingEstimatedDays: number | null;
   readonly totalCents: string;
   readonly deliveryPromiseAt: string;
   readonly items: readonly ReceiptItemSnapshot[];
+}
+
+export interface ShippingQuoteCartItemSnapshot {
+  readonly sku: string;
+  readonly title: string;
+  readonly quantity: number;
+  readonly weightGrams: number;
+  readonly lengthMillimeters: number;
+  readonly widthMillimeters: number;
+  readonly heightMillimeters: number;
+  readonly unitDeclaredValueCents: bigint;
+}
+
+export interface ShippingQuoteCartContext {
+  readonly cartId: string;
+  readonly kind: CartSnapshot["kind"];
+  readonly merchandiseTotalCents: bigint;
+  readonly standardShippingCents: bigint;
+  readonly deliveryPromiseDays: number;
+  readonly timeZone: string;
+  readonly codEnabled: boolean;
+  readonly shippingConfigRaw: unknown;
+  readonly now: Date;
+  readonly items: readonly ShippingQuoteCartItemSnapshot[];
+  readonly standardOfferFingerprint: string;
+  readonly fingerprintForOffer: (offer: {
+    readonly shippingCents: bigint;
+    readonly carrierCode: string;
+    readonly carrierId: string;
+    readonly quoteId: string;
+  }) => string;
 }
 
 export interface RefundItemRequest {

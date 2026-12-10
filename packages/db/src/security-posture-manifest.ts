@@ -6814,6 +6814,18 @@ export const securityPostureManifest = {
     },
     {
       table: "Order",
+      name: "Order_shippingEstimatedDays_range",
+      kind: "c",
+      columns: ["shippingEstimatedDays"],
+      referencedTable: null,
+      referencedColumns: [],
+      deleteAction: null,
+      validated: true,
+      definition:
+        'CHECK ("shippingEstimatedDays" IS NULL OR "shippingEstimatedDays" >= 0 AND "shippingEstimatedDays" <= 60)',
+    },
+    {
+      table: "Order",
       name: "Order_shipping_nonnegative",
       kind: "c",
       columns: ["shippingCents"],
@@ -9946,6 +9958,17 @@ export const securityPostureManifest = {
       deleteAction: null,
       validated: true,
       definition: 'CHECK ("annualRevenueAlertUvt" > 0)',
+    },
+    {
+      table: "StoreSettings",
+      name: "StoreSettings_shippingConfig_object",
+      kind: "c",
+      columns: ["shippingConfig"],
+      referencedTable: null,
+      referencedColumns: [],
+      deleteAction: null,
+      validated: true,
+      definition: "CHECK (jsonb_typeof(\"shippingConfig\") = 'object'::text)",
     },
     {
       table: "StoreSettings",
@@ -23067,6 +23090,7 @@ export const securityPostureManifest = {
     "20261203010000_admin_help_training_program",
     "20261205180000_pdp_media_framing",
     "20261210010000_checkout_localities",
+    "20261210020000_shipping_live_quoting_own_carrier",
   ],
   signedColumns: [
     {

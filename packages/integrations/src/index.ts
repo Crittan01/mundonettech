@@ -70,6 +70,7 @@ export type {
 } from "./payment-types.js";
 export { ShippingService } from "./shipping-service.js";
 export type { LabelProcessResult, PackShipmentResult } from "./shipping-service.js";
+export { computePackedPackage } from "./aveonline-quoting.js";
 export {
   AveonlineShippingProvider,
   FlexShippingProvider,
@@ -87,18 +88,25 @@ export {
 export type {
   AveonlineAgent,
   AveonlineAgentsListResult,
+  AveonlineCarrierSummary,
   AveonlineConnectionProbeResult,
   AveonlineCredentials,
   AveonlineDaneCandidate,
+  AveonlineQuoteLocation,
+  AveonlineQuoteRequest,
+  AveonlineQuoteResult,
   AveonlineTrackingEvent,
   AveonlineTrackingResult,
   AveonlineTrackingState,
+  PackedShippingPackage,
   ShippingAuditContext,
   ShippingLabelRequest,
   ShippingLabelResult,
   ShippingPackageInput,
   ShippingParty,
   ShippingProvider,
+  ShippingQuoteItem,
+  ShippingRateQuote,
   ShippingServiceOptions,
 } from "./shipping-types.js";
 export { EmailService } from "./email-service.js";

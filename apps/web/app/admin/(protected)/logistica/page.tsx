@@ -1,10 +1,16 @@
+import { storeConfig } from "@mundonettech/config/store";
 import {
   canManageDeliveryZones as canManageDeliveryZonesForRole,
+  countOwnCarrierZones,
   hasAdminPermission,
+  OWN_CARRIER_CODE,
+  parseShippingOperationalConfig,
 } from "@mundonettech/core";
 import type { Prisma, ShippingProviderCode } from "@mundonettech/db";
+import type { AveonlineCarrierSummary } from "@mundonettech/integrations";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
+import { AveonlineCarriersPanel } from "@/components/admin/logistics/aveonline-carriers-panel";
 import { AveonlinePanel } from "@/components/admin/logistics/aveonline-panel";
 import { DeliveryZonesPanel } from "@/components/admin/logistics/delivery-zones-panel";
 import {
@@ -12,12 +18,13 @@ import {
   allowedProviders,
   type ActiveFulfillmentState,
 } from "@/components/admin/logistics/logistics-presenters";
+import { OwnCarrierPanel } from "@/components/admin/logistics/own-carrier-panel";
 import { ShipmentsQueuePanel } from "@/components/admin/logistics/shipments-queue-panel";
 import type { DeliveryZoneView } from "@/components/admin/logistics-delivery-zone-form";
 import { AdminKpiCard, AdminPageHeader, AdminTabs } from "@/components/admin/ui";
 import { single } from "@/lib/admin-search-params";
 import { getDatabase } from "@/lib/db";
-import { getIntegrationEnvironment } from "@/lib/integrations";
+import { getIntegrationEnvironment, shippingService } from "@/lib/integrations";
 import { requireAdminPage } from "@/lib/security/admin-auth";
 
 export const metadata = { title: "Operación logística" };
@@ -66,9 +73,25 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
     proveedor === "PICKUP"
       ? { fulfillment: null, kind: "CLICK_COLLECT" }
       : proveedor === "FLEX"
-        ? { fulfillment: null, localDeliveryZoneId: { not: null } }
+        ? {
+            fulfillment: null,
+            OR: [
+              { localDeliveryZoneId: { not: null } },
+              { order: { shippingCarrierCode: OWN_CARRIER_CODE } },
+            ],
+          }
         : proveedor === "AVEONLINE"
-          ? { fulfillment: null, kind: "DELIVERY", localDeliveryZoneId: null }
+          ? {
+              fulfillment: null,
+              kind: "DELIVERY",
+              localDeliveryZoneId: null,
+              order: {
+                OR: [
+                  { shippingCarrierCode: null },
+                  { shippingCarrierCode: { not: OWN_CARRIER_CODE } },
+                ],
+              },
+            }
           : { fulfillment: null };
 
   const shipmentWhere: Prisma.ShipmentWhereInput = {
@@ -136,6 +159,7 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
     aveonlineReconciling,
     stockLocations,
     activeAveonlineCredentials,
+    storeSettings,
   ] = await Promise.all([
     db.shipment.count({ where: shipmentWhere }),
     db.localDeliveryZone.findMany({
@@ -197,8 +221,28 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
         revokedAt: null,
       },
     }),
+    db.storeSettings.findUnique({
+      where: { key: "default" },
+      select: { shippingConfig: true },
+    }),
   ]);
   const aveonlineCredentialActive = activeAveonlineCredentials > 0;
+  let aveonlineCarriers: readonly AveonlineCarrierSummary[] = [];
+  let aveonlineCarriersError: string | null = null;
+  if (aveonlineCredentialActive) {
+    try {
+      const directory = await shippingService().listAveonlineCarriers();
+      aveonlineCarriers = directory.carriers;
+    } catch {
+      aveonlineCarriersError =
+        "No pudimos consultar el directorio de transportadoras en este momento. Verifica la credencial en Integraciones o recarga la página.";
+    }
+  }
+  const shippingOperationalConfig = parseShippingOperationalConfig(
+    storeSettings?.shippingConfig,
+    `Envío propio ${storeConfig.name}`,
+  );
+  const ownCarrierZoneCount = countOwnCarrierZones(shippingOperationalConfig.ownCarrier.zones);
   const canReadIntegrations = hasAdminPermission(session.profile.role, "integrations:read");
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(requestedPage, totalPages);
@@ -319,14 +363,22 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
           tone={total > 0 ? "info" : "neutral"}
         />
         <AdminKpiCard
-          label="Zonas de entrega propia activas"
-          value={numberFormatter.format(activeZonesCount)}
-          tone={activeZonesCount > 0 ? "success" : "neutral"}
+          label="Localidades envío propio"
+          value={
+            shippingOperationalConfig.ownCarrier.enabled
+              ? numberFormatter.format(ownCarrierZoneCount)
+              : `${numberFormatter.format(ownCarrierZoneCount)} (pausado)`
+          }
+          tone={
+            shippingOperationalConfig.ownCarrier.enabled && ownCarrierZoneCount > 0
+              ? "success"
+              : "neutral"
+          }
         />
         <AdminKpiCard
-          label="Zonas de entrega propia registradas"
-          value={numberFormatter.format(zones.length)}
-          tone="neutral"
+          label="Zonas GPS registradas"
+          value={`${numberFormatter.format(activeZonesCount)} / ${numberFormatter.format(zones.length)}`}
+          tone={activeZonesCount > 0 ? "success" : "neutral"}
         />
       </section>
 
@@ -339,11 +391,17 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
             id: "zonas",
             label: "Zonas de entrega propia en Bogotá",
             content: (
-              <DeliveryZonesPanel
-                zones={zones}
-                daneOptions={daneOptions}
-                canManageDeliveryZones={canManageDeliveryZones}
-              />
+              <div className="min-w-0 space-y-6">
+                <OwnCarrierPanel
+                  config={shippingOperationalConfig.ownCarrier}
+                  canManage={canManageDeliveryZones}
+                />
+                <DeliveryZonesPanel
+                  zones={zones}
+                  daneOptions={daneOptions}
+                  canManageDeliveryZones={canManageDeliveryZones}
+                />
+              </div>
             ),
           },
           {
@@ -368,16 +426,27 @@ export default async function LogisticsPage({ searchParams }: PageProps<"/admin/
             id: "aveonline",
             label: "Aveonline",
             content: (
-              <AveonlinePanel
-                integrationEnvironment={integrationEnvironment}
-                aveonlineCredentialActive={aveonlineCredentialActive}
-                aveonlineReady={aveonlineReady}
-                aveonlineReconciling={aveonlineReconciling}
-                stockLocations={stockLocations}
-                daneOptions={daneOptions}
-                canWrite={canWrite}
-                canReadIntegrations={canReadIntegrations}
-              />
+              <div className="min-w-0 space-y-6">
+                <AveonlineCarriersPanel
+                  aveonlineCredentialActive={aveonlineCredentialActive}
+                  carriers={aveonlineCarriers}
+                  loadError={aveonlineCarriersError}
+                  disabledCarriers={shippingOperationalConfig.disabledCarriers}
+                  carrierRules={shippingOperationalConfig.carrierRules}
+                  canManage={canManageDeliveryZones}
+                  canReadIntegrations={canReadIntegrations}
+                />
+                <AveonlinePanel
+                  integrationEnvironment={integrationEnvironment}
+                  aveonlineCredentialActive={aveonlineCredentialActive}
+                  aveonlineReady={aveonlineReady}
+                  aveonlineReconciling={aveonlineReconciling}
+                  stockLocations={stockLocations}
+                  daneOptions={daneOptions}
+                  canWrite={canWrite}
+                  canReadIntegrations={canReadIntegrations}
+                />
+              </div>
             ),
           },
         ]}

@@ -265,6 +265,7 @@ export type {
   LocalDeliveryQuoteSnapshot,
   OrderReceiptSnapshot,
   PickupLocationSnapshot,
+  QuotedHomeDeliveryShipping,
   ReceiptItemSnapshot,
   ReceiptTaxLineSnapshot,
   RefundAudit,
@@ -272,6 +273,8 @@ export type {
   RefundRequestInput,
   RefundRequestResult,
   RefundStatusTransitionInput,
+  ShippingQuoteCartContext,
+  ShippingQuoteCartItemSnapshot,
 } from "./order-types.js";
 export {
   AbandonedCartStatus,
