@@ -600,6 +600,10 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     const address = server.address() as AddressInfo;
     const origin = `http://127.0.0.1:${address.port}`;
 
+    await db.integrationCredential.updateMany({
+      where: { provider: "aveonline", environment: "LOCAL", revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
     await authenticateAdmin(page);
     await page.goto("/admin/integraciones");
     const connectAveonline = page.getByRole("button", { name: "Conectar Aveonline" });
@@ -628,8 +632,12 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     await credentialRegion.getByRole("button", { name: "Cifrar y guardar credencial" }).click();
     await expect(page.getByText(/Credencial cifrada y registrada en LOCAL/)).toBeVisible();
 
-    await db.stockLocation.updateMany({
-      where: { type: "LOCAL_MAIN", deletedAt: null },
+    const mainLocation = await db.stockLocation.findFirstOrThrow({
+      where: { code: "MAIN", type: "LOCAL_MAIN", deletedAt: null },
+      select: { id: true },
+    });
+    await db.stockLocation.update({
+      where: { id: mainLocation.id },
       data: {
         addressLine1: null,
         departmentCode: null,
@@ -646,8 +654,8 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     await expect(
       page.getByText(/Bodega MAIN sincronizada con el agente #2600.*11001/),
     ).toBeVisible();
-    const syncedMain = await db.stockLocation.findFirstOrThrow({
-      where: { type: "LOCAL_MAIN", deletedAt: null },
+    const syncedMain = await db.stockLocation.findUniqueOrThrow({
+      where: { id: mainLocation.id },
     });
     expect(syncedMain.departmentCode).toBe("11");
     expect(syncedMain.municipalityCode).toBe("11001");
