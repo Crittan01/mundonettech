@@ -461,6 +461,7 @@ export const securitySurfaceManifest = {
     saveDeliveryZoneAction: [],
     archiveDeliveryZoneAction: [],
     updateOriginLocationAction: [],
+    syncOriginFromAveonlineAction: [],
   },
   "apps/web/lib/actions/admin-meta-capi.ts": {
     reconcileMetaCapiAction: [],

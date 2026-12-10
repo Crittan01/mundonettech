@@ -358,8 +358,11 @@ export async function testIntegrationCredentialAction(
       );
     }
     if (!probe.agentMatched) {
+      const suggestion = probe.resolvedAgentId
+        ? ` Agente disponible en la cuenta: #${probe.resolvedAgentId}${probe.resolvedAgentName ? ` (${probe.resolvedAgentName})` : ""}.`
+        : "";
       warnings.push(
-        `El ID de agente configurado no figura entre los ${probe.agentCount} agentes activos de la cuenta.`,
+        `El ID de agente configurado no figura entre los ${probe.agentCount} agentes activos de la cuenta.${suggestion}`,
       );
     }
     if (!probe.carrierMatched) {
@@ -393,9 +396,12 @@ export async function testIntegrationCredentialAction(
       userAgentHash: context.userAgentHash ?? undefined,
     });
     const modeNote = probe.isDemoAccount ? "cuenta demo de pruebas" : "cuenta comercial";
+    const agentSegment = probe.resolvedAgentId
+      ? ` · agente #${probe.resolvedAgentId}${probe.resolvedAgentCity ? ` (${probe.resolvedAgentCity})` : ""}`
+      : "";
     const carrierSegment = probe.carrierName ? ` · transportadora ${probe.carrierName}` : "";
     return actionSuccess(
-      `Conexión Aveonline verificada en ${probe.latencyMs} ms (${modeNote} #${probe.companyId}${carrierSegment}, ${probe.agentCount} agentes y ${probe.carrierCount} transportadoras activas). No se generó ninguna guía.`,
+      `Conexión Aveonline verificada en ${probe.latencyMs} ms (${modeNote} #${probe.companyId}${agentSegment}${carrierSegment}, ${probe.agentCount} agentes y ${probe.carrierCount} transportadoras activas). No se generó ninguna guía.`,
     );
   } catch (error) {
     if (error instanceof OperationRateLimitError) {

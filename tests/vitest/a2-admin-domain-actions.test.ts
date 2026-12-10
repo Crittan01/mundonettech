@@ -335,7 +335,7 @@ describe("A2/A4/P2 — autorización y cierre de los 85 actions administrativos 
         expect(options.requireRecentMfa, actionName).toBe(true);
       }
     }
-    expect(count).toBe(93);
+    expect(count).toBe(94);
     for (const [name, effect] of Object.entries(effects)) {
       expect(effect, name).not.toHaveBeenCalled();
     }

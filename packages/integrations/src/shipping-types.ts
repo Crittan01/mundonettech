@@ -125,6 +125,33 @@ export interface AveonlineTrackingResult {
   readonly history: readonly AveonlineTrackingEvent[];
 }
 
+export interface AveonlineAgent {
+  readonly id: string;
+  readonly name: string;
+  readonly contactName: string | null;
+  readonly addressLine1: string | null;
+  readonly phoneRaw: string | null;
+  readonly phoneE164: string | null;
+  readonly cityRaw: string | null;
+  readonly email: string | null;
+  readonly documentNumber: string | null;
+  readonly isPrincipal: boolean;
+}
+
+export interface AveonlineAgentsListResult {
+  readonly companyId: string;
+  readonly configuredAgentId: string;
+  readonly agents: readonly AveonlineAgent[];
+  readonly resolvedAgent: AveonlineAgent | null;
+}
+
+export interface AveonlineDaneCandidate {
+  readonly code: string;
+  readonly name: string;
+  readonly departmentCode: string;
+  readonly departmentName: string;
+}
+
 export interface AveonlineConnectionProbeResult {
   readonly ok: true;
   readonly companyId: string;
@@ -133,6 +160,9 @@ export interface AveonlineConnectionProbeResult {
   readonly companyIdMatches: boolean;
   readonly agentMatched: boolean;
   readonly agentCount: number;
+  readonly resolvedAgentId: string | null;
+  readonly resolvedAgentName: string | null;
+  readonly resolvedAgentCity: string | null;
   readonly carrierMatched: boolean;
   readonly carrierName: string | null;
   readonly carrierCount: number;

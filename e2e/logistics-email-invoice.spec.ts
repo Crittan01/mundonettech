@@ -504,7 +504,26 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
         send(200, {
           status: "ok",
           token,
-          cuentas: [{ usuarios: [{ id: "15289", razon: "Empresa E2E" }] }],
+          cuentas: [{ usuarios: [{ id: "6077", razon: "Empresa E2E" }] }],
+        });
+        return;
+      }
+      if (operation.tipo === "listarAgentesPorEmpresaAuth") {
+        send(200, {
+          status: "ok",
+          agentes: [
+            {
+              id: "2600",
+              nombre: "Bodega Principal E2E",
+              nombrecontacto: "Operador E2E",
+              direccion: "Calle 93 # 13-24",
+              telefono: "3001234567",
+              idciudad: "BOGOTA(CUNDINAMARCA)",
+              email: "logistica@example.test",
+              identificacion: "9010000001",
+              principal: "SI",
+            },
+          ],
         });
         return;
       }
@@ -581,6 +600,10 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     const address = server.address() as AddressInfo;
     const origin = `http://127.0.0.1:${address.port}`;
 
+    await db.integrationCredential.updateMany({
+      where: { provider: "aveonline", environment: "LOCAL", revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
     await authenticateAdmin(page);
     await page.goto("/admin/integraciones");
     const connectAveonline = page.getByRole("button", { name: "Conectar Aveonline" });
@@ -609,15 +632,42 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     await credentialRegion.getByRole("button", { name: "Cifrar y guardar credencial" }).click();
     await expect(page.getByText(/Credencial cifrada y registrada en LOCAL/)).toBeVisible();
 
-    await db.stockLocation.updateMany({
-      where: { type: "LOCAL_MAIN", deletedAt: null },
+    const mainLocation = await db.stockLocation.findFirstOrThrow({
+      where: { code: "MAIN", type: "LOCAL_MAIN", deletedAt: null },
+      select: { id: true },
+    });
+    await db.stockLocation.update({
+      where: { id: mainLocation.id },
       data: {
-        addressLine1: "Calle 93 # 13-24",
-        departmentCode: "11",
-        municipalityCode: "11001",
-        phoneE164: "+573001234567",
+        addressLine1: null,
+        departmentCode: null,
+        municipalityCode: null,
+        phoneE164: null,
       },
     });
+    await page.goto("/admin/logistica?tab=aveonline");
+    const syncMainButton = page.getByRole("button", {
+      name: /Sincronizar desde Aveonline.*MAIN/i,
+    });
+    await expect(syncMainButton).toBeEnabled();
+    await syncMainButton.click();
+    await expect(
+      page.getByText(/Bodega MAIN sincronizada con el agente #2600.*11001/),
+    ).toBeVisible();
+    const syncedMain = await db.stockLocation.findUniqueOrThrow({
+      where: { id: mainLocation.id },
+    });
+    expect(syncedMain.departmentCode).toBe("11");
+    expect(syncedMain.municipalityCode).toBe("11001");
+    expect(syncedMain.addressLine1).toBe("Calle 93 # 13-24");
+    expect(syncedMain.phoneE164).toBe("+573001234567");
+    const syncAudit = await db.adminActionLog.findFirst({
+      where: { action: "STOCK_LOCATION_ORIGIN_SYNCED_AVEONLINE", targetId: syncedMain.id },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(syncAudit).not.toBeNull();
+    expect(JSON.stringify(syncAudit?.metadata ?? {})).not.toContain("+573001234567");
+    expect(JSON.stringify(syncAudit?.metadata ?? {})).not.toContain("logistica@example.test");
 
     await page.context().clearCookies();
     const email = `aveonline-${randomUUID()}@example.test`;

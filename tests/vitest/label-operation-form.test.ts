@@ -73,6 +73,7 @@ const logistics = loadLogisticsModule<{
     Label: (props: React.ComponentProps<"label">) => createElement("label", props),
   },
   "@/lib/action-state": { initialActionState: idle },
+  "@/lib/admin-mfa-reauth-event": { requestAdminMfaReauth: () => undefined },
   "@/lib/use-hydrated": { useHydrated: () => true },
   "@/lib/actions/admin-logistics": {
     archiveDeliveryZoneAction: action,
@@ -84,6 +85,7 @@ const logistics = loadLogisticsModule<{
     reconcileLabelAction: action,
     saveDeliveryZoneAction: action,
     startPickingAction: action,
+    syncOriginFromAveonlineAction: action,
     updateOriginLocationAction: action,
   },
 });

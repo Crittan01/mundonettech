@@ -25,6 +25,7 @@ vi.mock(
   async () => import("../../apps/web/components/forms/use-native-validity"),
 );
 vi.mock("@/lib/action-state", async () => import("../../apps/web/lib/action-state"));
+vi.mock("@/lib/admin-mfa-reauth-event", () => ({ requestAdminMfaReauth: vi.fn() }));
 vi.mock("@/lib/use-hydrated", () => ({ useHydrated: () => true }));
 vi.mock("@/lib/actions/admin-logistics", () => ({
   archiveDeliveryZoneAction: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock("@/lib/actions/admin-logistics", () => ({
   reconcileLabelAction: vi.fn(),
   saveDeliveryZoneAction: vi.fn(),
   startPickingAction: vi.fn(),
+  syncOriginFromAveonlineAction: vi.fn(),
   updateOriginLocationAction: vi.fn(),
 }));
 
@@ -50,6 +52,7 @@ import {
 import {
   DispatchShipmentForm,
   PackShipmentForm,
+  SyncOriginFromAveonlineForm,
 } from "../../apps/web/components/admin/logistics-operations-forms";
 
 const daneOptions: readonly DaneOption[] = [
@@ -275,5 +278,22 @@ describe("U3 — validadores de cobertura", () => {
     ["más de quinientos vértices", Array.from({ length: 501 }, () => "0,0").join(";")],
   ])("rechaza polígonos inválidos: %s", (_label, value) => {
     expect(deliveryZonePolygonError(value)).toBeTruthy();
+  });
+
+  it("renderiza SyncOriginFromAveonlineForm con método POST, campo cerrado y texto accesible", () => {
+    const locationId = randomUUID();
+    const html = renderToStaticMarkup(
+      createElement(SyncOriginFromAveonlineForm, {
+        locationId,
+        locationCode: "MAIN",
+        ready: false,
+      }),
+    );
+
+    expect(html).toContain('method="post"');
+    expect(html).toContain(`name="locationId" value="${locationId}"`);
+    expect(html).toContain("Sincronizar desde Aveonline");
+    expect(html).toContain("para MAIN");
+    expect(html).not.toContain('type="number"');
   });
 });
