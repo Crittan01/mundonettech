@@ -397,11 +397,13 @@ test("P2 Verified reviews propagate from /admin/resenas to Home & ProductCard an
   // Feature the seeded published review from /admin/resenas -> triggers immediate updateTag("storefront:reviews", "storefront:home", "reviews")
   await authenticateAdmin(page, adminProfile);
   await page.goto("/admin/resenas?estado=PUBLISHED", { waitUntil: "domcontentloaded" });
-  const featureBtn = page.getByRole("button", { name: "Destacar en Home (MFA)" }).first();
+  await page.locator("tbody tr").first().getByRole("button", { name: "Moderar" }).click();
+  const reviewDrawer = page.getByTestId("review-moderation-drawer");
+  const featureBtn = reviewDrawer.getByRole("button", { name: "Destacar en Home (MFA)" });
   await expect(featureBtn).toBeVisible();
   await featureBtn.click();
   await expect(
-    page.getByRole("button", { name: "Quitar de destacadas (MFA)" }).first(),
+    reviewDrawer.getByRole("button", { name: "Quitar de destacadas (MFA)" }),
   ).toBeVisible();
 
   await page.context().clearCookies();

@@ -442,28 +442,34 @@ test("admin moderates RMA, reviews and support with recent MFA and publishes onl
   await authenticate(page, admin, "admin");
   await page.goto("/admin/retractos");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Retractos y cambios");
-  const transitionSelect = page.locator('select[id^="return-transition-"]').first();
+  await page.locator("tbody tr").first().getByRole("button", { name: "Gestionar" }).click();
+  const returnDrawer = page.getByTestId("postsale-case-drawer");
+  const transitionSelect = returnDrawer.locator('select[id^="return-transition-"]').first();
   const htmlId = (await transitionSelect.getAttribute("id"))!;
   const rmaId = htmlId.replace("return-transition-", "");
-  const returnForm = page.locator(`form:has(#${htmlId})`);
+  const returnForm = returnDrawer.locator(`form:has(#${htmlId})`);
   await transitionSelect.selectOption("APPROVE");
-  await page.locator(`#return-note-${rmaId}`).fill("Retracto aprobado dentro de la ventana legal.");
+  await returnDrawer
+    .locator(`#return-note-${rmaId}`)
+    .fill("Retracto aprobado dentro de la ventana legal.");
   await returnForm.getByRole("button", { name: "Aplicar transición" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Aprobar devolución" }).click();
-  await expect(page.getByText("Esperando devolución").first()).toBeVisible();
+  await expect(returnDrawer.getByText("Esperando devolución").first()).toBeVisible();
   await transitionSelect.selectOption("RECEIVE");
-  await page.locator(`#return-note-${rmaId}`).fill("Unidad recibida y serial verificado.");
+  await returnDrawer.locator(`#return-note-${rmaId}`).fill("Unidad recibida y serial verificado.");
   await returnForm.getByRole("button", { name: "Aplicar transición" }).click();
-  await expect(page.getByText("Recibida en bodega").first()).toBeVisible();
+  await expect(returnDrawer.getByText("Recibida en bodega").first()).toBeVisible();
 
   await page.goto("/admin/resenas");
-  const reviewCard = page.locator("article").filter({ hasText: "Compra verificada E2E" });
-  await reviewCard.getByLabel("Decisión con MFA").selectOption("PUBLISHED");
-  await reviewCard
+  const reviewRow = page.locator("tbody tr").filter({ hasText: "Compra verificada E2E" });
+  await reviewRow.getByRole("button", { name: "Moderar" }).click();
+  const reviewDrawer = page.getByTestId("review-moderation-drawer");
+  await reviewDrawer.getByLabel("Decisión con MFA").selectOption("PUBLISHED");
+  await reviewDrawer
     .getByLabel("Nota de moderación")
     .fill("Reseña real y apropiada para publicación.");
-  await reviewCard.getByRole("button", { name: "Aplicar decisión" }).click();
-  await expect(reviewCard).toContainText("Publicada");
+  await reviewDrawer.getByRole("button", { name: "Aplicar decisión" }).click();
+  await expect(reviewDrawer).toContainText("Publicada");
   await page.goto(`/producto/${order.productSlug}#resenas`);
   await expect(page.getByRole("heading", { name: "Compra verificada E2E" })).toBeVisible();
   const publicReviewCard = page
