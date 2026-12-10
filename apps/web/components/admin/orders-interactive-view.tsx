@@ -147,7 +147,7 @@ export function OrdersInteractiveTable({
                 type="button"
                 onClick={() => setSelectedOrderId(order.id)}
                 data-testid={`order-quick-view-${order.id}`}
-                className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-border/80 bg-secondary/75 px-2.5 text-xs font-semibold whitespace-nowrap text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,color,scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.97] hover-fine:border-primary/60 hover-fine:bg-accent hover-fine:text-accent-foreground"
+                className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-border/80 bg-secondary/75 px-2.5 text-xs font-semibold whitespace-nowrap text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,color,scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.97] hover-fine:border-primary/60 hover-fine:bg-accent hover-fine:text-accent-foreground"
               >
                 <Eye className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
                 <span>Vista rápida</span>
@@ -179,7 +179,7 @@ export function OrdersInteractiveTable({
                 type="button"
                 onClick={() => setSelectedOrderId(order.id)}
                 data-testid={`order-quick-view-mobile-${order.id}`}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-secondary/75 px-3.5 text-xs font-semibold whitespace-nowrap text-foreground outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9 hover-fine:border-primary hover-fine:bg-accent hover-fine:text-accent-foreground"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-border bg-secondary/75 px-3.5 text-xs font-semibold whitespace-nowrap text-foreground outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9 hover-fine:border-primary hover-fine:bg-accent hover-fine:text-accent-foreground"
               >
                 <Eye className="size-3.5 text-primary" aria-hidden="true" />
                 <span>Vista rápida</span>
@@ -272,7 +272,7 @@ export function OrdersInteractiveTable({
         {selectedOrder ? (
           <div className="space-y-6">
             {/* Masked Customer Snapshot Card */}
-            <div className="flex items-center gap-3.5 rounded-2xl border border-border/75 bg-secondary/50 p-4">
+            <div className="flex items-center gap-3.5 rounded-xl border border-border/75 bg-secondary/50 p-4">
               <span
                 aria-hidden="true"
                 className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-primary font-mono text-xs font-bold text-primary-foreground"
@@ -305,7 +305,7 @@ export function OrdersInteractiveTable({
 
             {/* Operational Status Pills */}
             <div className="grid grid-cols-2 gap-2.5">
-              <div className="rounded-2xl border border-border/75 bg-card p-3">
+              <div className="rounded-xl border border-border/75 bg-card p-3">
                 <p className="text-[11px] font-medium text-muted-foreground">Estado de pago</p>
                 <div className="mt-1.5">
                   <AdminStatusBadge
@@ -315,7 +315,7 @@ export function OrdersInteractiveTable({
                   />
                 </div>
               </div>
-              <div className="rounded-2xl border border-border/75 bg-card p-3">
+              <div className="rounded-xl border border-border/75 bg-card p-3">
                 <p className="text-[11px] font-medium text-muted-foreground">Estado logístico</p>
                 <div className="mt-1.5">
                   <AdminStatusBadge
@@ -407,7 +407,7 @@ export function OrdersInteractiveTable({
                   {previewItems.map((item) => (
                     <li
                       key={item.id}
-                      className="flex items-start justify-between gap-3 rounded-2xl border border-border/75 bg-secondary/40 px-3.5 py-2.5 text-xs"
+                      className="flex items-start justify-between gap-3 rounded-xl border border-border/75 bg-secondary/40 px-3.5 py-2.5 text-xs"
                     >
                       <div className="flex min-w-0 items-start gap-2.5">
                         <span className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-xl border border-border/80 bg-card text-primary">
@@ -428,7 +428,7 @@ export function OrdersInteractiveTable({
                   ))}
                 </ul>
               ) : (
-                <p className="rounded-2xl border border-dashed border-border bg-secondary/35 p-3 text-xs text-muted-foreground">
+                <p className="rounded-xl border border-dashed border-border bg-secondary/35 p-3 text-xs text-muted-foreground">
                   Abre la vista 360° para inspeccionar el desglose completo de artículos y seriales.
                 </p>
               )}

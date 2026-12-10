@@ -1,5 +1,6 @@
 import { crmVerificationLevelLabels, hasAdminPermission } from "@mundonettech/core";
 import { CrmError } from "@mundonettech/db";
+import { Building2, CheckSquare, Copy, Users } from "lucide-react";
 import Link from "next/link";
 import { z } from "zod";
 
@@ -16,14 +17,13 @@ import {
 import { CrmDuplicatesPanel } from "@/components/admin/crm/duplicates-panel";
 import { CrmTasksQueuePanel } from "@/components/admin/crm/tasks-queue-panel";
 import {
-  AdminCard,
   AdminKpiCard,
+  AdminNoticeBanner,
   AdminPageHeader,
   AdminStatusBadge,
   AdminTabs,
   type AdminDataTableRow,
 } from "@/components/admin/ui";
-import { Button } from "@/components/ui/button";
 import { single } from "@/lib/admin-search-params";
 import { crmMergeService, crmService } from "@/lib/crm";
 import { getDatabase } from "@/lib/db";
@@ -64,7 +64,6 @@ export default async function CrmPage({ searchParams }: PageProps<"/admin/crm">)
   const service = crmService(db);
   const canWrite = hasAdminPermission(session.profile.role, "crm:write");
   const canMerge = hasAdminPermission(session.profile.role, "crm:merge");
-  const canReadFinance = hasAdminPermission(session.profile.role, "finance:read");
   let cursorNotFound = false;
   const [contacts, tasksResult, organizations, pending, merged] = await Promise.all([
     paramsValid
@@ -180,55 +179,38 @@ export default async function CrmPage({ searchParams }: PageProps<"/admin/crm">)
   });
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Relación con clientes"
         title="CRM 360°"
         description="Identidades, compradores, organizaciones, actividades y tareas con PII enmascarada, fusión humana reversible y retención Hábeas Data."
-        links={
-          <>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/fidelizacion">Ver fidelización y referidos</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/segmentos">Administrar segmentos</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/lifecycle">Administrar recorridos de ciclo de vida</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/newsletter">Newsletter</Link>
-            </Button>
-            {canReadFinance ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href="/admin/analitica-rfm">Ver analítica RFM/LTV</Link>
-              </Button>
-            ) : null}
-          </>
-        }
       />
 
       <section
         aria-label="Resumen operativo CRM"
-        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4"
       >
         <AdminKpiCard
+          variant="hero"
           label="Contactos en vista"
           value={crmNumberFormatter.format(contacts.items.length)}
           tone="primary"
           hint={contacts.nextCursor ? "Hay más páginas disponibles" : "Lote actual completo"}
+          icon={<Users className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Tareas abiertas"
           value={crmNumberFormatter.format(tasksResult.total)}
           tone={tasksResult.total > 0 ? "warning" : "success"}
           hint={query.tasks === "mine" ? "Asignadas a ti" : "Toda la cola abierta"}
+          icon={<CheckSquare className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Organizaciones"
           value={crmNumberFormatter.format(organizations.length)}
           tone="info"
           hint="Cuentas jurídicas activas"
+          icon={<Building2 className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Duplicados pendientes"
@@ -239,15 +221,14 @@ export default async function CrmPage({ searchParams }: PageProps<"/admin/crm">)
               ? `${reversibleMerges.length} fusiones reversibles`
               : "Requiere permiso de fusión"
           }
+          icon={<Copy className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </section>
 
       {canWrite || canMerge ? (
         <CmsStepUp session={session} />
       ) : (
-        <AdminCard padding="compact">
-          <p className="text-sm text-muted-foreground">Vista de solo lectura para tu rol actual.</p>
-        </AdminCard>
+        <AdminNoticeBanner tone="info">Vista de solo lectura para tu rol actual.</AdminNoticeBanner>
       )}
 
       <AdminTabs

@@ -82,3 +82,29 @@ export function shortFiscalHash(hash: string): string {
   if (hash.length <= 24) return hash;
   return `${hash.slice(0, 10)}…${hash.slice(-10)}`;
 }
+
+const fiscalFailureMessages: Readonly<Record<string, string>> = {
+  PROVIDER_UNCERTAIN:
+    "El proveedor DIAN no confirmó a tiempo. Concilia el estado antes de retransmitir.",
+  PROVIDER_REJECTED:
+    "El proveedor DIAN rechazó el documento. Revisa los datos fiscales del pedido y del emisor.",
+  PROVIDER_UNAVAILABLE:
+    "El proveedor DIAN no estuvo disponible temporalmente. Reintenta o concilia en unos minutos.",
+  CREDENTIALS_MISSING:
+    "No hay credenciales DIAN activas en la bóveda para este ambiente. Conéctalas en Integraciones.",
+  TIMEOUT: "Se agotó el tiempo de espera con el proveedor DIAN. Concilia antes de reintentar.",
+  VALIDATION_ERROR: "El documento no superó la validación tributaria previa a la transmisión.",
+  CANCELLED: "El documento fue anulado antes de completar la transmisión.",
+};
+
+export function formatFiscalFailureMessage(code: string | null): string | null {
+  if (!code) return null;
+  const normalized = code.trim().toUpperCase();
+  if (Object.hasOwn(fiscalFailureMessages, normalized)) {
+    return fiscalFailureMessages[normalized]!;
+  }
+  if (/^[A-Z0-9_:-]+$/.test(normalized)) {
+    return "El proveedor DIAN reportó una novedad técnica. Concilia el documento o revisa auditoría.";
+  }
+  return code;
+}

@@ -7,6 +7,8 @@ export interface AdminTabItem {
   readonly id: string;
   readonly label: string;
   readonly badge?: ReactNode;
+  readonly badgeAriaHidden?: boolean | undefined;
+  readonly badgeTestId?: string | undefined;
   readonly content: ReactNode;
 }
 
@@ -15,13 +17,21 @@ export interface AdminLinkTabItem {
   readonly label: string;
   readonly active?: boolean | undefined;
   readonly badge?: ReactNode;
+  readonly badgeAriaHidden?: boolean | undefined;
+  readonly badgeTestId?: string | undefined;
 }
 
-function renderTabBadge(badge: ReactNode, active: boolean) {
+function renderTabBadge(
+  badge: ReactNode,
+  active: boolean,
+  options?: { readonly ariaHidden?: boolean | undefined; readonly testId?: string | undefined },
+) {
   if (badge === undefined || badge === null || badge === false) return null;
   if (typeof badge === "number" || typeof badge === "string") {
     return (
       <span
+        aria-hidden={options?.ariaHidden ? "true" : undefined}
+        data-testid={options?.testId}
         className={`rounded-full px-1.5 py-0.5 font-mono text-[11px] leading-none font-semibold tabular-nums ${
           active ? "bg-card text-primary" : "bg-secondary text-secondary-foreground"
         }`}
@@ -120,7 +130,10 @@ export function AdminTabs({
                 }`}
               >
                 <span>{tab.label}</span>
-                {renderTabBadge(tab.badge, active)}
+                {renderTabBadge(tab.badge, active, {
+                  ariaHidden: tab.badgeAriaHidden,
+                  testId: tab.badgeTestId,
+                })}
               </button>
             );
           })}
@@ -179,7 +192,10 @@ export function AdminLinkTabs({
             }`}
           >
             <span>{item.label}</span>
-            {renderTabBadge(item.badge, Boolean(item.active))}
+            {renderTabBadge(item.badge, Boolean(item.active), {
+              ariaHidden: item.badgeAriaHidden,
+              testId: item.badgeTestId,
+            })}
           </Link>
         ))}
       </nav>

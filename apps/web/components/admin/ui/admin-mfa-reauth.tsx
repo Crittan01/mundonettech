@@ -498,7 +498,7 @@ export function AdminMfaReauth({
       {modalOpen && hydrated && typeof document !== "undefined"
         ? createPortal(
             <div
-              className="fixed inset-0 z-50 flex items-center justify-center bg-brand-surface/75 p-4 backdrop-blur-xs"
+              className="mnt-admin-studio fixed inset-0 z-50 flex items-center justify-center bg-brand-surface/75 p-4 backdrop-blur-xs"
               onMouseDown={(event) => {
                 if (event.target === event.currentTarget && !stepping) {
                   closeModal();
@@ -512,7 +512,7 @@ export function AdminMfaReauth({
                 aria-labelledby={modalTitleId}
                 aria-describedby={modalDescriptionId}
                 onKeyDown={handleModalKeyDown}
-                className="w-full max-w-md space-y-4 rounded-2xl border border-border/80 bg-card p-6 text-card-foreground shadow-2xl"
+                className="w-full max-w-md space-y-4 rounded-xl border border-border/80 bg-card p-6 text-card-foreground shadow-2xl"
               >
                 <div className="flex items-start gap-3">
                   <span

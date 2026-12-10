@@ -1,6 +1,6 @@
 import { hasAdminPermission, lifecycleEnrollmentExitReasonLabels } from "@mundonettech/core";
 import { LifecycleError } from "@mundonettech/db";
-import Link from "next/link";
+import { PlayCircle, Users, Workflow } from "lucide-react";
 import { z } from "zod";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
@@ -21,8 +21,7 @@ import {
   type SerializedJourneyCard,
   type SerializedJourneyDetail,
 } from "@/components/admin/lifecycle/lifecycle-presenters";
-import { AdminCard, AdminKpiCard, AdminPageHeader, AdminTabs } from "@/components/admin/ui";
-import { Button } from "@/components/ui/button";
+import { AdminKpiCard, AdminNoticeBanner, AdminPageHeader, AdminTabs } from "@/components/admin/ui";
 import { single } from "@/lib/admin-search-params";
 import { lifecycleService, segmentationService } from "@/lib/lifecycle";
 import { requireAdminPage } from "@/lib/security/admin-auth";
@@ -98,7 +97,6 @@ export default async function LifecyclePage({ searchParams }: PageProps<"/admin/
   const detailNotFound = detailResult?.notFound ?? false;
   const queryInvalid = !paramsValid || invalidCursorFromDb || Boolean(detailResult?.invalid);
   const canWrite = hasAdminPermission(session.profile.role, "crm:write");
-  const canReadFinance = hasAdminPermission(session.profile.role, "finance:read");
 
   const firstPageParams = new URLSearchParams();
   if (validJourney && !detailNotFound) firstPageParams.set("journey", validJourney);
@@ -202,58 +200,42 @@ export default async function LifecyclePage({ searchParams }: PageProps<"/admin/
     : null;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Automatización consentida"
         title="Recorridos de ciclo de vida"
         description="Secuencias persistentes e idempotentes. Cada despacho vuelve a validar recorrido, inscripción, membresía, consentimiento y supresión antes de crear o enviar el correo."
-        links={
-          <>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/crm">Abrir consola CRM 360°</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/fidelizacion">Ver fidelización y referidos</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/segmentos">Administrar segmentos y evidencia</Link>
-            </Button>
-            {canReadFinance ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href="/admin/analitica-rfm">Ver analítica RFM/LTV</Link>
-              </Button>
-            ) : null}
-          </>
-        }
       />
 
-      <section aria-label="Resumen de recorridos" className="grid gap-4 sm:grid-cols-3">
+      <section aria-label="Resumen de recorridos" className="grid gap-3.5 sm:grid-cols-3">
         <AdminKpiCard
+          variant="hero"
           label="Recorridos en vista"
           value={lifecycleNumberFormatter.format(journeys.items.length)}
           tone="primary"
           hint={journeys.nextCursor ? "Hay más páginas disponibles" : "Página completa"}
+          icon={<Workflow className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Activos en vista"
           value={lifecycleNumberFormatter.format(activeJourneysCount)}
           tone={activeJourneysCount > 0 ? "success" : "neutral"}
           hint="En ejecución automática en esta página"
+          icon={<PlayCircle className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Segmentos disponibles"
           value={lifecycleNumberFormatter.format(availableSegmentsCount)}
           tone="info"
           hint={detail ? `Abierto: ${detail.name}` : "Audiencias no archivadas conectables"}
+          icon={<Users className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </section>
 
       {canWrite ? (
         <CmsStepUp session={session} />
       ) : (
-        <AdminCard padding="compact">
-          <p className="text-sm text-muted-foreground">Vista de solo lectura para tu rol actual.</p>
-        </AdminCard>
+        <AdminNoticeBanner tone="info">Vista de solo lectura para tu rol actual.</AdminNoticeBanner>
       )}
 
       <AdminTabs

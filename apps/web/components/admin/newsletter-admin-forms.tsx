@@ -47,7 +47,7 @@ export function NewsletterSubscriberFilters({
       method="get"
       noValidate
       aria-busy={pending}
-      className="rounded-2xl border border-border bg-card p-4 shadow-xs sm:p-5"
+      className="mnt-admin-surface rounded-xl border border-border/80 bg-card p-4"
       onSubmit={(event) => {
         event.preventDefault();
         setAttemptedSubmit(true);

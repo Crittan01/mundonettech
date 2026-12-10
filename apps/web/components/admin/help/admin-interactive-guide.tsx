@@ -83,11 +83,11 @@ export function AdminInteractiveGuide({
     <section
       aria-label={`Recorrido interactivo: ${title}`}
       data-testid={`interactive-guide-${guideId}`}
-      className="rounded-2xl border border-border/80 bg-card p-5 shadow-xs"
+      className="rounded-xl border border-border/80 bg-card p-5 shadow-2xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+          <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
             <GraduationCap className="size-5" aria-hidden="true" />
           </span>
           <div className="min-w-0">
@@ -178,7 +178,7 @@ export function AdminInteractiveGuide({
             })}
           </ol>
 
-          <article className="space-y-3 rounded-2xl border border-border bg-secondary/35 p-4">
+          <article className="space-y-3 rounded-xl border border-border bg-secondary/35 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="text-sm font-bold text-foreground">
                 {currentStep + 1}. {activeStep.title}

@@ -86,7 +86,9 @@ async function refreshCatalogInventoryCache(page: Page) {
   await page.goto("/admin/inventario?q=SONY-WH1000XM5-BLACK", {
     waitUntil: "domcontentloaded",
   });
+  await page.getByRole("button", { name: "Ajustar stock" }).first().click();
   const form = page
+    .getByTestId("inventory-stock-drawer")
     .locator("form")
     .filter({ has: page.getByRole("button", { name: "Guardar stock", exact: true }) })
     .first();

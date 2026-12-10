@@ -36,7 +36,7 @@ export function AdminFilterBar({
             <Link
               href={clearHref}
               prefetch={false}
-              className="inline-flex min-h-10 items-center justify-center justify-self-start rounded-lg border border-border bg-secondary px-3.5 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary/40 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-10 items-center justify-center justify-self-start rounded-lg border border-border bg-secondary px-3.5 text-xs font-semibold text-foreground outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring hover-fine:border-primary/40 hover-fine:bg-accent hover-fine:text-accent-foreground"
             >
               {clearLabel}
             </Link>

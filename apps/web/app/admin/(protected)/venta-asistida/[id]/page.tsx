@@ -1,5 +1,6 @@
 import { formatCopCents, hasAdminPermission, maskEmail } from "@mundonettech/core";
 import { CartNotFoundError, CartService } from "@mundonettech/db";
+import { Link2, Percent, ShoppingBag, Wallet } from "lucide-react";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 
@@ -18,6 +19,7 @@ import {
   AdminCard,
   AdminEmptyState,
   AdminKpiCard,
+  AdminNoticeBanner,
   AdminPageHeader,
   AdminStatusBadge,
   AdminTabs,
@@ -112,24 +114,28 @@ export default async function AssistedSaleDetailPage({
         meta={`Vigencia: ${dateFormatter.format(effectiveExpiresAt)} · Última validación: ${dateFormatter.format(new Date(cart.revalidatedAt))}`}
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <AdminKpiCard
+          variant="hero"
           label="Total actual"
           value={formatCopCents(cart.totalCents)}
           hint={`Subtotal ${formatCopCents(cart.subtotalCents)}`}
           tone="primary"
+          icon={<Wallet className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Líneas en carrito"
           value={cart.items.length}
           hint={cart.canContinue ? "Lista para emitir enlace" : "Con alertas por resolver"}
           tone={cart.items.length > 0 && cart.canContinue ? "success" : "warning"}
+          icon={<ShoppingBag className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Descuentos aplicados"
           value={formatCopCents(totalDiscountCents)}
           hint={cart.coupon ? `Cupón ${cart.coupon.code}` : "Mayorista y paquetes"}
           tone={totalDiscountCents > 0n ? "success" : "neutral"}
+          icon={<Percent className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Estado del enlace"
@@ -144,16 +150,14 @@ export default async function AssistedSaleDetailPage({
           tone={
             record.assistedClaimedAt ? "success" : record.assistedTokenHash ? "info" : "neutral"
           }
+          icon={<Link2 className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </div>
 
       {query.creado === "1" ? (
-        <p
-          role="status"
-          className="rounded-2xl border border-success/40 bg-card p-4 text-sm font-medium text-foreground shadow-xs"
-        >
+        <AdminNoticeBanner tone="success" role="status">
           Venta creada. Añade productos, valida el total y emite el enlace cuando esté lista.
-        </p>
+        </AdminNoticeBanner>
       ) : null}
 
       {canWrite ? <CmsStepUp session={session} /> : null}
@@ -355,7 +359,7 @@ export default async function AssistedSaleDetailPage({
                       {!cart.canContinue ? (
                         <p
                           role="alert"
-                          className="rounded-2xl border border-warning bg-card p-4 text-sm text-foreground shadow-xs"
+                          className="rounded-xl border border-warning bg-card p-4 text-sm text-foreground shadow-2xs"
                         >
                           Resuelve las alertas de inventario, productos o paquetes antes de emitir.
                           El servicio volverá a validarlas de forma transaccional.

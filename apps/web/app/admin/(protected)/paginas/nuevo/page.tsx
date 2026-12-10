@@ -12,7 +12,7 @@ export default async function NewCmsPage() {
     getCanonicalStorefrontTokens(),
   ]);
   return (
-    <div className="min-w-0 space-y-8">
+    <div className="min-w-0 space-y-6">
       <AdminPageHeader
         backHref="/admin/paginas"
         backLabel="Volver al contenido"

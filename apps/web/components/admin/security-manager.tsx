@@ -77,7 +77,7 @@ export function SecurityManager({
         checkedAtMs={checkedAtMs}
         onExpiredChange={setExpired}
       />
-      <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-xs">
+      <section className="mnt-admin-surface space-y-3 rounded-xl border border-border/80 bg-card p-5">
         <h2 className="text-lg font-semibold">Códigos de recuperación</h2>
         <p className="text-sm text-muted-foreground">
           Regenerar revoca todos los códigos anteriores que no hayas usado.
@@ -105,7 +105,7 @@ export function SecurityManager({
           }}
         />
       </section>
-      <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-xs">
+      <section className="mnt-admin-surface space-y-3 rounded-xl border border-border/80 bg-card p-5">
         <h2 className="text-lg font-semibold">Cerrar todas las sesiones</h2>
         <p className="text-sm text-muted-foreground">
           Exige un segundo factor reciente y revoca también las demás sesiones activas de tu cuenta.

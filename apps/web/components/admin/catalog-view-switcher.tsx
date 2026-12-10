@@ -350,7 +350,7 @@ export function CatalogViewSwitcher({
                   </div>
 
                   {/* Visual Stock Health Bar */}
-                  <div className="space-y-2 rounded-2xl border border-border/70 bg-secondary/40 p-3.5">
+                  <div className="space-y-2 rounded-xl border border-border/70 bg-secondary/40 p-3.5">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="inline-flex items-center gap-1.5 font-medium text-muted-foreground">
                         <Boxes className="size-3.5 text-primary" aria-hidden="true" />

@@ -1607,7 +1607,7 @@ export function StoreSettingsForm({
           },
         ]}
       />
-      <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mnt-admin-surface flex min-w-0 flex-col gap-3 rounded-xl border border-border/80 bg-card/95 p-4 shadow-sm backdrop-blur-xs sm:flex-row sm:items-center sm:justify-between lg:sticky lg:bottom-3 lg:z-10">
         <p aria-live="polite" className="text-xs leading-relaxed text-muted-foreground">
           {pending
             ? "Guardando la configuración completa. No cierres esta página."

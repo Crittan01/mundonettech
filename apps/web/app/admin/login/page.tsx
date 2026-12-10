@@ -62,7 +62,7 @@ async function AdminLoginContent({ searchParams }: PageProps<"/admin/login">) {
       {notice ? (
         <p
           role={notice.tone}
-          className={`mb-5 rounded-2xl border p-3.5 text-sm ${
+          className={`mb-5 rounded-xl border p-3.5 text-sm ${
             notice.tone === "alert"
               ? "border-warning/40 bg-warning/10 text-foreground"
               : "border-primary/30 bg-accent/70 text-foreground"

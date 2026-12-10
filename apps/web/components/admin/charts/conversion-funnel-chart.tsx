@@ -32,7 +32,7 @@ export function ConversionFunnelChart({
         return (
           <li
             key={step.label}
-            className="space-y-2 rounded-2xl border border-border/75 bg-secondary/35 p-3.5 transition-colors duration-150 hover:border-primary/35 hover:bg-secondary/55"
+            className="space-y-2 rounded-xl border border-border/75 bg-secondary/35 p-3.5 transition-colors duration-150 hover-fine:border-primary/35 hover-fine:bg-secondary/55"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">

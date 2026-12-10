@@ -1,4 +1,5 @@
 import { hasAdminPermission } from "@mundonettech/core";
+import { UserCheck, Users, UserX } from "lucide-react";
 import Link from "next/link";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
@@ -11,13 +12,14 @@ import {
   AdminDataTable,
   AdminEmptyState,
   AdminKpiCard,
+  AdminNoticeBanner,
   AdminPageHeader,
+  AdminPagination,
   AdminStatusBadge,
   AdminTabs,
   type AdminDataTableColumn,
   type AdminDataTableRow,
 } from "@/components/admin/ui";
-import { Button } from "@/components/ui/button";
 import { single } from "@/lib/admin-search-params";
 import { newsletterService } from "@/lib/newsletter";
 import { requireAdminPage } from "@/lib/security/admin-auth";
@@ -187,52 +189,39 @@ export default async function AdminNewsletterPage({
   });
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Audiencias y consentimiento"
         title="Newsletter y suscriptores"
         description="Suscripciones persistidas en Contactos CRM y Consentimientos Ley 1581 con baja RFC 8058 en 1 clic. Los correos se muestran enmascarados en servidor."
-        links={
-          <>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/crm">Abrir consola CRM 360°</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/segmentos">Segmentos</Link>
-            </Button>
-            {hasAdminPermission(session.profile.role, "communications:read") ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href="/admin/comunicaciones">Comunicaciones</Link>
-              </Button>
-            ) : null}
-          </>
-        }
       />
 
-      <section aria-label="Resumen de suscriptores" className="grid gap-4 sm:grid-cols-3">
+      <section aria-label="Resumen de suscriptores" className="grid gap-3.5 sm:grid-cols-3">
         <AdminKpiCard
+          variant="hero"
           label="Total registrados"
           value={numberFormatter.format(result.stats.total)}
           tone="primary"
+          icon={<Users className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Suscritos activos"
           value={numberFormatter.format(result.stats.subscribed)}
           tone="success"
+          icon={<UserCheck className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Dados de baja / suprimidos"
           value={numberFormatter.format(result.stats.unsubscribed)}
           tone="neutral"
+          icon={<UserX className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </section>
 
       {canWrite ? (
         <CmsStepUp session={session} />
       ) : (
-        <AdminCard padding="compact">
-          <p className="text-sm text-muted-foreground">Vista de solo lectura para tu rol actual.</p>
-        </AdminCard>
+        <AdminNoticeBanner tone="info">Vista de solo lectura para tu rol actual.</AdminNoticeBanner>
       )}
 
       <AdminTabs
@@ -265,28 +254,23 @@ export default async function AdminNewsletterPage({
                 )}
 
                 {result.total > 0 ? (
-                  <nav
-                    aria-label="Paginación de suscriptores"
-                    className="flex flex-wrap items-center justify-between gap-3"
-                  >
-                    <span className="text-sm text-muted-foreground">
-                      Página {result.page} de {result.totalPages} ·{" "}
-                      {numberFormatter.format(result.total)}{" "}
-                      {result.total === 1 ? "suscriptor" : "suscriptores"}
-                    </span>
-                    <div className="flex flex-wrap gap-2">
-                      {result.page > 1 ? (
-                        <Button asChild variant="outline" size="sm">
-                          <Link href={newsletterHref(q, estado, result.page - 1)}>Anterior</Link>
-                        </Button>
-                      ) : null}
-                      {result.page < result.totalPages ? (
-                        <Button asChild variant="outline" size="sm">
-                          <Link href={newsletterHref(q, estado, result.page + 1)}>Siguiente</Link>
-                        </Button>
-                      ) : null}
-                    </div>
-                  </nav>
+                  <AdminPagination
+                    mode="page"
+                    ariaLabel="Paginación de suscriptores"
+                    page={result.page}
+                    totalPages={result.totalPages}
+                    total={result.total}
+                    itemLabelSingular="suscriptor"
+                    itemLabelPlural="suscriptores"
+                    previousHref={
+                      result.page > 1 ? newsletterHref(q, estado, result.page - 1) : null
+                    }
+                    nextHref={
+                      result.page < result.totalPages
+                        ? newsletterHref(q, estado, result.page + 1)
+                        : null
+                    }
+                  />
                 ) : null}
               </div>
             ),

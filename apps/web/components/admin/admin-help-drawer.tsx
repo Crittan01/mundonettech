@@ -165,7 +165,7 @@ export function AdminHelpDrawer({
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex justify-end overflow-hidden">
+    <div className="mnt-admin-studio fixed inset-0 z-50 flex justify-end overflow-hidden">
       <div
         aria-hidden="true"
         onMouseDown={() => onCloseRef.current()}
@@ -199,7 +199,7 @@ export function AdminHelpDrawer({
             type="button"
             onClick={() => onCloseRef.current()}
             aria-label="Cerrar ayuda contextual"
-            className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,scale] duration-150 hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-95"
+            className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground shadow-2xs outline-hidden transition-[border-color,background-color,scale] duration-150 focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-95 hover-fine:border-primary hover-fine:bg-accent"
           >
             <X className="size-4" aria-hidden="true" />
           </button>

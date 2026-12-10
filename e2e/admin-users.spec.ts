@@ -109,26 +109,24 @@ test("operations manager gets read-only ring one cards and an editable allowed t
   await page.goto(`/admin/usuarios?q=${encodeURIComponent(ringOneTargetName)}`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Usuarios administrativos");
 
-  const ringOneCard = page.locator("article").filter({
-    has: page.getByRole("heading", { name: ringOneTargetName, exact: true }),
-  });
-  await expect(ringOneCard).toHaveCount(1);
-  await expect(ringOneCard.getByText(/Solo lectura: tu rol no permite administrar/)).toBeVisible();
-  await expect(ringOneCard.getByLabel("Nuevo rol")).toHaveCount(0);
-  await expect(ringOneCard.getByLabel("Nuevo estado")).toHaveCount(0);
-  await expect(ringOneCard.locator('input[name="targetId"]')).toHaveCount(0);
-  await expect(ringOneCard.getByRole("button", { name: "Guardar", exact: true })).toHaveCount(0);
+  const ringOneRow = page.locator("tr").filter({ hasText: ringOneTargetName });
+  await expect(ringOneRow).toHaveCount(1);
+  await expect(ringOneRow.getByText(/Solo lectura: tu rol no permite administrar/)).toBeVisible();
+  await expect(ringOneRow.getByRole("button", { name: "Gestionar" })).toHaveCount(0);
+  await expect(page.getByLabel("Nuevo rol")).toHaveCount(0);
+  await expect(page.getByLabel("Nuevo estado")).toHaveCount(0);
+  await expect(page.locator('input[name="targetId"]')).toHaveCount(0);
 
   await page.goto(`/admin/usuarios?q=${encodeURIComponent(allowedTargetName)}`);
-  const allowedCard = page.locator("article").filter({
-    has: page.getByRole("heading", { name: `${allowedTargetName} `, exact: false }),
-  });
-  await expect(allowedCard).toHaveCount(1);
-  const role = allowedCard.getByLabel("Nuevo rol");
+  const allowedRow = page.locator("tr").filter({ hasText: `${allowedTargetName} ` });
+  await expect(allowedRow).toHaveCount(1);
+  await allowedRow.getByRole("button", { name: "Gestionar" }).click();
+  const editDrawer = page.getByTestId("admin-user-edit-drawer");
+  const role = editDrawer.getByLabel("Nuevo rol");
   await expect(role).toBeVisible();
   await expect(role).toHaveValue("STORE_MANAGER");
   await expect(role.locator('option[value="SUPERADMIN"]')).toHaveCount(0);
   await expect(role.locator('option[value="OPERATIONS_MANAGER"]')).toHaveCount(0);
-  await expect(allowedCard.getByLabel("Nuevo estado")).toHaveValue("ACTIVE");
-  await expect(allowedCard.getByRole("button", { name: "Guardar", exact: true })).toBeEnabled();
+  await expect(editDrawer.getByLabel("Nuevo estado")).toHaveValue("ACTIVE");
+  await expect(editDrawer.getByRole("button", { name: "Guardar", exact: true })).toBeEnabled();
 });

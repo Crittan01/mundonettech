@@ -1,9 +1,17 @@
 import { AdminOrderService, bogotaDayStart, type AdminOrderPage } from "@mundonettech/db";
+import { CheckCircle2, Clock, Package, ShoppingBag } from "lucide-react";
 import Link from "next/link";
 import { z } from "zod";
 
 import { OrdersInteractiveTable } from "@/components/admin/orders-interactive-view";
-import { AdminEmptyState, AdminFilterBar, AdminPageHeader } from "@/components/admin/ui";
+import {
+  AdminEmptyState,
+  AdminFilterBar,
+  AdminKpiCard,
+  AdminNoticeBanner,
+  AdminPageHeader,
+  AdminPagination,
+} from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -132,7 +140,18 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
 
   let activeCursor = hasBlockingFilterError ? undefined : query.cursor;
   let page: AdminOrderPage = { items: [], nextCursor: null };
-  const service = new AdminOrderService(getDatabase(), session.profile.id);
+  const db = getDatabase();
+  const service = new AdminOrderService(db, session.profile.id);
+  const [totalOrdersCount, paidOrdersCount, unfulfilledOrdersCount] = await Promise.all([
+    db.order.count(),
+    db.order.count({ where: { paymentStatus: { in: ["PAID", "PARTIALLY_REFUNDED"] } } }),
+    db.order.count({
+      where: {
+        orderStatus: { in: ["PENDING", "CONFIRMED"] },
+        fulfillmentStatus: { in: ["UNFULFILLED", "PARTIALLY_FULFILLED"] },
+      },
+    }),
+  ]);
 
   if (!hasBlockingFilterError) {
     const baseFilters = {
@@ -223,6 +242,37 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
         title="Pedidos"
         description="Consulta operativa con PII enmascarada en servidor, vista rápida en panel lateral y acceso a la vista 360° de cada orden."
       />
+
+      <section aria-label="Resumen de pedidos" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <AdminKpiCard
+          variant="hero"
+          label="Total pedidos"
+          value={numberFormatter.format(totalOrdersCount)}
+          hint="Órdenes registradas en tienda"
+          icon={<ShoppingBag className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Pagados"
+          value={numberFormatter.format(paidOrdersCount)}
+          tone="success"
+          hint="Con recaudo acreditado"
+          icon={<CheckCircle2 className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Por despachar"
+          value={numberFormatter.format(unfulfilledOrdersCount)}
+          tone={unfulfilledOrdersCount > 0 ? "warning" : "success"}
+          hint="Pendientes o parcialmente despachados"
+          icon={<Clock className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="En esta página"
+          value={numberFormatter.format(page.items.length)}
+          tone="info"
+          hint={hasAnyFilter ? "Coincidencias con los filtros" : "Vista más reciente"}
+          icon={<Package className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+      </section>
 
       <AdminFilterBar
         action="/admin/pedidos"
@@ -318,13 +368,9 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
       </AdminFilterBar>
 
       {filterError ? (
-        <p
-          id="order-filter-error"
-          role="alert"
-          className="rounded-2xl border border-destructive bg-card p-4 text-sm text-destructive"
-        >
+        <AdminNoticeBanner id="order-filter-error" tone="destructive" role="alert">
           {filterError}
-        </p>
+        </AdminNoticeBanner>
       ) : null}
 
       {page.items.length === 0 ? (
@@ -343,20 +389,12 @@ export default async function OrdersPage({ searchParams }: PageProps<"/admin/ped
         <OrdersInteractiveTable orders={page.items} />
       )}
 
-      {activeCursor || page.nextCursor ? (
-        <nav aria-label="Paginación de pedidos" className="flex flex-wrap items-center gap-3">
-          {activeCursor ? (
-            <Button asChild variant="outline" size="sm">
-              <Link href={firstPageHref}>Primera página</Link>
-            </Button>
-          ) : null}
-          {page.nextCursor ? (
-            <Button asChild variant="outline" size="sm">
-              <Link href={`/admin/pedidos?${nextParams.toString()}`}>Página siguiente</Link>
-            </Button>
-          ) : null}
-        </nav>
-      ) : null}
+      <AdminPagination
+        mode="cursor"
+        ariaLabel="Paginación de pedidos"
+        firstHref={activeCursor ? firstPageHref : undefined}
+        nextHref={page.nextCursor ? `/admin/pedidos?${nextParams.toString()}` : undefined}
+      />
     </div>
   );
 }

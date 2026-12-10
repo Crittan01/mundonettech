@@ -109,7 +109,7 @@ function FilterActions({
           href={clearHref}
           prefetch={false}
           onClick={onClear}
-          className="inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium text-primary underline underline-offset-4 outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex min-h-10 items-center justify-center rounded-lg border border-border bg-secondary px-3.5 text-xs font-semibold text-foreground outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-ring hover-fine:border-primary/40 hover-fine:bg-accent hover-fine:text-accent-foreground"
         >
           Limpiar filtros
         </Link>
@@ -137,7 +137,7 @@ export function AuditFilterForm({
       action="/admin/auditoria"
       noValidate
       onSubmit={(event) => validateSubmission(event, errors)}
-      className="rounded-2xl border border-border bg-card p-4 shadow-xs sm:p-5"
+      className="mnt-admin-surface rounded-xl border border-border/80 bg-card p-4"
     >
       <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <FilterField id="audit-actor" label="Actor" error={errors.actor}>
@@ -272,7 +272,7 @@ export function UserFilterForm({
       action="/admin/usuarios"
       noValidate
       onSubmit={(event) => validateSubmission(event, errors)}
-      className="rounded-2xl border border-border bg-card p-4 shadow-xs sm:p-5"
+      className="mnt-admin-surface rounded-xl border border-border/80 bg-card p-4"
     >
       <div className="flex min-w-0 flex-wrap items-end gap-3">
         <FilterField
@@ -369,7 +369,7 @@ export function SecurityEventFilterForm({
       action="/admin/seguridad"
       noValidate
       onSubmit={(event) => validateSubmission(event, errors)}
-      className="rounded-2xl border border-border bg-card p-4 shadow-xs sm:p-5"
+      className="mnt-admin-surface rounded-xl border border-border/80 bg-card p-4"
     >
       <input type="hidden" name="tab" value="actividad" />
       <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">

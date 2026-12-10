@@ -13,9 +13,9 @@ export default function AdminRootError({
   retry?: () => void;
 }) {
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col items-center justify-center px-6 py-12">
+    <main className="mnt-admin-studio mx-auto flex min-h-screen w-full max-w-xl flex-col items-center justify-center px-6 py-12">
       <section
-        className="w-full rounded-2xl border border-border bg-card p-8 text-center"
+        className="mnt-admin-surface w-full rounded-xl border border-border/80 bg-card p-8 text-center"
         role="alert"
       >
         <h1 className="text-2xl font-bold">No pudimos cargar el acceso administrativo</h1>

@@ -4,9 +4,13 @@ import {
   maskIdentifier,
   sanitizeAuditValue,
 } from "@mundonettech/core";
-import Link from "next/link";
+import { AlertTriangle, FileSearch, ShieldCheck } from "lucide-react";
 
 import { AuditFilterForm } from "@/components/admin/governance-filter-forms";
+import {
+  AuditLogTable,
+  type SerializedAuditLogRow,
+} from "@/components/admin/governance/audit-log-table";
 import {
   auditActionLabels,
   auditTargetTypeLabels,
@@ -15,12 +19,11 @@ import {
   validateAuditFilters,
 } from "@/components/admin/governance-validation";
 import {
-  AdminCard,
   AdminEmptyState,
+  AdminKpiCard,
   AdminPageHeader,
-  AdminStatusBadge,
+  AdminPagination,
 } from "@/components/admin/ui";
-import { Button } from "@/components/ui/button";
 import { keepSpanishMeridiemTogether } from "@/lib/admin-presenters";
 import { single } from "@/lib/admin-search-params";
 import { getDatabase } from "@/lib/db";
@@ -45,7 +48,6 @@ function href(filters: Record<string, string>, page: number): string {
 export default async function AuditPage({ searchParams }: PageProps<"/admin/auditoria">) {
   const session = await requireAdminPage("audit:read");
   const canReadUsers = hasAdminPermission(session.profile.role, "users:read");
-  const canReadOwnSecurity = hasAdminPermission(session.profile.role, "security:read_own");
   const params = await searchParams;
   const initialFilters = {
     actor: (single(params.actor) ?? "").trim(),
@@ -95,7 +97,12 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
       : {}),
   };
   const db = getDatabase();
-  const total = invalidQuery ? 0 : await db.adminActionLog.count({ where });
+  const [total, selfDealingTotal] = invalidQuery
+    ? [0, 0]
+    : await Promise.all([
+        db.adminActionLog.count({ where }),
+        db.adminActionLog.count({ where: { ...where, selfDealing: true } }),
+      ]);
   const totalPages = Math.max(1, Math.min(maxPage, Math.ceil(total / pageSize)));
   const page = Math.min(requestedPage, totalPages);
   const logs = invalidQuery
@@ -126,159 +133,95 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
     ...(from ? { from: initialFilters.from } : {}),
     ...(to ? { to: initialFilters.to } : {}),
   };
+
+  const serializedLogs: SerializedAuditLogRow[] = logs.map((log, index) => {
+    const actionLabel = auditActionLabels[log.action] ?? null;
+    const targetTypeLabel = auditTargetTypeLabels[log.targetType] ?? log.targetType;
+    const targetSummary = log.target
+      ? `${targetTypeLabel}: ${log.target.displayName} (${maskEmail(log.target.email)})`
+      : log.targetId
+        ? `${targetTypeLabel} · ${maskIdentifier(log.targetId)}`
+        : targetTypeLabel;
+    return {
+      id: log.id,
+      index,
+      actionCode: log.action,
+      actionLabel,
+      actorDisplayName: log.actor.displayName,
+      actorMaskedEmail: maskEmail(log.actor.email),
+      targetSummary,
+      maskedRequestId: maskIdentifier(log.requestId),
+      selfDealing: log.selfDealing,
+      createdAtIso: log.createdAt.toISOString(),
+      createdAtLabel: keepSpanishMeridiemTogether(formatter.format(log.createdAt)),
+      createdAtMs: log.createdAt.getTime(),
+      redactedMetadataJson: JSON.stringify(sanitizeAuditValue(log.metadata), null, 2),
+    };
+  });
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Trazabilidad inmutable"
         title="Auditoría"
         description="Registros inmutables con correos enmascarados, hashes fuera de la vista y metadatos redactados."
-        links={
-          <>
-            <Link
-              className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-              href="/admin/salud"
-            >
-              Ver estado de salud y respaldos
-            </Link>
-            {canReadUsers ? (
-              <Link
-                className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-                href="/admin/usuarios"
-              >
-                Administrar usuarios
-              </Link>
-            ) : null}
-            {canReadOwnSecurity ? (
-              <Link
-                className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-primary transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground"
-                href="/admin/seguridad"
-              >
-                Configurar mi seguridad y MFA
-              </Link>
-            ) : null}
-          </>
-        }
       />
+
+      <section aria-label="Resumen de auditoría" className="grid gap-4 sm:grid-cols-3">
+        <AdminKpiCard
+          variant="hero"
+          label="Registros encontrados"
+          value={numberFormatter.format(total)}
+          hint={`Página ${numberFormatter.format(page)} de ${numberFormatter.format(totalPages)}`}
+          icon={<FileSearch className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Alertas de autogestión"
+          value={numberFormatter.format(selfDealingTotal)}
+          tone={selfDealingTotal > 0 ? "warning" : "success"}
+          hint="Operaciones sobre el propio usuario o cuenta"
+          icon={<AlertTriangle className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="En esta página"
+          value={numberFormatter.format(serializedLogs.length)}
+          tone="info"
+          hint="Metadatos redactados disponibles en panel lateral"
+          icon={<ShieldCheck className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+      </section>
+
       <AuditFilterForm
         key={JSON.stringify(initialFilters)}
         initialValues={initialFilters}
         canReadUsers={canReadUsers}
       />
+
       {invalidQuery ? (
         <AdminEmptyState
           title="Revisa los filtros de auditoría"
           description="Corrige los campos señalados. No se ejecutó una consulta con valores inválidos."
         />
-      ) : null}
-      {!invalidQuery && logs.length ? (
-        <div className="space-y-4">
-          {logs.map((log, index) => {
-            const actionLabel = auditActionLabels[log.action];
-            const targetTypeLabel = auditTargetTypeLabels[log.targetType];
-            return (
-              <AdminCard
-                key={log.id}
-                headingLevel="h2"
-                title={
-                  actionLabel ? (
-                    <span>{actionLabel}</span>
-                  ) : (
-                    <span className="font-mono text-sm font-semibold break-all">{log.action}</span>
-                  )
-                }
-                description={
-                  <span>
-                    {log.actor.displayName} ·{" "}
-                    <span className="break-all">{maskEmail(log.actor.email)}</span>
-                  </span>
-                }
-                badge={
-                  <AdminStatusBadge
-                    tone={log.selfDealing ? "warning" : "neutral"}
-                    label={log.selfDealing ? "Autogestión detectada" : "Operación estándar"}
-                  />
-                }
-                actions={
-                  <time
-                    className="text-sm whitespace-nowrap text-muted-foreground"
-                    dateTime={log.createdAt.toISOString()}
-                  >
-                    {keepSpanishMeridiemTogether(formatter.format(log.createdAt))}
-                  </time>
-                }
-              >
-                <dl className="grid gap-3 text-sm sm:grid-cols-2">
-                  <div>
-                    <dt className="text-muted-foreground">Objetivo</dt>
-                    <dd>
-                      {targetTypeLabel ?? log.targetType}
-                      {log.target ? (
-                        <>
-                          {`: ${log.target.displayName} (`}
-                          <span className="break-all">{maskEmail(log.target.email)}</span>
-                          {")"}
-                        </>
-                      ) : log.targetId ? (
-                        <>
-                          {" · "}
-                          <span className="font-mono break-all">
-                            {maskIdentifier(log.targetId)}
-                          </span>
-                        </>
-                      ) : null}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">Solicitud</dt>
-                    <dd className="font-mono break-all">{maskIdentifier(log.requestId)}</dd>
-                  </div>
-                </dl>
-                <details className="mt-4">
-                  <summary className="cursor-pointer text-sm font-medium">
-                    Metadatos redactados
-                  </summary>
-                  <pre
-                    tabIndex={0}
-                    role="region"
-                    aria-label={`Detalle del registro ${index + 1}: ${actionLabel ?? log.action}`}
-                    className="mt-2 max-h-72 overflow-auto rounded-md bg-secondary p-3 text-xs whitespace-pre-wrap outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {JSON.stringify(sanitizeAuditValue(log.metadata), null, 2)}
-                  </pre>
-                </details>
-              </AdminCard>
-            );
-          })}
-        </div>
-      ) : null}
-      {!invalidQuery && logs.length === 0 ? (
+      ) : serializedLogs.length ? (
+        <AuditLogTable logs={serializedLogs} />
+      ) : (
         <AdminEmptyState
           title="No hay registros para estos filtros"
           description="Prueba un rango de fechas o actor diferente."
         />
-      ) : null}
+      )}
+
       {!invalidQuery ? (
-        <nav
-          className="flex flex-wrap items-center justify-between gap-3"
-          aria-label="Paginación de auditoría"
-        >
-          <span className="text-sm text-muted-foreground">
-            Página {page} de {totalPages} · {numberFormatter.format(total)}{" "}
-            {total === 1 ? "registro" : "registros"}
-          </span>
-          <div className="flex gap-2">
-            {page > 1 ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={href(filters, page - 1)}>Anterior</Link>
-              </Button>
-            ) : null}
-            {page < totalPages ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={href(filters, page + 1)}>Siguiente</Link>
-              </Button>
-            ) : null}
-          </div>
-        </nav>
+        <AdminPagination
+          ariaLabel="Paginación de auditoría"
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          itemLabelSingular="registro"
+          itemLabelPlural="registros"
+          previousHref={page > 1 ? href(filters, page - 1) : undefined}
+          nextHref={page < totalPages ? href(filters, page + 1) : undefined}
+        />
       ) : null}
     </div>
   );

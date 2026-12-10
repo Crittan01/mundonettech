@@ -196,7 +196,7 @@ export function AreaTrendChart({
       </div>
 
       {!hasPoints ? (
-        <div className="mt-6 flex min-h-48 items-center justify-center rounded-2xl border border-dashed border-border bg-secondary/35 p-6 text-center text-sm text-muted-foreground">
+        <div className="mt-6 flex min-h-48 items-center justify-center rounded-xl border border-dashed border-border bg-secondary/35 p-6 text-center text-sm text-muted-foreground">
           {emptyLabel}
         </div>
       ) : (
@@ -205,7 +205,7 @@ export function AreaTrendChart({
           <div
             aria-live="polite"
             aria-atomic="true"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/75 bg-secondary/50 px-4 py-2.5 text-xs"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/75 bg-secondary/50 px-4 py-2.5 text-xs"
           >
             <span className="font-mono font-semibold text-foreground">
               {labels[inspectedIndex]}
@@ -231,7 +231,7 @@ export function AreaTrendChart({
             aria-label={`Gráfica de ${title}. Usa las flechas izquierda y derecha para recorrer las fechas.`}
             tabIndex={0}
             onKeyDown={handleRegionKeyDown}
-            className="w-full overflow-x-auto rounded-2xl outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+            className="w-full overflow-x-auto rounded-xl outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
           >
             <svg
               viewBox={`0 0 ${width} ${height}`}

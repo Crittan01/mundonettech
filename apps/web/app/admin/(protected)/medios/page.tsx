@@ -1,17 +1,21 @@
 import { CmsMediaService, CmsNotFoundError, CmsValidationError } from "@mundonettech/cms";
 import { hasAdminPermission, maskEmail, maskName } from "@mundonettech/core";
-import Image from "next/image";
-import Link from "next/link";
+import { Image as ImageIcon, Layers, Sparkles } from "lucide-react";
 import { z } from "zod";
 
-import { CmsMediaEditForm, CmsMediaUploadForm } from "@/components/admin/cms-forms";
+import {
+  CmsMediaUploadTrigger,
+  MediaLibraryWorkspace,
+  type SerializedCmsMediaItem,
+} from "@/components/admin/cms/media-library-workspace";
 import { CmsStepUp } from "@/components/admin/cms-step-up";
 import {
-  AdminCard,
   AdminEmptyState,
   AdminFilterBar,
+  AdminKpiCard,
+  AdminNoticeBanner,
   AdminPageHeader,
-  AdminStatusBadge,
+  AdminPagination,
 } from "@/components/admin/ui";
 import { resolveCatalogMediaUrl } from "@/components/catalog/media-url";
 import { Button } from "@/components/ui/button";
@@ -23,6 +27,7 @@ import { requireAdminPage } from "@/lib/security/admin-auth";
 export const metadata = { title: "Mediateca CMS" };
 
 const byteFormatter = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 1 });
+const numberFormatter = new Intl.NumberFormat("es-CO");
 
 function formatByteSize(bytes: number): string {
   if (bytes < 1024) return `${byteFormatter.format(bytes)} B`;
@@ -56,6 +61,7 @@ export default async function CmsMediaPage({ searchParams }: PageProps<"/admin/m
   let cursorWarning: string | null = null;
   let activeCursor = rawCursor;
   let result: Awaited<ReturnType<CmsMediaService["list"]>>;
+  const totalMediaCount = await db.cmsMedia.count({ where: { deletedAt: null } });
 
   if (q) {
     const pageLimit = 24;
@@ -119,42 +125,74 @@ export default async function CmsMediaPage({ searchParams }: PageProps<"/admin/m
 
   const canWrite = hasAdminPermission(session.profile.role, "content:write");
   const origin = getPublicMediaOrigin();
+  const serializedItems: SerializedCmsMediaItem[] = result.items.map((media) => ({
+    id: media.id,
+    src: resolveCatalogMediaUrl(media.storageKey, origin),
+    altText: media.altText,
+    originalFilename: media.originalFilename,
+    width: media.width,
+    height: media.height,
+    mimeType: media.mimeType,
+    byteSizeLabel: formatByteSize(media.byteSize),
+    derivativeCount: Array.isArray(media.derivatives) ? media.derivatives.length : 0,
+    authorMaskedEmail: media.createdBy.email,
+  }));
+  const totalDerivativesInView = serializedItems.reduce(
+    (sum, item) => sum + item.derivativeCount,
+    0,
+  );
 
   return (
-    <div className="min-w-0 space-y-8">
+    <div className="min-w-0 space-y-6">
       <AdminPageHeader
         backHref="/admin/paginas"
         backLabel="Volver al contenido"
         eyebrow="Activos digitales"
         title="Mediateca"
         description="Imágenes procesadas de forma segura, almacenadas en R2 y auditadas."
+        actions={canWrite ? <CmsMediaUploadTrigger /> : undefined}
       />
 
+      <section aria-label="Resumen de mediateca" className="grid gap-4 sm:grid-cols-3">
+        <AdminKpiCard
+          variant="hero"
+          label="Activos en biblioteca"
+          value={numberFormatter.format(totalMediaCount)}
+          hint="Imágenes activas en Cloudflare R2"
+          icon={<ImageIcon className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="En esta vista"
+          value={numberFormatter.format(serializedItems.length)}
+          tone="info"
+          hint={q ? `Filtrado por «${q}»` : "Hasta 24 activos por página"}
+          icon={<Layers className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Derivados optimizados"
+          value={numberFormatter.format(totalDerivativesInView)}
+          tone="success"
+          hint="Formatos AVIF/WebP en los activos visibles"
+          icon={<Sparkles className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+      </section>
+
       {cursorWarning ? (
-        <AdminCard padding="compact">
-          <p role="alert" className="text-sm text-destructive">
-            {cursorWarning}
-          </p>
-        </AdminCard>
+        <AdminNoticeBanner tone="destructive" role="alert">
+          {cursorWarning}
+        </AdminNoticeBanner>
       ) : null}
 
       {raw.archived === "1" ? (
-        <AdminCard padding="compact">
-          <p role="status" className="text-sm text-foreground">
-            Activo archivado sin borrar su objeto ni el historial editorial.
-          </p>
-        </AdminCard>
+        <AdminNoticeBanner tone="success" role="status">
+          Activo archivado sin borrar su objeto ni el historial editorial.
+        </AdminNoticeBanner>
       ) : null}
 
       {canWrite ? (
-        <>
-          <CmsStepUp session={session} />
-          <CmsMediaUploadForm />
-        </>
+        <CmsStepUp session={session} />
       ) : (
-        <AdminCard padding="compact">
-          <p className="text-sm text-muted-foreground">Vista de solo lectura.</p>
-        </AdminCard>
+        <AdminNoticeBanner tone="neutral">Vista de solo lectura.</AdminNoticeBanner>
       )}
 
       <AdminFilterBar
@@ -180,58 +218,8 @@ export default async function CmsMediaPage({ searchParams }: PageProps<"/admin/m
         </Button>
       </AdminFilterBar>
 
-      {result.items.length ? (
-        <section aria-label="Activos CMS" className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {result.items.map((media) => {
-            const src = resolveCatalogMediaUrl(media.storageKey, origin);
-            const derivativeCount = Array.isArray(media.derivatives) ? media.derivatives.length : 0;
-            return (
-              <article
-                key={media.id}
-                className="min-w-0 space-y-4 rounded-2xl border border-border bg-card p-4 shadow-xs"
-              >
-                <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-secondary">
-                  {src ? (
-                    <Image
-                      src={src}
-                      alt={media.altText}
-                      width={media.width ?? 640}
-                      height={media.height ?? 480}
-                      className="h-full w-full object-contain"
-                      unoptimized
-                    />
-                  ) : (
-                    <p className="p-4 text-center text-sm text-muted-foreground">
-                      Configura el origen multimedia para visualizar este activo.
-                    </p>
-                  )}
-                </div>
-                <div className="min-w-0 space-y-2">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <h2 className="font-semibold break-all">{media.originalFilename}</h2>
-                    <AdminStatusBadge
-                      tone="info"
-                      label={`${derivativeCount} ${derivativeCount === 1 ? "derivado" : "derivados"}`}
-                    />
-                  </div>
-                  <p className="font-mono text-xs break-all text-muted-foreground">
-                    ID: {media.id}
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {media.mimeType} · {formatByteSize(media.byteSize)} · {media.createdBy.email}
-                  </p>
-                </div>
-                {canWrite ? (
-                  <CmsMediaEditForm
-                    mediaId={media.id}
-                    altText={media.altText}
-                    filename={media.originalFilename}
-                  />
-                ) : null}
-              </article>
-            );
-          })}
-        </section>
+      {serializedItems.length ? (
+        <MediaLibraryWorkspace items={serializedItems} canWrite={canWrite} />
       ) : (
         <AdminEmptyState
           title={q ? "No hay activos con estos criterios" : "La mediateca está vacía"}
@@ -243,20 +231,13 @@ export default async function CmsMediaPage({ searchParams }: PageProps<"/admin/m
         />
       )}
 
-      {activeCursor || result.nextCursor ? (
-        <nav aria-label="Paginación de mediateca" className="flex flex-wrap items-center gap-3">
-          {activeCursor ? (
-            <Button asChild variant="outline" size="sm">
-              <Link href={mediaHref(q)}>Volver al inicio</Link>
-            </Button>
-          ) : null}
-          {result.nextCursor ? (
-            <Button asChild variant="outline" size="sm">
-              <Link href={mediaHref(q, result.nextCursor)}>Siguiente página</Link>
-            </Button>
-          ) : null}
-        </nav>
-      ) : null}
+      <AdminPagination
+        mode="cursor"
+        ariaLabel="Paginación de mediateca"
+        firstHref={activeCursor ? mediaHref(q) : undefined}
+        firstLabel="Volver al inicio"
+        nextHref={result.nextCursor ? mediaHref(q, result.nextCursor) : undefined}
+      />
     </div>
   );
 }

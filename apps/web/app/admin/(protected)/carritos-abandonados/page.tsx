@@ -1,9 +1,5 @@
-import {
-  abandonedCartReminderOutcomeLabels,
-  formatCopCents,
-  hasAdminPermission,
-} from "@mundonettech/core";
-import Link from "next/link";
+import { abandonedCartReminderOutcomeLabels, formatCopCents } from "@mundonettech/core";
+import { BellRing, CheckCircle2, ShoppingCart } from "lucide-react";
 
 import {
   AdminCard,
@@ -11,13 +7,13 @@ import {
   AdminEmptyState,
   AdminKpiCard,
   AdminPageHeader,
+  AdminPagination,
   AdminStatusBadge,
   type AdminDataTableColumn,
   type AdminDataTableRow,
   type AdminStatusTone,
 } from "@/components/admin/ui";
 import { FieldHelpHint } from "@/components/forms";
-import { Button } from "@/components/ui/button";
 import { single } from "@/lib/admin-search-params";
 import { growthService } from "@/lib/growth";
 import { requireAdminPage } from "@/lib/security/admin-auth";
@@ -79,7 +75,6 @@ export default async function AbandonedCartsAdminPage({
   const session = await requireAdminPage("crm:read");
   const raw = await searchParams;
   const requestedPage = parsePositivePage(single(raw.pagina) ?? single(raw.page));
-  const canReadFinance = hasAdminPermission(session.profile.role, "finance:read");
 
   const overview = await growthService().getAdminOverview(session.profile.id, {
     tab: "CARTS",
@@ -133,49 +128,35 @@ export default async function AbandonedCartsAdminPage({
   });
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Marketing"
         title="Carritos abandonados"
         description="Seguimiento de carritos detectados, recordatorios consentidos y recuperación automática. Los correos permanecen enmascarados en el servidor."
-        links={
-          <>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/lifecycle">Automatizaciones</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/segmentos">Segmentos</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/fidelizacion">Fidelización</Link>
-            </Button>
-            {canReadFinance ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href="/admin/analitica-rfm">Analítica RFM</Link>
-              </Button>
-            ) : null}
-          </>
-        }
       />
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-3.5 sm:grid-cols-3">
         <AdminKpiCard
+          variant="hero"
           label="Carritos registrados"
           value={numberFormatter.format(totals.abandonedCarts)}
           tone="primary"
           hint="Historial de detección y recuperación"
+          icon={<ShoppingCart className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Pendientes / recuperados en página"
           value={`${numberFormatter.format(detectedOnPage)} / ${numberFormatter.format(recoveredOnPage)}`}
           tone={recoveredOnPage > 0 ? "success" : "info"}
           hint={`Página ${pagination.page} de ${totalPages}`}
+          icon={<CheckCircle2 className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Recordatorios en página"
           value={numberFormatter.format(remindersOnPage)}
           tone="neutral"
           hint="Envíos con verificación de consentimiento"
+          icon={<BellRing className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </div>
 
@@ -213,26 +194,14 @@ export default async function AbandonedCartsAdminPage({
           )}
 
           {totals.abandonedCarts > 0 ? (
-            <nav
-              aria-label="Paginación de carritos abandonados"
-              className="flex flex-wrap items-center justify-between gap-3"
-            >
-              <span className="text-sm text-muted-foreground">
-                Página {pagination.page} de {totalPages}
-              </span>
-              <div className="flex flex-wrap gap-2">
-                {pagination.page > 1 ? (
-                  <Button asChild variant="outline" size="sm">
-                    <Link href={pageHref(pagination.page - 1)}>Anterior</Link>
-                  </Button>
-                ) : null}
-                {pagination.page < totalPages ? (
-                  <Button asChild variant="outline" size="sm">
-                    <Link href={pageHref(pagination.page + 1)}>Siguiente</Link>
-                  </Button>
-                ) : null}
-              </div>
-            </nav>
+            <AdminPagination
+              mode="page"
+              ariaLabel="Paginación de carritos abandonados"
+              page={pagination.page}
+              totalPages={totalPages}
+              previousHref={pagination.page > 1 ? pageHref(pagination.page - 1) : null}
+              nextHref={pagination.page < totalPages ? pageHref(pagination.page + 1) : null}
+            />
           ) : null}
         </div>
       </AdminCard>

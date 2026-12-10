@@ -347,7 +347,9 @@ test("U2 inventory blocks invalid quantities and persists then restores a real a
   await page.goto(`/admin/inventario?q=${encodeURIComponent(stock.sku)}`, {
     waitUntil: "domcontentloaded",
   });
-  const form = page.locator("form").filter({
+  await page.getByTestId(`inventory-adjust-${product.id}`).click();
+  const stockDrawer = page.getByTestId("inventory-stock-drawer");
+  const form = stockDrawer.locator("form").filter({
     has: page.getByRole("button", { name: "Guardar stock", exact: true }),
   });
   const onHand = form.getByLabel("Físico");
@@ -669,7 +671,9 @@ test("U2 inventory enforces RBAC read-only/unauthorized roles and stale MFA step
   await page.goto(`/admin/inventario?q=${encodeURIComponent(candidate.defaultVariantStock.sku)}`, {
     waitUntil: "domcontentloaded",
   });
-  const form = page.locator("form").filter({
+  await page.getByTestId(`inventory-adjust-${candidate.id}`).click();
+  const staleDrawer = page.getByTestId("inventory-stock-drawer");
+  const form = staleDrawer.locator("form").filter({
     has: page.getByRole("button", { name: "Guardar stock", exact: true }),
   });
   const onHand = form.getByLabel("Físico");

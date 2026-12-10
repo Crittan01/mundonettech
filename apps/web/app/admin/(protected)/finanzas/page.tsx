@@ -313,14 +313,12 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
         description="Reconocimiento por primera captura, anulaciones y el 100 % de cada reembolso completado. WAC y margen usan aritmética entera, sin PII en el reporte."
         actions={
           recentMfa ? (
-            <a
-              href={`/admin/finanzas/exportar?${exportParams.toString()}`}
-              download
-              className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border bg-secondary px-3.5 py-2 text-xs font-semibold text-foreground outline-hidden transition-colors hover:border-primary/40 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Download className="size-4" aria-hidden="true" />
-              <span>Descargar CSV seguro</span>
-            </a>
+            <Button asChild variant="outline" size="sm">
+              <a href={`/admin/finanzas/exportar?${exportParams.toString()}`} download>
+                <Download className="size-4" aria-hidden="true" />
+                <span>Descargar CSV seguro</span>
+              </a>
+            </Button>
           ) : (
             <p className="max-w-sm rounded-lg border border-border bg-secondary/50 px-3.5 py-2 text-xs leading-5 text-muted-foreground">
               Confirma tu autenticador abajo (
@@ -363,11 +361,12 @@ export default async function FinancePage({ searchParams }: PageProps<"/admin/fi
         aria-label="Indicadores financieros"
         className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
       >
-        {cards.map((card) => {
+        {cards.map((card, index) => {
           const Icon = card.icon;
           return (
             <AdminKpiCard
               key={card.label}
+              variant={index === 0 ? "hero" : "default"}
               label={card.label}
               value={card.value}
               tone={card.tone}

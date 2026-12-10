@@ -6,6 +6,7 @@ import {
   hasAdminPermission,
 } from "@mundonettech/core";
 import { CrmError } from "@mundonettech/db";
+import { Briefcase, Fingerprint, LifeBuoy, ShoppingBag } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
@@ -23,6 +24,7 @@ import {
   AdminCard,
   AdminEmptyState,
   AdminKpiCard,
+  AdminNoticeBanner,
   AdminPageHeader,
   AdminStatusBadge,
   AdminTabs,
@@ -72,7 +74,7 @@ export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[
   }));
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         backHref="/admin/crm"
         backLabel="Volver al CRM"
@@ -142,25 +144,29 @@ export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[
 
       <section
         aria-label="Resumen 360 del contacto"
-        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4"
       >
         <AdminKpiCard
+          variant="hero"
           label="Identidades"
           value={contact.identities.length}
           tone="primary"
           hint={crmVerificationLevelLabels[contact.verificationLevel]}
+          icon={<Fingerprint className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Pedidos recientes"
           value={contact.customer?.orders.length ?? 0}
           tone="info"
           hint={contact.customer ? "Cuenta vinculada" : "Sin cuenta vinculada"}
+          icon={<ShoppingBag className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Oportunidades B2B"
           value={contact.opportunities.length}
           tone={contact.opportunities.length > 0 ? "success" : "neutral"}
           hint={contact.organization?.legalName ?? "Persona natural"}
+          icon={<Briefcase className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Posventa / PQR"
@@ -171,15 +177,14 @@ export default async function CrmContactPage({ params }: PageProps<"/admin/crm/[
               ? `${contact.customer.returnRequests.length} dev. · ${contact.customer.warrantyClaims.length} gar. · ${contact.customer.supportTickets.length} PQR`
               : "Sin historial posventa"
           }
+          icon={<LifeBuoy className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </section>
 
       {(canWrite || canSuppress) && active ? (
         <CmsStepUp session={session} />
       ) : !canWrite && !canSuppress ? (
-        <AdminCard padding="compact">
-          <p className="text-sm text-muted-foreground">Vista de solo lectura para tu rol actual.</p>
-        </AdminCard>
+        <AdminNoticeBanner tone="info">Vista de solo lectura para tu rol actual.</AdminNoticeBanner>
       ) : null}
 
       <AdminTabs

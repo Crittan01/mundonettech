@@ -1079,9 +1079,12 @@ test("all 45 admin routes pass WCAG 2.1 AA axe, RBAC/PII/filter contracts and ze
     { waitUntil: "domcontentloaded" },
   );
   await expect(page.getByText("Página 1 de 2 · 31 registros")).toBeVisible();
-  await page.locator("details summary").first().click();
-  await expect(page.locator('details[open] pre[tabindex="0"]').first()).toBeVisible();
+  await page.getByRole("button", { name: "Metadatos" }).first().click();
+  const auditDrawer = page.getByTestId("audit-metadata-drawer");
+  await expect(auditDrawer.locator('pre[tabindex="0"]').first()).toBeVisible();
   await expectWcagAndNoOverflow(page, "Desktop /admin/auditoria expanded details");
+  await page.keyboard.press("Escape");
+  await expect(auditDrawer).toBeHidden();
 
   await page
     .getByRole("navigation", { name: "Paginación de auditoría" })

@@ -5,7 +5,7 @@ import {
   segmentMembershipReasonLabels,
 } from "@mundonettech/core";
 import { LifecycleError } from "@mundonettech/db";
-import Link from "next/link";
+import { CheckCircle2, Filter, History } from "lucide-react";
 import { z } from "zod";
 
 import { CmsStepUp } from "@/components/admin/cms-step-up";
@@ -20,8 +20,7 @@ import {
   type SerializedSegmentCard,
   type SerializedSegmentDetail,
 } from "@/components/admin/segments/segments-presenters";
-import { AdminCard, AdminKpiCard, AdminPageHeader, AdminTabs } from "@/components/admin/ui";
-import { Button } from "@/components/ui/button";
+import { AdminKpiCard, AdminNoticeBanner, AdminPageHeader, AdminTabs } from "@/components/admin/ui";
 import { single } from "@/lib/admin-search-params";
 import { segmentationService } from "@/lib/lifecycle";
 import { requireAdminPage } from "@/lib/security/admin-auth";
@@ -83,7 +82,6 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/admin/s
   const detailNotFound = detailResult?.notFound ?? false;
   const queryInvalid = !paramsValid || invalidCursorFromDb || Boolean(detailResult?.invalid);
   const canWrite = hasAdminPermission(session.profile.role, "crm:write");
-  const canReadFinance = hasAdminPermission(session.profile.role, "finance:read");
 
   const firstPageParams = new URLSearchParams();
   if (validSegmento && !detailNotFound) firstPageParams.set("segmento", validSegmento);
@@ -165,58 +163,42 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/admin/s
     : null;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Audiencias dinámicas"
         title="Segmentos y consentimiento"
         description="Audiencias calculadas sobre capturas y reembolsos reales. Solo ingresan cuentas activas con autorización comercial vigente y sin supresión de ciclo de vida."
-        links={
-          <>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/crm">Abrir consola CRM 360°</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/fidelizacion">Ver fidelización y referidos</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/lifecycle">Administrar recorridos de ciclo de vida</Link>
-            </Button>
-            {canReadFinance ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href="/admin/analitica-rfm">Ver analítica RFM/LTV</Link>
-              </Button>
-            ) : null}
-          </>
-        }
       />
 
-      <section aria-label="Resumen de segmentos" className="grid gap-4 sm:grid-cols-3">
+      <section aria-label="Resumen de segmentos" className="grid gap-3.5 sm:grid-cols-3">
         <AdminKpiCard
+          variant="hero"
           label="Segmentos en vista"
           value={segmentsNumberFormatter.format(segments.items.length)}
           tone="primary"
           hint={segments.nextCursor ? "Hay más páginas disponibles" : "Página completa"}
+          icon={<Filter className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Activos en vista"
           value={segmentsNumberFormatter.format(activeCount)}
           tone={activeCount > 0 ? "success" : "neutral"}
           hint="Evaluables y listos para recorridos en esta página"
+          icon={<CheckCircle2 className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Evidencia del segmento"
           value={detail ? segmentsNumberFormatter.format(detail.history.length) : "—"}
           tone="info"
           hint={detail ? detail.segment.name : "Selecciona un segmento"}
+          icon={<History className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </section>
 
       {canWrite ? (
         <CmsStepUp session={session} />
       ) : (
-        <AdminCard padding="compact">
-          <p className="text-sm text-muted-foreground">Vista de solo lectura para tu rol actual.</p>
-        </AdminCard>
+        <AdminNoticeBanner tone="info">Vista de solo lectura para tu rol actual.</AdminNoticeBanner>
       )}
 
       <AdminTabs

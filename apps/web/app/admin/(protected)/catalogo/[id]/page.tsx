@@ -1,5 +1,6 @@
 import { formatCopCents, hasAdminPermission } from "@mundonettech/core";
 import { CatalogService } from "@mundonettech/db";
+import { Image as ImageIcon, Layers, ListChecks, Package } from "lucide-react";
 import { notFound } from "next/navigation";
 
 import {
@@ -17,6 +18,7 @@ import {
   AdminDataTable,
   AdminEmptyState,
   AdminKpiCard,
+  AdminNoticeBanner,
   AdminPageHeader,
   AdminStatusBadge,
   AdminTabs,
@@ -128,8 +130,9 @@ export default async function AdminCatalogProductPage({
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <AdminKpiCard
+          variant="hero"
           label="Variantes activas"
           value={`${activeVariantCount} / ${product.variants.length}`}
           hint={
@@ -138,6 +141,7 @@ export default async function AdminCatalogProductPage({
               : "Variantes registradas"
           }
           tone={activeVariantCount > 0 ? "success" : "warning"}
+          icon={<Layers className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Stock disponible total"
@@ -148,12 +152,14 @@ export default async function AdminCatalogProductPage({
               : `${numberFormatter.format(totalOnHandStock)} físicos · ${numberFormatter.format(totalCommittedStock)} reservados`
           }
           tone={totalAvailableStock > 0 ? "success" : "warning"}
+          icon={<Package className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Medios activos"
           value={numberFormatter.format(activeMedia.length)}
           hint={`${numberFormatter.format(readyMediaCount)} listos para tienda`}
           tone={readyMediaCount > 0 ? "primary" : "neutral"}
+          icon={<ImageIcon className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Ficha y compatibilidad"
@@ -162,25 +168,20 @@ export default async function AdminCatalogProductPage({
           )}
           hint={`${product.formattedAttributes.length} atributos · ${product.compatibility.length} equipos`}
           tone="info"
+          icon={<ListChecks className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </div>
 
       {justCreated ? (
-        <p
-          role="status"
-          className="rounded-2xl border border-success/40 bg-card p-4 text-sm font-medium text-foreground shadow-xs"
-        >
+        <AdminNoticeBanner tone="success" role="status">
           Producto creado con su variante inicial y cambio registrado en auditoría. Ahora puedes
           completar variantes adicionales, ficha técnica y compatibilidad.
-        </p>
+        </AdminNoticeBanner>
       ) : null}
       {query.mediaArchived === "1" ? (
-        <p
-          role="status"
-          className="rounded-2xl border border-border bg-card p-4 text-sm font-medium text-foreground shadow-xs"
-        >
+        <AdminNoticeBanner tone="info" role="status">
           Medio archivado. Se retiró de la ficha pública sin borrar su objeto ni su historial.
-        </p>
+        </AdminNoticeBanner>
       ) : null}
 
       {canWrite ? <CmsStepUp session={session} /> : null}
@@ -252,7 +253,7 @@ export default async function AdminCatalogProductPage({
             {
               id: "variantes",
               label: "Variantes",
-              badge: <AdminStatusBadge label={product.variants.length} tone="neutral" />,
+              badge: product.variants.length,
               content: (
                 <AdminCard
                   id="variantes"
@@ -346,7 +347,7 @@ export default async function AdminCatalogProductPage({
             {
               id: "medios",
               label: "Medios",
-              badge: <AdminStatusBadge label={activeMedia.length} tone="neutral" />,
+              badge: activeMedia.length,
               content: (
                 <AdminCard id="medios">
                   <ProductMediaAdmin
@@ -366,7 +367,7 @@ export default async function AdminCatalogProductPage({
             {
               id: "ficha-tecnica",
               label: "Ficha técnica",
-              badge: <AdminStatusBadge label={product.formattedAttributes.length} tone="neutral" />,
+              badge: product.formattedAttributes.length,
               content: (
                 <AdminCard
                   id="ficha-tecnica"
@@ -430,7 +431,7 @@ export default async function AdminCatalogProductPage({
             {
               id: "compatibilidad",
               label: "Compatibilidad",
-              badge: <AdminStatusBadge label={product.compatibility.length} tone="neutral" />,
+              badge: product.compatibility.length,
               content: (
                 <AdminCard
                   id="compatibilidad"
@@ -487,7 +488,7 @@ export default async function AdminCatalogProductPage({
             {
               id: "inventario",
               label: "Resumen de variantes",
-              badge: <AdminStatusBadge label={product.variants.length} tone="neutral" />,
+              badge: product.variants.length,
               content:
                 product.variants.length > 0 ? (
                   <AdminDataTable

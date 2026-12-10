@@ -357,8 +357,10 @@ test("U3 post-sale tabs block invalid notes and persist exact real transitions",
     waitUntil: "domcontentloaded",
   });
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Retractos y cambios");
-  const returnForm = page.locator(`form:has(#return-note-${returnRequest.id})`);
-  const returnNote = page.locator(`#return-note-${returnRequest.id}`);
+  await page.getByTestId(`return-manage-${returnRequest.id}`).click();
+  const returnDrawer = page.getByTestId("postsale-case-drawer");
+  const returnForm = returnDrawer.locator(`form:has(#return-note-${returnRequest.id})`);
+  const returnNote = returnDrawer.locator(`#return-note-${returnRequest.id}`);
   await returnNote.fill("Retracto aprobado dentro de la ventana legal.");
   await expect(returnNote).toHaveValue("Retracto aprobado dentro de la ventana legal.");
 
@@ -410,8 +412,10 @@ test("U3 post-sale tabs block invalid notes and persist exact real transitions",
     waitUntil: "domcontentloaded",
   });
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Soporte y PQR");
-  const reply = page.locator(`#admin-reply-${ticket.id}`);
-  const replyForm = page.locator(`form:has(#admin-reply-${ticket.id})`);
+  await page.getByTestId(`ticket-manage-${ticket.id}`).click();
+  const ticketDrawer = page.getByTestId("postsale-case-drawer");
+  const reply = ticketDrawer.locator(`#admin-reply-${ticket.id}`);
+  const replyForm = ticketDrawer.locator(`form:has(#admin-reply-${ticket.id})`);
   await reply.fill("x");
   await expect(reply).toHaveAttribute("aria-invalid", "true");
   await expect(page.locator(`#admin-reply-${ticket.id}-error`)).toContainText(
@@ -451,8 +455,10 @@ test("U3 post-sale tabs block invalid notes and persist exact real transitions",
   });
   await expect(page).toHaveURL(new RegExp(`/admin/garantias\\?q=${warrantyFixture.orderNumber}$`));
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Garantías por serial");
-  const warrantyNote = page.locator(`#warranty-note-${warranty.id}`);
-  const warrantyForm = page.locator(`form:has(#warranty-note-${warranty.id})`);
+  await page.getByTestId(`warranty-manage-${warranty.id}`).click();
+  const warrantyDrawer = page.getByTestId("postsale-case-drawer");
+  const warrantyNote = warrantyDrawer.locator(`#warranty-note-${warranty.id}`);
+  const warrantyForm = warrantyDrawer.locator(`form:has(#warranty-note-${warranty.id})`);
   await warrantyForm.getByRole("button", { name: "Aplicar transición" }).click();
   await expect(warrantyNote).toHaveAttribute("aria-invalid", "true");
   await expect(warrantyNote).toBeFocused();
@@ -507,7 +513,8 @@ test("U3 review moderation validates without mutation and publishes verified con
   await page.goto(`/admin/resenas?q=${encodeURIComponent(title)}`, {
     waitUntil: "domcontentloaded",
   });
-  const card = page.locator(`article:has(input[name="reviewId"][value="${review.id}"])`);
+  await page.getByTestId(`review-moderate-${review.id}`).click();
+  const card = page.getByTestId("review-moderation-drawer");
   const note = card.locator(`#review-note-${review.id}`);
   const form = card.locator(`form:has(#review-note-${review.id})`);
   const submit = form.getByRole("button", { name: "Aplicar decisión" });
@@ -559,7 +566,8 @@ test("U3 review moderation validates without mutation and publishes verified con
   await page.goto(`/admin/resenas?q=${encodeURIComponent(title)}`, {
     waitUntil: "domcontentloaded",
   });
-  const cleanupCard = page.locator(`article:has(input[name="reviewId"][value="${review.id}"])`);
+  await page.getByTestId(`review-moderate-${review.id}`).click();
+  const cleanupCard = page.getByTestId("review-moderation-drawer");
   await cleanupCard.getByRole("button", { name: "Quitar de destacadas (MFA)" }).click();
   await expect(cleanupCard.getByRole("button", { name: "Destacar en Home (MFA)" })).toBeVisible();
   await expect

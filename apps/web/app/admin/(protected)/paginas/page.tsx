@@ -1,5 +1,6 @@
 import { CmsService } from "@mundonettech/cms";
 import { hasAdminPermission } from "@mundonettech/core";
+import { CalendarClock, FileText, Globe } from "lucide-react";
 import Link from "next/link";
 
 import {
@@ -9,6 +10,7 @@ import {
   AdminFilterBar,
   AdminKpiCard,
   AdminPageHeader,
+  AdminPagination,
   StorefrontVisibilityChip,
   type AdminDataTableColumn,
   type AdminDataTableRow,
@@ -123,33 +125,30 @@ export default async function AdminContentPage({ searchParams }: PageProps<"/adm
   });
 
   return (
-    <div className="min-w-0 space-y-8">
+    <div className="min-w-0 space-y-6">
       <AdminPageHeader
         eyebrow="CMS editorial"
         title="Páginas CMS"
         description="Páginas, bloques, versiones y publicación programada."
         actions={
-          <>
-            <Button asChild variant="outline">
-              <Link href="/admin/medios">Mediateca</Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link href="/admin/redirecciones">Redirecciones</Link>
-            </Button>
-            {canWrite ? (
-              <>
-                <form method="post" action="/api/admin/live-edit/enable">
-                  <input type="hidden" name="returnTo" value="/" />
-                  <Button type="submit" variant="outline" data-testid="enable-live-edit-button">
-                    Activar modo edición en tienda
-                  </Button>
-                </form>
-                <Button asChild>
-                  <Link href="/admin/paginas/nuevo">Crear página</Link>
+          canWrite ? (
+            <>
+              <form method="post" action="/api/admin/live-edit/enable">
+                <input type="hidden" name="returnTo" value="/" />
+                <Button
+                  type="submit"
+                  variant="outline"
+                  size="sm"
+                  data-testid="enable-live-edit-button"
+                >
+                  Activar modo edición en tienda
                 </Button>
-              </>
-            ) : null}
-          </>
+              </form>
+              <Button asChild size="sm">
+                <Link href="/admin/paginas/nuevo">Crear página</Link>
+              </Button>
+            </>
+          ) : undefined
         }
       />
 
@@ -175,24 +174,28 @@ export default async function AdminContentPage({ searchParams }: PageProps<"/adm
         </p>
       </AdminCard>
 
-      <section aria-label="Resumen editorial" className="grid gap-4 sm:grid-cols-3">
+      <section aria-label="Resumen editorial" className="grid gap-3.5 sm:grid-cols-3">
         <AdminKpiCard
+          variant="hero"
           label="Páginas filtradas"
           value={numberFormatter.format(result.total)}
           tone="primary"
           hint={`Página ${result.page} de ${result.totalPages}`}
+          icon={<FileText className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Publicadas en vista"
           value={numberFormatter.format(publishedInPage)}
           tone={publishedInPage > 0 ? "success" : "neutral"}
           hint="Visibles en tienda"
+          icon={<Globe className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Programadas en vista"
           value={numberFormatter.format(scheduledInPage)}
           tone={scheduledInPage > 0 ? "info" : "neutral"}
           hint="Pendientes de publicación"
+          icon={<CalendarClock className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </section>
 
@@ -236,23 +239,16 @@ export default async function AdminContentPage({ searchParams }: PageProps<"/adm
       )}
 
       {result.total > 0 ? (
-        <nav aria-label="Paginación editorial" className="flex items-center justify-between">
-          <span className="text-sm text-muted-foreground">
-            Página {result.page} de {result.totalPages}
-          </span>
-          <div className="flex gap-2">
-            {result.page > 1 ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={contentHref(q, status, result.page - 1)}>Anterior</Link>
-              </Button>
-            ) : null}
-            {result.page < result.totalPages ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href={contentHref(q, status, result.page + 1)}>Siguiente</Link>
-              </Button>
-            ) : null}
-          </div>
-        </nav>
+        <AdminPagination
+          mode="page"
+          ariaLabel="Paginación editorial"
+          page={result.page}
+          totalPages={result.totalPages}
+          previousHref={result.page > 1 ? contentHref(q, status, result.page - 1) : null}
+          nextHref={
+            result.page < result.totalPages ? contentHref(q, status, result.page + 1) : null
+          }
+        />
       ) : null}
     </div>
   );

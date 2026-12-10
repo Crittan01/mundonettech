@@ -1,10 +1,9 @@
 import {
-  hasAdminPermission,
   loyaltyTxnTypeLabels,
   referralRejectionReasonLabels,
   referralStatusLabels,
 } from "@mundonettech/core";
-import Link from "next/link";
+import { Award, Gift, Users } from "lucide-react";
 import { redirect } from "next/navigation";
 
 import { LoyaltyLedgerPanel, ReferralsPanel } from "@/components/admin/loyalty/loyalty-panels";
@@ -23,7 +22,6 @@ import {
   AdminTabs,
   type AdminDataTableRow,
 } from "@/components/admin/ui";
-import { Button } from "@/components/ui/button";
 import { single } from "@/lib/admin-search-params";
 import { growthService } from "@/lib/growth";
 import { requireAdminPage } from "@/lib/security/admin-auth";
@@ -45,7 +43,6 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
   const seccion: LoyaltySection = allowedLoyaltySections.includes(rawSection as LoyaltySection)
     ? (rawSection as LoyaltySection)
     : "ALL";
-  const canReadFinance = hasAdminPermission(session.profile.role, "finance:read");
   const service = growthService();
   const useSingleAllQuery = requestedPage === 1;
   const overview = await service.getAdminOverview(session.profile.id, {
@@ -146,49 +143,32 @@ export default async function GrowthAdminPage({ searchParams }: PageProps<"/admi
   });
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <AdminPageHeader
         eyebrow="Retención y crecimiento"
         title="Fidelización y referidos"
         description="Libro inmutable de puntos y atribuciones verificables de referidos. Vista protegida por MFA y permisos CRM; los correos permanecen enmascarados en el servidor."
-        links={
-          <>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/crm">Abrir consola CRM 360°</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/segmentos">Administrar segmentos</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/lifecycle">Administrar recorridos de ciclo de vida</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/carritos-abandonados">Carritos abandonados</Link>
-            </Button>
-            {canReadFinance ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href="/admin/analitica-rfm">Ver analítica RFM/LTV</Link>
-              </Button>
-            ) : null}
-          </>
-        }
       />
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-3.5 sm:grid-cols-3">
         <AdminKpiCard
+          variant="hero"
           label="Puntos vigentes"
           value={loyaltyNumberFormatter.format(BigInt(overview.totals.points))}
           tone="primary"
+          icon={<Award className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Cuentas con saldo"
           value={loyaltyNumberFormatter.format(overview.totals.customers)}
           tone="info"
+          icon={<Users className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
         <AdminKpiCard
           label="Referidos con recompensa vigente"
           value={loyaltyNumberFormatter.format(overview.totals.referrals)}
           tone="success"
+          icon={<Gift className="size-4" strokeWidth={1.9} aria-hidden="true" />}
         />
       </div>
 

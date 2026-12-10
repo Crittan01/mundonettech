@@ -10,6 +10,7 @@ vi.mock("@/lib/actions/admin-catalog", () => ({ adjustCatalogVariantStockAction:
 vi.mock("@/lib/actions/admin-auth", () => ({ stepUpAdminAction: vi.fn() }));
 vi.mock("@/lib/use-hydrated", () => ({ useHydrated: () => true }));
 
+import { CompactStockEditor } from "../../apps/web/components/admin/ui/compact-stock-editor";
 import { InventoryProductList } from "../../apps/web/components/admin/ui/inventory-product-list";
 import {
   inventoryPageHref,
@@ -157,27 +158,48 @@ describe("U2 inventory query and navigation contracts", () => {
 });
 
 describe("U2 inventory real DTO rendering states", () => {
-  it("renders StrictIntegerInput with unit suffixes and current server quantities", () => {
+  it("renders AdminDataTable inventory rows with drawer trigger and CompactStockEditor StrictIntegerInput", () => {
     const product = makeProduct();
-    const html = renderToStaticMarkup(
+    const listHtml = renderToStaticMarkup(
       createElement(InventoryProductList, {
         products: [product],
         canWrite: true,
         hasFilters: false,
       }),
     );
-    expect(html).toContain("Teclado Inventario");
-    expect(html).toContain("7 unidades disponibles en total");
-    expect(html).toContain('name="onHand"');
-    expect(html).toContain('name="safetyStock"');
-    expect(html).toContain('value="12"');
-    expect(html).toContain('value="3"');
-    expect(html).toContain('type="text"');
-    expect(html).toContain('inputMode="numeric"');
-    expect(html).toContain('pattern="[0-9]*"');
-    expect(html).toContain("unidades");
-    expect(html).toContain("No puedes bajar de 2 unidades comprometidas");
-    expect(html).toContain(`href="/admin/catalogo/${product.id}?tab=variantes"`);
+    expect(listHtml).toContain("Teclado Inventario");
+    expect(listHtml).toContain("TEC-INV-001");
+    expect(listHtml).toContain("7 disponibles");
+    expect(listHtml).toContain(`data-testid="inventory-adjust-${product.id}"`);
+    expect(listHtml).toContain("Ajustar stock");
+    expect(listHtml).toContain(`href="/admin/catalogo/${product.id}"`);
+
+    const stock = product.defaultVariantStock;
+    expect(stock).not.toBeNull();
+    const editorHtml = renderToStaticMarkup(
+      createElement(CompactStockEditor, {
+        productId: product.id,
+        variantId: stock!.variantId,
+        sku: stock!.sku,
+        trackSerial: product.trackSerial,
+        archived: false,
+        locationId: stock!.locationId,
+        locationName: stock!.locationName,
+        onHand: stock!.onHand,
+        committed: stock!.committed,
+        safetyStock: stock!.safetyStock,
+        canWrite: true,
+      }),
+    );
+    expect(editorHtml).toContain('name="onHand"');
+    expect(editorHtml).toContain('name="safetyStock"');
+    expect(editorHtml).toContain('value="12"');
+    expect(editorHtml).toContain('value="3"');
+    expect(editorHtml).toContain('type="text"');
+    expect(editorHtml).toContain('inputMode="numeric"');
+    expect(editorHtml).toContain('pattern="[0-9]*"');
+    expect(editorHtml).toContain("unidades");
+    expect(editorHtml).toContain("No puedes bajar de 2 unidades comprometidas");
 
     const singularHtml = renderToStaticMarkup(
       createElement(InventoryProductList, {
@@ -187,20 +209,39 @@ describe("U2 inventory real DTO rendering states", () => {
       }),
     );
     expect(singularHtml).toContain("1 disponible");
-    expect(singularHtml).toContain("1 unidad disponible en total");
     expect(singularHtml).not.toContain("1 disponibles");
   });
 
   it("keeps read-only, serialized, archived, draft and missing-location states accurate", () => {
+    const product = makeProduct();
     const readOnlyHtml = renderToStaticMarkup(
       createElement(InventoryProductList, {
-        products: [makeProduct()],
+        products: [product],
         canWrite: false,
         hasFilters: false,
       }),
     );
     expect(readOnlyHtml).not.toContain("<form");
-    expect(readOnlyHtml).toContain("Reservado 2");
+    expect(readOnlyHtml).not.toContain("Ajustar stock");
+    expect(readOnlyHtml).toContain(`href="/admin/catalogo/${product.id}?tab=variantes"`);
+
+    const readOnlyEditorHtml = renderToStaticMarkup(
+      createElement(CompactStockEditor, {
+        productId: product.id,
+        variantId: product.defaultVariantStock!.variantId,
+        sku: product.defaultVariantStock!.sku,
+        trackSerial: false,
+        archived: false,
+        locationId: product.defaultVariantStock!.locationId,
+        locationName: product.defaultVariantStock!.locationName,
+        onHand: 12,
+        committed: 2,
+        safetyStock: 3,
+        canWrite: false,
+      }),
+    );
+    expect(readOnlyEditorHtml).not.toContain("<form");
+    expect(readOnlyEditorHtml).toContain("Reservado 2");
 
     const serializedHtml = renderToStaticMarkup(
       createElement(InventoryProductList, {
@@ -221,8 +262,27 @@ describe("U2 inventory real DTO rendering states", () => {
       }),
     );
     expect(archivedHtml).not.toContain("<form");
-    expect(archivedHtml).toContain("Producto archivado");
-    expect(archivedHtml).toContain("Los productos archivados no admiten ajustes directos");
+    expect(archivedHtml).not.toContain("Ajustar stock");
+    expect(archivedHtml).toContain("Archivado");
+
+    const archivedEditorHtml = renderToStaticMarkup(
+      createElement(CompactStockEditor, {
+        productId: product.id,
+        variantId: product.defaultVariantStock!.variantId,
+        sku: product.defaultVariantStock!.sku,
+        trackSerial: false,
+        archived: true,
+        locationId: product.defaultVariantStock!.locationId,
+        locationName: product.defaultVariantStock!.locationName,
+        onHand: 0,
+        committed: 0,
+        safetyStock: 0,
+        canWrite: true,
+      }),
+    );
+    expect(archivedEditorHtml).not.toContain("<form");
+    expect(archivedEditorHtml).toContain("Producto archivado");
+    expect(archivedEditorHtml).toContain("Los productos archivados no admiten ajustes directos");
 
     const draftHtml = renderToStaticMarkup(
       createElement(InventoryProductList, {
@@ -242,7 +302,26 @@ describe("U2 inventory real DTO rendering states", () => {
       }),
     );
     expect(missingLocationHtml).not.toContain("<form");
-    expect(missingLocationHtml).toContain("No existe una bodega principal o de recogida activa");
+    expect(missingLocationHtml).not.toContain("Ajustar stock");
+    expect(missingLocationHtml).toContain("Sin bodega activa");
+
+    const missingLocationEditorHtml = renderToStaticMarkup(
+      createElement(CompactStockEditor, {
+        productId: product.id,
+        variantId: product.defaultVariantStock!.variantId,
+        sku: product.defaultVariantStock!.sku,
+        trackSerial: false,
+        archived: false,
+        locationId: null,
+        locationName: null,
+        onHand: 0,
+        committed: 0,
+        safetyStock: 0,
+        canWrite: true,
+      }),
+    );
+    expect(missingLocationEditorHtml).not.toContain("<form");
+    expect(missingLocationEditorHtml).toContain("Sin bodega activa");
   });
 
   it("renders actionable empty states for filtered and unfiltered inventories", () => {

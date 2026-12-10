@@ -1,27 +1,26 @@
 import { CmsService, type CmsBlockType } from "@mundonettech/cms";
 import { hasAdminPermission, maskEmail, maskName } from "@mundonettech/core";
+import { FileText, History, Layers } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { CmsDetailTabs } from "@/components/admin/cms-detail-tabs";
 import {
-  CmsAddBlockForm,
   CmsArchivePageForm,
-  CmsNewVersionForm,
   CmsPageForm,
   CmsPublishPageForm,
-  CmsPublishVersionForm,
-  CmsReorderForm,
   CmsSchedulePageForm,
-  CmsScheduleVersionForm,
-  CmsVisibilityForm,
 } from "@/components/admin/cms-forms";
+import {
+  PageBlocksWorkspace,
+  type SerializedCmsBlock,
+} from "@/components/admin/cms/page-blocks-workspace";
 import { CmsStepUp } from "@/components/admin/cms-step-up";
 import {
   AdminCard,
-  AdminEmptyState,
+  AdminKpiCard,
+  AdminNoticeBanner,
   AdminPageHeader,
-  AdminStatusBadge,
   StorefrontVisibilityChip,
   type StorefrontVisibilityState,
 } from "@/components/admin/ui";
@@ -34,6 +33,8 @@ import { requireAdminPage } from "@/lib/security/admin-auth";
 import { getCanonicalStorefrontTokens } from "@/lib/storefront-tokens";
 
 export const metadata = { title: "Editar contenido" };
+
+const numberFormatter = new Intl.NumberFormat("es-CO");
 
 const pageStatusLabels = {
   DRAFT: "Borrador",
@@ -70,6 +71,24 @@ function cmsVisibilityState(
   return status;
 }
 
+function summarizeBlockContent(content: unknown): string {
+  if (content && typeof content === "object" && !Array.isArray(content)) {
+    const record = content as Record<string, unknown>;
+    for (const key of ["heading", "title", "subheading", "body", "label", "altText", "markdown"]) {
+      const candidate = record[key];
+      if (typeof candidate === "string" && candidate.trim().length > 0) {
+        const clean = candidate.replace(/\s+/g, " ").trim();
+        return clean.length > 140 ? `${clean.slice(0, 140)}…` : clean;
+      }
+    }
+    const keys = Object.keys(record);
+    if (keys.length > 0) {
+      return `Bloque estructurado (${keys.slice(0, 4).join(", ")}${keys.length > 4 ? "…" : ""})`;
+    }
+  }
+  return "Sin vista previa resumida — abre el editor lateral para ver o actualizar el contenido.";
+}
+
 export default async function CmsPageDetail({
   params,
   searchParams,
@@ -80,7 +99,6 @@ export default async function CmsPageDetail({
   if (!page) notFound();
 
   const canWrite = hasAdminPermission(session.profile.role, "content:write");
-  const ids = page.blocks.map((block) => block.id);
   const justCreated = query.created === "1";
   const [previewPage, tokens] = await Promise.all([
     getPreviewCmsPage(page.slug),
@@ -89,6 +107,36 @@ export default async function CmsPageDetail({
   const openGraphImage = previewPage
     ? getCmsOpenGraphImage(previewPage, getPublicMediaOrigin())
     : null;
+
+  const totalVersionsCount = page.blocks.reduce((sum, block) => sum + block.versions.length, 0);
+  const visibleBlocksCount = page.blocks.filter((block) => block.isVisible).length;
+
+  const serializedBlocks: SerializedCmsBlock[] = page.blocks.map((block) => {
+    const latest = block.versions[0] ?? null;
+    const blockLabel = blockTypeLabels[block.blockType as CmsBlockType] ?? String(block.blockType);
+    const srSuffix = ` (${blockLabel}, posición ${block.position + 1})`;
+    const versions = block.versions.map((version) => ({
+      id: version.id,
+      version: version.version,
+      status: version.status,
+      statusLabel: versionStatusLabels[version.status],
+      effectiveAtLabel: version.effectiveAt ? bogotaFormatter.format(version.effectiveAt) : null,
+      createdAtLabel: bogotaFormatter.format(version.createdAt),
+      authorSummary: `${maskName(version.createdBy.displayName)} (${maskEmail(version.createdBy.email)})`,
+    }));
+    return {
+      id: block.id,
+      blockType: block.blockType as CmsBlockType,
+      blockLabel,
+      position: block.position,
+      isVisible: block.isVisible,
+      srSuffix,
+      previewSummary: latest ? summarizeBlockContent(latest.content) : "Sin versiones registradas.",
+      latestVersion: versions[0] ?? null,
+      latestContentJson: latest ? JSON.stringify(latest.content, null, 2) : null,
+      versions,
+    };
+  });
 
   const pagePanel = (
     <div className="min-w-0 space-y-6">
@@ -107,11 +155,9 @@ export default async function CmsPageDetail({
           />
         </AdminCard>
       ) : (
-        <AdminCard padding="compact">
-          <p className="text-sm text-muted-foreground">
-            Vista de solo lectura: tu rol no permite modificar contenido.
-          </p>
-        </AdminCard>
+        <AdminNoticeBanner tone="neutral">
+          Vista de solo lectura: tu rol no permite modificar contenido.
+        </AdminNoticeBanner>
       )}
       {canWrite ? (
         <AdminCard headingId="cms-page-actions" title="Publicación y estado">
@@ -128,174 +174,16 @@ export default async function CmsPageDetail({
   );
 
   const blocksPanel = (
-    <div className="min-w-0 space-y-6">
-      <AdminCard headingId="blocks-title" title="Bloques y versiones">
-        <div className="space-y-5">
-          {page.blocks.map((block, index) => {
-            const latest = block.versions[0];
-            const blockLabel =
-              blockTypeLabels[block.blockType as CmsBlockType] ?? String(block.blockType);
-            const blockSuffix = ` (${blockLabel}, posición ${block.position + 1})`;
-            return (
-              <article
-                key={block.id}
-                id={`block-${block.id}`}
-                className="min-w-0 scroll-mt-24 space-y-5 rounded-xl border border-border bg-secondary/20 p-4 sm:p-5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-lg font-semibold">
-                        {blockLabel} · posición {block.position + 1}
-                      </h3>
-                      <AdminStatusBadge
-                        tone={block.isVisible ? "success" : "neutral"}
-                        label={block.isVisible ? "Visible" : "Oculto"}
-                        dot
-                      />
-                    </div>
-                    <p className="text-sm text-muted-foreground">
-                      {block.versions.length} versiones
-                    </p>
-                  </div>
-                  {canWrite ? (
-                    <div className="flex flex-wrap gap-2">
-                      {index > 0 ? (
-                        <CmsReorderForm
-                          pageId={page.id}
-                          blockIds={[
-                            ...ids.slice(0, index - 1),
-                            ids[index]!,
-                            ids[index - 1]!,
-                            ...ids.slice(index + 1),
-                          ]}
-                          label="Subir"
-                          srSuffix={blockSuffix}
-                        />
-                      ) : null}
-                      {index < ids.length - 1 ? (
-                        <CmsReorderForm
-                          pageId={page.id}
-                          blockIds={[
-                            ...ids.slice(0, index),
-                            ids[index + 1]!,
-                            ids[index]!,
-                            ...ids.slice(index + 2),
-                          ]}
-                          label="Bajar"
-                          srSuffix={blockSuffix}
-                        />
-                      ) : null}
-                      <CmsVisibilityForm
-                        blockId={block.id}
-                        isVisible={block.isVisible}
-                        srSuffix={blockSuffix}
-                      />
-                    </div>
-                  ) : null}
-                </div>
-                {block.blockType === "HERO" || block.blockType === "IMAGE" ? (
-                  <p className="text-xs text-muted-foreground">
-                    Para asociar una imagen, copia su identificador desde la{" "}
-                    <Link
-                      href="/admin/medios"
-                      className="font-medium text-primary underline underline-offset-4"
-                    >
-                      Mediateca
-                    </Link>
-                    .
-                  </p>
-                ) : null}
-                {latest ? (
-                  <div className="min-w-0 space-y-4">
-                    <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                      <span>Versión {latest.version}</span>
-                      <AdminStatusBadge
-                        status={latest.status}
-                        label={versionStatusLabels[latest.status]}
-                        dot
-                      />
-                      {latest.effectiveAt ? (
-                        <span className="text-xs text-muted-foreground">
-                          vigencia {bogotaFormatter.format(latest.effectiveAt)}
-                        </span>
-                      ) : null}
-                    </div>
-                    <pre
-                      tabIndex={0}
-                      role="region"
-                      aria-label="Contenido del bloque en formato JSON"
-                      className="max-h-80 overflow-auto rounded-lg bg-secondary p-4 text-xs whitespace-pre-wrap outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      {JSON.stringify(latest.content, null, 2)}
-                    </pre>
-                    {canWrite ? (
-                      <>
-                        <CmsNewVersionForm
-                          blockId={block.id}
-                          blockType={block.blockType as CmsBlockType}
-                          content={JSON.stringify(latest.content, null, 2)}
-                          srSuffix={blockSuffix}
-                          tokens={tokens}
-                        />
-                        {latest.status !== "PUBLISHED" ? (
-                          <div className="flex flex-wrap items-end gap-4">
-                            <CmsPublishVersionForm versionId={latest.id} srSuffix={blockSuffix} />
-                            <CmsScheduleVersionForm versionId={latest.id} srSuffix={blockSuffix} />
-                          </div>
-                        ) : null}
-                      </>
-                    ) : null}
-                  </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground">No hay versiones registradas.</p>
-                )}
-                {block.versions.length > 1 ? (
-                  <details>
-                    <summary className="cursor-pointer text-sm font-medium">
-                      Historial inmutable de versiones ({block.versions.length})
-                    </summary>
-                    <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
-                      {block.versions.map((version) => (
-                        <li key={version.id}>
-                          v{version.version} · {versionStatusLabels[version.status]}
-                          {version.effectiveAt
-                            ? ` (vigencia ${bogotaFormatter.format(version.effectiveAt)})`
-                            : ""}{" "}
-                          · {maskName(version.createdBy.displayName)} (
-                          {maskEmail(version.createdBy.email)}) ·{" "}
-                          {bogotaFormatter.format(version.createdAt)}
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                ) : null}
-              </article>
-            );
-          })}
-          {page.blocks.length === 0 ? (
-            <AdminEmptyState
-              title="Sin bloques"
-              description="La página no tiene bloques todavía."
-            />
-          ) : null}
-        </div>
-      </AdminCard>
-      {canWrite ? (
-        <AdminCard padding="none">
-          <details>
-            <summary className="cursor-pointer p-5 font-semibold">Añadir bloque</summary>
-            <div className="p-5 pt-0">
-              <CmsAddBlockForm pageId={page.id} tokens={tokens} />
-            </div>
-          </details>
-        </AdminCard>
-      ) : null}
-    </div>
+    <PageBlocksWorkspace
+      pageId={page.id}
+      blocks={serializedBlocks}
+      canWrite={canWrite}
+      tokens={tokens}
+    />
   );
 
   return (
-    <div className="min-w-0 space-y-8">
+    <div className="min-w-0 space-y-6">
       <AdminPageHeader
         backHref="/admin/paginas"
         backLabel="Volver al contenido"
@@ -342,40 +230,67 @@ export default async function CmsPageDetail({
         }
       />
 
+      <section aria-label="Resumen editorial de la página" className="grid gap-4 sm:grid-cols-3">
+        <AdminKpiCard
+          variant="hero"
+          label="Estado editorial"
+          value={pageStatusLabels[page.status]}
+          hint={`/pagina/${page.slug}`}
+          icon={<FileText className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Bloques visibles"
+          value={`${numberFormatter.format(visibleBlocksCount)} / ${numberFormatter.format(page.blocks.length)}`}
+          tone={visibleBlocksCount > 0 ? "success" : "warning"}
+          hint="Ordenables y versionados por separado"
+          icon={<Layers className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+        <AdminKpiCard
+          label="Versiones registradas"
+          value={numberFormatter.format(totalVersionsCount)}
+          tone="info"
+          hint="Historial inmutable auditable por bloque"
+          icon={<History className="size-4" strokeWidth={1.9} aria-hidden="true" />}
+        />
+      </section>
+
       {justCreated ? (
-        <AdminCard padding="compact">
-          <p role="status" className="text-sm font-medium text-foreground">
-            Página creada en borrador con su primer bloque versionado y cambio registrado en
-            auditoría.
-          </p>
-        </AdminCard>
+        <AdminNoticeBanner tone="success" role="status">
+          Página creada en borrador con su primer bloque versionado y cambio registrado en
+          auditoría.
+        </AdminNoticeBanner>
       ) : null}
 
-      <AdminCard padding="compact" data-testid="cms-privacy-version-notice">
-        <p className="text-sm text-foreground">
-          <strong className="font-semibold">
-            {/(privacidad|cookies|datos|legal)/i.test(`${page.slug} ${page.title}`)
-              ? "Atención · página de privacidad/legal:"
-              : "Recordatorio Ley 1581:"}
-          </strong>{" "}
-          si actualizas textos vinculados al aviso de privacidad o uso de cookies, actualiza la
-          versión de la política de privacidad{" "}
-          {hasAdminPermission(session.profile.role, "settings:read") ? (
-            <>
-              en{" "}
-              <Link
-                href="/admin/configuracion#privacyPolicyVersion"
-                className="font-semibold text-primary underline underline-offset-4"
-              >
-                Configuración de tienda
-              </Link>
-              .
-            </>
-          ) : (
-            "coordinando con un rol autorizado en Configuración de tienda."
-          )}
-        </p>
-      </AdminCard>
+      <AdminNoticeBanner
+        tone={
+          /(privacidad|cookies|datos|legal)/i.test(`${page.slug} ${page.title}`)
+            ? "warning"
+            : "info"
+        }
+        data-testid="cms-privacy-version-notice"
+      >
+        <strong className="font-semibold text-foreground">
+          {/(privacidad|cookies|datos|legal)/i.test(`${page.slug} ${page.title}`)
+            ? "Atención · página de privacidad/legal:"
+            : "Recordatorio Ley 1581:"}
+        </strong>{" "}
+        si actualizas textos vinculados al aviso de privacidad o uso de cookies, actualiza la
+        versión de la política de privacidad{" "}
+        {hasAdminPermission(session.profile.role, "settings:read") ? (
+          <>
+            en{" "}
+            <Link
+              href="/admin/configuracion#privacyPolicyVersion"
+              className="font-semibold text-primary underline underline-offset-4"
+            >
+              Configuración de tienda
+            </Link>
+            .
+          </>
+        ) : (
+          "coordinando con un rol autorizado en Configuración de tienda."
+        )}
+      </AdminNoticeBanner>
 
       {canWrite ? <CmsStepUp session={session} /> : null}
       <CmsDetailTabs

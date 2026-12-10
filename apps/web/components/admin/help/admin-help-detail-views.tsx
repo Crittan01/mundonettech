@@ -129,7 +129,7 @@ export function AdminModuleGuideView({
               {procedures.map((proc) => (
                 <article
                   key={proc.id}
-                  className="space-y-3 rounded-2xl border border-border/80 bg-secondary/35 p-4"
+                  className="space-y-3 rounded-xl border border-border/80 bg-secondary/35 p-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm font-bold text-foreground">{proc.title}</h3>
@@ -213,7 +213,7 @@ export function AdminModuleGuideView({
 
           <section
             aria-labelledby="module-dont-touch-heading"
-            className="space-y-3 rounded-2xl border border-destructive/30 bg-destructive/10 p-5"
+            className="space-y-3 rounded-xl border border-destructive/30 bg-destructive/10 p-5"
           >
             <h2
               id="module-dont-touch-heading"
@@ -231,7 +231,7 @@ export function AdminModuleGuideView({
 
           <section
             aria-labelledby="module-cautions-heading"
-            className="space-y-3 rounded-2xl border border-warning/40 bg-warning/10 p-5"
+            className="space-y-3 rounded-xl border border-warning/40 bg-warning/10 p-5"
           >
             <h2
               id="module-cautions-heading"
@@ -380,7 +380,7 @@ export function AdminPlaybookDetailView({
                 return (
                   <li
                     key={step.id}
-                    className={`space-y-2.5 rounded-2xl border p-4 ${
+                    className={`space-y-2.5 rounded-xl border p-4 ${
                       isOwner
                         ? "border-primary/40 bg-primary/5"
                         : "border-border/80 bg-secondary/35"
@@ -452,7 +452,7 @@ export function AdminPlaybookDetailView({
         <aside className="space-y-6">
           <section
             aria-labelledby="playbook-dont-touch-heading"
-            className="space-y-3 rounded-2xl border border-destructive/30 bg-destructive/10 p-5"
+            className="space-y-3 rounded-xl border border-destructive/30 bg-destructive/10 p-5"
           >
             <h2
               id="playbook-dont-touch-heading"

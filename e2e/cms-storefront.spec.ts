@@ -706,36 +706,41 @@ test("CMS editor enforces RBAC, step-up MFA, reserved-route guards, immediate re
     .analyze();
   expect(accessibility.violations).toEqual([]);
 
-  await page.locator("summary").filter({ hasText: "Crear redirección" }).click();
-  await page.locator("#redirect-new-from").fill(source);
-  await page.locator("#redirect-new-to").fill("/legal");
-  await page.locator("#redirect-new-status").selectOption("307");
-  await page.getByRole("button", { name: "Crear redirección" }).click();
+  await page.getByTestId("redirect-create-open").click();
+  const createDrawer = page.getByTestId("redirect-create-drawer");
+  await createDrawer.locator("#redirect-new-from").fill(source);
+  await createDrawer.locator("#redirect-new-to").fill("/legal");
+  await createDrawer.locator("#redirect-new-status").selectOption("307");
+  await createDrawer.getByRole("button", { name: "Crear redirección" }).click();
   await expect(
-    page.getByText("Confirma tu autenticador antes de guardar esta redirección."),
+    createDrawer.getByText("Confirma tu autenticador antes de guardar esta redirección."),
   ).toBeVisible();
-  await expect(page.locator("#redirect-new-from")).toHaveValue(source);
+  await expect(createDrawer.locator("#redirect-new-from")).toHaveValue(source);
 
-  await page.getByLabel("Código actual del autenticador").fill("123456");
-  await page.getByRole("button", { name: "Confirmar identidad" }).click();
+  await createDrawer.getByRole("button", { name: /Reautenticar aquí/i }).click();
+  const mfaDialog = page.getByRole("dialog", { name: /Reautenticación TOTP requerida/i });
+  await mfaDialog.getByLabel("Código TOTP de 6 dígitos").fill("123456");
+  await mfaDialog.getByRole("button", { name: "Confirmar y continuar" }).click();
+  await expect(mfaDialog).toBeHidden();
   await expect(page.getByRole("heading", { name: /step-up MFA/i })).toHaveCount(0);
 
-  await page.locator("#redirect-new-from").fill("/legal");
-  await page.locator("#redirect-new-to").fill("/productos");
-  await page.getByRole("button", { name: "Crear redirección" }).click();
+  await createDrawer.locator("#redirect-new-from").fill("/legal");
+  await createDrawer.locator("#redirect-new-to").fill("/productos");
+  await createDrawer.getByRole("button", { name: "Crear redirección" }).click();
   await expect(
-    page.getByText(
+    createDrawer.getByText(
       "Revisa las rutas, el estado HTTP y la cadena: solo se permiten rutas locales seguras, sin ciclos ni traversal.",
     ),
   ).toBeVisible();
 
-  await page.locator("#redirect-new-from").fill(source);
-  await page.locator("#redirect-new-to").fill("/legal");
-  await page.locator("#redirect-new-status").selectOption("307");
-  await page.getByRole("button", { name: "Crear redirección" }).click();
-  await expect(page.getByText(`Redirección ${source} creada y auditada.`)).toBeVisible();
-  const article = page.locator("article").filter({ hasText: source });
-  await expect(article).toBeVisible();
+  await createDrawer.locator("#redirect-new-from").fill(source);
+  await createDrawer.locator("#redirect-new-to").fill("/legal");
+  await createDrawer.locator("#redirect-new-status").selectOption("307");
+  await createDrawer.getByRole("button", { name: "Crear redirección" }).click();
+  await expect(createDrawer.getByText(`Redirección ${source} creada y auditada.`)).toBeVisible();
+  await createDrawer.getByRole("button", { name: "Cerrar creación de redirección" }).click();
+  const createdRow = page.locator("tr").filter({ hasText: source });
+  await expect(createdRow).toBeVisible();
 
   const redirect = await page.request.get(`${source}?origen=seo`, { maxRedirects: 0 });
   expect(redirect.status()).toBe(307);
@@ -752,21 +757,18 @@ test("CMS editor enforces RBAC, step-up MFA, reserved-route guards, immediate re
     where: { fromPath: source, deletedAt: null },
   });
   await page.goto("/admin/redirecciones");
-  const updatedArticle = page.locator("article").filter({ hasText: source });
-  await updatedArticle.getByText("Editar", { exact: true }).click();
-  await updatedArticle.getByRole("button", { name: "Desactivar", exact: true }).click();
-  await expect(page.getByText("Redirección desactivada.")).toBeVisible();
+  const updatedRow = page.locator("tr").filter({ hasText: source });
+  await updatedRow.getByRole("button", { name: "Editar" }).click();
+  const editDrawer = page.getByTestId("redirect-edit-drawer");
+  await editDrawer.getByRole("button", { name: "Desactivar", exact: true }).click();
+  await expect(editDrawer.getByText("Redirección desactivada.")).toBeVisible();
   const disabled = await page.request.get(source, { maxRedirects: 0 });
   expect(disabled.status()).toBe(404);
   expect(disabled.headers().location).toBeUndefined();
 
-  const archiveButton = updatedArticle.getByRole("button", { name: "Archivar", exact: true });
-  if (!(await archiveButton.isVisible())) {
-    await updatedArticle.getByText("Editar", { exact: true }).click();
-  }
-  await archiveButton.click();
+  await editDrawer.getByRole("button", { name: "Archivar", exact: true }).click();
   await page.getByRole("button", { name: "Confirmar archivo", exact: true }).click();
-  await expect(page.locator("article").filter({ hasText: source })).toHaveCount(0);
+  await expect(page.locator("tr").filter({ hasText: source })).toHaveCount(0);
 
   expect(
     await db.adminActionLog.count({

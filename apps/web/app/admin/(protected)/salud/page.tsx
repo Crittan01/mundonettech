@@ -1,4 +1,3 @@
-import { hasAdminPermission } from "@mundonettech/core";
 import { OperationalHealthService } from "@mundonettech/db";
 import {
   Activity,
@@ -22,6 +21,7 @@ import {
   type AdminDataTableColumn,
   type AdminDataTableRow,
 } from "@/components/admin/ui";
+import { Button } from "@/components/ui/button";
 import { getDatabase } from "@/lib/db";
 import { getIntegrationEnvironment } from "@/lib/integrations";
 import { requireAdminPage } from "@/lib/security/admin-auth";
@@ -154,8 +154,6 @@ export default async function HealthPage() {
       icon: RefreshCw,
     },
   ] as const;
-  const canReadUsers = hasAdminPermission(session.profile.role, "users:read");
-  const canReadOwnSecurity = hasAdminPermission(session.profile.role, "security:read_own");
 
   const timelineEntries = dashboard.recentSnapshots.map((record) => ({
     id: record.id,
@@ -244,32 +242,6 @@ export default async function HealthPage() {
         badge={
           <AdminStatusBadge status={snapshot.status} label={statusLabels[snapshot.status]} dot />
         }
-        links={
-          <>
-            <Link
-              className="inline-flex min-h-8 items-center rounded-lg border border-border bg-secondary px-3 text-xs font-semibold text-primary transition-colors hover:border-primary/40 hover:bg-accent hover:text-accent-foreground"
-              href="/admin/auditoria"
-            >
-              Consultar registros de auditoría
-            </Link>
-            {canReadUsers ? (
-              <Link
-                className="inline-flex min-h-8 items-center rounded-lg border border-border bg-secondary px-3 text-xs font-semibold text-primary transition-colors hover:border-primary/40 hover:bg-accent hover:text-accent-foreground"
-                href="/admin/usuarios"
-              >
-                Administrar usuarios
-              </Link>
-            ) : null}
-            {canReadOwnSecurity ? (
-              <Link
-                className="inline-flex min-h-8 items-center rounded-lg border border-border bg-secondary px-3 text-xs font-semibold text-primary transition-colors hover:border-primary/40 hover:bg-accent hover:text-accent-foreground"
-                href="/admin/seguridad"
-              >
-                Configurar mi seguridad y MFA
-              </Link>
-            ) : null}
-          </>
-        }
       />
 
       <section
@@ -318,18 +290,15 @@ export default async function HealthPage() {
               </p>
             </div>
           </div>
-          <Link
-            href="/admin/notificaciones"
-            className="inline-flex min-h-9 items-center rounded-lg border border-border bg-secondary px-3.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-accent hover:text-accent-foreground"
-          >
-            Revisar alertas accionables
-          </Link>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/admin/notificaciones">Revisar alertas accionables</Link>
+          </Button>
         </div>
       </section>
 
       <section
         aria-label="Resumen de salud"
-        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
+        className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
       >
         {cards.map((card, index) => {
           const Icon = card.icon;
@@ -337,6 +306,7 @@ export default async function HealthPage() {
           return (
             <AdminKpiCard
               key={card.label}
+              variant={index === 0 ? "hero" : "default"}
               label={card.label}
               value={card.value}
               tone={card.tone}

@@ -1017,7 +1017,7 @@ function AdminCommandPaletteContent({
   if (!hydrated || typeof document === "undefined") return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-14 sm:pt-24">
+    <div className="mnt-admin-studio fixed inset-0 z-50 flex items-start justify-center px-4 pt-14 sm:pt-24">
       <div
         aria-hidden="true"
         onMouseDown={onClose}
@@ -1029,7 +1029,7 @@ function AdminCommandPaletteContent({
         aria-modal="true"
         aria-labelledby={titleId}
         onKeyDown={handleDialogKeyDown}
-        className="mnt-palette-in relative z-10 w-full max-w-xl overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-2xl"
+        className="mnt-palette-in relative z-10 w-full max-w-xl overflow-hidden rounded-xl border border-border bg-card text-foreground shadow-2xl"
       >
         <div className="flex items-center gap-3 border-b border-border/80 px-4 py-3 transition-shadow focus-within:ring-2 focus-within:ring-ring focus-within:ring-inset">
           <Search className="size-4 shrink-0 text-primary" strokeWidth={2.2} aria-hidden="true" />
@@ -1312,7 +1312,7 @@ export function AdminShellClient({
   }, [helpOpen, mobileOpen, paletteOpen, openPalette, closePalette, closeHelp, closeMobile]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-studio-canvas text-foreground lg:flex-row">
+    <div className="mnt-admin-studio flex min-h-screen flex-col bg-studio-canvas text-foreground lg:flex-row">
       <Suspense fallback={null}>
         <RouteChangeCloser onRouteChange={handleRouteChange} />
       </Suspense>
@@ -1499,7 +1499,7 @@ export function AdminShellClient({
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Single-row Adaptive Topbar: dark compact bar (< lg), calm light bar (lg+) */}
         <header className="sticky top-0 z-30 border-b border-studio-frame-border/70 bg-studio-frame text-brand-surface-foreground shadow-xs lg:border-border/80 lg:bg-card/90 lg:text-foreground lg:shadow-none lg:backdrop-blur-md">
-          <div className="mx-auto flex h-13 w-full max-w-7xl items-center justify-between gap-2 px-3 sm:px-5 lg:h-14 lg:px-8 short-landscape:h-11">
+          <div className="mx-auto flex h-13 w-full max-w-[1600px] items-center justify-between gap-2 px-3 sm:px-5 lg:h-14 lg:px-8 short-landscape:h-11">
             <div className="flex min-w-0 items-center gap-2">
               <Link
                 href="/admin"
@@ -1717,7 +1717,7 @@ export function AdminShellClient({
         <main
           id="admin-content"
           tabIndex={-1}
-          className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 outline-hidden sm:px-6 sm:py-6 lg:px-8 lg:py-7"
+          className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-5 outline-hidden sm:px-6 sm:py-6 lg:px-8 lg:py-7"
         >
           <Suspense fallback={null}>
             <ActiveAdminHubNav
