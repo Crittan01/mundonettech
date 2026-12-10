@@ -274,7 +274,7 @@ export async function startReceiptPaymentAction(
   } catch (error) {
     return failure(error);
   }
-  if (paymentMethod === "WOMPI" && checkoutUrl) redirect(checkoutUrl);
+  if (paymentMethod === "WOMPI" && checkoutUrl) redirect(`/recibo/${token}?pagar=wompi`);
   redirect(`/recibo/${token}?pago=iniciado`);
 }
 
@@ -319,7 +319,7 @@ export async function resumeWompiPaymentAction(
     revalidatePath(`/recibo/${token}`);
     return failure(error);
   }
-  if (checkoutUrl) redirect(checkoutUrl);
+  if (checkoutUrl) redirect(`/recibo/${token}?pagar=wompi`);
   redirect(`/recibo/${token}`);
 }
 

@@ -497,6 +497,7 @@ export const securitySurfaceManifest = {
     adjustStoreCreditAction: [],
     blockIdentityAction: [],
     unblockIdentityAction: [],
+    toggleCodEnabledAction: [],
   },
   "apps/web/lib/actions/admin-postsale.ts": {
     transitionReturnAction: [],

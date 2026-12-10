@@ -1,3 +1,5 @@
+import { formatDaneDisplayName } from "@mundonettech/core";
+
 import type { DaneOption } from "./types";
 
 export const DANE_SEARCH_LIMIT = 20;
@@ -25,10 +27,14 @@ export function normalizeDaneText(value: string): string {
     .replace(/\s+/g, " ");
 }
 
-export function daneOptionLabel(option: DaneOption): string {
+export function daneOptionLabel(option: DaneOption, formatLabels = false): string {
+  const displayName = formatLabels ? formatDaneDisplayName(option.name) : option.name;
+  const displayDepartment = formatLabels
+    ? formatDaneDisplayName(option.departmentName)
+    : option.departmentName;
   return normalizeDaneText(option.name) === normalizeDaneText(option.departmentName)
-    ? option.name
-    : `${option.name}, ${option.departmentName}`;
+    ? displayName
+    : `${displayName}, ${displayDepartment}`;
 }
 
 function uniqueOptions(options: readonly DaneOption[]): readonly DaneOption[] {
@@ -54,6 +60,7 @@ export function searchDaneOptions(
   query: string,
   departmentCode?: string,
   limit = DANE_SEARCH_LIMIT,
+  priorityCodes?: readonly string[],
 ): DaneSearchResults {
   if (!Number.isInteger(limit) || limit < 1) {
     throw new RangeError("El límite de resultados DANE debe ser un entero positivo.");
@@ -61,6 +68,10 @@ export function searchDaneOptions(
 
   const normalizedQuery = normalizeDaneText(query);
   const tokens = normalizedQuery.split(" ").filter(Boolean);
+  const priorityIndex =
+    tokens.length === 0 && priorityCodes && priorityCodes.length > 0
+      ? new Map(priorityCodes.map((code, index) => [code, index]))
+      : null;
   const matches = uniqueOptions(options)
     .filter((option) => !departmentCode || option.departmentCode === departmentCode)
     .filter((option) => {
@@ -70,7 +81,14 @@ export function searchDaneOptions(
       );
       return tokens.every((token) => searchable.includes(token));
     })
-    .sort((left, right) => searchRank(left, normalizedQuery) - searchRank(right, normalizedQuery));
+    .sort((left, right) => {
+      if (priorityIndex) {
+        const leftPriority = priorityIndex.get(left.code) ?? Number.MAX_SAFE_INTEGER;
+        const rightPriority = priorityIndex.get(right.code) ?? Number.MAX_SAFE_INTEGER;
+        if (leftPriority !== rightPriority) return leftPriority - rightPriority;
+      }
+      return searchRank(left, normalizedQuery) - searchRank(right, normalizedQuery);
+    });
 
   return {
     options: matches.slice(0, limit),

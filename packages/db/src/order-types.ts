@@ -44,6 +44,7 @@ export interface HomeDeliveryInput {
   readonly method: "HOME_DELIVERY";
   readonly departmentCode: string;
   readonly municipalityCode: string;
+  readonly localityCode?: string | null;
   readonly addressLine1: string;
   readonly addressLine2?: string | null;
   readonly neighborhood?: string | null;
@@ -217,6 +218,8 @@ export interface OrderReceiptSnapshot {
   readonly phoneE164Snapshot: string;
   readonly departmentNameSnapshot: string;
   readonly municipalityNameSnapshot: string;
+  readonly localityCode: string | null;
+  readonly localityNameSnapshot: string | null;
   readonly addressLine1Snapshot: string;
   readonly addressLine2Snapshot: string | null;
   readonly neighborhoodSnapshot: string | null;

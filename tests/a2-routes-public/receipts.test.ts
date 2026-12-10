@@ -20,11 +20,15 @@ const mocks = vi.hoisted(() => ({
   }),
   invoiceFindFirst: vi.fn(),
   listOrderPayments: vi.fn(),
+  getWompiWidgetPayload: vi.fn(async () => null),
   optionalCustomerId: vi.fn(),
   orderFindUnique: vi.fn(),
   packageFindFirst: vi.fn(),
+  paymentAttemptFindFirst: vi.fn(),
   paymentAttemptFindMany: vi.fn(),
+  paymentTransactionFindFirst: vi.fn(),
   shipmentFindFirst: vi.fn(),
+  wompiSynchronize: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -38,6 +42,9 @@ vi.mock("@mundonettech/db", async (importOriginal) => {
 vi.mock("@/components/orders/receipt-payment-panel", () => ({
   ReceiptPaymentPanel: () => null,
 }));
+vi.mock("@/components/orders/wompi-widget-launcher", () => ({
+  WompiPendingRefresh: () => null,
+}));
 vi.mock("@/lib/cart", () => ({ optionalCustomerId: mocks.optionalCustomerId }));
 vi.mock("@/lib/cart-token", () => ({ hashCartToken: mocks.hashCartToken }));
 vi.mock("@/lib/checkout", () => ({
@@ -49,7 +56,11 @@ vi.mock("@/lib/db", () => ({
     creditNote: { findFirst: mocks.creditNoteFindFirst },
     order: { findUnique: mocks.orderFindUnique },
     orderFulfillment: { findFirst: mocks.fulfillmentFindFirst },
-    paymentAttempt: { findMany: mocks.paymentAttemptFindMany },
+    paymentAttempt: {
+      findFirst: mocks.paymentAttemptFindFirst,
+      findMany: mocks.paymentAttemptFindMany,
+    },
+    paymentTransaction: { findFirst: mocks.paymentTransactionFindFirst },
     shipment: { findFirst: mocks.shipmentFindFirst },
     shipmentPackage: { findFirst: mocks.packageFindFirst },
     storeSettings: { findUnique: vi.fn(async () => ({ codEnabled: true })) },
@@ -64,8 +75,14 @@ vi.mock("@/lib/integrations", () => ({
   getIntegrationCredentialVault: () => ({
     forSystemProvider: () => ({ list: mocks.credentialList }),
   }),
-  paymentService: () => ({ listOrderPayments: mocks.listOrderPayments }),
+  getIntegrationEnvironment: () => "LOCAL",
+  getPublicSiteUrl: () => "http://127.0.0.1:4010",
+  paymentService: () => ({
+    listOrderPayments: mocks.listOrderPayments,
+    getWompiWidgetPayload: mocks.getWompiWidgetPayload,
+  }),
   storeCreditService: () => ({ get: mocks.creditGet }),
+  wompiWebhookService: () => ({ synchronize: mocks.wompiSynchronize }),
 }));
 vi.mock("@/lib/payment-identities", () => ({
   documentIdentityHash: () => new Uint8Array(32),
@@ -387,5 +404,63 @@ describe("receipt payment clock", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("auto-verifies Wompi return ?id= server-side and updates receipt payment status", async () => {
+    mocks.invoiceFindFirst.mockResolvedValue(null);
+    mocks.getRequestSecurityContext.mockResolvedValue({
+      ipHash: new Uint8Array(32).fill(1),
+      userAgentHash: new Uint8Array(32).fill(2),
+    });
+    mocks.consumeOperationRateLimit.mockResolvedValue({
+      allowed: true,
+      remaining: 9,
+      retryAfterSeconds: 0,
+    });
+    mocks.paymentTransactionFindFirst.mockResolvedValue(null);
+    mocks.paymentAttemptFindFirst.mockResolvedValue({ credentialId: "cred-wompi-1" });
+    mocks.wompiSynchronize.mockResolvedValue({ status: "PROCESSED" });
+    mocks.getReceiptByToken
+      .mockResolvedValueOnce(receipt)
+      .mockResolvedValueOnce({ ...receipt, paymentStatus: "PAID" });
+    mocks.paymentAttemptFindMany.mockResolvedValue([
+      {
+        id: "wompi-attempt-id",
+        provider: "WOMPI",
+        status: "SUCCEEDED",
+        amountCents: 1000n,
+        expiresAt: null,
+        transactions: [{ id: "tx-1" }],
+      },
+    ]);
+    mocks.listOrderPayments.mockResolvedValue([]);
+    mocks.getDatabaseClock.mockResolvedValue(new Date("2026-01-01T12:00:00.000Z"));
+
+    const tree = await ReceiptPage({
+      params: Promise.resolve({ token }),
+      searchParams: Promise.resolve({ id: "wompi_tx_12345" }),
+    });
+    const findPanel = (node: ReactNode): Record<string, unknown> | null => {
+      if (isValidElement<{ children?: ReactNode }>(node)) {
+        if (node.type === ReceiptPaymentPanel) return node.props as Record<string, unknown>;
+        for (const child of Children.toArray(node.props.children)) {
+          const found = findPanel(child);
+          if (found) return found;
+        }
+      }
+      return null;
+    };
+
+    expect(mocks.wompiSynchronize).toHaveBeenCalledWith({
+      externalId: "wompi_tx_12345",
+      environment: "LOCAL",
+      credentialId: "cred-wompi-1",
+      expectedOrderId: receipt.orderId,
+    });
+    expect(findPanel(tree)).toMatchObject({
+      paymentStatus: "PAID",
+      externalId: "wompi_tx_12345",
+      autoOpenWompi: false,
+    });
   });
 });

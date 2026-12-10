@@ -2,6 +2,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+}));
+vi.mock("../../apps/web/node_modules/next/navigation.js", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+}));
 vi.mock("@/components/auth/form-message", () => ({
   FormMessage: () => null,
   FieldErrors: ({ id, messages }: { id: string; messages: readonly string[] | undefined }) =>
@@ -179,6 +185,7 @@ const validContact: CheckoutContactValidationInput = {
   departmentCode: "11",
   municipalityCode: "11001",
   municipalityDepartmentCode: "11",
+  localityCode: "chapinero",
   addressLine1: "Carrera 7 # 71-21",
   postalCode: "110231",
 };
@@ -194,6 +201,7 @@ describe("U5 checkout: render e integración de controles", () => {
     expect(html).toContain('id="checkout-municipality"');
     expect(html).toContain('name="departmentCode"');
     expect(html).toContain('name="municipalityCode"');
+    expect(html).toContain('name="localityCode"');
     expect(html).toContain('name="email"');
     expect(html).toContain('type="email"');
     expect(html).toContain("+57");
@@ -210,7 +218,7 @@ describe("U5 checkout: render e integración de controles", () => {
     expect(html).toContain('name="localDeliveryZoneId"');
     expect(html).toContain('name="termsAccepted"');
     expect(html).toContain('name="dataProcessingAccepted"');
-    expect(html).toContain("La búsqueda ignora acentos");
+    expect(html).toContain("completamos automáticamente el departamento");
     expect(html).not.toContain("centavos");
     expect(html).not.toContain(">bps<");
   });
@@ -237,6 +245,7 @@ describe("U5 checkout: render e integración de controles", () => {
           phoneE164: "+573143066212",
           departmentCode: "11",
           municipalityCode: "11001",
+          localityCode: "chapinero",
           addressLine1: "Carrera 11 # 82-01",
           addressLine2: null,
           neighborhood: "Chicó",
@@ -252,6 +261,7 @@ describe("U5 checkout: render e integración de controles", () => {
 
     expect(html).toContain('name="departmentCode" value="11"');
     expect(html).toContain('name="municipalityCode" value="11001"');
+    expect(html).toContain('name="localityCode"');
     expect(html).toContain('name="phoneE164" value="+573143066212"');
     expect(html).toContain('value="Bogotá, D.C."');
     expect(html).toContain('value="Carrera 11 # 82-01"');
@@ -270,7 +280,7 @@ describe("U5 checkout: render e integración de controles", () => {
     expect(html).toContain('aria-describedby="checkout-department-hint"');
     expect(html).toContain('aria-describedby="checkout-municipality-hint"');
     expect(html).toContain('aria-label="Tipo de documento"');
-    expect(html).toContain('placeholder="Busca por departamento o código DANE"');
+    expect(html).toContain('placeholder="Selecciona un departamento…"');
     expect(html).not.toContain('aria-invalid="true"');
     expect(html).not.toContain('role="alert"');
   });
@@ -356,14 +366,26 @@ describe("U5 checkout: bloqueo de avance campo a campo", () => {
     },
   );
 
-  it("bloquea un municipio que no pertenece al departamento seleccionado", () => {
+  it("bloquea un municipio que no pertenece al departamento seleccionado y exige localidad en Bogotá", () => {
     const errors = validateCheckoutContact({
       ...validContact,
       departmentCode: "05",
       municipalityCode: "11001",
       municipalityDepartmentCode: "11",
     });
-    expect(errors.municipalityCode).toBe("Selecciona un municipio del departamento elegido.");
+    expect(errors.municipalityCode).toBe("Selecciona una ciudad del departamento elegido.");
+
+    const missingLocality = validateCheckoutContact({
+      ...validContact,
+      localityCode: "",
+    });
+    expect(missingLocality.localityCode).toContain("localidad");
+
+    const invalidLocality = validateCheckoutContact({
+      ...validContact,
+      localityCode: "localidad-inventada",
+    });
+    expect(invalidLocality.localityCode).toContain("localidad");
   });
 
   it("permite recogida sin documento ni dirección cuando el régimen no los exige", () => {
@@ -663,6 +685,48 @@ describe("U5 recibo: pagos conservados y verificación accesible", () => {
     expect(html).toContain("Instrucciones para transferir");
     expect(html).toContain("wrap-anywhere");
     expect(html).toContain("MNT-2026-0001");
+  });
+
+  it("renderiza el lanzador oficial del Widget Wompi y su enlace alternativo de página completa", () => {
+    const html = renderToStaticMarkup(
+      createElement(ReceiptPaymentPanel, {
+        token: "t".repeat(43),
+        operationId: "operation-1",
+        orderNumber: "MNT-2026-0001",
+        attempts: [{ ...attempt, status: "REQUIRES_ACTION" }],
+        wompiAccounts: [{ id: "cred-1", accountName: "Cuenta Wompi 1" }],
+        codEnabled: true,
+        bankTransferInstructions: null,
+        storeCreditAvailableCents: null,
+        allowNewPayment: false,
+        uncommittedCents: "0",
+        resumableWompiAttemptId: "attempt-1",
+        wompiWidgetPayload: {
+          publicKey: "pub_test_12345678901234567890",
+          currency: "COP",
+          amountInCents: 10000000,
+          reference: "WOMPI-U5-REFERENCIA-LARGA",
+          signatureIntegrity: "a".repeat(64),
+          expirationTime: "2026-12-10T12:00:00.000Z",
+          redirectUrl: null,
+          hostedCheckoutUrl: "https://checkout.wompi.co/p/?reference=WOMPI-U5-REFERENCIA-LARGA",
+          customerData: {
+            email: "comprador@example.co",
+            fullName: "Laura Rodríguez",
+            phoneNumberPrefix: "+57",
+            phoneNumber: "3143066212",
+          },
+        },
+        autoOpenWompi: false,
+        externalId: "",
+        paymentStatus: "UNPAID",
+      }),
+    );
+
+    expect(html).toContain('data-testid="wompi-widget-launcher"');
+    expect(html).toContain("Pagar ahora con Wompi");
+    expect(html).toContain('data-testid="wompi-hosted-fallback"');
+    expect(html).toContain("https://checkout.wompi.co/p/?reference=WOMPI-U5-REFERENCIA-LARGA");
   });
 
   it("sanea coordenadas sin letras ni múltiples puntos y precarga documento del perfil en Checkout", () => {

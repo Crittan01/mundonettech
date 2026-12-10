@@ -230,13 +230,14 @@ test("P7 Integral Admin ↔ Storefront: live settings, catalog stock, focused CO
     await page.getByLabel("Persona que recibe").fill("Camila Restrepo");
     await page.getByLabel(/^Teléfono/).fill("3155550142");
     await page.getByLabel("Documento de identidad").fill("1030405060");
-    const department = page.getByLabel("Departamento");
-    await department.fill("bogota");
-    await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
-    const municipality = page.getByLabel("Municipio o territorio");
+    const municipality = page.getByLabel("Ciudad o municipio");
     await municipality.fill("bogota");
     await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
-    await page.getByLabel("Dirección").fill("Carrera 7 # 71-21");
+    await expect(page.locator('input[name="departmentCode"]')).toHaveValue("11");
+    await page.locator("#checkout-via-type").selectOption("Carrera");
+    await page.locator("#checkout-via-number").fill("7");
+    await page.locator("#checkout-cruce-number").fill("71-21");
+    await expect(page.locator("#checkout-locality")).toHaveValue("chapinero");
 
     await page.getByRole("button", { name: "Continuar al paso 2" }).click();
     await expect(page.getByText(/Destino:/)).toBeVisible();

@@ -32,7 +32,7 @@ export default async function CheckoutPage() {
         <section className="mnt-store-surface rounded-[26px] border border-border/80 bg-studio-canvas p-10 text-center">
           <h2 className="text-xl font-bold tracking-tight">Tu carrito está vacío</h2>
           <p className="mx-auto mt-3 max-w-md text-sm text-muted-foreground">
-            Añade productos antes de ingresar los datos de entrega y confirmar un pedido.
+            Añade productos antes de ingresar los datos de envío y confirmar un pedido.
           </p>
           <Link
             href="/productos"

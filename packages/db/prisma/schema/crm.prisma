@@ -306,6 +306,8 @@ model Address {
   countryCode      String           @default("CO") @db.Char(2)
   departmentCode   String           @db.Char(2)
   municipalityCode String           @db.Char(5)
+  localityCode     String?          @db.VarChar(60)
+  localityName     String?          @db.VarChar(120)
   addressLine1     String           @db.VarChar(200)
   addressLine2     String?          @db.VarChar(200)
   neighborhood     String?          @db.VarChar(120)

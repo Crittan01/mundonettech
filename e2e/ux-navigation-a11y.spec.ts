@@ -263,7 +263,7 @@ test.beforeAll(async () => {
       email: `a9-cliente-${runSuffix}@example.test`,
       status: "ACTIVE",
       givenName: "Camila",
-      familyName: "A9",
+      familyName: "Núñez",
       phoneE164: "+573001112233",
     },
   });
@@ -303,7 +303,7 @@ test.beforeAll(async () => {
   const accountService = new AccountService(db, { privacyPolicyVersion: "2026.1" });
   const createdAddress = await accountService.createAddress(customer.id, {
     label: "Oficina Bogotá",
-    recipientName: "Camila A9",
+    recipientName: "Camila Núñez",
     phoneE164: "+573001112233",
     departmentCode: "11",
     municipalityCode: "11001",
@@ -318,7 +318,7 @@ test.beforeAll(async () => {
     customer.id,
     {
       givenName: "Camila",
-      familyName: "A9",
+      familyName: "Núñez",
       phoneE164: "+573001112233",
       marketingEmail: false,
       advertising: false,
@@ -516,8 +516,8 @@ test.beforeAll(async () => {
     contact: {
       email: customer.email,
       givenName: "Camila",
-      familyName: "A9",
-      recipientName: "Camila A9",
+      familyName: "Núñez",
+      recipientName: "Camila Núñez",
       phoneE164: "+573001112233",
       buyerDocumentType: "13",
       buyerDocumentNumber: "1032456789",
@@ -899,13 +899,14 @@ test("all 29 customer routes pass WCAG 2.1 AA axe, navigation completeness and z
   const savedAddressSelector = page.locator("#saved-address-selector");
   await expect(savedAddressSelector).toBeVisible();
   await savedAddressSelector.selectOption("");
-  await expect(page.locator("#checkout-address")).toHaveValue("");
+  await expect(page.locator('input[name="addressLine1"]')).toHaveValue("");
   await expect(page.locator("#checkout-neighborhood")).toHaveValue("");
 
   await savedAddressSelector.selectOption(fixtureIds.savedAddressId);
-  await expect(page.locator("#checkout-recipient")).toHaveValue("Camila A9");
+  await expect(page.locator("#checkout-recipient")).toHaveValue("Camila Núñez");
   await expect(page.locator('input[name="departmentCode"]')).toHaveValue("11");
   await expect(page.locator('input[name="municipalityCode"]')).toHaveValue("11001");
+  await expect(page.locator("#checkout-locality")).toHaveValue("chapinero");
   await expect(page.locator("#checkout-address")).toHaveValue("Carrera 11 # 82-01");
   await expect(page.locator("#checkout-neighborhood")).toHaveValue("Chicó");
   await expectWcagAndNoOverflow(page, "Desktop /checkout Step 1");
