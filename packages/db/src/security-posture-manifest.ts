@@ -23066,6 +23066,7 @@ export const securityPostureManifest = {
     "20261201000000_u5_customer_profile_documents",
     "20261203010000_admin_help_training_program",
     "20261205180000_pdp_media_framing",
+    "20261210010000_checkout_localities",
   ],
   signedColumns: [
     {
