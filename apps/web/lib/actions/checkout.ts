@@ -4,19 +4,27 @@ import { createHash } from "node:crypto";
 
 import { storeConfig } from "@mundonettech/config/store";
 import {
+  OWN_CARRIER_CODE,
+  STANDARD_CARRIER_CODE,
+  buildOwnCarrierQuote,
   calculateColombianNitVerificationDigit,
+  filterCarrierQuotesByConfig,
+  formatCarrierDisplayName,
   getCityZone,
   getCityZoneCatalog,
   normalizePersonName,
   parseCoordinateE6 as coordinateE6,
+  parseShippingOperationalConfig,
   validatePersonName,
 } from "@mundonettech/core";
 import {
+  consumeOperationRateLimit,
+  OperationRateLimitError,
   PaymentProvider,
   type CheckoutFulfillmentInput,
   type LocalDeliveryQuoteSnapshot,
 } from "@mundonettech/db";
-import { PaymentValidationError } from "@mundonettech/integrations";
+import { computePackedPackage, PaymentValidationError } from "@mundonettech/integrations";
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -34,6 +42,7 @@ import {
   getIntegrationEnvironment,
   getPublicSiteUrl,
   paymentService,
+  shippingService,
   storeCreditService,
 } from "@/lib/integrations";
 import { getConfiguredLegalDocument as legalDocument } from "@/lib/legal";
@@ -43,6 +52,11 @@ import {
   phoneIdentityHash,
 } from "@/lib/payment-identities";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
+import {
+  signShippingOffersToken,
+  verifyShippingOffersToken,
+  type SerializedShippingOffer,
+} from "@/lib/shipping-offers";
 
 const phoneValidationMessage =
   "Ingresa un teléfono válido en Colombia (10 dígitos) o formato internacional (+57…).";
@@ -73,6 +87,8 @@ const checkoutFields = [
   "deliveryLatitude",
   "deliveryLongitude",
   "deliveryNotes",
+  "shippingOffersToken",
+  "selectedShippingQuoteId",
   "termsAccepted",
   "dataProcessingAccepted",
   "advertisingAccepted",
@@ -83,6 +99,8 @@ const quoteLocalDeliveryFields = [
   "deliveryLatitude",
   "deliveryLongitude",
 ] as const;
+
+const quoteShippingFields = ["departmentCode", "municipalityCode", "localityCode"] as const;
 
 const submissionSchema = z
   .object({
@@ -242,6 +260,14 @@ const submissionSchema = z
         "Las notas de entrega no pueden superar 500 caracteres.",
       )
       .transform((value) => value || null),
+    shippingOffersToken: z
+      .string()
+      .trim()
+      .max(32_000, "El token de cotización de envío no es válido."),
+    selectedShippingQuoteId: z
+      .string()
+      .trim()
+      .max(80, "La transportadora seleccionada no es válida."),
     termsAccepted: z.literal("true", {
       error: "Debes aceptar los términos y condiciones para confirmar tu pedido.",
     }),
@@ -437,6 +463,8 @@ export async function confirmCheckoutAction(
     deliveryLatitude: raw.deliveryLatitude ?? "",
     deliveryLongitude: raw.deliveryLongitude ?? "",
     deliveryNotes: raw.deliveryNotes ?? "",
+    shippingOffersToken: raw.shippingOffersToken ?? "",
+    selectedShippingQuoteId: raw.selectedShippingQuoteId ?? "",
     termsAccepted: raw.termsAccepted ?? "",
     dataProcessingAccepted: raw.dataProcessingAccepted ?? "",
     advertisingAccepted: raw.advertisingAccepted === "on",
@@ -474,6 +502,41 @@ export async function confirmCheckoutAction(
     const resolvedLocality = input.municipalityCode
       ? (getCityZone(input.municipalityCode, input.localityCode)?.code ?? null)
       : null;
+    let verifiedQuotedOffer: SerializedShippingOffer | null = null;
+    if (input.fulfillmentMethod === "HOME_DELIVERY" && input.shippingOffersToken !== "") {
+      const db = getDatabase();
+      const cartRecord =
+        "cartId" in reference && typeof reference.cartId === "string"
+          ? await db.cart.findUnique({ where: { id: reference.cartId }, select: { id: true } })
+          : await db.cart.findUnique({
+              where: { accessTokenHash: Uint8Array.from(reference.accessTokenHash) },
+              select: { id: true },
+            });
+      const verified = cartRecord
+        ? verifyShippingOffersToken(input.shippingOffersToken, {
+            cartId: cartRecord.id,
+            municipalityCode: input.municipalityCode,
+            localityCode: resolvedLocality ?? "",
+          })
+        : null;
+      const chosenOffer = verified?.offers.find(
+        (offer) => offer.quoteId === input.selectedShippingQuoteId,
+      );
+      if (!verified || !chosenOffer) {
+        return {
+          ...actionError(
+            "Las tarifas de envío vencieron o cambiaron para este destino. Actualiza las opciones de envío antes de confirmar.",
+            values,
+          ),
+          fieldErrors: {
+            selectedShippingQuoteId: [
+              "Vuelve a cotizar y selecciona una transportadora vigente antes de continuar.",
+            ],
+          },
+        };
+      }
+      verifiedQuotedOffer = chosenOffer;
+    }
     const destination = {
       departmentCode: input.departmentCode,
       municipalityCode: input.municipalityCode,
@@ -511,7 +574,23 @@ export async function confirmCheckoutAction(
                 ),
               },
             }
-          : { ...destination, method: "HOME_DELIVERY" };
+          : {
+              ...destination,
+              method: "HOME_DELIVERY",
+              ...(verifiedQuotedOffer && verifiedQuotedOffer.carrierCode !== STANDARD_CARRIER_CODE
+                ? {
+                    quotedShipping: {
+                      shippingCents: BigInt(verifiedQuotedOffer.shippingCents),
+                      carrierCode: verifiedQuotedOffer.carrierCode,
+                      carrierName: verifiedQuotedOffer.carrierName,
+                      carrierId: verifiedQuotedOffer.carrierId,
+                      deliveryDays: verifiedQuotedOffer.deliveryDays,
+                      quoteId: verifiedQuotedOffer.quoteId,
+                      deliveryPromiseAt: new Date(verifiedQuotedOffer.deliveryPromiseAt),
+                    },
+                  }
+                : {}),
+            };
     const subjectHash = digest(reference.accessTokenHash);
     const requestHash = digest(
       JSON.stringify({
@@ -572,6 +651,12 @@ export async function confirmCheckoutAction(
       if (!codEnabled) {
         return actionError(
           "El pago contraentrega no está habilitado en este momento. Elige otro método de pago.",
+          values,
+        );
+      }
+      if (verifiedQuotedOffer && !verifiedQuotedOffer.codEligible) {
+        return actionError(
+          "La transportadora seleccionada no admite pago contraentrega. Elige otro método de pago o cambia de transportadora.",
           values,
         );
       }
@@ -774,6 +859,251 @@ export async function quoteLocalDeliveryAction(
       status: "error",
       message: "No pudimos cotizar la entrega propia. Revisa las coordenadas e inténtalo de nuevo.",
       quotes: [],
+    };
+  }
+}
+
+export interface CheckoutShippingQuoteActionState {
+  readonly status: "idle" | "success" | "error";
+  readonly message: string;
+  readonly offers: readonly SerializedShippingOffer[];
+  readonly offersToken: string;
+  readonly quotedKey: string;
+  readonly estimated: boolean;
+}
+
+export async function quoteCheckoutShippingAction(
+  _previous: CheckoutShippingQuoteActionState,
+  formData: FormData,
+): Promise<CheckoutShippingQuoteActionState> {
+  const empty: CheckoutShippingQuoteActionState = {
+    status: "error",
+    message: "",
+    offers: [],
+    offersToken: "",
+    quotedKey: "",
+    estimated: false,
+  };
+  try {
+    const raw = closedFormObject(formData, quoteShippingFields);
+    if (!raw) {
+      return {
+        ...empty,
+        message: "La solicitud de cotización contiene campos no permitidos.",
+      };
+    }
+    const db = getDatabase();
+    const security = await getRequestSecurityContext();
+    await consumeOperationRateLimit(db, {
+      operation: "checkout.shipping.quote.ip",
+      subject: { type: "IP" },
+      ipHash: security.ipHash,
+      limit: 30,
+      windowSeconds: 60,
+    });
+    const reference = await existingCartReference();
+    if (!reference) {
+      return { ...empty, message: "Tu carrito ya no está disponible." };
+    }
+    const municipalityCode = (raw.municipalityCode ?? "").trim();
+    const departmentCode = (raw.departmentCode ?? "").trim();
+    const rawLocalityCode = (raw.localityCode ?? "").trim().toLowerCase();
+    if (!/^[0-9]{5}$/.test(municipalityCode) || !/^[0-9]{2}$/.test(departmentCode)) {
+      return {
+        ...empty,
+        message: "Selecciona departamento y ciudad antes de cotizar las transportadoras.",
+      };
+    }
+    const municipality = await db.daneMunicipality.findFirst({
+      where: { code: municipalityCode, departmentCode },
+      include: { department: true },
+    });
+    if (!municipality) {
+      return {
+        ...empty,
+        message: "La ciudad y el departamento seleccionados no coinciden.",
+      };
+    }
+    const zoneCatalog = getCityZoneCatalog(municipalityCode);
+    const resolvedLocality = rawLocalityCode
+      ? (getCityZone(municipalityCode, rawLocalityCode)?.code ?? null)
+      : null;
+    if (zoneCatalog && !resolvedLocality) {
+      return {
+        ...empty,
+        message: `Selecciona tu ${zoneCatalog.zoneLabel.toLowerCase()} antes de cotizar el envío.`,
+      };
+    }
+    const context = await orderService().prepareShippingQuoteContext(reference);
+    if (!context) {
+      return { ...empty, message: "Tu carrito venció o está vacío." };
+    }
+    const quotedKey = `${departmentCode}:${municipalityCode}:${resolvedLocality ?? ""}`;
+    const defaultOwnLabel = `Envío propio ${storeConfig.name}`;
+    const shippingConfig = parseShippingOperationalConfig(
+      context.shippingConfigRaw,
+      defaultOwnLabel,
+    );
+    const offers: SerializedShippingOffer[] = [];
+    let anyEstimated = false;
+
+    const ownOffer = buildOwnCarrierQuote({
+      config: shippingConfig.ownCarrier,
+      defaultLabel: defaultOwnLabel,
+      municipalityCode,
+      localityCode: resolvedLocality,
+      merchandiseTotalCents: context.merchandiseTotalCents,
+      now: context.now,
+      timeZone: context.timeZone,
+    });
+    if (ownOffer) {
+      offers.push({
+        quoteId: ownOffer.quoteId,
+        carrierCode: ownOffer.carrierCode,
+        carrierName: ownOffer.carrierName,
+        carrierId: ownOffer.carrierId,
+        shippingCents: ownOffer.shippingCents.toString(),
+        totalCents: (context.merchandiseTotalCents + ownOffer.shippingCents).toString(),
+        deliveryDays: ownOffer.deliveryDays,
+        deliveryPromiseAt: ownOffer.deliveryPromiseAt.toISOString(),
+        codEligible: context.codEnabled && ownOffer.codEligible,
+        isOwnCarrier: true,
+        estimated: false,
+        cutoffHour: ownOffer.cutoffHour,
+        note: null,
+        reviewFingerprint: context.fingerprintForOffer({
+          shippingCents: ownOffer.shippingCents,
+          carrierCode: ownOffer.carrierCode,
+          carrierId: ownOffer.carrierId,
+          quoteId: ownOffer.quoteId,
+        }),
+      });
+    }
+
+    let aveonlineConfigured = false;
+    let aveonlineFailed = false;
+    if (context.items.length > 0) {
+      try {
+        const aveonlineResponse = await shippingService().quoteAveonlineRates({
+          destination: {
+            municipalityCode: municipality.code,
+            municipalityName: municipality.name,
+            departmentName: municipality.department.name,
+          },
+          items: context.items,
+          cashOnDelivery: false,
+        });
+        aveonlineConfigured = aveonlineResponse.configured;
+        if (aveonlineResponse.result) {
+          anyEstimated = aveonlineResponse.result.estimated;
+          const packed = aveonlineResponse.result.packed ?? computePackedPackage(context.items);
+          const filtered = filterCarrierQuotesByConfig(
+            aveonlineResponse.result.quotes,
+            shippingConfig,
+            packed.weightKg,
+          );
+          const sorted = [...filtered].sort((left, right) => {
+            if (left.shippingCents !== right.shippingCents) {
+              return left.shippingCents < right.shippingCents ? -1 : 1;
+            }
+            return left.deliveryDays - right.deliveryDays;
+          });
+          for (const quote of sorted) {
+            const displayName = formatCarrierDisplayName(quote.carrierName);
+            const promiseAt = new Date(
+              context.now.getTime() + Math.max(1, quote.deliveryDays) * 86_400_000,
+            );
+            offers.push({
+              quoteId: quote.quoteId,
+              carrierCode: quote.carrierCode,
+              carrierName: displayName,
+              carrierId: quote.carrierId,
+              shippingCents: quote.shippingCents.toString(),
+              totalCents: (context.merchandiseTotalCents + quote.shippingCents).toString(),
+              deliveryDays: quote.deliveryDays,
+              deliveryPromiseAt: promiseAt.toISOString(),
+              codEligible: context.codEnabled,
+              isOwnCarrier: false,
+              estimated: quote.estimated,
+              cutoffHour: null,
+              note: quote.note,
+              reviewFingerprint: context.fingerprintForOffer({
+                shippingCents: quote.shippingCents,
+                carrierCode: quote.carrierCode,
+                carrierId: quote.carrierId,
+                quoteId: quote.quoteId,
+              }),
+            });
+          }
+        }
+      } catch {
+        aveonlineConfigured = true;
+        aveonlineFailed = true;
+      }
+    }
+
+    if (offers.length === 0) {
+      if (!aveonlineConfigured || aveonlineFailed) {
+        const standardPromise = new Date(
+          context.now.getTime() + context.deliveryPromiseDays * 86_400_000,
+        );
+        if (aveonlineFailed) anyEstimated = true;
+        offers.push({
+          quoteId: STANDARD_CARRIER_CODE,
+          carrierCode: STANDARD_CARRIER_CODE,
+          carrierName: "Envío estándar nacional",
+          carrierId: STANDARD_CARRIER_CODE,
+          shippingCents: context.standardShippingCents.toString(),
+          totalCents: (context.merchandiseTotalCents + context.standardShippingCents).toString(),
+          deliveryDays: context.deliveryPromiseDays,
+          deliveryPromiseAt: standardPromise.toISOString(),
+          codEligible: context.codEnabled,
+          isOwnCarrier: false,
+          estimated: aveonlineFailed,
+          cutoffHour: null,
+          note: aveonlineFailed
+            ? "Tarifa estándar aplicada temporalmente mientras se restablece el cotizador en vivo."
+            : null,
+          reviewFingerprint: context.standardOfferFingerprint,
+        });
+      } else {
+        return {
+          ...empty,
+          quotedKey,
+          message: "No encontramos transportadoras activas con cobertura para este destino y peso.",
+        };
+      }
+    }
+
+    const offersToken = signShippingOffersToken({
+      cartId: context.cartId,
+      municipalityCode,
+      localityCode: resolvedLocality ?? "",
+      offers,
+      nowMs: context.now.getTime(),
+    });
+    const ownNotice =
+      offers.some((offer) => offer.carrierCode === OWN_CARRIER_CODE) && aveonlineFailed
+        ? " Mostrando envío propio disponible mientras se restablecen las transportadoras nacionales."
+        : "";
+    return {
+      status: "success",
+      message: `${offers.length === 1 ? "1 opción de envío disponible." : `${offers.length} opciones de envío disponibles.`}${ownNotice}`,
+      offers,
+      offersToken,
+      quotedKey,
+      estimated: anyEstimated,
+    };
+  } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return {
+        ...empty,
+        message: `Realizaste varias cotizaciones seguidas. Inténtalo de nuevo en ${error.retryAfterSeconds} segundos.`,
+      };
+    }
+    return {
+      ...empty,
+      message: "No pudimos cotizar el envío en este momento. Inténtalo de nuevo.",
     };
   }
 }

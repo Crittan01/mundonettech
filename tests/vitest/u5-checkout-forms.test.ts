@@ -25,6 +25,7 @@ vi.mock("@/components/layout/payment-method-badges", () => ({
 vi.mock("@/lib/actions/checkout", () => ({
   confirmCheckoutAction: vi.fn(),
   quoteLocalDeliveryAction: vi.fn(),
+  quoteCheckoutShippingAction: vi.fn(),
 }));
 vi.mock("@/lib/actions/payments", () => ({
   resumeWompiPaymentAction: vi.fn(),

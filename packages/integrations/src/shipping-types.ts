@@ -84,6 +84,7 @@ export interface ShippingLabelRequest {
   readonly packageId: string;
   readonly requestKey: string;
   readonly orderNumber: string;
+  readonly carrierId?: string | null;
   readonly origin: ShippingParty;
   readonly destination: ShippingParty;
   readonly declaredValueCents: bigint;
@@ -98,6 +99,64 @@ export interface ShippingLabelRequest {
     readonly quantity: number;
     readonly declaredValueCents: bigint;
   }[];
+}
+
+export interface ShippingQuoteItem {
+  readonly sku: string;
+  readonly title: string;
+  readonly quantity: number;
+  readonly weightGrams: number;
+  readonly lengthMillimeters: number;
+  readonly widthMillimeters: number;
+  readonly heightMillimeters: number;
+  readonly unitDeclaredValueCents: bigint;
+}
+
+export interface PackedShippingPackage {
+  readonly heightCm: number;
+  readonly widthCm: number;
+  readonly lengthCm: number;
+  readonly weightKg: number;
+  readonly declaredValuePesos: number;
+  readonly totalWeightGrams: number;
+  readonly totalUnits: number;
+}
+
+export interface AveonlineCarrierSummary {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+}
+
+export interface ShippingRateQuote {
+  readonly carrierCode: string;
+  readonly carrierName: string;
+  readonly carrierId: string;
+  readonly quoteId: string;
+  readonly shippingCents: bigint;
+  readonly deliveryDays: number;
+  readonly codEligible: boolean;
+  readonly isOwnCarrier: boolean;
+  readonly estimated: boolean;
+}
+
+export interface AveonlineQuoteLocation {
+  readonly municipalityCode: string;
+  readonly municipalityName: string;
+  readonly departmentName: string;
+}
+
+export interface AveonlineQuoteRequest {
+  readonly origin: AveonlineQuoteLocation;
+  readonly destination: AveonlineQuoteLocation;
+  readonly items: readonly ShippingQuoteItem[];
+  readonly cashOnDelivery: boolean;
+}
+
+export interface AveonlineQuoteResult {
+  readonly quotes: readonly ShippingRateQuote[];
+  readonly packed: PackedShippingPackage;
+  readonly estimated: boolean;
 }
 
 export interface ShippingLabelResult {

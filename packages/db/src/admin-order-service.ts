@@ -220,6 +220,7 @@ export class AdminOrderService {
             discountCents: true,
             taxCents: true,
             shippingCents: true,
+            shippingCarrierName: true,
             totalCents: true,
             emailSnapshot: true,
             recipientNameSnapshot: true,
@@ -392,6 +393,7 @@ export class AdminOrderService {
           discountCents: order.discountCents.toString(),
           taxCents: order.taxCents.toString(),
           shippingCents: order.shippingCents.toString(),
+          shippingCarrierName: order.shippingCarrierName,
           totalCents: order.totalCents.toString(),
           contact: {
             email: maskEmail(order.emailSnapshot),

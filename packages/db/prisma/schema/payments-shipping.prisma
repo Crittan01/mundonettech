@@ -173,6 +173,8 @@ model Shipment {
   status               ShipmentStatus     @default(PENDING)
   trackingCode         String?            @db.VarChar(120)
   carrier              String?            @db.VarChar(120)
+  requestedCarrierId   String?            @db.VarChar(30)
+  requestedCarrierName String?            @db.VarChar(120)
   localDriverName      String?            @db.VarChar(200)
   localDriverPhoneE164 String?            @db.VarChar(16)
   shippingCents        BigInt             @default(0)

@@ -16,12 +16,14 @@ import {
   PaymentProvider,
 } from "../../packages/db/dist/index.js";
 import {
+  computePackedPackage,
   InvoiceService,
   PaymentConflictError,
   PaymentNotFoundError,
   PaymentProviderError,
   PaymentValidationError,
 } from "../../packages/integrations/dist/index.js";
+import * as shippingOffers from "../../apps/web/lib/shipping-offers";
 import {
   actionError,
   actionSuccess,
@@ -68,6 +70,7 @@ const moduleMocks: Record<string, unknown> = {
     consumeOperationRateLimit: mocks.consumeRateLimit,
   },
   "@mundonettech/integrations": {
+    computePackedPackage,
     PaymentConflictError,
     PaymentNotFoundError,
     PaymentProviderError,
@@ -122,6 +125,9 @@ const moduleMocks: Record<string, unknown> = {
       start: mocks.paymentStart,
       resumeWompiCheckout: mocks.resumeWompiCheckout,
     }),
+    shippingService: () => ({
+      quoteAveonlineRates: vi.fn(async () => ({ configured: false, result: null })),
+    }),
     storeCreditService: () => ({ get: mocks.creditGet }),
     wompiWebhookService: () => ({ synchronize: mocks.synchronize }),
   },
@@ -136,6 +142,7 @@ const moduleMocks: Record<string, unknown> = {
   "@/lib/security/request-context": {
     getRequestSecurityContext: mocks.getRequestSecurityContext,
   },
+  "@/lib/shipping-offers": shippingOffers,
 };
 const checkoutActions = loadActionModule<Record<string, ServerAction>>("checkout", moduleMocks);
 const paymentActions = loadActionModule<Record<string, ServerAction>>("payments", moduleMocks);

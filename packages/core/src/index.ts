@@ -293,6 +293,7 @@ export {
   defaultPostalCodeForMunicipality,
   detectEmailTypo,
   formatDaneDisplayName,
+  getAllCityZoneCatalogs,
   getCityZone,
   getCityZoneCatalog,
   inferBogotaLocalityFromAddress,
@@ -312,3 +313,21 @@ export type {
   ColombiaViaType,
   DestinationTypeConfig,
 } from "./colombia-address.js";
+export {
+  OWN_CARRIER_CODE,
+  STANDARD_CARRIER_CODE,
+  buildOwnCarrierQuote,
+  countOwnCarrierZones,
+  filterCarrierQuotesByConfig,
+  formatBogotaCutoffHour,
+  formatCarrierDisplayName,
+  normalizeCarrierKey,
+  parseShippingOperationalConfig,
+} from "./shipping-config.js";
+export type {
+  FilterableCarrierQuote,
+  OwnCarrierConfig,
+  OwnCarrierQuoteOffer,
+  ShippingCarrierRule,
+  ShippingOperationalConfig,
+} from "./shipping-config.js";

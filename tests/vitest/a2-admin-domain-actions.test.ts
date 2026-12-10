@@ -175,7 +175,14 @@ const mocks: Record<string, unknown> = {
   "@mundonettech/core": core,
   "@mundonettech/cms": cmsPackage,
   "@mundonettech/config/store": {
-    storeConfig: { name: "MundoNetTech", domain: "example.test" },
+    storeConfig: {
+      name: "MundoNetTech",
+      domain: "example.test",
+      currency: "COP",
+      timeZone: "America/Bogota",
+      tax: { regime: "NO_RESPONSABLE_IVA" },
+      orderNumber: { prefix: "MNT" },
+    },
   },
   "@mundonettech/db": {
     ...db,
@@ -339,7 +346,7 @@ describe("A2/A4/P2 — autorización y cierre de los 85 actions administrativos 
         expect(options.requireRecentMfa, actionName).toBe(true);
       }
     }
-    expect(count).toBe(95);
+    expect(count).toBe(99);
     for (const [name, effect] of Object.entries(effects)) {
       expect(effect, name).not.toHaveBeenCalled();
     }

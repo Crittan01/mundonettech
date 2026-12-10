@@ -51,6 +51,8 @@ import type {
   CheckoutResult,
   LocalDeliveryQuoteSnapshot,
   OrderReceiptSnapshot,
+  QuotedHomeDeliveryShipping,
+  ShippingQuoteCartContext,
 } from "./order-types.js";
 
 const checkoutScope = "checkout";
@@ -336,6 +338,9 @@ function fingerprint(input: {
   readonly deliveryPromiseAt?: Date;
   readonly timeZone?: string;
   readonly shippingCents: bigint;
+  readonly shippingCarrierCode?: string | null;
+  readonly shippingCarrierId?: string | null;
+  readonly shippingQuoteId?: string | null;
   readonly deliveryPromiseDays: number;
   readonly reservationMinutes: number;
   readonly taxRegime: StoreTaxRegimeValue;
@@ -386,6 +391,13 @@ function fingerprint(input: {
         }
       : {}),
     shippingCents: input.shippingCents.toString(),
+    ...(input.shippingCarrierCode
+      ? {
+          shippingCarrierCode: input.shippingCarrierCode,
+          shippingCarrierId: input.shippingCarrierId ?? null,
+          shippingQuoteId: input.shippingQuoteId ?? null,
+        }
+      : {}),
     deliveryPromiseDays: input.deliveryPromiseDays,
     reservationMinutes: input.reservationMinutes,
     taxRegime: input.taxRegime,
@@ -552,6 +564,12 @@ function receiptHash(
     discountCents: order.discountCents.toString(),
     taxCents: order.taxCents.toString(),
     shippingCents: order.shippingCents.toString(),
+    ...(order.shippingCarrierCode !== null || order.shippingCarrierName !== null
+      ? {
+          shippingCarrierCode: order.shippingCarrierCode,
+          shippingCarrierName: order.shippingCarrierName,
+        }
+      : {}),
     totalCents: order.totalCents.toString(),
     deliveryPromiseAt: order.deliveryPromiseAt?.toISOString() ?? null,
     items: [...items]
@@ -626,6 +644,12 @@ function legacyReceiptHash(
     discountCents: order.discountCents.toString(),
     taxCents: order.taxCents.toString(),
     shippingCents: order.shippingCents.toString(),
+    ...(order.shippingCarrierCode !== null || order.shippingCarrierName !== null
+      ? {
+          shippingCarrierCode: order.shippingCarrierCode,
+          shippingCarrierName: order.shippingCarrierName,
+        }
+      : {}),
     totalCents: order.totalCents.toString(),
     deliveryPromiseAt: order.deliveryPromiseAt?.toISOString() ?? null,
     items: items.map((item) => ({
@@ -763,6 +787,9 @@ function receiptSnapshot(
     discountCents: record.discountCents.toString(),
     taxCents: record.taxCents.toString(),
     shippingCents: record.shippingCents.toString(),
+    shippingCarrierCode: order.shippingCarrierCode,
+    shippingCarrierName: order.shippingCarrierName,
+    shippingEstimatedDays: order.shippingEstimatedDays,
     totalCents: record.totalCents.toString(),
     deliveryPromiseAt: requiredSnapshot(
       order.deliveryPromiseAt?.toISOString() ?? null,
@@ -1045,6 +1072,106 @@ export class OrderService {
         const cost = leftShipping < rightShipping ? -1 : leftShipping > rightShipping ? 1 : 0;
         return cost || compareStrings(left.zoneCode, right.zoneCode);
       });
+    });
+  }
+
+  async prepareShippingQuoteContext(
+    reference: CartReference,
+  ): Promise<ShippingQuoteCartContext | null> {
+    referenceHash(reference);
+    if ("cartId" in reference) assertUuid(reference.cartId, "cartId");
+    return inInventoryTransaction(this.db, async (tx) => {
+      const carts = new CartService(tx);
+      const cart =
+        "accessTokenHash" in reference
+          ? await carts.getByAccessToken(reference.accessTokenHash)
+          : await carts.getById(reference.cartId);
+      if (!cart || cart.status !== "ACTIVE" || cart.items.length === 0) return null;
+      const now = await databaseNow(tx);
+      if (new Date(cart.expiresAt) <= now) return null;
+      const settings = await settingsForCart(tx, this.defaults, cart);
+      const storedSettings = await tx.storeSettings.findUnique({
+        where: { key: "default" },
+        select: { codEnabled: true, shippingConfig: true },
+      });
+      const taxes = await taxesForCart(tx, cart, settings);
+      const merchandiseTotalCents = BigInt(cart.totalCents) + totalTax(taxes);
+      const itemRecords = await tx.cartItem.findMany({
+        where: { cartId: cart.id },
+        select: {
+          id: true,
+          quantity: true,
+          lineTotalCents: true,
+          productNameSnapshot: true,
+          skuSnapshot: true,
+          variant: {
+            select: {
+              weightGrams: true,
+              lengthMillimeters: true,
+              widthMillimeters: true,
+              heightMillimeters: true,
+            },
+          },
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      });
+      const taxByLine = new Map(taxes.map((line) => [line.lineId, line.taxCents]));
+      const items = itemRecords.map((item) => {
+        const lineGross = item.lineTotalCents + (taxByLine.get(item.id) ?? 0n);
+        const unitDeclaredValueCents =
+          item.quantity > 0 ? roundDivHalfUp(lineGross, BigInt(item.quantity)) : lineGross;
+        return {
+          sku: item.skuSnapshot,
+          title: item.productNameSnapshot,
+          quantity: item.quantity,
+          weightGrams: item.variant.weightGrams,
+          lengthMillimeters: item.variant.lengthMillimeters,
+          widthMillimeters: item.variant.widthMillimeters,
+          heightMillimeters: item.variant.heightMillimeters,
+          unitDeclaredValueCents,
+        };
+      });
+      const standardOfferFingerprint = fingerprint({
+        cart,
+        taxes,
+        fulfillmentMethod: "HOME_DELIVERY",
+        clickCollectLocationId: null,
+        shippingCents: settings.standardShippingCents,
+        deliveryPromiseDays: settings.deliveryPromiseDays,
+        reservationMinutes: settings.reservationMinutes,
+        taxRegime: settings.taxRegime,
+        uvtValueCents: settings.uvtValueCents,
+        uvtYear: settings.uvtYear,
+      });
+      return {
+        cartId: cart.id,
+        kind: cart.kind,
+        merchandiseTotalCents,
+        standardShippingCents: settings.standardShippingCents,
+        deliveryPromiseDays: settings.deliveryPromiseDays,
+        timeZone: settings.timeZone,
+        codEnabled: storedSettings?.codEnabled ?? true,
+        shippingConfigRaw: storedSettings?.shippingConfig ?? {},
+        now,
+        items,
+        standardOfferFingerprint,
+        fingerprintForOffer: (offer) =>
+          fingerprint({
+            cart,
+            taxes,
+            fulfillmentMethod: "HOME_DELIVERY",
+            clickCollectLocationId: null,
+            shippingCents: offer.shippingCents,
+            shippingCarrierCode: offer.carrierCode,
+            shippingCarrierId: offer.carrierId,
+            shippingQuoteId: offer.quoteId,
+            deliveryPromiseDays: settings.deliveryPromiseDays,
+            reservationMinutes: settings.reservationMinutes,
+            taxRegime: settings.taxRegime,
+            uvtValueCents: settings.uvtValueCents,
+            uvtYear: settings.uvtYear,
+          }),
+      };
     });
   }
 
@@ -1362,11 +1489,53 @@ export class OrderService {
           });
           localDeliveryZoneId = localQuote.zoneId;
         }
+        let quotedShipping: QuotedHomeDeliveryShipping | null = null;
+        if (input.fulfillment.method === "HOME_DELIVERY" && input.fulfillment.quotedShipping) {
+          if (cart.kind === "B2B") {
+            throw new OrderValidationError(
+              "B2B checkout uses frozen proposal shipping terms and cannot override carrier quotes.",
+            );
+          }
+          const rawQuote = input.fulfillment.quotedShipping;
+          assertMoney(rawQuote.shippingCents, "quotedShipping.shippingCents");
+          const carrierCode = text(rawQuote.carrierCode, "quotedShipping.carrierCode", 2, 60);
+          const carrierName = text(rawQuote.carrierName, "quotedShipping.carrierName", 2, 120);
+          const carrierId = text(rawQuote.carrierId, "quotedShipping.carrierId", 1, 30);
+          const quoteId = text(rawQuote.quoteId, "quotedShipping.quoteId", 1, 80);
+          if (
+            !Number.isInteger(rawQuote.deliveryDays) ||
+            rawQuote.deliveryDays < 0 ||
+            rawQuote.deliveryDays > 60
+          ) {
+            throw new OrderValidationError("quotedShipping.deliveryDays must be between 0 and 60.");
+          }
+          const promiseAt = rawQuote.deliveryPromiseAt
+            ? validDate(rawQuote.deliveryPromiseAt, "quotedShipping.deliveryPromiseAt")
+            : undefined;
+          quotedShipping = {
+            shippingCents: rawQuote.shippingCents,
+            carrierCode,
+            carrierName,
+            carrierId,
+            deliveryDays: rawQuote.deliveryDays,
+            quoteId,
+            ...(promiseAt ? { deliveryPromiseAt: promiseAt } : {}),
+          };
+        }
         const shippingCents = isPickup
           ? 0n
-          : (localQuote?.shippingCents ?? settings.standardShippingCents);
+          : (localQuote?.shippingCents ??
+            quotedShipping?.shippingCents ??
+            settings.standardShippingCents);
+        const quotedPromiseAt =
+          quotedShipping?.deliveryPromiseAt && quotedShipping.deliveryPromiseAt > now
+            ? quotedShipping.deliveryPromiseAt
+            : quotedShipping
+              ? new Date(now.getTime() + Math.max(1, quotedShipping.deliveryDays) * 86_400_000)
+              : null;
         const deliveryPromiseAt =
           localQuote?.deliveryPromiseAt ??
+          quotedPromiseAt ??
           new Date(now.getTime() + settings.deliveryPromiseDays * 86_400_000);
         const reviewFingerprint = fingerprint({
           cart,
@@ -1383,6 +1552,13 @@ export class OrderService {
                 deliveryPoint,
                 deliveryPromiseAt: localQuote.deliveryPromiseAt,
                 timeZone: settings.timeZone,
+              }
+            : {}),
+          ...(quotedShipping
+            ? {
+                shippingCarrierCode: quotedShipping.carrierCode,
+                shippingCarrierId: quotedShipping.carrierId,
+                shippingQuoteId: quotedShipping.quoteId,
               }
             : {}),
           shippingCents,
@@ -1643,6 +1819,11 @@ export class OrderService {
               BigInt(cart.couponDiscountCents),
             taxCents,
             shippingCents,
+            shippingCarrierCode: quotedShipping?.carrierCode ?? null,
+            shippingCarrierName: quotedShipping?.carrierName ?? null,
+            shippingCarrierId: quotedShipping?.carrierId ?? null,
+            shippingEstimatedDays: quotedShipping?.deliveryDays ?? null,
+            shippingQuoteId: quotedShipping?.quoteId ?? null,
             totalCents,
             reservationKey,
             reservationExpiresAt,
@@ -1747,6 +1928,8 @@ export class OrderService {
               originLocationId,
               localDeliveryZoneId,
               kind: isPickup ? "CLICK_COLLECT" : "DELIVERY",
+              requestedCarrierId: quotedShipping?.carrierId ?? null,
+              requestedCarrierName: quotedShipping?.carrierName ?? null,
               shippingCents: !shippingAssigned ? shippingCents : 0n,
               promisedAt: deliveryPromiseAt,
             },

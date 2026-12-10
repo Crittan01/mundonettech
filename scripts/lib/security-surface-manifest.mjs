@@ -462,6 +462,10 @@ export const securitySurfaceManifest = {
     archiveDeliveryZoneAction: [],
     updateOriginLocationAction: [],
     syncOriginFromAveonlineAction: [],
+    toggleOwnCarrierAction: [],
+    saveOwnCarrierConfigAction: [],
+    toggleAveonlineCarrierAction: [],
+    saveAveonlineCarrierRuleAction: [],
   },
   "apps/web/lib/actions/admin-meta-capi.ts": {
     reconcileMetaCapiAction: [],
@@ -540,6 +544,7 @@ export const securitySurfaceManifest = {
   "apps/web/lib/actions/checkout.ts": {
     confirmCheckoutAction: ["closedFormObject"],
     quoteLocalDeliveryAction: ["closedFormObject"],
+    quoteCheckoutShippingAction: ["closedFormObject", "consumeOperationRateLimit"],
   },
   "apps/web/lib/actions/customer-auth.ts": {
     registerCustomerAction: [],

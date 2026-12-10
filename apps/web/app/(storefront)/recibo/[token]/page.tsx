@@ -535,6 +535,10 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
           </h2>
           {receipt.pickupLocationName ? (
             <p className="mt-2 text-sm font-medium">{receipt.pickupLocationName}</p>
+          ) : receipt.shippingCarrierName ? (
+            <p className="mt-2 text-sm font-medium">
+              Transportadora: {receipt.shippingCarrierName}
+            </p>
           ) : null}
           <p className="mt-2 text-sm break-words text-muted-foreground">{address}</p>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -623,7 +627,10 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
             <dd className="shrink-0 whitespace-nowrap">{formatCopCents(receipt.taxCents)}</dd>
           </div>
           <div className="flex items-baseline justify-between gap-4">
-            <dt>Envío</dt>
+            <dt>
+              Envío
+              {receipt.shippingCarrierName ? ` (${receipt.shippingCarrierName})` : ""}
+            </dt>
             <dd className="shrink-0 whitespace-nowrap">{formatCopCents(receipt.shippingCents)}</dd>
           </div>
           <div className="flex items-baseline justify-between gap-4 border-t border-border pt-3 text-lg font-bold sm:text-xl">

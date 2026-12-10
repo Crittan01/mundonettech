@@ -108,6 +108,11 @@ model Order {
   discountCents                       BigInt                  @default(0)
   taxCents                            BigInt                  @default(0)
   shippingCents                       BigInt                  @default(0)
+  shippingCarrierCode                 String?                 @db.VarChar(60)
+  shippingCarrierName                 String?                 @db.VarChar(120)
+  shippingCarrierId                   String?                 @db.VarChar(30)
+  shippingEstimatedDays               Int?
+  shippingQuoteId                     String?                 @db.VarChar(80)
   totalCents                          BigInt                  @default(0)
   reservationKey                      String?                 @unique @db.VarChar(128)
   reservationExpiresAt                DateTime?               @db.Timestamptz(6)

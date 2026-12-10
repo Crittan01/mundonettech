@@ -4,6 +4,21 @@ import { IntegrationEnvironment } from "@mundonettech/db";
 
 import { fetchWithLimit, IntegrationTransportError, parseHttpJson } from "./integration-http.js";
 import {
+  buildAveonlineCotizarProductos,
+  buildQuoteFallbackCacheKey,
+  computePackedPackage,
+  formatAveonlineQuoteCity,
+  isQuoteBreakerOpen,
+  parseAveonlineCarriersResponse,
+  parseAveonlineQuoteResponse,
+  readCachedCarriers,
+  readLastGoodQuotes,
+  recordQuoteBreakerFailure,
+  recordQuoteBreakerSuccess,
+  saveCachedCarriers,
+  saveLastGoodQuotes,
+} from "./aveonline-quoting.js";
+import {
   assertIntegrationKey,
   credentialObject,
   integrationText,
@@ -14,9 +29,12 @@ import {
   ShippingProviderError,
   type AveonlineAgent,
   type AveonlineAgentsListResult,
+  type AveonlineCarrierSummary,
   type AveonlineConnectionProbeResult,
   type AveonlineCredentials,
   type AveonlineDaneCandidate,
+  type AveonlineQuoteRequest,
+  type AveonlineQuoteResult,
   type AveonlineTrackingEvent,
   type AveonlineTrackingResult,
   type AveonlineTrackingState,
@@ -539,6 +557,7 @@ export class AveonlineShippingProvider implements ShippingProvider {
       readonly timeoutMs?: number;
       readonly allowLoopback?: boolean;
       readonly allowRealBilling?: boolean;
+      readonly now?: () => number;
     } = {},
   ) {
     numericIdentifier(credentials.companyId, "companyId");
@@ -548,9 +567,14 @@ export class AveonlineShippingProvider implements ShippingProvider {
     this.allowRealBilling = options.allowRealBilling === true;
   }
 
+  private nowMs(): number {
+    return this.options.now ? this.options.now() : Date.now();
+  }
+
   private async request(
     url: string,
     payload: Record<string, unknown>,
+    timeoutMsOverride?: number,
   ): Promise<Record<string, unknown>> {
     try {
       const response = await fetchWithLimit({
@@ -561,7 +585,7 @@ export class AveonlineShippingProvider implements ShippingProvider {
           body: JSON.stringify(payload),
         },
         fetchImpl: this.options.fetchImpl ?? fetch,
-        timeoutMs: this.options.timeoutMs ?? 15_000,
+        timeoutMs: timeoutMsOverride ?? this.options.timeoutMs ?? 15_000,
       });
       if (response.status === 429 || response.status >= 500) {
         throw new ShippingProviderError(
@@ -686,63 +710,72 @@ export class AveonlineShippingProvider implements ShippingProvider {
     const codPesos = centsToPesosString(input.cashOnDeliveryCents, 0n);
     const originPhone = formatAveonlinePhone(input.origin.phoneE164);
     const destinationPhone = formatAveonlinePhone(input.destination.phoneE164);
-    const isEnvia = this.credentials.carrierId === "29";
-    const response = await this.request(this.credentials.labelsUrl, {
-      tipo: "generarGuia2",
-      token,
-      idempresa: this.credentials.companyId,
-      codigo: this.credentials.companyCode,
-      dsclavex: "Webservices",
-      plugin: "apiave",
-      origen: formatAveonlineLocation(input.origin),
-      dsdirre: input.origin.addressLine1,
-      dsbarrioo: input.origin.neighborhood ?? "",
-      destino: formatAveonlineLocation(input.destination),
-      IdTipoEntrega: "1",
-      dsdir: input.destination.addressLine1,
-      dsbarrio: input.destination.neighborhood ?? "",
-      dsnitre: this.credentials.companyDocument,
-      dsnombre: input.origin.name,
-      dstelre: originPhone,
-      dscelularre: originPhone,
-      dscorreopre: input.origin.email,
-      dsnit: formatAveonlineDocument(input.destination.documentNumber),
-      dsnombrecompleto: input.destination.name,
-      dscorreop: input.destination.email,
-      dstel: destinationPhone,
-      dscelular: destinationPhone,
-      idtransportador: this.credentials.carrierId,
-      unidades: 1,
-      productos: [
-        {
-          alto: (input.heightMillimeters / 10).toFixed(1),
-          largo: (input.lengthMillimeters / 10).toFixed(1),
-          ancho: (input.widthMillimeters / 10).toFixed(1),
-          peso: (input.weightGrams / 1000).toFixed(3),
-          unidades: 1,
-          nombre: content.slice(0, 180) || "Pedido",
-          ref: input.packageId,
-          valorDeclarado: declaredPesos,
-        },
-      ],
-      dscontenido: content || "Pedido",
-      dscom: input.orderNumber,
-      // Official Aveonline COD matrix: order total already includes shipping, so keep
-      // contraentrega=0 and idasumecosto=0 to collect exact valorrecaudo without double-charging freight.
-      idasumecosto: 0,
-      contraentrega: 0,
-      valorrecaudo: codPesos,
-      valorMinimo: 0,
-      idagente: this.credentials.agentId,
-      dsreferencia: input.requestKey,
-      dsordendecompra: input.orderNumber,
-      // Double billing guard: "1" simulates without carrier billing/dispatch; "0" issues real billable guides.
-      bloquegenerarguia: this.allowRealBilling ? "0" : "1",
-      relacion_envios: isEnvia ? "0" : "1",
-      enviarcorreos: "0",
-      numeroFactura: input.orderNumber,
-      dsvalor_pedido: declaredPesos,
-    });
+    const requestedCarrier =
+      typeof input.carrierId === "string" && /^[A-Za-z0-9_-]{1,30}$/.test(input.carrierId.trim())
+        ? input.carrierId.trim()
+        : null;
+    const effectiveCarrierId = requestedCarrier ?? this.credentials.carrierId;
+    const isEnvia = effectiveCarrierId === "29";
+    const response = await this.request(
+      this.credentials.labelsUrl,
+      {
+        tipo: "generarGuia2",
+        token,
+        idempresa: this.credentials.companyId,
+        codigo: this.credentials.companyCode,
+        dsclavex: "Webservices",
+        plugin: "apiave",
+        origen: formatAveonlineLocation(input.origin),
+        dsdirre: input.origin.addressLine1,
+        dsbarrioo: input.origin.neighborhood ?? "",
+        destino: formatAveonlineLocation(input.destination),
+        IdTipoEntrega: "1",
+        dsdir: input.destination.addressLine1,
+        dsbarrio: input.destination.neighborhood ?? "",
+        dsnitre: this.credentials.companyDocument,
+        dsnombre: input.origin.name,
+        dstelre: originPhone,
+        dscelularre: originPhone,
+        dscorreopre: input.origin.email,
+        dsnit: formatAveonlineDocument(input.destination.documentNumber),
+        dsnombrecompleto: input.destination.name,
+        dscorreop: input.destination.email,
+        dstel: destinationPhone,
+        dscelular: destinationPhone,
+        idtransportador: effectiveCarrierId,
+        unidades: 1,
+        productos: [
+          {
+            alto: (input.heightMillimeters / 10).toFixed(1),
+            largo: (input.lengthMillimeters / 10).toFixed(1),
+            ancho: (input.widthMillimeters / 10).toFixed(1),
+            peso: (input.weightGrams / 1000).toFixed(3),
+            unidades: 1,
+            nombre: content.slice(0, 180) || "Pedido",
+            ref: input.packageId,
+            valorDeclarado: declaredPesos,
+          },
+        ],
+        dscontenido: content || "Pedido",
+        dscom: input.orderNumber,
+        // Official Aveonline COD matrix: order total already includes shipping, so keep
+        // contraentrega=0 and idasumecosto=0 to collect exact valorrecaudo without double-charging freight.
+        idasumecosto: 0,
+        contraentrega: 0,
+        valorrecaudo: codPesos,
+        valorMinimo: 0,
+        idagente: this.credentials.agentId,
+        dsreferencia: input.requestKey,
+        dsordendecompra: input.orderNumber,
+        // Double billing guard: "1" simulates without carrier billing/dispatch; "0" issues real billable guides.
+        bloquegenerarguia: this.allowRealBilling ? "0" : "1",
+        relacion_envios: isEnvia ? "0" : "1",
+        enviarcorreos: "0",
+        numeroFactura: input.orderNumber,
+        dsvalor_pedido: declaredPesos,
+      },
+      this.options.timeoutMs ?? 20_000,
+    );
     const guide = parseGuide(response, input.requestKey, {
       isLookup: false,
       allowLoopback: this.allowLoopback,
@@ -784,6 +817,101 @@ export class AveonlineShippingProvider implements ShippingProvider {
       agents,
       resolvedAgent: selectPreferredAveonlineAgent(agents, this.credentials.agentId),
     };
+  }
+
+  async listEnabledCarriers(): Promise<readonly AveonlineCarrierSummary[]> {
+    const nowMs = this.nowMs();
+    const cached = readCachedCarriers(this.credentials.companyId, nowMs);
+    if (cached) return cached;
+    const session = await this.authenticateSession();
+    const resolvedCompanyId = session.companyId ?? this.credentials.companyId;
+    const cachedResolved = readCachedCarriers(resolvedCompanyId, nowMs);
+    if (cachedResolved) return cachedResolved;
+    const numericCompanyId = /^\d+$/.test(resolvedCompanyId)
+      ? Number(resolvedCompanyId)
+      : resolvedCompanyId;
+    const response = await this.request(`${this.apiOrigin()}/api/box/v1.0/transportadora.php`, {
+      tipo: "listarTransportadorasPorEmpresaAuth",
+      token: session.value,
+      id: numericCompanyId,
+    });
+    const carriers = parseAveonlineCarriersResponse(response);
+    saveCachedCarriers(resolvedCompanyId, carriers, nowMs);
+    if (resolvedCompanyId !== this.credentials.companyId) {
+      saveCachedCarriers(this.credentials.companyId, carriers, nowMs);
+    }
+    return carriers;
+  }
+
+  async quoteRates(request: AveonlineQuoteRequest): Promise<AveonlineQuoteResult> {
+    const packed = computePackedPackage(request.items);
+    const originCity = formatAveonlineQuoteCity(request.origin);
+    const destinationCity = formatAveonlineQuoteCity(request.destination);
+    const companyKey = this.credentials.companyId;
+    const cacheKey = buildQuoteFallbackCacheKey({
+      companyId: companyKey,
+      originCity,
+      destinationCity,
+      packed,
+      cashOnDelivery: request.cashOnDelivery,
+    });
+    const nowMs = this.nowMs();
+    if (isQuoteBreakerOpen(companyKey, nowMs)) {
+      const fallback = readLastGoodQuotes(cacheKey, nowMs);
+      if (fallback) return { quotes: fallback, packed, estimated: true };
+      throw new ShippingProviderError(
+        "Aveonline quote circuit breaker is temporarily open.",
+        "NETWORK_UNCERTAIN",
+      );
+    }
+
+    const productos = buildAveonlineCotizarProductos(packed, request.items);
+    let lastError: unknown = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const session = await this.authenticateSession();
+        const resolvedCompanyId = session.companyId ?? this.credentials.companyId;
+        const response = await this.request(
+          this.credentials.labelsUrl,
+          {
+            tipo: "cotizarDoble",
+            access: "",
+            token: session.value,
+            idempresa: /^\d+$/.test(resolvedCompanyId)
+              ? Number(resolvedCompanyId)
+              : resolvedCompanyId,
+            origen: originCity,
+            destino: destinationCity,
+            productos,
+            contraentrega: request.cashOnDelivery ? 1 : 0,
+            contraentregaPayment: 0,
+            valorrecaudo: 0,
+            valorMinimo: 0,
+            idasumecosto: 0,
+            plugin: "apiave",
+          },
+          this.options.timeoutMs ?? 15_000,
+        );
+        const quotes = parseAveonlineQuoteResponse(response, request.cashOnDelivery);
+        recordQuoteBreakerSuccess(companyKey);
+        saveLastGoodQuotes(cacheKey, quotes, this.nowMs());
+        return { quotes, packed, estimated: false };
+      } catch (error) {
+        lastError = error;
+        const isTransient =
+          error instanceof ShippingProviderError && error.code === "NETWORK_UNCERTAIN";
+        if (!isTransient) throw error;
+        recordQuoteBreakerFailure(companyKey, this.nowMs());
+      }
+    }
+
+    const fallback = readLastGoodQuotes(cacheKey, this.nowMs());
+    if (fallback) {
+      return { quotes: fallback, packed, estimated: true };
+    }
+    throw lastError instanceof Error
+      ? lastError
+      : new ShippingProviderError("Aveonline shipping quote failed.", "NETWORK_UNCERTAIN");
   }
 
   async verifyConnection(): Promise<AveonlineConnectionProbeResult> {

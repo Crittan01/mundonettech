@@ -329,6 +329,7 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
             "Método de entrega": order.fulfillmentMethod
               ? labelFor(fulfillmentMethodLabels, order.fulfillmentMethod)
               : "No disponible",
+            ...(order.shippingCarrierName ? { Transportadora: order.shippingCarrierName } : {}),
           }).map(([label, value]) => (
             <div key={label} className="min-w-0 space-y-1">
               <dt className="text-xs font-medium text-muted-foreground">{label}</dt>

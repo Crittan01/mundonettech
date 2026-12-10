@@ -95,6 +95,10 @@ const bogotaZonesByPostalPrefix = new Map<string, CityZone>(
   (zonesByMunicipality.get("11001")?.zones ?? []).map((zone) => [zone.postalPrefix, zone]),
 );
 
+export function getAllCityZoneCatalogs(): readonly CityZoneCatalog[] {
+  return COLOMBIAN_CITY_ZONES;
+}
+
 export function getCityZoneCatalog(
   municipalityCode: string | null | undefined,
 ): CityZoneCatalog | null {
