@@ -2,7 +2,9 @@ import AxeBuilder from "@axe-core/playwright";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { passCheckoutTurnstile } from "./checkout-turnstile";
+import { passCheckoutTurnstile, registerCheckoutTurnstileHooks } from "./checkout-turnstile";
+
+registerCheckoutTurnstileHooks();
 
 test.describe.configure({ mode: "serial" });
 

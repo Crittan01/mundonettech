@@ -50,6 +50,7 @@ export interface QuotedHomeDeliveryShipping {
   readonly quoteId: string;
   readonly deliveryPromiseAt?: Date;
   readonly codEligible?: boolean;
+  readonly codCollectionCents?: bigint;
 }
 
 export interface HomeDeliveryInput {

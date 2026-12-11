@@ -4,7 +4,9 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { expect, test, type Page } from "@playwright/test";
-import { passCheckoutTurnstile } from "./checkout-turnstile";
+import { passCheckoutTurnstile, registerCheckoutTurnstileHooks } from "./checkout-turnstile";
+
+registerCheckoutTurnstileHooks();
 
 import { createTimeoutToken } from "../packages/core/dist/index.js";
 import { createDatabaseClient } from "../packages/db/dist/index.js";

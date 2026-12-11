@@ -73,7 +73,19 @@ SET
   "codNegativeOrderCount" = 0
 WHERE "order"."orderStatus" = 'CONFIRMED'
   AND "order"."paymentStatus" IN ('UNPAID', 'PARTIALLY_PAID')
-  AND "order"."reservationExpiresAt" > CURRENT_TIMESTAMP
+  AND (
+    "order"."reservationExpiresAt" > CURRENT_TIMESTAMP
+    OR EXISTS (
+      SELECT 1 FROM "OrderFulfillment" fulfillment
+      WHERE fulfillment."orderId" = "order"."id"
+        AND fulfillment."status" NOT IN ('PENDING', 'CANCELLED')
+    )
+    OR EXISTS (
+      SELECT 1 FROM "Shipment" shipment
+      WHERE shipment."orderId" = "order"."id"
+        AND shipment."status" NOT IN ('PENDING', 'CANCELLED')
+    )
+  )
   AND EXISTS (
     SELECT 1 FROM "PaymentAttempt" attempt
     WHERE attempt."orderId" = "order"."id"

@@ -170,6 +170,7 @@ async function makeOrder(
       deliveryDays: 2,
       quoteId: "aveonline:1009:cod:100100000",
       codEligible: true,
+      codCollectionCents: 100_100_000n,
     };
     const context = await orders.prepareShippingQuoteContext({ cartId: cart.id });
     fulfillment = { ...destination, quotedShipping };
@@ -581,6 +582,73 @@ describe("MNT-SEC-002 — COD risk review and fulfillment gate", () => {
       (await new OrderLifecycleService(db).releaseExpiredOrderReservations()).releasedOrders,
       1,
     );
+  });
+
+  it("backfills already-sealed legacy COD orders as APPROVED even after reservation expiry", async () => {
+    const sealedOrderId = await makeOrder();
+    const unsealedExpiredOrderId = await makeOrder();
+    try {
+      for (const orderId of [sealedOrderId, unsealedExpiredOrderId]) {
+        await payments.start({
+          orderId,
+          provider: PaymentProvider.COD,
+          environment: "LOCAL",
+          idempotencyKey: `cod-legacy:${randomUUID()}`,
+          identityHashes: { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() },
+        });
+      }
+      await db.shipment.updateMany({
+        where: { orderId: sealedOrderId },
+        data: { status: "READY", readyAt: new Date() },
+      });
+      await db.order.updateMany({
+        where: { id: { in: [sealedOrderId, unsealedExpiredOrderId] } },
+        data: {
+          reservationExpiresAt: new Date(Date.now() - 10 * 24 * 3_600_000),
+          codRiskStatus: null,
+          codRiskReason: null,
+          codOpenOrderCount: null,
+          codSuccessfulOrderCount: null,
+          codNegativeOrderCount: null,
+          codEmailHash: null,
+          codPhoneHash: null,
+          codDocumentHash: null,
+          codRiskReviewedByAdminUserId: null,
+          codRiskReviewedAt: null,
+        },
+      });
+      const migrationSql = readFileSync(
+        new URL(
+          "../packages/db/prisma/migrations/20261210040000_cod_risk_controls/migration.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      );
+      const updateStart = migrationSql.indexOf('UPDATE "Order" AS "order"');
+      assert.ok(updateStart > 0);
+      await sql.query(migrationSql.slice(updateStart));
+
+      const sealedAfter = await db.order.findUniqueOrThrow({ where: { id: sealedOrderId } });
+      const unsealedAfter = await db.order.findUniqueOrThrow({
+        where: { id: unsealedExpiredOrderId },
+      });
+      assert.equal(sealedAfter.codRiskStatus, "APPROVED");
+      assert.equal(sealedAfter.codRiskReason, "LEGACY");
+      assert.equal(unsealedAfter.codRiskStatus, null);
+    } finally {
+      await db.shipment.updateMany({
+        where: { orderId: sealedOrderId },
+        data: { status: "CANCELLED", cancelledAt: new Date() },
+      });
+      await db.order.updateMany({
+        where: { id: { in: [sealedOrderId, unsealedExpiredOrderId] } },
+        data: { reservationExpiresAt: new Date(Date.now() - 60_000) },
+      });
+      assert.equal(
+        (await new OrderLifecycleService(db).releaseExpiredOrderReservations()).releasedOrders,
+        2,
+      );
+    }
   });
 });
 

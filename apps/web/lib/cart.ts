@@ -5,6 +5,7 @@ import { CartService, type CartSnapshot } from "@mundonettech/db";
 import { cookies } from "next/headers";
 
 import { hashCartToken, createCartToken } from "@/lib/cart-token";
+import { getDatabaseClock } from "@/lib/database-clock";
 import { getDatabase } from "@/lib/db";
 import { getSessionHmacSecret } from "@/lib/env";
 import {
@@ -141,11 +142,15 @@ export async function existingCartReference(): Promise<{
   const token = await tokenFromCookie();
   if (!token) return null;
   const accessTokenHash = hashCartToken(token);
-  const record = await getDatabase().cart.findUnique({
-    where: { accessTokenHash },
-    select: { customerId: true, status: true },
-  });
-  if (!record || record.status !== "ACTIVE") return null;
+  const db = getDatabase();
+  const [record, now] = await Promise.all([
+    db.cart.findUnique({
+      where: { accessTokenHash },
+      select: { customerId: true, status: true, expiresAt: true },
+    }),
+    getDatabaseClock(db),
+  ]);
+  if (!record || record.status !== "ACTIVE" || record.expiresAt <= now) return null;
   const customer = await optionalCustomer();
   if (record.customerId !== null) {
     return customer && customer.id === record.customerId ? { accessTokenHash } : null;

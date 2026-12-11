@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   OWN_CARRIER_CODE,
+  STANDARD_CARRIER_CODE,
   buildOwnCarrierQuote,
   filterCarrierQuotesByConfig,
   formatBogotaCutoffHour,
@@ -922,5 +923,102 @@ describe("PR2 — Sello HMAC offersToken (anti-manipulación de tarifa y transpo
         secret,
       ),
     ).toBeNull();
+  });
+
+  it("rechaza totales menores al flete, estándar COD y quoteId COD inconsistente con totalCents", () => {
+    const nowMs = Date.UTC(2026, 11, 10, 15, 0, 0);
+    const target = {
+      cartId: "cart-1",
+      municipalityCode: "11001",
+      localityCode: "chapinero",
+      nowMs,
+    };
+    const baseWithoutCod: SerializedShippingOffer = {
+      quoteId: sampleOffers[0]!.quoteId,
+      carrierCode: sampleOffers[0]!.carrierCode,
+      carrierName: sampleOffers[0]!.carrierName,
+      carrierId: sampleOffers[0]!.carrierId,
+      shippingCents: sampleOffers[0]!.shippingCents,
+      totalCents: sampleOffers[0]!.totalCents,
+      deliveryDays: sampleOffers[0]!.deliveryDays,
+      deliveryPromiseAt: sampleOffers[0]!.deliveryPromiseAt,
+      codEligible: false,
+      isOwnCarrier: false,
+      estimated: false,
+      cutoffHour: null,
+      note: null,
+      reviewFingerprint: sampleOffers[0]!.reviewFingerprint,
+    };
+
+    const validStandard = signShippingOffersToken(
+      {
+        ...target,
+        offers: [
+          {
+            ...baseWithoutCod,
+            quoteId: STANDARD_CARRIER_CODE,
+            carrierCode: STANDARD_CARRIER_CODE,
+            carrierName: "Envío estándar nacional",
+            carrierId: STANDARD_CARRIER_CODE,
+            codEligible: false,
+          },
+        ],
+      },
+      secret,
+    );
+    expect(verifyShippingOffersToken(validStandard, target, secret)?.offers[0]?.carrierCode).toBe(
+      STANDARD_CARRIER_CODE,
+    );
+
+    const standardCod = signShippingOffersToken(
+      {
+        ...target,
+        offers: [
+          {
+            ...baseWithoutCod,
+            quoteId: STANDARD_CARRIER_CODE,
+            carrierCode: STANDARD_CARRIER_CODE,
+            carrierName: "Envío estándar nacional",
+            carrierId: STANDARD_CARRIER_CODE,
+            codEligible: true,
+          },
+        ],
+      },
+      secret,
+    );
+    expect(verifyShippingOffersToken(standardCod, target, secret)).toBeNull();
+
+    const totalBelowShipping = signShippingOffersToken(
+      {
+        ...target,
+        offers: [
+          {
+            ...baseWithoutCod,
+            shippingCents: "1450000",
+            totalCents: "1000000",
+            codEligible: false,
+          },
+        ],
+      },
+      secret,
+    );
+    expect(verifyShippingOffersToken(totalBelowShipping, target, secret)).toBeNull();
+
+    const mismatchedCodQuoteId = signShippingOffersToken(
+      {
+        ...target,
+        offers: [
+          {
+            ...sampleOffers[0]!,
+            codTerms: {
+              ...sampleOffers[0]!.codTerms!,
+              quoteId: "aveonline:1009:cod:99999999",
+            },
+          },
+        ],
+      },
+      secret,
+    );
+    expect(verifyShippingOffersToken(mismatchedCodQuoteId, target, secret)).toBeNull();
   });
 });

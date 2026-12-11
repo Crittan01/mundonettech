@@ -360,8 +360,9 @@ describe("F3.2 — atomic checkout, receipt and inventory snapshots", () => {
       carrierName: "Coordinadora Mercantil",
       carrierId: "1009",
       deliveryDays: 2,
-      quoteId: "aveonline:1009",
+      quoteId: `aveonline:1009:cod:${(context.merchandiseTotalCents + 1_000_000n).toString()}`,
       codEligible: true,
+      codCollectionCents: context.merchandiseTotalCents + 1_000_000n,
     };
     const input = await conversion(cart, email, {
       fingerprint: context.fingerprintForOffer(quotedShipping),
@@ -384,6 +385,122 @@ describe("F3.2 — atomic checkout, receipt and inventory snapshots", () => {
       committedBefore._sum.committed,
     );
     assert.equal((await db.cart.findUniqueOrThrow({ where: { id: cart.id } })).status, "ACTIVE");
+  });
+
+  it("rejects an Aveonline COD quote without sealed codCollectionCents before persistent effects", async () => {
+    const { cart, email } = await makeCart(1);
+    const context = await orders.prepareShippingQuoteContext({ cartId: cart.id });
+    assert.ok(context);
+    const quotedShipping = {
+      shippingCents: 1_000_000n,
+      carrierCode: "coordinadora-mercantil",
+      carrierName: "Coordinadora Mercantil",
+      carrierId: "1009",
+      deliveryDays: 2,
+      quoteId: `aveonline:1009:cod:${(context.merchandiseTotalCents + 1_000_000n).toString()}`,
+      codEligible: true,
+    };
+    const input = await conversion(cart, email, {
+      fingerprint: context.fingerprintForOffer(quotedShipping),
+    });
+    delete input.fulfillment.useConfiguredStandardShipping;
+    delete input.fulfillment.configuredStandardCodEligible;
+    input.fulfillment.quotedShipping = quotedShipping;
+    const ordersBefore = await db.order.count();
+    const reservationsBefore = await db.orderItemReservation.count();
+    const committedBefore = await db.stockLevel.aggregate({ _sum: { committed: true } });
+
+    await assert.rejects(orders.checkout(input), (error) => {
+      return (
+        error instanceof OrderValidationError && error.message.includes("sealed collection total")
+      );
+    });
+    assert.equal(await db.order.count(), ordersBefore);
+    assert.equal(await db.orderItemReservation.count(), reservationsBefore);
+    assert.equal(
+      (await db.stockLevel.aggregate({ _sum: { committed: true } }))._sum.committed,
+      committedBefore._sum.committed,
+    );
+  });
+
+  it("rejects a COD cart expansion even when the caller recomputes the public reviewFingerprint", async () => {
+    const { cart, email } = await makeCart(1);
+    const contextBefore = await orders.prepareShippingQuoteContext({ cartId: cart.id });
+    assert.ok(contextBefore);
+    const initialCollectionCents = contextBefore.merchandiseTotalCents + 1_000_000n;
+    const quotedShipping = {
+      shippingCents: 1_000_000n,
+      carrierCode: "coordinadora-mercantil",
+      carrierName: "Coordinadora Mercantil",
+      carrierId: "1009",
+      deliveryDays: 2,
+      quoteId: `aveonline:1009:cod:${initialCollectionCents.toString()}`,
+      codEligible: true,
+      codCollectionCents: initialCollectionCents,
+    };
+    await carts.addVariant({ cartId: cart.id }, catalog.variantId, 1);
+    const contextAfter = await orders.prepareShippingQuoteContext({ cartId: cart.id });
+    assert.ok(contextAfter);
+    const input = await conversion(cart, email, {
+      fingerprint: contextAfter.fingerprintForOffer(quotedShipping),
+    });
+    delete input.fulfillment.useConfiguredStandardShipping;
+    delete input.fulfillment.configuredStandardCodEligible;
+    input.fulfillment.quotedShipping = quotedShipping;
+    const ordersBefore = await db.order.count();
+    const reservationsBefore = await db.orderItemReservation.count();
+    const committedBefore = await db.stockLevel.aggregate({ _sum: { committed: true } });
+
+    await assert.rejects(orders.checkout(input), CheckoutReviewRequiredError);
+    assert.equal(await db.order.count(), ordersBefore);
+    assert.equal(await db.orderItemReservation.count(), reservationsBefore);
+    assert.equal(
+      (await db.stockLevel.aggregate({ _sum: { committed: true } }))._sum.committed,
+      committedBefore._sum.committed,
+    );
+    assert.equal((await db.cart.findUniqueOrThrow({ where: { id: cart.id } })).status, "ACTIVE");
+  });
+
+  it("verifies active checkout replay strictly by non-expired IdempotencyKey, cart subject, and receipt token", async () => {
+    const { cart, email } = await makeCart(1);
+    const input = await conversion(cart, email);
+    const result = await orders.checkout(input);
+    const replayLookup = {
+      keyHash: input.idempotency.keyHash,
+      subjectHash: input.idempotency.subjectHash,
+      receiptAccessTokenHash: input.receiptAccessTokenHash,
+    };
+
+    try {
+      assert.equal(await orders.hasActiveCheckoutReplay(replayLookup), true);
+      assert.equal(
+        await orders.hasActiveCheckoutReplay({ ...replayLookup, subjectHash: hash() }),
+        false,
+      );
+      assert.equal(
+        await orders.hasActiveCheckoutReplay({ ...replayLookup, receiptAccessTokenHash: hash() }),
+        false,
+      );
+
+      await db.idempotencyKey.updateMany({
+        where: { scope: "checkout", keyHash: input.idempotency.keyHash },
+        data: {
+          createdAt: new Date(Date.now() - 120_000),
+          completedAt: new Date(Date.now() - 110_000),
+          expiresAt: new Date(Date.now() - 60_000),
+        },
+      });
+      assert.equal(await orders.hasActiveCheckoutReplay(replayLookup), false);
+    } finally {
+      await db.order.update({
+        where: { id: result.orderId },
+        data: { reservationExpiresAt: new Date(Date.now() - 60_000) },
+      });
+      assert.equal(
+        (await new OrderLifecycleService(db).releaseExpiredOrderReservations()).releasedOrders,
+        1,
+      );
+    }
   });
 
   it("limits open COD orders by stable identity while preserving checkout replays", async () => {

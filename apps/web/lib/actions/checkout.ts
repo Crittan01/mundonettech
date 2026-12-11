@@ -1,6 +1,6 @@
 "use server";
 
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 import { storeConfig } from "@mundonettech/config/store";
 import {
@@ -24,7 +24,11 @@ import {
   type CheckoutFulfillmentInput,
   type LocalDeliveryQuoteSnapshot,
 } from "@mundonettech/db";
-import { computePackedPackage, PaymentValidationError } from "@mundonettech/integrations";
+import {
+  computePackedPackage,
+  PaymentValidationError,
+  ShippingProviderError,
+} from "@mundonettech/integrations";
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -33,6 +37,7 @@ import { actionError, closedFormObject, formSnapshot, type ActionState } from "@
 import { clearCartAccessToken, existingCartReference, optionalCustomerId } from "@/lib/cart";
 import { orderService, readCheckoutCartReference, receiptTokenForSubmission } from "@/lib/checkout";
 import { checkoutMutationMessage } from "@/lib/checkout-errors";
+import { getDatabaseClock } from "@/lib/database-clock";
 import { getDatabase } from "@/lib/db";
 import { normalizePhoneE164, phoneInputPattern } from "@/lib/form-validation";
 import {
@@ -500,15 +505,51 @@ export async function confirmCheckoutAction(
   try {
     const reference = await readCheckoutCartReference();
     if (!reference) return actionError("Tu carrito ya no está disponible.", values);
+    const db = getDatabase();
     const security = await getRequestSecurityContext();
     const receiptToken = receiptTokenForSubmission(input.submissionId);
+    const receiptAccessTokenHash = digest(receiptToken);
     const idempotencyKeyHash = digest(input.submissionId);
-    const existingReceipt = await orderService()
-      .getReceiptByToken(digest(receiptToken))
-      .catch(() => null);
-    const isLikelyReplay = existingReceipt !== null;
-    if (!isLikelyReplay) {
-      const db = getDatabase();
+    const subjectHash = digest(reference.accessTokenHash);
+    const isLikelyReplay = await orderService()
+      .hasActiveCheckoutReplay({
+        keyHash: idempotencyKeyHash,
+        subjectHash,
+        receiptAccessTokenHash,
+      })
+      .catch(() => false);
+    if (isLikelyReplay) {
+      try {
+        await consumeOperationRateLimit(db, {
+          operation: "checkout.confirm.replay.ip",
+          subject: { type: "IP" },
+          ipHash: security.ipHash,
+          limit: 20,
+          windowSeconds: 900,
+        });
+        await consumeOperationRateLimit(db, {
+          operation: "checkout.confirm.replay.subject",
+          subject: { type: "SUBJECT", subjectHash: idempotencyKeyHash },
+          ipHash: security.ipHash,
+          limit: 5,
+          windowSeconds: 900,
+        });
+      } catch (error) {
+        if (!(error instanceof OperationRateLimitError)) throw error;
+        await recordSecurityEvent(db, {
+          context: security,
+          eventType: "CHECKOUT_CONFIRM_RATE_LIMITED",
+          metadata: { operation: "checkout_confirm_replay" },
+        }).catch(() => undefined);
+        return {
+          ...actionError(
+            `Realizaste varias confirmaciones seguidas. Inténtalo de nuevo en ${error.retryAfterSeconds} segundos.`,
+            values,
+          ),
+          retryAfterSeconds: error.retryAfterSeconds,
+        };
+      }
+    } else {
       try {
         await consumeOperationRateLimit(db, {
           operation: "checkout.confirm.ip",
@@ -519,16 +560,16 @@ export async function confirmCheckoutAction(
         });
         await consumeOperationRateLimit(db, {
           operation: "checkout.confirm.cart",
-          subject: { type: "SUBJECT", subjectHash: digest(reference.accessTokenHash) },
+          subject: { type: "SUBJECT", subjectHash },
           ipHash: security.ipHash,
-          limit: 2,
+          limit: 3,
           windowSeconds: 900,
         });
         await consumeOperationRateLimit(db, {
           operation: "checkout.confirm.identity",
           subject: { type: "SUBJECT", subjectHash: emailIdentityHash(input.email) },
           ipHash: security.ipHash,
-          limit: 3,
+          limit: 4,
           windowSeconds: 3600,
         });
       } catch (error) {
@@ -569,6 +610,8 @@ export async function confirmCheckoutAction(
       ? (getCityZone(input.municipalityCode, input.localityCode)?.code ?? null)
       : null;
     let verifiedQuotedOffer: SerializedShippingOffer | null = null;
+    let expectedReviewFingerprint = input.reviewFingerprint;
+    let databaseClock: Date | null = null;
     if (!isLikelyReplay && input.fulfillmentMethod === "HOME_DELIVERY") {
       if (input.shippingOffersToken === "" || input.selectedShippingQuoteId === "") {
         return {
@@ -583,19 +626,22 @@ export async function confirmCheckoutAction(
           },
         };
       }
-      const db = getDatabase();
-      const cartRecord =
+      const [cartRecord, clockNow] = await Promise.all([
         "cartId" in reference && typeof reference.cartId === "string"
-          ? await db.cart.findUnique({ where: { id: reference.cartId }, select: { id: true } })
-          : await db.cart.findUnique({
+          ? db.cart.findUnique({ where: { id: reference.cartId }, select: { id: true } })
+          : db.cart.findUnique({
               where: { accessTokenHash: Uint8Array.from(reference.accessTokenHash) },
               select: { id: true },
-            });
+            }),
+        getDatabaseClock(db),
+      ]);
+      databaseClock = clockNow;
       const verified = cartRecord
         ? verifyShippingOffersToken(input.shippingOffersToken, {
             cartId: cartRecord.id,
             municipalityCode: input.municipalityCode,
             localityCode: resolvedLocality ?? "",
+            nowMs: clockNow.getTime(),
           })
         : null;
       const chosenOffer = verified?.offers.find(
@@ -614,7 +660,55 @@ export async function confirmCheckoutAction(
           },
         };
       }
+      if (input.paymentMethod === "COD") {
+        if (!chosenOffer.codEligible || chosenOffer.estimated) {
+          return actionError(
+            "La transportadora seleccionada no admite pago contraentrega. Elige otro método de pago o cambia de transportadora.",
+            values,
+          );
+        }
+        if (
+          !chosenOffer.isOwnCarrier &&
+          chosenOffer.carrierCode !== STANDARD_CARRIER_CODE &&
+          !chosenOffer.codTerms
+        ) {
+          return {
+            ...actionError(
+              "Las tarifas contraentrega vencieron o cambiaron para este destino. Actualiza las opciones de envío antes de confirmar.",
+              values,
+            ),
+            fieldErrors: {
+              selectedShippingQuoteId: [
+                "Vuelve a cotizar y selecciona una transportadora vigente antes de continuar.",
+              ],
+            },
+          };
+        }
+      }
+      const sealedOfferFingerprint =
+        input.paymentMethod === "COD" && chosenOffer.codTerms
+          ? chosenOffer.codTerms.reviewFingerprint
+          : chosenOffer.reviewFingerprint;
+      const suppliedFingerprint = Buffer.from(input.reviewFingerprint, "utf8");
+      const sealedFingerprint = Buffer.from(sealedOfferFingerprint, "utf8");
+      if (
+        suppliedFingerprint.length !== sealedFingerprint.length ||
+        !timingSafeEqual(suppliedFingerprint, sealedFingerprint)
+      ) {
+        return {
+          ...actionError(
+            "El contenido del carrito, el método de pago o las tarifas de envío cambiaron. Actualiza las opciones de envío antes de confirmar.",
+            values,
+          ),
+          fieldErrors: {
+            selectedShippingQuoteId: [
+              "Vuelve a cotizar y selecciona una transportadora vigente antes de continuar.",
+            ],
+          },
+        };
+      }
       verifiedQuotedOffer = chosenOffer;
+      expectedReviewFingerprint = sealedOfferFingerprint;
     }
     const destination = {
       departmentCode: input.departmentCode,
@@ -677,6 +771,9 @@ export async function confirmCheckoutAction(
                         input.paymentMethod === "COD" &&
                         verifiedQuotedOffer.codEligible &&
                         !verifiedQuotedOffer.estimated,
+                      ...(input.paymentMethod === "COD" && verifiedQuotedOffer.codTerms
+                        ? { codCollectionCents: BigInt(verifiedQuotedOffer.codTerms.totalCents) }
+                        : {}),
                       deliveryPromiseAt: new Date(
                         input.paymentMethod === "COD"
                           ? (verifiedQuotedOffer.codTerms?.deliveryPromiseAt ??
@@ -696,7 +793,6 @@ export async function confirmCheckoutAction(
                   }
                 : {}),
             };
-    const subjectHash = digest(reference.accessTokenHash);
     const requestInput = { ...input, turnstileToken: "", shippingOffersToken: "" };
     const requestHash = digest(
       JSON.stringify({
@@ -796,6 +892,7 @@ export async function confirmCheckoutAction(
         );
       }
     }
+    const idempotencyNow = databaseClock ?? (await getDatabaseClock(db));
     const checkout = await orderService().checkout({
       cart: reference,
       contact: {
@@ -824,12 +921,12 @@ export async function confirmCheckoutAction(
         keyHash: idempotencyKeyHash,
         subjectHash,
         requestHash,
-        expiresAt: new Date(Date.now() + 24 * 3_600_000),
+        expiresAt: new Date(idempotencyNow.getTime() + 24 * 3_600_000),
       },
-      receiptAccessTokenHash: digest(receiptToken),
+      receiptAccessTokenHash,
       receiptDeliveryReference: input.submissionId,
       ...(codIdentityHashes ? { cod: { identityHashes: codIdentityHashes } } : {}),
-      expectedReviewFingerprint: input.reviewFingerprint,
+      expectedReviewFingerprint,
     });
     updateTag("catalog:inventory");
     try {
@@ -921,9 +1018,6 @@ export async function quoteLocalDeliveryAction(
         quotes: [],
       };
     }
-    const reference = await existingCartReference();
-    if (!reference)
-      return { status: "error", message: "Tu carrito ya no está disponible.", quotes: [] };
     const security = await getRequestSecurityContext();
     const db = getDatabase();
     await consumeOperationRateLimit(db, {
@@ -933,6 +1027,9 @@ export async function quoteLocalDeliveryAction(
       limit: 30,
       windowSeconds: 60,
     });
+    const reference = await existingCartReference();
+    if (!reference)
+      return { status: "error", message: "Tu carrito ya no está disponible.", quotes: [] };
     await consumeOperationRateLimit(db, {
       operation: "checkout.local-delivery.quote.cart",
       subject: { type: "SUBJECT", subjectHash: digest(reference.accessTokenHash) },
@@ -1233,14 +1330,17 @@ export async function quoteCheckoutShippingAction(
           );
           offers.push(...aveOffers);
         }
-      } catch {
+      } catch (error) {
         aveonlineConfigured = true;
-        aveonlineFailed = true;
+        aveonlineFailed =
+          error instanceof ShippingProviderError && error.code === "NETWORK_UNCERTAIN";
       }
     }
 
     if (offers.length === 0) {
-      if (!aveonlineConfigured || aveonlineFailed) {
+      const allowStandardFallback =
+        !aveonlineConfigured || (aveonlineFailed && context.standardShippingCents > 0n);
+      if (allowStandardFallback) {
         const standardPromise = new Date(
           context.now.getTime() + context.deliveryPromiseDays * 86_400_000,
         );
@@ -1263,6 +1363,13 @@ export async function quoteCheckoutShippingAction(
             : null,
           reviewFingerprint: context.standardOfferFingerprint,
         });
+      } else if (aveonlineFailed) {
+        return {
+          ...empty,
+          quotedKey,
+          message:
+            "El cotizador de transportadoras no está disponible temporalmente. Inténtalo de nuevo en unos minutos.",
+        };
       } else {
         return {
           ...empty,

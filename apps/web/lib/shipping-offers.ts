@@ -1,5 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import { STANDARD_CARRIER_CODE } from "@mundonettech/core";
+
 import { getSessionHmacSecret } from "./env";
 
 const SHIPPING_OFFERS_TOKEN_VERSION = 2;
@@ -138,6 +140,8 @@ export function verifyShippingOffersToken(
             offer.cutoffHour > 23)) ||
         (offer.note !== null && (typeof offer.note !== "string" || offer.note.length > 500)) ||
         (offer.codEligible && offer.estimated) ||
+        (offer.carrierCode === STANDARD_CARRIER_CODE && offer.codEligible) ||
+        BigInt(offer.totalCents) < BigInt(offer.shippingCents) ||
         typeof offer.reviewFingerprint !== "string" ||
         !/^[0-9a-f]{64}$/.test(offer.reviewFingerprint)
       ) {
@@ -147,7 +151,7 @@ export function verifyShippingOffersToken(
       if (
         offer.codEligible &&
         !offer.isOwnCarrier &&
-        offer.carrierCode !== "STANDARD" &&
+        offer.carrierCode !== STANDARD_CARRIER_CODE &&
         codTerms === undefined
       ) {
         return null;
@@ -164,6 +168,9 @@ export function verifyShippingOffersToken(
           !/^[0-9]{1,19}$/.test(codTerms.shippingCents) ||
           typeof codTerms.totalCents !== "string" ||
           !/^[0-9]{1,19}$/.test(codTerms.totalCents) ||
+          BigInt(codTerms.totalCents) < BigInt(codTerms.shippingCents) ||
+          (codTerms.quoteId.startsWith("aveonline:") &&
+            codTerms.quoteId !== `aveonline:${offer.carrierId}:cod:${codTerms.totalCents}`) ||
           typeof codTerms.deliveryPromiseAt !== "string" ||
           !Number.isFinite(Date.parse(codTerms.deliveryPromiseAt)) ||
           typeof codTerms.reviewFingerprint !== "string" ||

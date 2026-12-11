@@ -22,6 +22,7 @@ import {
   PaymentNotFoundError,
   PaymentProviderError,
   PaymentValidationError,
+  ShippingProviderError,
 } from "../../packages/integrations/dist/index.js";
 import * as shippingOffers from "../../apps/web/lib/shipping-offers";
 import {
@@ -41,6 +42,7 @@ const mocks = {
     throw Object.assign(new Error("NEXT_REDIRECT"), { digest: `NEXT_REDIRECT;${path}` });
   }),
   checkout: vi.fn(),
+  hasActiveCheckoutReplay: vi.fn(),
   getReceiptByToken: vi.fn(),
   localDeliveryQuotes: vi.fn(),
   prepareShippingQuoteContext: vi.fn(),
@@ -52,6 +54,7 @@ const mocks = {
   isBlocked: vi.fn(),
   optionalCustomerId: vi.fn(),
   clearCartAccessToken: vi.fn(),
+  existingCartReference: vi.fn(),
   orderFindUnique: vi.fn(),
   cartFindUnique: vi.fn(),
   daneMunicipalityFindFirst: vi.fn(),
@@ -82,6 +85,7 @@ const moduleMocks: Record<string, unknown> = {
     PaymentNotFoundError,
     PaymentProviderError,
     PaymentValidationError,
+    ShippingProviderError,
   },
   "next/cache": { revalidatePath: mocks.revalidatePath, updateTag: mocks.updateTag },
   "next/navigation": { redirect: mocks.redirect },
@@ -89,13 +93,14 @@ const moduleMocks: Record<string, unknown> = {
   "@/lib/database-clock": { getDatabaseClock: async () => new Date() },
   "@/lib/cart": {
     clearCartAccessToken: mocks.clearCartAccessToken,
-    existingCartReference: async () => ({ accessTokenHash: new Uint8Array(32).fill(2) }),
+    existingCartReference: mocks.existingCartReference,
     optionalCustomerId: mocks.optionalCustomerId,
   },
   "@/lib/cart-token": { hashCartToken: () => new Uint8Array(32).fill(3) },
   "@/lib/checkout": {
     orderService: () => ({
       checkout: mocks.checkout,
+      hasActiveCheckoutReplay: mocks.hasActiveCheckoutReplay,
       getReceiptByToken: mocks.getReceiptByToken,
       localDeliveryQuotes: mocks.localDeliveryQuotes,
       prepareShippingQuoteContext: mocks.prepareShippingQuoteContext,
@@ -164,7 +169,7 @@ const moduleMocks: Record<string, unknown> = {
     ) => shippingOffers.signShippingOffersToken(input, testShippingSecret),
     verifyShippingOffersToken: (
       value: string,
-      expected: { cartId: string; municipalityCode: string; localityCode: string },
+      expected: Parameters<typeof shippingOffers.verifyShippingOffersToken>[1],
     ) => shippingOffers.verifyShippingOffersToken(value, expected, testShippingSecret),
   },
 };
@@ -178,6 +183,18 @@ function requiredAction(registry: Record<string, ServerAction>, name: string): S
 }
 
 const confirmCheckoutAction = requiredAction(checkoutActions, "confirmCheckoutAction");
+const quoteLocalDeliveryAction = requiredAction(
+  checkoutActions,
+  "quoteLocalDeliveryAction",
+) as unknown as (
+  previous: ActionState,
+  formData: FormData,
+) => Promise<{
+  status: string;
+  message: string;
+  quotes: readonly unknown[];
+  retryAfterSeconds?: number;
+}>;
 const quoteCheckoutShippingAction = requiredAction(
   checkoutActions,
   "quoteCheckoutShippingAction",
@@ -188,6 +205,9 @@ const quoteCheckoutShippingAction = requiredAction(
   status: string;
   message: string;
   offers: readonly shippingOffers.SerializedShippingOffer[];
+  offersToken: string;
+  estimated: boolean;
+  retryAfterSeconds?: number;
 }>;
 const resumeWompiPaymentAction = requiredAction(paymentActions, "resumeWompiPaymentAction");
 const startReceiptPaymentAction = requiredAction(paymentActions, "startReceiptPaymentAction");
@@ -315,6 +335,10 @@ beforeEach(() => {
   });
   mocks.paymentStart.mockResolvedValue({ checkoutUrl: null, replayed: false });
   mocks.isBlocked.mockResolvedValue(false);
+  mocks.hasActiveCheckoutReplay.mockResolvedValue(false);
+  mocks.existingCartReference.mockResolvedValue({
+    accessTokenHash: new Uint8Array(32).fill(2),
+  });
   mocks.getReceiptByToken.mockResolvedValue({
     orderId,
     orderStatus: "CONFIRMED",
@@ -435,8 +459,8 @@ describe("MNT-SEC-001/002 — exploits de confirmación pública", () => {
     expect(JSON.stringify(mocks.recordSecurityEvent.mock.calls)).not.toContain("invalid-captcha");
   });
 
-  it("mantiene el replay aunque CAPTCHA y cotización efímeros ya no sean válidos", async () => {
-    mocks.getReceiptByToken.mockResolvedValueOnce({ orderId });
+  it("mantiene el replay activo con cuota propia aunque CAPTCHA y cotización efímeros ya no sean válidos", async () => {
+    mocks.hasActiveCheckoutReplay.mockResolvedValueOnce(true);
     mocks.checkout.mockResolvedValueOnce({
       orderId,
       orderNumber: "MNT-2026-0001",
@@ -458,14 +482,72 @@ describe("MNT-SEC-001/002 — exploits de confirmación pública", () => {
     await expect(confirmCheckoutAction(idle, form)).rejects.toMatchObject({
       digest: expect.stringContaining("NEXT_REDIRECT"),
     });
-    expect(mocks.consumeRateLimit).not.toHaveBeenCalled();
+    expect(mocks.consumeRateLimit).toHaveBeenCalledTimes(2);
+    expect(mocks.consumeRateLimit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ operation: "checkout.confirm.replay.ip" }),
+    );
+    expect(mocks.consumeRateLimit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ operation: "checkout.confirm.replay.subject" }),
+    );
     expect(mocks.verifyTurnstileToken).not.toHaveBeenCalled();
     expect(mocks.checkout).toHaveBeenCalledTimes(1);
     expect(mocks.paymentStart).not.toHaveBeenCalled();
   });
 
-  it("delega al dominio el rechazo de un replay con payload distinto sin crear otro pago", async () => {
+  it("limita replays repetidos antes de tocar checkout o reanudar pagos", async () => {
+    mocks.hasActiveCheckoutReplay.mockResolvedValueOnce(true);
+    mocks.consumeRateLimit.mockResolvedValueOnce({
+      allowed: true,
+      retryAfterSeconds: 0,
+      remaining: 19,
+    });
+    mocks.consumeRateLimit.mockRejectedValueOnce(new OperationRateLimitError(53, 0));
+    const form = checkoutForm();
+    form.set("turnstileToken", "");
+    form.set("shippingOffersToken", "expired-offer");
+
+    const result = (await confirmCheckoutAction(idle, form)) as ActionState & {
+      retryAfterSeconds?: number;
+    };
+
+    expect(result).toMatchObject({ status: "error", retryAfterSeconds: 53 });
+    expect(mocks.recordSecurityEvent).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        eventType: "CHECKOUT_CONFIRM_RATE_LIMITED",
+        metadata: { operation: "checkout_confirm_replay" },
+      }),
+    );
+    expect(mocks.checkout).not.toHaveBeenCalled();
+    expect(mocks.paymentStart).not.toHaveBeenCalled();
+    expect(mocks.resumeWompiCheckout).not.toHaveBeenCalled();
+  });
+
+  it("exige cuota completa y Turnstile cuando la clave de idempotencia expiró aunque exista comprobante", async () => {
+    mocks.hasActiveCheckoutReplay.mockResolvedValueOnce(false);
     mocks.getReceiptByToken.mockResolvedValueOnce({ orderId });
+    const form = checkoutForm();
+    form.set("turnstileToken", "");
+    form.set("fulfillmentMethod", "CLICK_COLLECT");
+    form.set("clickCollectLocationId", operationId);
+
+    const result = await confirmCheckoutAction(idle, form);
+
+    expect(result.status).toBe("error");
+    expect(mocks.consumeRateLimit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ operation: "checkout.confirm.ip" }),
+    );
+    expect(mocks.verifyTurnstileToken).toHaveBeenCalledWith("", {
+      expectedAction: "checkout_confirm",
+    });
+    expect(mocks.checkout).not.toHaveBeenCalled();
+  });
+
+  it("delega al dominio el rechazo de un replay con payload distinto sin crear otro pago", async () => {
+    mocks.hasActiveCheckoutReplay.mockResolvedValueOnce(true);
     mocks.checkout.mockRejectedValueOnce(new Error("IDEMPOTENCY_CONFLICT"));
     const form = checkoutForm();
     form.set("email", "otro-cliente@example.co");
@@ -475,10 +557,142 @@ describe("MNT-SEC-001/002 — exploits de confirmación pública", () => {
     const result = await confirmCheckoutAction(idle, form);
 
     expect(result.status).toBe("error");
-    expect(mocks.consumeRateLimit).not.toHaveBeenCalled();
+    expect(mocks.consumeRateLimit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ operation: "checkout.confirm.replay.subject" }),
+    );
     expect(mocks.verifyTurnstileToken).not.toHaveBeenCalled();
     expect(mocks.checkout).toHaveBeenCalledTimes(1);
     expect(mocks.paymentStart).not.toHaveBeenCalled();
+  });
+
+  it("rechaza cambio de carrito sobre oferta own_carrier gratuita aunque el cliente recalcule reviewFingerprint", async () => {
+    const sealedFingerprint = "1".repeat(64);
+    const recalculatedCartFingerprint = "2".repeat(64);
+    const ownFreeToken = shippingOffers.signShippingOffersToken(
+      {
+        cartId: "cart-checkout-test",
+        municipalityCode: "11001",
+        localityCode: "chapinero",
+        offers: [
+          {
+            quoteId: core.OWN_CARRIER_CODE,
+            carrierCode: core.OWN_CARRIER_CODE,
+            carrierName: "Envío propio",
+            carrierId: core.OWN_CARRIER_CODE,
+            shippingCents: "0",
+            totalCents: "25000000",
+            deliveryDays: 1,
+            deliveryPromiseAt: new Date(Date.now() + 86_400_000).toISOString(),
+            codEligible: true,
+            isOwnCarrier: true,
+            estimated: false,
+            cutoffHour: 14,
+            note: null,
+            reviewFingerprint: sealedFingerprint,
+          },
+        ],
+      },
+      testShippingSecret,
+    );
+    const form = checkoutForm();
+    form.set("departmentCode", "11");
+    form.set("municipalityCode", "11001");
+    form.set("localityCode", "chapinero");
+    form.set("paymentMethod", "BANK_TRANSFER");
+    form.set("shippingOffersToken", ownFreeToken);
+    form.set("selectedShippingQuoteId", core.OWN_CARRIER_CODE);
+    form.set("reviewFingerprint", recalculatedCartFingerprint);
+
+    const result = await confirmCheckoutAction(idle, form);
+
+    expect(result.status).toBe("error");
+    expect(result.fieldErrors?.selectedShippingQuoteId?.[0]).toContain("Vuelve a cotizar");
+    expect(mocks.checkout).not.toHaveBeenCalled();
+    expect(mocks.paymentStart).not.toHaveBeenCalled();
+  });
+
+  it("exige el reviewFingerprint sellado en codTerms y reenvía codCollectionCents a checkout", async () => {
+    const prepaidFingerprint = "a".repeat(64);
+    const codFingerprint = "b".repeat(64);
+    const tokenWithDistinctCod = shippingOffers.signShippingOffersToken(
+      {
+        cartId: "cart-checkout-test",
+        municipalityCode: "05001",
+        localityCode: "",
+        offers: [
+          {
+            quoteId: "aveonline:1009",
+            carrierCode: "coordinadora-mercantil",
+            carrierName: "Coordinadora Mercantil",
+            carrierId: "1009",
+            shippingCents: "1300000",
+            totalCents: "6300000",
+            deliveryDays: 2,
+            deliveryPromiseAt: new Date(Date.now() + 172_800_000).toISOString(),
+            codEligible: true,
+            isOwnCarrier: false,
+            estimated: false,
+            cutoffHour: null,
+            note: null,
+            reviewFingerprint: prepaidFingerprint,
+            codTerms: {
+              quoteId: "aveonline:1009:cod:6300000",
+              shippingCents: "1300000",
+              totalCents: "6300000",
+              deliveryPromiseAt: new Date(Date.now() + 172_800_000).toISOString(),
+              reviewFingerprint: codFingerprint,
+            },
+          },
+        ],
+      },
+      testShippingSecret,
+    );
+
+    const mismatched = checkoutForm();
+    mismatched.set("shippingOffersToken", tokenWithDistinctCod);
+    mismatched.set("reviewFingerprint", prepaidFingerprint);
+    const rejected = await confirmCheckoutAction(idle, mismatched);
+    expect(rejected.status).toBe("error");
+    expect(mocks.checkout).not.toHaveBeenCalled();
+    expect(mocks.paymentStart).not.toHaveBeenCalled();
+
+    const matching = checkoutForm();
+    matching.set("shippingOffersToken", tokenWithDistinctCod);
+    matching.set("reviewFingerprint", codFingerprint);
+    await expect(confirmCheckoutAction(idle, matching)).rejects.toMatchObject({
+      digest: expect.stringContaining("NEXT_REDIRECT"),
+    });
+    expect(mocks.checkout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        expectedReviewFingerprint: codFingerprint,
+        fulfillment: expect.objectContaining({
+          quotedShipping: expect.objectContaining({
+            quoteId: "aveonline:1009:cod:6300000",
+            codEligible: true,
+            codCollectionCents: 6_300_000n,
+          }),
+        }),
+      }),
+    );
+  });
+
+  it("aplica la cuota IP de quoteLocalDeliveryAction antes de leer el carrito", async () => {
+    mocks.consumeRateLimit.mockRejectedValueOnce(new OperationRateLimitError(19, 0));
+    const form = new FormData();
+    form.set("municipalityCode", "11001");
+    form.set("deliveryLatitude", "4.65");
+    form.set("deliveryLongitude", "-74.05");
+
+    const result = await quoteLocalDeliveryAction(idle, form);
+
+    expect(result).toMatchObject({ status: "error", quotes: [], retryAfterSeconds: 19 });
+    expect(mocks.consumeRateLimit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ operation: "checkout.local-delivery.quote.ip" }),
+    );
+    expect(mocks.existingCartReference).not.toHaveBeenCalled();
+    expect(mocks.localDeliveryQuotes).not.toHaveBeenCalled();
   });
 
   it("rechaza un token de ofertas inválido antes de checkout", async () => {
@@ -684,6 +898,60 @@ describe("MNT-SEC-006 — elegibilidad COD en la acción de cotización", () => 
       reviewFingerprint: "a".repeat(64),
     });
   });
+
+  it("falla cerrado sin emitir tarifa estándar $0 cuando Aveonline rechaza cobertura o falla con estándar en $0", async () => {
+    mocks.quoteAveonlineRates.mockRejectedValueOnce(
+      new ShippingProviderError("Sin cobertura para el destino", "REJECTED"),
+    );
+    const rejected = await quoteCheckoutShippingAction(idle, quoteForm());
+    expect(rejected).toMatchObject({ status: "error", offers: [], offersToken: "" });
+
+    mocks.quoteAveonlineRates.mockRejectedValueOnce(
+      new ShippingProviderError("Tiempo de espera agotado", "NETWORK_UNCERTAIN"),
+    );
+    const uncertainZeroStandard = await quoteCheckoutShippingAction(idle, quoteForm());
+    expect(uncertainZeroStandard).toMatchObject({ status: "error", offers: [], offersToken: "" });
+
+    mocks.prepareShippingQuoteContext.mockResolvedValueOnce({
+      cartId: "cart-checkout-test",
+      kind: "STOREFRONT",
+      merchandiseTotalCents: 35_000_000n,
+      standardShippingCents: 1_500_000n,
+      deliveryPromiseDays: 3,
+      timeZone: "America/Bogota",
+      codEnabled: true,
+      shippingConfigRaw: {},
+      now: new Date("2026-12-10T15:00:00.000Z"),
+      items: [
+        {
+          sku: "SSD-1TB",
+          title: "SSD NVMe 1TB",
+          quantity: 1,
+          weightGrams: 300,
+          lengthMillimeters: 180,
+          widthMillimeters: 120,
+          heightMillimeters: 40,
+          unitDeclaredValueCents: 35_000_000n,
+        },
+      ],
+      standardOfferFingerprint: "a".repeat(64),
+      fingerprintForOffer: () => "a".repeat(64),
+    });
+    mocks.quoteAveonlineRates.mockRejectedValueOnce(
+      new ShippingProviderError("Tiempo de espera agotado", "NETWORK_UNCERTAIN"),
+    );
+    const contingency = await quoteCheckoutShippingAction(idle, quoteForm());
+    expect(contingency.status).toBe("success");
+    expect(contingency.estimated).toBe(true);
+    expect(contingency.offers).toHaveLength(1);
+    expect(contingency.offers[0]).toMatchObject({
+      quoteId: core.STANDARD_CARRIER_CODE,
+      carrierCode: core.STANDARD_CARRIER_CODE,
+      shippingCents: "1500000",
+      codEligible: false,
+      estimated: true,
+    });
+  });
 });
 
 describe("A2 — identidades COD y autoridad de checkout", () => {
@@ -822,14 +1090,7 @@ describe("A2 — identidades COD y autoridad de checkout", () => {
   });
 
   it("permite reintento idempotente con STORE_CREDIT agotado reutilizando el intento existente", async () => {
-    mocks.getReceiptByToken.mockResolvedValueOnce({
-      orderId,
-      orderStatus: "CONFIRMED",
-      paymentStatus: "PAID",
-      totalCents: "10000",
-      emailSnapshot: "cliente@example.co",
-      phoneE164Snapshot: "+573001234567",
-    });
+    mocks.hasActiveCheckoutReplay.mockResolvedValueOnce(true);
     mocks.creditGet.mockResolvedValueOnce({ active: true, availableCents: "0" });
     mocks.checkout.mockResolvedValueOnce({
       orderId,

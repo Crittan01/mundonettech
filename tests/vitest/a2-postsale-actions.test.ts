@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { storeConfig } from "../../config/dist/store.config.js";
-import { PostSaleError } from "../../packages/db/dist/index.js";
+import { OperationRateLimitError, PostSaleError } from "../../packages/db/dist/index.js";
 import { GuestOrderAccessError } from "../../packages/integrations/dist/index.js";
 import {
   actionError,
@@ -40,7 +40,7 @@ const actions = loadActionModule<Record<string, ServerAction>>("postsale", {
   "@mundonettech/db": {
     PostSaleError,
     consumeOperationRateLimit: mocks.consumeRateLimit,
-    OperationRateLimitError: class OperationRateLimitError extends Error {},
+    OperationRateLimitError,
   },
   "@mundonettech/integrations": { GuestOrderAccessError },
   "next/cache": { revalidatePath: mocks.revalidatePath },
@@ -274,6 +274,32 @@ describe("A2 — titularidad y validación de acciones de posventa", () => {
     expect(result.message).toBe(
       "No pudimos completar la solicitud. Inténtalo de nuevo sin reenviar el formulario.",
     );
+  });
+
+  it("limita creación y respuesta de PQR devolviendo retryAfterSeconds antes de mutar", async () => {
+    mocks.consumeRateLimit.mockRejectedValueOnce(new OperationRateLimitError(41, 0));
+    const createForm = accountForm("");
+    createForm.set("kind", "QUERY");
+    createForm.set("subject", "Consulta con límite");
+    createForm.set("message", "Mensaje de prueba para probar el límite");
+    const createLimited = (await createSupportTicketAction(idle, createForm)) as ActionState & {
+      retryAfterSeconds?: number;
+    };
+    expect(createLimited).toMatchObject({ status: "error", retryAfterSeconds: 41 });
+    expect(createLimited.message).toContain("41 segundos");
+    expect(mocks.createSupportTicket).not.toHaveBeenCalled();
+
+    mocks.consumeRateLimit.mockRejectedValueOnce(new OperationRateLimitError(27, 0));
+    const replyForm = accountForm("");
+    replyForm.set("ticketId", ticketId);
+    replyForm.set("body", "Respuesta adicional bajo límite");
+    replyForm.set("expectedVersion", "2");
+    const replyLimited = (await replySupportTicketAction(idle, replyForm)) as ActionState & {
+      retryAfterSeconds?: number;
+    };
+    expect(replyLimited).toMatchObject({ status: "error", retryAfterSeconds: 27 });
+    expect(replyLimited.message).toContain("27 segundos");
+    expect(mocks.replySupportTicket).not.toHaveBeenCalled();
   });
 });
 

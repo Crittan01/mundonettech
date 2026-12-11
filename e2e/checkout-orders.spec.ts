@@ -2,7 +2,13 @@ import AxeBuilder from "@axe-core/playwright";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
-import { passCheckoutTurnstile } from "./checkout-turnstile";
+import {
+  installCheckoutTurnstileRoute,
+  passCheckoutTurnstile,
+  registerCheckoutTurnstileHooks,
+} from "./checkout-turnstile";
+
+registerCheckoutTurnstileHooks();
 import pg from "pg";
 
 import { CmsService } from "../packages/cms/dist/index.js";
@@ -236,6 +242,40 @@ test("Click & Collect reserves only showroom stock and emits a zero-shipping rec
   expect(badDownload.status()).toBe(404);
   expect(badDownload.headers()["cache-control"]).toContain("no-store");
   expect(badDownload.headers()["x-robots-tag"]).toContain("noindex");
+});
+
+test("rejects checkout submission without a valid Turnstile challenge without creating an order", async ({
+  page,
+}) => {
+  await page.unroute("https://challenges.cloudflare.com/**");
+  await installCheckoutTurnstileRoute(page, { emitToken: false });
+  const ordersBefore = await db.order.count();
+  await addProduct(page);
+  await fillContact(page, true);
+  await page.getByRole("button", { name: "Continuar al paso 3" }).click();
+  await page.getByLabel(/Acepto los/).check();
+  await page.getByLabel(/Autorizo el tratamiento/).check();
+  await expect(page.locator('input[name="turnstileToken"]')).toHaveValue("");
+  await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
+  await expect(page).toHaveURL(/\/checkout/);
+  await expect(page.getByText(/La validación de seguridad no es válida/)).toBeVisible();
+  expect(await db.order.count()).toBe(ordersBefore);
+
+  await page.unroute("https://challenges.cloudflare.com/**");
+  await installCheckoutTurnstileRoute(page, { tokenPrefix: "e2e_wrong_" });
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Finalizar compra");
+  await fillContact(page, true);
+  await page.getByRole("button", { name: "Continuar al paso 3" }).click();
+  await page.getByLabel(/Acepto los/).check();
+  await page.getByLabel(/Autorizo el tratamiento/).check();
+  await expect(page.locator('input[name="turnstileToken"]')).toHaveValue(
+    "e2e_wrong_checkout_confirm",
+  );
+  await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
+  await expect(page).toHaveURL(/\/checkout/);
+  await expect(page.getByText(/La validación de seguridad no es válida/)).toBeVisible();
+  expect(await db.order.count()).toBe(ordersBefore);
 });
 
 test("order scheduler rejects anonymous callers and processes abandonment and expiry", async ({

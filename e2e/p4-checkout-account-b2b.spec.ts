@@ -1,7 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { passCheckoutTurnstile } from "./checkout-turnstile";
+import { passCheckoutTurnstile, registerCheckoutTurnstileHooks } from "./checkout-turnstile";
+
+registerCheckoutTurnstileHooks();
 
 import { createTimeoutToken } from "../packages/core/dist/index.js";
 import { B2bService, createDatabaseClient } from "../packages/db/dist/index.js";
