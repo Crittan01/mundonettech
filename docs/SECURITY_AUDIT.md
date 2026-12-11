@@ -390,8 +390,9 @@ Estos puntos no se marcan como vulnerabilidades confirmadas; se marcan como **ev
 | `verify-security-posture` en PostgreSQL limpio al HEAD | 137 tablas protegidas, 59 migraciones y manifiesto exacto en verde dentro de `tests/database-security.test.mjs`; la base persistente `:54422` no se alteró. |
 | `pnpm test:rls` | 2.377 denegaciones reales en verde. |
 | `pnpm test:owasp` | CSP, aislamiento, HSTS, authn, CSRF/CORS y límites de entrada en verde sobre standalone. |
-| `pnpm test:k6` | 943 checks, 76 invariantes, cero deadlocks y cero resultados inesperados sobre el build final. |
+| `pnpm test:k6` | 1.013 checks, 76 invariantes, cero deadlocks y cero resultados inesperados sobre el build final. |
 | `pnpm test:e2e` | **177 éxitos y 3 fallos.** Los tres corresponden a `MNT-QA-001`: dos expectativas de Gemini sin aislar y un selector de bodega ambiguo. La compuerta queda en rojo hasta corregir fixtures y repetirla. |
+| `pnpm test:e2e e2e/logistics-email-invoice.spec.ts --grep "Aveonline multi-package UI"` | **1 éxito.** En una base aislada ejercita dos iteraciones COD, importe exacto de $13.000, aprobación de riesgo, dos bultos y reconciliación de timeout sin reemisión ciega. |
 
 Las suites originales no ejercitaban los exploits `001`, `002`, `005` ni `006`. Esta rama añade reproducción y bloqueo para `001`/`002`/`006`; `MNT-SEC-005` permanece abierto y sin cambios funcionales.
 
