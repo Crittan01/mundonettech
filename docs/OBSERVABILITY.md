@@ -5,7 +5,7 @@
 ## 1. Sondas de salud y panel `/admin/salud`
 
 - **`GET /api/health/live`:** confirma que el proceso Node.js standalone responde (`200 OK`, cabeceras `no-store`, `nosniff`, `noindex`, sin exponer versiones ni detalles internos).
-- **`GET /api/health/ready`:** valida conectividad a PostgreSQL 17, cadena completa de migraciones Prisma aplicadas sin pasos fallidos/revertidos y presencia activa del event trigger `enforce_rls_on_new_table`. Devuelve `503` ante cualquier anomalía.
+- **`GET /api/health/ready`:** valida conectividad a PostgreSQL 17, cadena completa de migraciones Prisma aplicadas sin pasos fallidos/revertidos, presencia activa de `enforce_rls_on_new_table`/`revoke_postgrest_on_new_function` y, en `STG`/`PRD`, identidad runtime no superusuario `app_runtime`. Devuelve `503` ante cualquier anomalía.
 - **Panel `/admin/salud`:** protegido por `aal2` + permiso `audit:read`. Presenta serie de disponibilidad (`HealthUptimeStrip`), estado de jobs, outbox, alertas `health.*`, último respaldo cifrado (`BackupRun`) y vigencia mensual del simulacro DR (`DisasterRecoveryDrill`), sin exponer URLs de conexión, hashes ni nombres de objetos sensibles.
 
 ## 2. Los 5 schedulers operativos (`/api/jobs/*`)
@@ -24,7 +24,7 @@ Todos responden `no-store` con contadores agregados (cero PII), verifican `Autho
 
 - **`DomainOutbox` (0-PII):** desacopla efectos externos de las transacciones de pedido/pago. Ningún evento almacena nombres, correos, teléfonos ni direcciones; el worker consulta datos mínimos bajo demanda.
 - **`AdminActionLog`:** registro inmutable de toda mutación administrativa con actor, objetivo, `requestId`, hashes IP/UA, `before/after` saneado y bandera `selfDealing`.
-- **`SecurityEvent`:** eventos de autenticación fallida, bloqueos, abuso de cuotas, invalidación de sesiones y anomalías de webhook (deduplicados por minuto). Checkout registra `CHECKOUT_CONFIRM_CAPTCHA_FAILED` y `CHECKOUT_CONFIRM_RATE_LIMITED` con códigos de operación cerrados y hashes de contexto; nunca incluye token CAPTCHA, ofertas, correo, documento, dirección ni payload. Wompi/Resend/Mercado Libre persisten `WEBHOOK_{WOMPI,RESEND,MERCADO_LIBRE}_SIGNATURE_REJECTED` antes del 400/401, con solo `provider` + `reason=INVALID_SIGNATURE`; las cuotas usan `*_RATE_LIMITED` y los 500 de webhook alimentan `APPLICATION_ERROR`.
+- **`SecurityEvent`:** eventos de autenticación fallida, bloqueos, abuso de cuotas, invalidación de sesiones, rechazos `401`/`500` de `/api/jobs/*` (`SCHEDULER_AUTH_FAILED`/`APPLICATION_ERROR`) y anomalías de webhook (deduplicados por minuto con `occurrences` monotónico), inspeccionables en `/admin/auditoria?tab=eventos` con `audit:read` sin PII ni hashes. Checkout registra `CHECKOUT_CONFIRM_CAPTCHA_FAILED` y `CHECKOUT_CONFIRM_RATE_LIMITED` con códigos de operación cerrados y hashes de contexto; nunca incluye token CAPTCHA, ofertas, correo, documento, dirección ni payload. Wompi/Resend/Mercado Libre persisten `WEBHOOK_{WOMPI,RESEND,MERCADO_LIBRE}_SIGNATURE_REJECTED` antes del 400/401, con solo `provider` + `reason=INVALID_SIGNATURE`; las cuotas usan `*_RATE_LIMITED` y los 500 de webhooks y schedulers alimentan `APPLICATION_ERROR`.
 - **Vigilancia fiscal `3.500 UVT` (`/admin/finanzas`):** `UvtThresholdMeter` y `FiscalWatchSnapshot` diario monitorean ingresos acumulados frente al tope de `NO_RESPONSABLE_IVA` para planear con anticipación la transición a `RESPONSABLE_IVA` + DIAN.
 - **Notificaciones operativas (`Notification` / `NotificationRead`):** contador vivo en el sidebar de `/admin` filtrado estrictamente por RBAC (fallos de outbox, pagos inciertos, stock bajo, SLA de PQR/retracto, alertas de salud). `payments.review` deduplica `payment-cod-risk:<orderId>` mientras `codRiskStatus=PENDING_REVIEW`, enlaza al detalle del pedido y se resuelve al aprobar/rechazar en la próxima sincronización; no contiene hashes ni PII.
 - **Embudo Storefront (`POST /api/metrics/funnel`):** telemetría *first-party* no autoritativa, bloqueada por defecto hasta que el visitante acepte cookies *Analíticas*. Cada petición contiene un solo evento y UUID; el servidor aplica 60/min/IP distribuida y deduplica durante siete días con hashes en `IdempotencyKey`, sin contadores agregados del cliente, cookies analíticas ni PII. Los pedidos confirmados y pagados del tablero provienen de las transacciones de dominio, no de este endpoint.
@@ -36,9 +36,9 @@ Todos responden `no-store` con contadores agregados (cero PII), verifican `Autho
 | Regla | Umbral | Severidad |
 | --- | ---: | --- |
 | `WEBHOOK_SIGNATURE_SPIKE` | 5 firmas inválidas / 5 min | `CRITICAL` |
-| `AUTH_FAILURE_SPIKE` | 10 rechazos de autenticación / 5 min | `CRITICAL` |
+| `AUTH_FAILURE_SPIKE` | 10 rechazos de autenticación (admin/cliente/captcha/schedulers) / 5 min | `CRITICAL` |
 | `RATE_LIMIT_SPIKE` | 20 eventos de cuota / 5 min | `WARNING` |
-| `APPLICATION_ERROR_SPIKE` | 3 errores 500 de webhook / 5 min | `CRITICAL` |
+| `APPLICATION_ERROR_SPIKE` | 3 errores 500 de webhooks/schedulers / 5 min | `CRITICAL` |
 | `PAYMENT_ANOMALY_OPEN` | ≥1 `payments.review`/`payments.partial-review` abierta | `WARNING`/`CRITICAL` |
 
 El receptor HTTPS debe aceptar JSON `security-alert.v1` con `alertId`, `rule`, `environment`, `severity`, `count`, `windowStartedAt`, `windowSeconds`, `runbook` y `text` generado desde códigos cerrados. Cabeceras: `Idempotency-Key`/`x-security-alert-id`, `x-security-alert-timestamp` y `x-security-alert-signature = sha256=<HMAC(timestamp + "." + cuerpo)>`. Debe verificar HMAC, responder 2xx y deduplicar por `alertId`; una anomalía persistente puede recordarse en otra ventana. No transporta payloads, IP, hashes, correos, documentos, credenciales ni URL internas. La sonda `CHANNEL_PROBE` de `release:verify` usa el mismo camino y debe ser visible al responsable on-call antes de attestar `RELEASE_ALERT_CHANNEL_VERIFIED=YES`.
@@ -56,7 +56,7 @@ El receptor HTTPS debe aceptar JSON `security-alert.v1` con `alertId`, `rule`, `
 3. Si hubo incertidumbre de red en un pago o despacho CAPI, ejecuta la conciliación explícita con step-up MFA desde `/admin/pagos` o `/admin/integraciones` antes de reintentar (nunca dupliques cobros ni guías manualmente).
 
 ### Runbook 2 — Webhook rechazado o desincronizado (Wompi / Resend / Mercado Libre)
-1. Inspecciona `SecurityEvent` en `/admin/auditoria` por `WEBHOOK_*_SIGNATURE_REJECTED`; verifica `provider` + `INVALID_SIGNATURE` y si el pico generó `WEBHOOK_SIGNATURE_SPIKE` en el canal on-call. Nunca busques payloads o secretos en esos eventos.
+1. Inspecciona `SecurityEvent` en `/admin/auditoria?tab=eventos` por `WEBHOOK_*_SIGNATURE_REJECTED`; verifica `provider` + `INVALID_SIGNATURE` y si el pico generó `WEBHOOK_SIGNATURE_SPIKE` en el canal on-call. Nunca busques payloads o secretos en esos eventos.
 2. Confirma que `INTEGRATION_ENVIRONMENT` y la credencial activa en bóveda correspondan al ambiente exacto (`LOCAL`/`STG`/`PRD`) y que el secreto del webhook en el proveedor coincida con la bóveda.
 3. En Wompi o Mercado Libre, dispara conciliación activa desde el panel operativo (`/admin/pagos` o `/admin/canales`) para sincronizar estados faltantes sin perder idempotencia.
 

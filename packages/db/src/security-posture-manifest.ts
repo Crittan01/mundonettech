@@ -23197,6 +23197,7 @@ export const securityPostureManifest = {
     "20261210040000_cod_risk_controls",
     "20261211010000_runtime_least_privilege",
     "20261211020000_security_alert_reliability",
+    "20261211030000_runtime_posture_hardening",
   ],
   signedColumns: [
     {

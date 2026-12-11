@@ -12,6 +12,10 @@ import {
   channelOrderService,
 } from "@/lib/integrations";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
+import {
+  recordSchedulerAuthFailure,
+  recordSchedulerServerError,
+} from "@/lib/security/scheduler-events";
 
 const headers = {
   "Cache-Control": "no-store",
@@ -71,6 +75,7 @@ export async function POST(request: Request) {
   if (auth === "UNCONFIGURED") {
     console.error("Channel scheduler secret is not configured.");
     if (!authorization) {
+      await recordSchedulerAuthFailure(getDatabase(), "channels");
       return Response.json({ error: "Unauthorized." }, { status: 401, headers });
     }
     return Response.json(
@@ -79,6 +84,7 @@ export async function POST(request: Request) {
     );
   }
   if (auth === "UNAUTHORIZED") {
+    await recordSchedulerAuthFailure(getDatabase(), "channels");
     return Response.json({ error: "Unauthorized." }, { status: 401, headers });
   }
   const actorId = process.env.CHANNEL_JOB_ACTOR_ID?.trim() ?? "";
@@ -231,6 +237,7 @@ export async function POST(request: Request) {
     }
 
     if (errors.length > 0) {
+      await recordSchedulerServerError(db, "channels");
       return Response.json(
         {
           ...(refresh ?? {}),
@@ -257,6 +264,7 @@ export async function POST(request: Request) {
       "Channel scheduler execution failed.",
       error instanceof Error ? error.name : "UnknownError",
     );
+    await recordSchedulerServerError(getDatabase(), "channels");
     return Response.json(
       { error: "Channel scheduler execution failed." },
       { status: 500, headers },

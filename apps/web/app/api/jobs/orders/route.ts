@@ -16,6 +16,10 @@ import { getDatabase } from "@/lib/db";
 import { financeService } from "@/lib/finance";
 import { lifecycleService } from "@/lib/lifecycle";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
+import {
+  recordSchedulerAuthFailure,
+  recordSchedulerServerError,
+} from "@/lib/security/scheduler-events";
 
 const noStoreHeaders = {
   "Cache-Control": "no-store",
@@ -49,6 +53,7 @@ export async function POST(request: Request) {
   if (auth === "UNCONFIGURED") {
     console.error("Order scheduler secret is not configured.");
     if (!authorization) {
+      await recordSchedulerAuthFailure(getDatabase(), "orders");
       return Response.json({ error: "Unauthorized." }, { status: 401, headers: noStoreHeaders });
     }
     return Response.json(
@@ -57,6 +62,7 @@ export async function POST(request: Request) {
     );
   }
   if (auth === "UNAUTHORIZED") {
+    await recordSchedulerAuthFailure(getDatabase(), "orders");
     return Response.json({ error: "Unauthorized." }, { status: 401, headers: noStoreHeaders });
   }
   const actorId = process.env.CRM_JOB_ACTOR_ID?.trim() ?? "";
@@ -149,6 +155,7 @@ export async function POST(request: Request) {
     );
     await runStep("notifications", () => new OperationsService(db).synchronizeNotifications());
     if (failedSteps.length > 0) {
+      await recordSchedulerServerError(db, "orders");
       return Response.json(
         { error: "Order scheduler execution failed." },
         { status: 500, headers: noStoreHeaders },
@@ -185,6 +192,7 @@ export async function POST(request: Request) {
       "Order scheduler execution failed.",
       error instanceof Error ? error.name : "UnknownError",
     );
+    await recordSchedulerServerError(getDatabase(), "orders");
     return Response.json(
       { error: "Order scheduler execution failed." },
       { status: 500, headers: noStoreHeaders },

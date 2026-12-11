@@ -2,7 +2,10 @@ import "server-only";
 
 import { parseHmacSecret } from "@mundonettech/core";
 import { IntegrationEnvironment } from "@mundonettech/db";
-import { SecurityAlertDispatcher } from "@mundonettech/integrations";
+import {
+  SecurityAlertDispatcher,
+  validateSecurityAlertChannelUrl,
+} from "@mundonettech/integrations";
 
 import { getIntegrationEnvironment } from "@/lib/integrations";
 
@@ -13,7 +16,10 @@ export function getSecurityAlertChannel(): { url: string; secret: Uint8Array } |
   if (!url || !secret) {
     throw new Error("SECURITY_ALERT_WEBHOOK_URL and SECURITY_ALERT_WEBHOOK_SECRET are paired.");
   }
-  return { url, secret: parseHmacSecret(secret) };
+  const validatedUrl = validateSecurityAlertChannelUrl(url, {
+    allowLoopback: getIntegrationEnvironment() === IntegrationEnvironment.LOCAL,
+  });
+  return { url: validatedUrl, secret: parseHmacSecret(secret) };
 }
 
 export function securityAlertDispatcher(): SecurityAlertDispatcher | null {

@@ -205,7 +205,7 @@ describe("F0.3 — PostgreSQL 17 migration and security posture", () => {
     const migrations = await admin.query(
       "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL",
     );
-    assert.equal(migrations.rows.length, 61);
+    assert.equal(migrations.rows.length, 62);
   });
 
   it("forces RLS on every application table and denies rows even with SQL grants", async () => {
@@ -704,6 +704,35 @@ describe("F0.3 — PostgreSQL 17 migration and security posture", () => {
       {
         statements: ['REVOKE SELECT ON "Customer" FROM app_runtime_grants'],
         expected: "Runtime role lacks required DML on Customer.",
+      },
+      {
+        statements: [
+          'GRANT UPDATE ("migration_name") ON "_prisma_migrations" TO app_runtime_grants',
+        ],
+        expected: "Runtime role must not have privileges on _prisma_migrations.",
+      },
+      {
+        statements: [
+          'CREATE SCHEMA "vault_mutant"',
+          'CREATE TABLE "vault_mutant"."secret" (value text)',
+          'GRANT USAGE ON SCHEMA "vault_mutant" TO app_runtime_grants',
+          'GRANT SELECT ON TABLE "vault_mutant"."secret" TO app_runtime_grants',
+        ],
+        expected: "Runtime role must not have USAGE or CREATE on schema vault_mutant.",
+      },
+      {
+        statements: [
+          'CREATE VIEW public."runtime_view_mutant" AS SELECT 1 AS ok',
+          'GRANT SELECT ON TABLE public."runtime_view_mutant" TO app_runtime_grants',
+        ],
+        expected: "Runtime role retains SELECT on public relation.runtime_view_mutant.",
+      },
+      {
+        statements: [
+          "ALTER FUNCTION public.available_stock(integer, integer, integer) OWNER TO app_runtime",
+        ],
+        expected:
+          "Runtime role app_runtime must not own routine public.available_stock(integer,integer,integer).",
       },
     ];
 

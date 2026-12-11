@@ -20,6 +20,19 @@ export interface SecurityAlertDispatcherOptions {
   readonly timeoutMs?: number;
 }
 
+export function validateSecurityAlertChannelUrl(
+  url: string,
+  options: { readonly allowLoopback?: boolean } = {},
+): string {
+  const validated = publicHttpsUrl(url, "securityAlertUrl", {
+    allowLoopback: options.allowLoopback === true,
+  });
+  if (new URL(validated).search) {
+    throw new TypeError("securityAlertUrl must not contain query parameters.");
+  }
+  return validated;
+}
+
 export class SecurityAlertDispatcher {
   private readonly url: string;
   private readonly secret: Uint8Array;
@@ -27,12 +40,9 @@ export class SecurityAlertDispatcher {
   private readonly timeoutMs: number;
 
   constructor(options: SecurityAlertDispatcherOptions) {
-    this.url = publicHttpsUrl(options.url, "securityAlertUrl", {
+    this.url = validateSecurityAlertChannelUrl(options.url, {
       allowLoopback: options.allowLoopback === true,
     });
-    if (new URL(this.url).search) {
-      throw new TypeError("securityAlertUrl must not contain query parameters.");
-    }
     if (options.secret.length !== 32) {
       throw new TypeError("securityAlertSecret must contain exactly 32 bytes.");
     }

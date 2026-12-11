@@ -508,6 +508,10 @@ describe("A8 channel scheduler ingestion fence", () => {
           userAgentHash: new Uint8Array(32).fill(5),
         }),
       },
+      "@/lib/security/scheduler-events": {
+        recordSchedulerAuthFailure: vi.fn(async () => undefined),
+        recordSchedulerServerError: vi.fn(async () => undefined),
+      },
     });
     vi.stubEnv("CHANNEL_CRON_SECRET", secret);
     vi.stubEnv("CHANNEL_JOB_ACTOR_ID", actorId);

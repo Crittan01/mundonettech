@@ -348,10 +348,16 @@ export function UserFilterForm({
 export function SecurityEventFilterForm({
   initialValues,
   eventTypes,
+  actionPath = "/admin/seguridad",
+  tabValue = "actividad",
+  idPrefix = "security",
   clearHref = "/admin/seguridad?tab=actividad",
 }: {
   readonly initialValues: SecurityEventFilterValues;
   readonly eventTypes: readonly { readonly value: string; readonly label: string }[];
+  readonly actionPath?: string;
+  readonly tabValue?: string;
+  readonly idPrefix?: string;
   readonly clearHref?: string;
 }) {
   const [values, setValues] = useState(initialValues);
@@ -366,20 +372,20 @@ export function SecurityEventFilterForm({
 
   return (
     <form
-      action="/admin/seguridad"
+      action={actionPath}
       noValidate
       onSubmit={(event) => validateSubmission(event, errors)}
       className="mnt-admin-surface rounded-xl border border-border/80 bg-card p-4"
     >
-      <input type="hidden" name="tab" value="actividad" />
+      <input type="hidden" name="tab" value={tabValue} />
       <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
-        <FilterField id="security-event-type" label="Tipo de evento" error={errors.eventType}>
+        <FilterField id={`${idPrefix}-event-type`} label="Tipo de evento" error={errors.eventType}>
           <Select
-            id="security-event-type"
+            id={`${idPrefix}-event-type`}
             name="eventType"
             value={values.eventType}
             onChange={(event) => update("eventType", event.target.value)}
-            {...fieldProps("security-event-type", errors.eventType)}
+            {...fieldProps(`${idPrefix}-event-type`, errors.eventType)}
           >
             <option value="">Todos los eventos</option>
             {eventTypes.map((eventType) => (
@@ -389,24 +395,24 @@ export function SecurityEventFilterForm({
             ))}
           </Select>
         </FilterField>
-        <FilterField id="security-from" label="Desde" error={errors.from}>
+        <FilterField id={`${idPrefix}-from`} label="Desde" error={errors.from}>
           <Input
-            id="security-from"
+            id={`${idPrefix}-from`}
             type="date"
             name="from"
             value={values.from}
             onChange={(event) => update("from", event.target.value)}
-            {...fieldProps("security-from", errors.from)}
+            {...fieldProps(`${idPrefix}-from`, errors.from)}
           />
         </FilterField>
-        <FilterField id="security-to" label="Hasta" error={errors.to}>
+        <FilterField id={`${idPrefix}-to`} label="Hasta" error={errors.to}>
           <Input
-            id="security-to"
+            id={`${idPrefix}-to`}
             type="date"
             name="to"
             value={values.to}
             onChange={(event) => update("to", event.target.value)}
-            {...fieldProps("security-to", errors.to)}
+            {...fieldProps(`${idPrefix}-to`, errors.to)}
           />
         </FilterField>
         <FilterActions

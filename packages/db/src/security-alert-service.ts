@@ -248,7 +248,8 @@ export class SecurityAlertService {
         )), 0)::int AS "webhookSignatures",
         coalesce(sum("occurrences") FILTER (WHERE "eventType" IN (
           'ADMIN_LOGIN_FAILED', 'ADMIN_RECOVERY_CODE_FAILED', 'ADMIN_MFA_FAILED',
-          'ADMIN_STEP_UP_FAILED', 'CUSTOMER_OTP_FAILED', 'CHECKOUT_CONFIRM_CAPTCHA_FAILED'
+          'ADMIN_STEP_UP_FAILED', 'CUSTOMER_OTP_FAILED', 'CHECKOUT_CONFIRM_CAPTCHA_FAILED',
+          'SCHEDULER_AUTH_FAILED'
         )), 0)::int AS "authFailures",
         coalesce(sum("occurrences") FILTER (
           WHERE right("eventType", 13) = '_RATE_LIMITED'

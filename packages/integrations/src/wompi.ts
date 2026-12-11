@@ -329,6 +329,7 @@ export function verifyWompiWebhook(options: {
   if (root.environment !== options.credentials.mode) {
     throw new PaymentValidationError(
       "Wompi webhook environment does not match the credential mode.",
+      "INVALID_SIGNATURE",
     );
   }
   const payloadHash = createHash("sha256").update(options.body, "utf8").digest();
@@ -354,6 +355,7 @@ export function verifyWompiWebhook(options: {
   if (!requiredProperties.every((required) => signedProperties.has(required))) {
     throw new PaymentValidationError(
       "Wompi transaction webhook signature must cover its amount and routing fields.",
+      "INVALID_SIGNATURE",
     );
   }
   const transaction = objectValue(data.transaction);

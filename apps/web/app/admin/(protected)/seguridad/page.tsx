@@ -18,6 +18,7 @@ import {
   AdminTabs,
 } from "@/components/admin/ui";
 import {
+  adminOwnSecurityEventLabels,
   keepSpanishMeridiemTogether,
   roleLabels,
   securityEventLabels,
@@ -49,7 +50,10 @@ function formatBogotaDateTime(date: Date): string {
 }
 
 const pageSize = 20;
-const eventTypes = Object.entries(securityEventLabels).map(([value, label]) => ({ value, label }));
+const eventTypes = Object.entries(adminOwnSecurityEventLabels).map(([value, label]) => ({
+  value,
+  label,
+}));
 
 function parsePositivePage(value: string | undefined, maxPage = 10_000): number {
   const trimmed = value?.trim() ?? "";

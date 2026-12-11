@@ -261,7 +261,7 @@ export const emailTemplateLabels: Record<string, string> = {
   "support.ticket": "Actualización de PQR",
 };
 
-export const securityEventLabels: Record<string, string> = {
+export const adminOwnSecurityEventLabels: Record<string, string> = {
   ADMIN_LOGIN_SUCCEEDED: "Inicio de sesión administrativo exitoso",
   ADMIN_LOGIN_FAILED: "Intento fallido de inicio de sesión",
   ADMIN_MFA_VERIFIED: "Segundo factor TOTP verificado",
@@ -273,6 +273,22 @@ export const securityEventLabels: Record<string, string> = {
   ADMIN_RECOVERY_CODES_REGENERATED: "Códigos de recuperación regenerados",
   ADMIN_SESSIONS_REVOKED_ALL: "Cierre global de sesiones administrativas",
   ADMIN_INVITATION_ACCEPTED: "Invitación administrativa activada",
+};
+
+export const securityEventLabels: Record<string, string> = {
+  ...adminOwnSecurityEventLabels,
+  CUSTOMER_OTP_FAILED: "Código OTP de cliente rechazado",
+  CHECKOUT_CONFIRM_CAPTCHA_FAILED: "Verificación antibot de compra rechazada",
+  CHECKOUT_CONFIRM_RATE_LIMITED: "Límite de intentos en confirmación de compra",
+  WEBHOOK_WOMPI_SIGNATURE_REJECTED: "Firma rechazada en webhook de Wompi",
+  WEBHOOK_RESEND_SIGNATURE_REJECTED: "Firma rechazada en webhook de Resend",
+  WEBHOOK_MERCADO_LIBRE_SIGNATURE_REJECTED: "Firma rechazada en webhook de Mercado Libre",
+  WEBHOOK_WOMPI_RATE_LIMITED: "Límite de solicitudes en webhook de Wompi",
+  WEBHOOK_RESEND_RATE_LIMITED: "Límite de solicitudes en webhook de Resend",
+  WEBHOOK_MERCADO_LIBRE_RATE_LIMITED: "Límite de solicitudes en webhook de Mercado Libre",
+  SCHEDULER_AUTH_FAILED: "Autenticación rechazada en tarea programada",
+  APPLICATION_ERROR: "Error interno de aplicación registrado",
+  SECURITY_ALERT_RECOVERY_QUEUED: "Recuperación de alerta de seguridad encolada",
 };
 
 export const crmSourceLabels: Record<string, string> = {

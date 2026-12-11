@@ -148,6 +148,19 @@ describe("release configuration gate", () => {
     expect(
       sharedDatabasePassword.find((check) => check.name === "release.migrationDatabase")?.passed,
     ).toBe(false);
+
+    for (const privateAlertUrl of [
+      "https://169.254.169.254/latest/meta-data",
+      "https://10.0.0.1/alerts",
+      "https://alerts.internal/hook",
+    ]) {
+      const privateChecks = validateReleaseConfiguration(
+        environment({ SECURITY_ALERT_WEBHOOK_URL: privateAlertUrl }),
+      );
+      expect(privateChecks.find((check) => check.name === "release.alertChannel")?.passed).toBe(
+        false,
+      );
+    }
   });
 
   it("accepts a complete isolated production configuration and human attestations", () => {

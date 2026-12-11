@@ -13,6 +13,12 @@ interface ReadinessRow {
   readonly appliedMigrations: number;
   readonly unfinishedMigrations: number;
   readonly rlsTriggerEnabled: boolean;
+  readonly runtimeLeastPrivilege?: boolean;
+}
+
+function requiresRuntimeLeastPrivilege(): boolean {
+  const environment = process.env.INTEGRATION_ENVIRONMENT?.trim().toUpperCase();
+  return process.env.NODE_ENV === "production" && (environment === "STG" || environment === "PRD");
 }
 
 function methodNotAllowed(): Response {
@@ -67,7 +73,16 @@ export async function GET() {
                 FROM pg_event_trigger
                 WHERE evtname = 'revoke_postgrest_on_new_function' AND evtenabled IN ('O', 'A')
               )
-            ) AS "rlsTriggerEnabled"
+            ) AS "rlsTriggerEnabled",
+            (
+              current_user = 'app_runtime'
+              AND NOT EXISTS (
+                SELECT 1
+                FROM pg_roles
+                WHERE rolname = current_user
+                  AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication)
+              )
+            ) AS "runtimeLeastPrivilege"
         `;
       },
       { maxWait: readinessTimeoutMs, timeout: readinessTimeoutMs },
@@ -85,7 +100,8 @@ export async function GET() {
       readiness.serverVersion >= 180_000 ||
       readiness.appliedMigrations === 0 ||
       readiness.unfinishedMigrations !== 0 ||
-      !readiness.rlsTriggerEnabled
+      !readiness.rlsTriggerEnabled ||
+      (requiresRuntimeLeastPrivilege() && readiness.runtimeLeastPrivilege !== true)
     ) {
       return Response.json({ status: "unavailable" }, { status: 503, headers });
     }

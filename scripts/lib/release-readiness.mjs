@@ -89,19 +89,83 @@ function validBase64Key(value) {
   return new Set(decoded).size >= 8;
 }
 
-function validHttpsUrl(value, { allowLoopback = false } = {}) {
+function isPrivateOrLocalHostname(hostname) {
+  const lower = hostname.toLowerCase();
+  const unwrapped = lower.startsWith("[") && lower.endsWith("]") ? lower.slice(1, -1) : lower;
+  const bare = unwrapped.replace(/\.+$/, "");
+  if (
+    !bare ||
+    isLoopbackHostname(bare) ||
+    bare.endsWith(".localhost") ||
+    bare.endsWith(".local") ||
+    bare.endsWith(".internal") ||
+    bare.endsWith(".lan") ||
+    bare.endsWith(".home.arpa") ||
+    bare === "::1" ||
+    bare === "::" ||
+    bare === "0.0.0.0"
+  ) {
+    return true;
+  }
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(bare);
+  if (ipv4) {
+    const a = Number(ipv4[1]);
+    const b = Number(ipv4[2]);
+    const c = Number(ipv4[3]);
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a === 198 && b === 51 && c === 100) return true;
+    if (a === 203 && b === 0 && c === 113) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (bare.includes(":")) {
+    return (
+      bare.startsWith("fc") ||
+      bare.startsWith("fd") ||
+      bare.startsWith("fe8") ||
+      bare.startsWith("fe9") ||
+      bare.startsWith("fea") ||
+      bare.startsWith("feb") ||
+      bare.startsWith("fec") ||
+      bare.startsWith("fed") ||
+      bare.startsWith("fee") ||
+      bare.startsWith("fef") ||
+      bare.startsWith("ff") ||
+      bare.startsWith("100::") ||
+      bare.startsWith("64:ff9b:") ||
+      bare.startsWith("2002:") ||
+      bare.startsWith("2001:0:") ||
+      bare.startsWith("2001:0000:") ||
+      bare.startsWith("::ffff:") ||
+      /^::[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(bare) ||
+      /^0+:/.test(bare)
+    );
+  }
+  return !bare.includes(".");
+}
+
+function validHttpsUrl(value, { allowLoopback = false, requirePublicHost = false } = {}) {
   if (typeof value !== "string" || hasControlChars(value) || /REPLACE_WITH_/i.test(value)) {
     return false;
   }
   try {
     const url = new URL(value);
+    const hostOk = requirePublicHost
+      ? !isPrivateOrLocalHostname(url.hostname)
+      : allowLoopback || !isLoopbackHostname(url.hostname);
     return (
       url.protocol === "https:" &&
       !url.username &&
       !url.password &&
       !url.search &&
       !url.hash &&
-      (allowLoopback || !isLoopbackHostname(url.hostname))
+      hostOk
     );
   } catch {
     return false;
@@ -437,7 +501,7 @@ export function validateReleaseConfiguration(environment, options = {}) {
   check("release.turnstileVerificationEndpoint", !environment.TURNSTILE_VERIFY_ENDPOINT);
   check(
     "release.alertChannel",
-    validHttpsUrl(environment.SECURITY_ALERT_WEBHOOK_URL) &&
+    validHttpsUrl(environment.SECURITY_ALERT_WEBHOOK_URL, { requirePublicHost: true }) &&
       validBase64Key(environment.SECURITY_ALERT_WEBHOOK_SECRET),
   );
   const keyRingKeys = parseValidKeyRingKeys(

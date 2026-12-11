@@ -152,6 +152,9 @@ export async function POST(request: Request): Promise<Response> {
     }
     if (error instanceof ChannelOrderError) {
       if (["NOT_FOUND", "FORBIDDEN", "REAUTH_REQUIRED"].includes(error.code)) {
+        if (context) {
+          await recordWebhookSignatureRejection(getDatabase(), context, "mercado-libre");
+        }
         return Response.json({ error: "Webhook authentication failed." }, { status: 401, headers });
       }
       return Response.json({ error: "Invalid webhook." }, { status: 400, headers });

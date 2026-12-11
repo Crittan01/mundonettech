@@ -265,6 +265,24 @@ describe("health probes", () => {
     expect(await response.json()).toEqual({ status: "unavailable" });
   });
 
+  it("enforces least-privilege app_runtime on STG/PRD production readiness", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("INTEGRATION_ENVIRONMENT", "PRD");
+    try {
+      mocks.queryRaw.mockResolvedValue([{ ...readyRow, runtimeLeastPrivilege: false }]);
+      const rejected = await readyRoute.GET();
+      expect(rejected.status).toBe(503);
+      expect(await rejected.json()).toEqual({ status: "unavailable" });
+
+      mocks.queryRaw.mockResolvedValue([{ ...readyRow, runtimeLeastPrivilege: true }]);
+      const accepted = await readyRoute.GET();
+      expect(accepted.status).toBe(200);
+      expect(await accepted.json()).toEqual({ status: "ready" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("logs only an error class when readiness fails and enforces bounded transaction timeouts", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     mocks.queryRaw.mockRejectedValue(new Error("postgresql://user:secret@internal/db"));

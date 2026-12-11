@@ -608,13 +608,11 @@ export function parseMercadoLibreNotification(
   };
 }
 
-export function verifyMercadoLibreNotificationSignature(options: {
-  readonly notificationId: string;
+export function assertMercadoLibreNotificationSignatureEnvelope(options: {
   readonly requestId: string | null;
   readonly signature: string | null;
-  readonly clientSecret: string;
   readonly nowMs?: number;
-}): void {
+}): { readonly requestId: string; readonly timestamp: string; readonly supplied: string } {
   if (!options.requestId || !/^[A-Za-z0-9_-]{8,160}$/.test(options.requestId)) {
     throw new MercadoLibreCatalogError(
       "INVALID_SIGNATURE",
@@ -665,8 +663,23 @@ export function verifyMercadoLibreNotificationSignature(options: {
       "The notification signature is invalid.",
     );
   }
+  return { requestId: options.requestId, timestamp, supplied };
+}
+
+export function verifyMercadoLibreNotificationSignature(options: {
+  readonly notificationId: string;
+  readonly requestId: string | null;
+  readonly signature: string | null;
+  readonly clientSecret: string;
+  readonly nowMs?: number;
+}): void {
+  const { requestId, timestamp, supplied } = assertMercadoLibreNotificationSignatureEnvelope({
+    requestId: options.requestId,
+    signature: options.signature,
+    ...(options.nowMs !== undefined ? { nowMs: options.nowMs } : {}),
+  });
   const normalizedId = options.notificationId.toLowerCase();
-  const manifest = `id:${normalizedId};request-id:${options.requestId};ts:${timestamp};`;
+  const manifest = `id:${normalizedId};request-id:${requestId};ts:${timestamp};`;
   const expected = createHmac("sha256", options.clientSecret).update(manifest).digest();
   const actual = Buffer.from(supplied, "hex");
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {

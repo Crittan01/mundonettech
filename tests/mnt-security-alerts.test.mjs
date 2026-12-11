@@ -227,7 +227,8 @@ describe("MNT-SEC-008 centralized security alerts", () => {
   });
 
   it("covers authentication, quotas and application errors and retries a rejected channel", async () => {
-    await insertEvents("ADMIN_LOGIN_FAILED", 10);
+    await insertEvents("ADMIN_LOGIN_FAILED", 5);
+    await insertEvents("SCHEDULER_AUTH_FAILED", 5);
     await insertEvents("WEBHOOK_WOMPI_RATE_LIMITED", 20);
     await insertEvents("APPLICATION_ERROR", 3);
     const evaluated = await service.evaluate(IntegrationEnvironment.LOCAL, evaluationNow);

@@ -23,7 +23,15 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 export function domainEventWorker(): DomainEventWorker {
   const db = getDatabase();
   const environment = getIntegrationEnvironment();
-  const alertDispatcher = securityAlertDispatcher();
+  let alertDispatcher = null;
+  try {
+    alertDispatcher = securityAlertDispatcher();
+  } catch (error) {
+    console.error(
+      "Security alert channel configuration is invalid.",
+      error instanceof Error ? error.name : "UnknownError",
+    );
+  }
   return new DomainEventWorker(db, {
     workerId: `worker:${randomUUID()}`,
     shipping: shippingService(db),
