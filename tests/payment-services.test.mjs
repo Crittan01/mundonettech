@@ -140,6 +140,7 @@ async function makeCustomer() {
 async function makeOrder(
   customer = { id: catalog.customerId, email: customerEmail },
   expectedTotalCents = "100000",
+  options = {},
 ) {
   const cart = await carts.createStorefrontCart({
     accessTokenHash: hash(),
@@ -148,6 +149,33 @@ async function makeOrder(
   });
   await carts.addVariant({ cartId: cart.id }, catalog.variantId, 1);
   const preview = await orders.preview({ cartId: cart.id });
+  const destination = {
+    method: "HOME_DELIVERY",
+    departmentCode: "11",
+    municipalityCode: "11001",
+    addressLine1: "Carrera 7 # 71-21",
+  };
+  let fulfillment = {
+    ...destination,
+    useConfiguredStandardShipping: true,
+    configuredStandardCodEligible: options.codEligible !== false,
+  };
+  let expectedReviewFingerprint = preview.homeDelivery.reviewFingerprint;
+  if (options.highValue) {
+    const quotedShipping = {
+      shippingCents: 100_000_000n,
+      carrierCode: "coordinadora-mercantil",
+      carrierName: "Coordinadora Mercantil",
+      carrierId: "1009",
+      deliveryDays: 2,
+      quoteId: "aveonline:1009:cod:100100000",
+      codEligible: true,
+      codCollectionCents: 100_100_000n,
+    };
+    const context = await orders.prepareShippingQuoteContext({ cartId: cart.id });
+    fulfillment = { ...destination, quotedShipping };
+    expectedReviewFingerprint = context.fingerprintForOffer(quotedShipping);
+  }
   const result = await orders.checkout({
     cart: { cartId: cart.id },
     contact: {
@@ -164,12 +192,7 @@ async function makeOrder(
       acceptanceIpHash: hash(),
       acceptanceUserAgentHash: hash(),
     },
-    fulfillment: {
-      method: "HOME_DELIVERY",
-      departmentCode: "11",
-      municipalityCode: "11001",
-      addressLine1: "Carrera 7 # 71-21",
-    },
+    fulfillment,
     idempotency: {
       keyHash: hash(),
       subjectHash: hash(),
@@ -177,7 +200,7 @@ async function makeOrder(
       expiresAt: future(1),
     },
     receiptAccessTokenHash: hash(),
-    expectedReviewFingerprint: preview.homeDelivery.reviewFingerprint,
+    expectedReviewFingerprint,
   });
   assert.equal(result.totalCents, expectedTotalCents);
   return result.orderId;
@@ -380,6 +403,254 @@ after(
   },
   { timeout: 30_000 },
 );
+
+describe("MNT-SEC-002 — COD risk review and fulfillment gate", () => {
+  it("holds high-risk COD before picking and applies idempotent manual decisions", async () => {
+    const firstOrderId = await makeOrder(undefined, "100100000", { highValue: true });
+    const before = await db.order.findUniqueOrThrow({ where: { id: firstOrderId } });
+    const identityHashes = { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() };
+    const attempt = await payments.start({
+      orderId: firstOrderId,
+      provider: PaymentProvider.COD,
+      environment: "LOCAL",
+      idempotencyKey: `cod-high-risk:${randomUUID()}`,
+      identityHashes,
+    });
+    const pending = await db.order.findUniqueOrThrow({ where: { id: firstOrderId } });
+    assert.equal(pending.codRiskStatus, "PENDING_REVIEW");
+    assert.equal(pending.codRiskReason, "HIGH_VALUE");
+    assert.equal(pending.reservationExpiresAt.getTime(), before.reservationExpiresAt.getTime());
+    assert.ok(new Date(attempt.expiresAt).getTime() > pending.reservationExpiresAt.getTime());
+    const shipping = await makeShippingGateway();
+    await assert.rejects(shipping.ensureFulfillments(firstOrderId), (error) => {
+      return error.code === "COD_RISK_REVIEW_REQUIRED";
+    });
+    const pendingShipment = await db.shipment.findFirstOrThrow({
+      where: { orderId: firstOrderId },
+    });
+    await assert.rejects(shipping.startPicking(pendingShipment.id, audit), (error) => {
+      return error.code === "COD_RISK_REVIEW_REQUIRED";
+    });
+    assert.equal(await db.orderFulfillment.count({ where: { orderId: firstOrderId } }), 0);
+
+    const operationId = randomUUID();
+    const approved = await payments.reviewCodRisk({
+      orderId: firstOrderId,
+      operationId,
+      decision: "APPROVED",
+      audit,
+    });
+    assert.equal(approved.replayed, false);
+    assert.equal(
+      (
+        await payments.reviewCodRisk({
+          orderId: firstOrderId,
+          operationId,
+          decision: "APPROVED",
+          audit,
+        })
+      ).replayed,
+      true,
+    );
+    const approvedOrder = await db.order.findUniqueOrThrow({ where: { id: firstOrderId } });
+    assert.equal(approvedOrder.codRiskStatus, "APPROVED");
+    assert.equal(
+      approvedOrder.reservationExpiresAt.getTime(),
+      new Date(attempt.expiresAt).getTime(),
+    );
+    assert.equal((await shipping.ensureFulfillments(firstOrderId)).length, 1);
+
+    const secondOrderId = await makeOrder(undefined, "100100000", { highValue: true });
+    const rejectedAttempt = await payments.start({
+      orderId: secondOrderId,
+      provider: PaymentProvider.COD,
+      environment: "LOCAL",
+      idempotencyKey: `cod-high-risk:${randomUUID()}`,
+      identityHashes: { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() },
+    });
+    const rejectionId = randomUUID();
+    await payments.reviewCodRisk({
+      orderId: secondOrderId,
+      operationId: rejectionId,
+      decision: "REJECTED",
+      audit,
+    });
+    assert.equal(
+      (
+        await payments.reviewCodRisk({
+          orderId: secondOrderId,
+          operationId: rejectionId,
+          decision: "REJECTED",
+          audit,
+        })
+      ).replayed,
+      true,
+    );
+    assert.equal(
+      (await db.paymentAttempt.findUniqueOrThrow({ where: { id: rejectedAttempt.id } })).status,
+      "CANCELLED",
+    );
+    assert.equal(
+      (
+        await db.codReconciliation.findUniqueOrThrow({
+          where: { paymentAttemptId: rejectedAttempt.id },
+        })
+      ).status,
+      "CANCELLED",
+    );
+    assert.equal(await db.orderFulfillment.count({ where: { orderId: secondOrderId } }), 0);
+    await db.order.updateMany({
+      where: { id: { in: [firstOrderId, secondOrderId] } },
+      data: { reservationExpiresAt: new Date(Date.now() - 60_000) },
+    });
+    assert.equal(
+      (await new OrderLifecycleService(db).releaseExpiredOrderReservations()).releasedOrders,
+      2,
+    );
+  });
+  it("serializes first COD admission for two orders without prior risk assessments", async () => {
+    const firstOrderId = await makeOrder();
+    const secondOrderId = await makeOrder();
+    const identityHashes = { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() };
+    const secondDb = createDatabaseClient({
+      databaseUrl: harness.databaseUrl,
+      maxConnections: 4,
+      statementTimeoutMs: 30_000,
+    });
+    const secondPayments = new PaymentService(secondDb, { vault });
+    try {
+      const outcomes = await Promise.allSettled([
+        payments.start({
+          orderId: firstOrderId,
+          provider: PaymentProvider.COD,
+          environment: "LOCAL",
+          idempotencyKey: `cod-first-admission:${randomUUID()}`,
+          identityHashes,
+        }),
+        secondPayments.start({
+          orderId: secondOrderId,
+          provider: PaymentProvider.COD,
+          environment: "LOCAL",
+          idempotencyKey: `cod-first-admission:${randomUUID()}`,
+          identityHashes,
+        }),
+      ]);
+      const fulfilled = outcomes.filter((outcome) => outcome.status === "fulfilled");
+      const rejected = outcomes.filter((outcome) => outcome.status === "rejected");
+      assert.equal(fulfilled.length, 1);
+      assert.equal(rejected.length, 1);
+      assert.ok(rejected[0].reason instanceof PaymentConflictError);
+      assert.equal(rejected[0].reason.code, "COD_OPEN_ORDER_LIMIT");
+      assert.equal(
+        await db.paymentAttempt.count({
+          where: { orderId: { in: [firstOrderId, secondOrderId] } },
+        }),
+        1,
+      );
+    } finally {
+      await secondDb.$disconnect();
+    }
+    await db.order.updateMany({
+      where: { id: { in: [firstOrderId, secondOrderId] } },
+      data: { reservationExpiresAt: new Date(Date.now() - 60_000) },
+    });
+    assert.equal(
+      (await new OrderLifecycleService(db).releaseExpiredOrderReservations()).releasedOrders,
+      2,
+    );
+  });
+
+  it("rejects switching an order without sealed COD shipping terms", async () => {
+    const orderId = await makeOrder(undefined, undefined, { codEligible: false });
+    await assert.rejects(
+      payments.start({
+        orderId,
+        provider: PaymentProvider.COD,
+        environment: "LOCAL",
+        idempotencyKey: `cod-ineligible:${randomUUID()}`,
+        identityHashes: { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() },
+      }),
+      (error) =>
+        error instanceof PaymentConflictError && error.code === "COD_SHIPPING_NOT_ELIGIBLE",
+    );
+    assert.equal(await db.paymentAttempt.count({ where: { orderId } }), 0);
+    await db.order.update({
+      where: { id: orderId },
+      data: { reservationExpiresAt: new Date(Date.now() - 60_000) },
+    });
+    assert.equal(
+      (await new OrderLifecycleService(db).releaseExpiredOrderReservations()).releasedOrders,
+      1,
+    );
+  });
+
+  it("backfills already-sealed legacy COD orders as APPROVED even after reservation expiry", async () => {
+    const sealedOrderId = await makeOrder();
+    const unsealedExpiredOrderId = await makeOrder();
+    try {
+      for (const orderId of [sealedOrderId, unsealedExpiredOrderId]) {
+        await payments.start({
+          orderId,
+          provider: PaymentProvider.COD,
+          environment: "LOCAL",
+          idempotencyKey: `cod-legacy:${randomUUID()}`,
+          identityHashes: { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() },
+        });
+      }
+      await db.shipment.updateMany({
+        where: { orderId: sealedOrderId },
+        data: { status: "READY", readyAt: new Date() },
+      });
+      await db.order.updateMany({
+        where: { id: { in: [sealedOrderId, unsealedExpiredOrderId] } },
+        data: {
+          reservationExpiresAt: new Date(Date.now() - 10 * 24 * 3_600_000),
+          codRiskStatus: null,
+          codRiskReason: null,
+          codOpenOrderCount: null,
+          codSuccessfulOrderCount: null,
+          codNegativeOrderCount: null,
+          codEmailHash: null,
+          codPhoneHash: null,
+          codDocumentHash: null,
+          codRiskReviewedByAdminUserId: null,
+          codRiskReviewedAt: null,
+        },
+      });
+      const migrationSql = readFileSync(
+        new URL(
+          "../packages/db/prisma/migrations/20261210040000_cod_risk_controls/migration.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      );
+      const updateStart = migrationSql.indexOf('UPDATE "Order" AS "order"');
+      assert.ok(updateStart > 0);
+      await sql.query(migrationSql.slice(updateStart));
+
+      const sealedAfter = await db.order.findUniqueOrThrow({ where: { id: sealedOrderId } });
+      const unsealedAfter = await db.order.findUniqueOrThrow({
+        where: { id: unsealedExpiredOrderId },
+      });
+      assert.equal(sealedAfter.codRiskStatus, "APPROVED");
+      assert.equal(sealedAfter.codRiskReason, "LEGACY");
+      assert.equal(unsealedAfter.codRiskStatus, null);
+    } finally {
+      await db.shipment.updateMany({
+        where: { orderId: sealedOrderId },
+        data: { status: "CANCELLED", cancelledAt: new Date() },
+      });
+      await db.order.updateMany({
+        where: { id: { in: [sealedOrderId, unsealedExpiredOrderId] } },
+        data: { reservationExpiresAt: new Date(Date.now() - 60_000) },
+      });
+      assert.equal(
+        (await new OrderLifecycleService(db).releaseExpiredOrderReservations()).releasedOrders,
+        2,
+      );
+    }
+  });
+});
 
 describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
   it("wires late payment reviews and retires every informational producer statically", () => {
@@ -594,13 +865,14 @@ describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
 
   it("blocks open COD cancellation after labelling while preserving terminal cancellation replay", async () => {
     const orderId = await makeOrder();
+    const identityHashes = { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() };
     const cancelledAttempt = await payments.start({
       orderId,
       provider: PaymentProvider.COD,
       environment: "LOCAL",
       idempotencyKey: `cod-cancel-before-picking:${randomUUID()}`,
       amountCents: 20000n,
-      identityHashes: { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() },
+      identityHashes,
     });
     const terminal = await refunds.void(cancelledAttempt.id, audit);
     assert.equal(terminal.status, "CANCELLED");
@@ -610,7 +882,7 @@ describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
       environment: "LOCAL",
       idempotencyKey: `cod-open-before-picking:${randomUUID()}`,
       amountCents: 60000n,
-      identityHashes: { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() },
+      identityHashes,
     });
     const shipping = await makeShippingGateway();
     const shipment = await db.shipment.findFirstOrThrow({ where: { orderId } });
@@ -931,6 +1203,12 @@ describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
   });
 
   it("captures Wompi through a signed idempotent webhook and refunds through V2", async () => {
+    const paidMetricBefore =
+      (
+        await db.dailyFunnelMetric.aggregate({
+          _sum: { ordersPaid: true },
+        })
+      )._sum.ordersPaid ?? 0n;
     const orderId = await makeOrder();
     const attempt = await payments.start({
       orderId,
@@ -957,6 +1235,12 @@ describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
       ).replayed,
       true,
     );
+    const paidMetricAfter = (
+      await db.dailyFunnelMetric.aggregate({
+        _sum: { ordersPaid: true },
+      })
+    )._sum.ordersPaid;
+    assert.equal(paidMetricAfter, paidMetricBefore + 1n);
     assert.equal(
       (await db.order.findUniqueOrThrow({ where: { id: orderId } })).paymentStatus,
       "PAID",

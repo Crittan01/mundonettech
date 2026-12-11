@@ -52,6 +52,7 @@ enum OperationRateLimitSubjectType {
   ADMIN_USER
   ORDER
   IP
+  SUBJECT
 }
 
 model OperationRateLimit {

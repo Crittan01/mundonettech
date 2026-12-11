@@ -1,6 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
+import { passCheckoutTurnstile, registerCheckoutTurnstileHooks } from "./checkout-turnstile";
+
+registerCheckoutTurnstileHooks();
 
 import { createTimeoutToken } from "../packages/core/dist/index.js";
 import { B2bService, createDatabaseClient } from "../packages/db/dist/index.js";
@@ -377,89 +380,147 @@ test.afterAll(async () => {
 test("P4 Cart 2+1 steppers, real cross-sell, focused Checkout (COD + Ley 1480 retracto), and printable /recibo/[token]", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`/producto/${seededProductA.slug}`);
-  await page.getByRole("button", { name: "Añadir al carrito" }).click();
-  await expect(page.getByText(/Producto añadido/)).toBeVisible();
+  const previousShipping = await db.storeSettings.findUnique({
+    where: { key: "default" },
+    select: { shippingConfig: true, codEnabled: true },
+  });
+  const shippingConfig = {
+    ownCarrier: {
+      enabled: true,
+      label: "Envío propio P4",
+      priceCents: "0",
+      cutoffHour: 14,
+      codEnabled: true,
+      zones: { "11001": ["usaquen"] },
+    },
+  };
+  await db.storeSettings.upsert({
+    where: { key: "default" },
+    create: {
+      key: "default",
+      taxRegime: "NO_RESPONSABLE_IVA",
+      annualRevenueAlertUvt: 3500,
+      currency: "COP",
+      timeZone: "America/Bogota",
+      orderNumberPrefix: "MNT",
+      orderNumberPadding: 4,
+      uvtValueCents: 5_237_400n,
+      uvtYear: 2026,
+      standardShippingCents: 0n,
+      deliveryPromiseDays: 30,
+      reservationMinutes: 120,
+      clickAndCollectEnabled: true,
+      localDeliveryEnabled: false,
+      codEnabled: true,
+      shippingConfig,
+    },
+    update: { codEnabled: true, shippingConfig },
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/producto/${seededProductA.slug}`);
+    await page.getByRole("button", { name: "Añadir al carrito" }).click();
+    await expect(page.getByText(/Producto añadido/)).toBeVisible();
 
-  await page.goto("/carrito");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tu carrito");
-  const cardA = page.locator("article", { hasText: seededProductA.sku });
-  await expect(cardA).toBeVisible();
+    await page.goto("/carrito");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tu carrito");
+    const cardA = page.locator("article", { hasText: seededProductA.sku });
+    await expect(cardA).toBeVisible();
 
-  // Cross-sell block excludes productA and deterministically exposes productB from same category
-  const crossSell = page.getByTestId("cart-cross-sell");
-  await expect(crossSell).toBeVisible();
-  await expect(crossSell.getByTestId(`cart-cross-sell-card-${seededProductA.slug}`)).toHaveCount(0);
+    // Cross-sell block excludes productA and deterministically exposes productB from same category
+    const crossSell = page.getByTestId("cart-cross-sell");
+    await expect(crossSell).toBeVisible();
+    await expect(crossSell.getByTestId(`cart-cross-sell-card-${seededProductA.slug}`)).toHaveCount(
+      0,
+    );
 
-  // Increment stepper (+) to 2, then decrement (-) back to 1
-  await cardA.getByRole("button", { name: `Aumentar cantidad de ${seededProductA.name}` }).click();
-  await expect(page.getByText(/Cantidad actualizada/)).toBeVisible();
-  await expect(cardA.getByLabel(/^Cantidad(?:\s*\*)?$/)).toHaveValue("2");
-  await cardA.getByRole("button", { name: `Disminuir cantidad de ${seededProductA.name}` }).click();
-  await expect(cardA.getByLabel(/^Cantidad(?:\s*\*)?$/)).toHaveValue("1");
+    // Increment stepper (+) to 2, then decrement (-) back to 1
+    await cardA
+      .getByRole("button", { name: `Aumentar cantidad de ${seededProductA.name}` })
+      .click();
+    await expect(page.getByText(/Cantidad actualizada/)).toBeVisible();
+    await expect(cardA.getByLabel(/^Cantidad(?:\s*\*)?$/)).toHaveValue("2");
+    await cardA
+      .getByRole("button", { name: `Disminuir cantidad de ${seededProductA.name}` })
+      .click();
+    await expect(cardA.getByLabel(/^Cantidad(?:\s*\*)?$/)).toHaveValue("1");
 
-  // Add cross-sell product B deterministically (no silent skip)
-  const crossSellBtnB = page.getByTestId(`cart-cross-sell-add-${seededProductB.variantId}`);
-  await expect(crossSellBtnB).toBeVisible();
-  await crossSellBtnB.click();
-  await expect(page.locator("article", { hasText: seededProductB.sku })).toBeVisible();
-  await expect(crossSell.getByTestId(`cart-cross-sell-card-${seededProductB.slug}`)).toHaveCount(0);
+    // Add cross-sell product B deterministically (no silent skip)
+    const crossSellBtnB = page.getByTestId(`cart-cross-sell-add-${seededProductB.variantId}`);
+    await expect(crossSellBtnB).toBeVisible();
+    await crossSellBtnB.click();
+    await expect(page.locator("article", { hasText: seededProductB.sku })).toBeVisible();
+    await expect(crossSell.getByTestId(`cart-cross-sell-card-${seededProductB.slug}`)).toHaveCount(
+      0,
+    );
 
-  await expectAccessibleResponsive(page, "Cart");
+    await expectAccessibleResponsive(page, "Cart");
 
-  // Proceed to focused Checkout shell (no commercial header/footer/WhatsApp floating widget)
-  await page.getByRole("link", { name: "Finalizar compra" }).click();
-  await expect(page).toHaveURL(/\/checkout$/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Finalizar compra");
-  await expect(page.getByTestId("store-footer")).toHaveCount(0);
-  await expect(page.getByTestId("whatsapp-floating-button")).toHaveCount(0);
+    // Proceed to focused Checkout shell (no commercial header/footer/WhatsApp floating widget)
+    await page.getByRole("link", { name: "Finalizar compra" }).click();
+    await expect(page).toHaveURL(/\/checkout$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Finalizar compra");
+    await expect(page.getByTestId("store-footer")).toHaveCount(0);
+    await expect(page.getByTestId("whatsapp-floating-button")).toHaveCount(0);
 
-  await page.getByLabel(/^Correo electrónico(?:\s*\*)?$/).fill("p4-checkout@example.test");
-  await page.getByLabel("Nombres").fill("Sofía");
-  await page.getByLabel("Apellidos").fill("Giraldo");
-  await page.getByLabel("Persona que recibe").fill("Sofía Giraldo");
-  await page.getByLabel(/^Teléfono/).fill("3105550199");
-  await page.getByLabel("Documento de identidad").fill("1020304050");
-  const municipality = page.getByLabel("Ciudad o municipio");
-  await municipality.fill("bogota");
-  await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
-  await expect(page.locator('input[name="departmentCode"]')).toHaveValue("11");
-  await page.locator("#checkout-via-type").selectOption("Calle");
-  await page.locator("#checkout-via-number").fill("100");
-  await page.locator("#checkout-cruce-number").fill("15-20");
-  await expect(page.locator("#checkout-locality")).toHaveValue("usaquen");
+    await page.getByLabel(/^Correo electrónico(?:\s*\*)?$/).fill("p4-checkout@example.test");
+    await page.getByLabel("Nombres").fill("Sofía");
+    await page.getByLabel("Apellidos").fill("Giraldo");
+    await page.getByLabel("Persona que recibe").fill("Sofía Giraldo");
+    await page.getByLabel(/^Teléfono/).fill("3105550199");
+    await page.getByLabel("Documento de identidad").fill("1098765401");
+    const municipality = page.getByLabel("Ciudad o municipio");
+    await municipality.fill("bogota");
+    await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
+    await expect(page.locator('input[name="departmentCode"]')).toHaveValue("11");
+    await page.locator("#checkout-via-type").selectOption("Calle");
+    await page.locator("#checkout-via-number").fill("100");
+    await page.locator("#checkout-cruce-number").fill("15-20");
+    await expect(page.locator("#checkout-locality")).toHaveValue("usaquen");
 
-  await page.getByRole("button", { name: "Continuar al paso 2" }).click();
-  await expect(page.getByText(/Destino:/)).toBeVisible();
+    await page.getByRole("button", { name: "Continuar al paso 2" }).click();
+    await expect(page.getByText(/Destino:/)).toBeVisible();
+    await expect(page.locator('input[name="selectedShippingQuoteId"]:checked')).toHaveCount(1, {
+      timeout: 15_000,
+    });
 
-  await page.getByRole("button", { name: "Continuar al paso 3" }).click();
-  const retractoNotice = page.getByTestId("checkout-retracto-notice");
-  await expect(retractoNotice).toBeVisible();
-  await expect(retractoNotice).toContainText("5 días hábiles");
-  await expect(retractoNotice).toContainText("Ley 1480 de 2011");
+    await page.getByRole("button", { name: "Continuar al paso 3" }).click();
+    const retractoNotice = page.getByTestId("checkout-retracto-notice");
+    await expect(retractoNotice).toBeVisible();
+    await expect(retractoNotice).toContainText("5 días hábiles");
+    await expect(retractoNotice).toContainText("Ley 1480 de 2011");
 
-  // Verify COD conditional option matches StoreSettings.codEnabled
-  const settings = await db.storeSettings.findFirst({ select: { codEnabled: true } });
-  const codEnabled = settings?.codEnabled ?? true;
-  const codRadio = page.locator('input[name="paymentMethod"][value="COD"]');
-  if (codEnabled) {
-    await expect(codRadio).toBeVisible();
-    await codRadio.check();
-  } else {
-    await expect(codRadio).toHaveCount(0);
+    // Verify COD conditional option matches StoreSettings.codEnabled
+    const settings = await db.storeSettings.findFirst({ select: { codEnabled: true } });
+    const codEnabled = settings?.codEnabled ?? true;
+    const codRadio = page.locator('input[name="paymentMethod"][value="COD"]');
+    if (codEnabled) {
+      await expect(codRadio).toBeVisible();
+      await codRadio.check();
+    } else {
+      await expect(codRadio).toHaveCount(0);
+    }
+
+    await expectAccessibleResponsive(page, "Checkout Step 3");
+
+    // Complete Checkout Step 3 -> /recibo/[token] printable receipt
+    await page.locator('input[name="termsAccepted"]').check();
+    await page.locator('input[name="dataProcessingAccepted"]').check();
+    await passCheckoutTurnstile(page);
+    await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
+    await expect(page).toHaveURL(/\/recibo\/[A-Za-z0-9_-]+/);
+    await expect(page.getByRole("button", { name: "Imprimir comprobante" })).toBeVisible();
+    await expect(page.getByText(/Este documento no acredita ningún cobro/)).toBeVisible();
+    await expectAccessibleResponsive(page, "Receipt");
+  } finally {
+    await db.storeSettings.updateMany({
+      where: { key: "default" },
+      data: {
+        codEnabled: previousShipping?.codEnabled ?? true,
+        shippingConfig: previousShipping?.shippingConfig ?? {},
+      },
+    });
   }
-
-  await expectAccessibleResponsive(page, "Checkout Step 3");
-
-  // Complete Checkout Step 3 -> /recibo/[token] printable receipt
-  await page.locator('input[name="termsAccepted"]').check();
-  await page.locator('input[name="dataProcessingAccepted"]').check();
-  await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
-  await expect(page).toHaveURL(/\/recibo\/[A-Za-z0-9_-]+/);
-  await expect(page.getByRole("button", { name: "Imprimir comprobante" })).toBeVisible();
-  await expect(page.getByText(/Este documento no acredita ningún cobro/)).toBeVisible();
-  await expectAccessibleResponsive(page, "Receipt");
 });
 
 test("P4 Account 7 tabs, visual timeline, quick reorder, and public /rastrear OTP", async ({

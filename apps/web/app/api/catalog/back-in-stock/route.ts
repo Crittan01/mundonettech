@@ -136,7 +136,7 @@ export async function POST(request: Request) {
     }
     return Response.json(
       { ok: false, error: "No pudimos registrar tu aviso en este momento." },
-      { status: 500, headers: privateApiResponseHeaders },
+      { status: 503, headers: privateApiResponseHeaders },
     );
   }
 

@@ -2,6 +2,9 @@ import AxeBuilder from "@axe-core/playwright";
 import { randomUUID } from "node:crypto";
 
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { passCheckoutTurnstile, registerCheckoutTurnstileHooks } from "./checkout-turnstile";
+
+registerCheckoutTurnstileHooks();
 
 import { createTimeoutToken } from "../packages/core/dist/index.js";
 import { createDatabaseClient } from "../packages/db/dist/index.js";
@@ -411,7 +414,7 @@ test("PR2 own-carrier localities config in Admin drives live Checkout quoting, C
       await shopperPage.getByLabel("Apellidos").fill("Gómez");
       await shopperPage.getByLabel("Persona que recibe").fill("Camila Gómez");
       await shopperPage.getByLabel("Teléfono").fill("3005554433");
-      await shopperPage.getByLabel("Documento de identidad").fill("1020304050");
+      await shopperPage.getByLabel("Documento de identidad").fill("1098765404");
       await shopperPage.getByLabel("Ciudad o municipio").fill("bogota");
       await shopperPage.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
       await shopperPage.locator("#checkout-via-type").selectOption("Carrera");
@@ -451,6 +454,7 @@ test("PR2 own-carrier localities config in Admin drives live Checkout quoting, C
       await codRadio.check();
       await shopperPage.getByLabel(/Acepto los/).check();
       await shopperPage.getByLabel(/Autorizo el tratamiento/).check();
+      await passCheckoutTurnstile(shopperPage);
       await shopperPage.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
 
       await expect(shopperPage).toHaveURL(/\/recibo\/[A-Za-z0-9_-]{43}\?confirmado=1/);

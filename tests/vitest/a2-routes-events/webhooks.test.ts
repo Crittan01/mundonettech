@@ -3,6 +3,7 @@ import {
   matchesSecretTimingSafe,
   verifyCronBearer,
 } from "../../../packages/core/dist/index.js";
+import { OperationRateLimitError } from "../../../packages/db/dist/index.js";
 import {
   ChannelOrderError,
   EmailConflictError,
@@ -20,7 +21,46 @@ import { expectSecurityHeaders, loadRoute, requestWithJson, responseBody } from 
 
 const webhookUrl = "https://shop.example.test/api/webhooks";
 
+function webhookSecurityMocks() {
+  const consumeOperationRateLimit = vi.fn(async () => ({
+    allowed: true,
+    retryAfterSeconds: 0,
+    remaining: 10,
+  }));
+  const getRequestSecurityContext = vi.fn(async () => ({
+    ipHash: new Uint8Array(32).fill(9),
+    userAgentHash: null,
+  }));
+  const getDatabase = vi.fn(() => ({}));
+  return {
+    consumeOperationRateLimit,
+    getRequestSecurityContext,
+    getDatabase,
+    moduleMocks: {
+      "@mundonettech/db": { consumeOperationRateLimit, OperationRateLimitError },
+      "@/lib/db": { getDatabase },
+      "@/lib/security/request-context": { getRequestSecurityContext },
+    },
+  };
+}
+
+function streamedWebhookRequest(provider: "mercado-libre" | "wompi" | "resend"): Request {
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      controller.enqueue(new TextEncoder().encode("{}"));
+      controller.close();
+    },
+  });
+  return new Request(`${webhookUrl}/${provider}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body,
+    duplex: "half",
+  } as RequestInit);
+}
+
 function createMercadoLibreRoute() {
+  const security = webhookSecurityMocks();
   const enqueueNotification = vi.fn(async (options?: Record<string, unknown>) => {
     void options;
     return {
@@ -30,13 +70,15 @@ function createMercadoLibreRoute() {
   });
   const channelOrderService = vi.fn(() => ({ enqueueNotification }));
   const route = loadRoute("webhooks/mercado-libre", {
+    ...security.moduleMocks,
     "@mundonettech/integrations": { ChannelOrderError, MercadoLibreCatalogError },
     "@/lib/integrations": { channelOrderService },
   });
-  return { route, enqueueNotification, channelOrderService };
+  return { route, enqueueNotification, channelOrderService, security };
 }
 
 function createResendRoute() {
+  const security = webhookSecurityMocks();
   const processWebhook = vi.fn(async (options?: Record<string, unknown>) => {
     void options;
     return {
@@ -47,6 +89,7 @@ function createResendRoute() {
   });
   const emailService = vi.fn(() => ({ processWebhook }));
   const route = loadRoute("webhooks/resend", {
+    ...security.moduleMocks,
     "@mundonettech/integrations": {
       EmailConflictError,
       EmailProviderError,
@@ -54,10 +97,11 @@ function createResendRoute() {
     },
     "@/lib/integrations": { emailService },
   });
-  return { route, processWebhook, emailService };
+  return { route, processWebhook, emailService, security };
 }
 
 function createWompiRoute() {
+  const security = webhookSecurityMocks();
   const process = vi.fn(async (options?: Record<string, unknown>) => {
     void options;
     return {
@@ -70,6 +114,7 @@ function createWompiRoute() {
   const wompiWebhookService = vi.fn(() => ({ process }));
   const getIntegrationEnvironment = vi.fn(() => "LOCAL");
   const route = loadRoute("webhooks/wompi", {
+    ...security.moduleMocks,
     "@mundonettech/integrations": {
       PaymentConflictError,
       PaymentNotFoundError,
@@ -78,7 +123,7 @@ function createWompiRoute() {
     },
     "@/lib/integrations": { getIntegrationEnvironment, wompiWebhookService },
   });
-  return { route, process, wompiWebhookService, getIntegrationEnvironment };
+  return { route, process, wompiWebhookService, getIntegrationEnvironment, security };
 }
 
 describe("A2 Mercado Libre webhook HTTP boundary", () => {
@@ -192,6 +237,28 @@ describe("A2 Mercado Libre webhook HTTP boundary", () => {
     expect(failure.status).toBe(500);
     expect(await responseBody(failure)).toEqual({ error: "Webhook processing failed." });
   });
+
+  it("fails closed before reading the body or resolving credentials when the distributed quota is exhausted", async () => {
+    const current = createMercadoLibreRoute();
+    current.security.consumeOperationRateLimit.mockRejectedValue(
+      new OperationRateLimitError(27, 0),
+    );
+    const request = streamedWebhookRequest("mercado-libre");
+    if (!request.body) throw new Error("Expected a streamed request body.");
+    const getReader = vi.spyOn(request.body, "getReader");
+    const response = await current.route.POST(request);
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("27");
+    expect(getReader).not.toHaveBeenCalled();
+    expect(current.channelOrderService).not.toHaveBeenCalled();
+
+    current.security.consumeOperationRateLimit.mockRejectedValue(new Error("database unavailable"));
+    const unavailable = await current.route.POST(
+      requestWithJson(`${webhookUrl}/mercado-libre`, "{}"),
+    );
+    expect(unavailable.status).toBe(503);
+    expect(current.channelOrderService).not.toHaveBeenCalled();
+  });
 });
 
 describe("A2 Resend/Svix webhook HTTP boundary", () => {
@@ -263,6 +330,26 @@ describe("A2 Resend/Svix webhook HTTP boundary", () => {
     const failed = await current.route.POST(requestWithJson(`${webhookUrl}/resend`, "{}"));
     expect(failed.status).toBe(500);
     expect(await responseBody(failed)).toEqual({ error: "Webhook processing failed." });
+  });
+
+  it("fails closed before reading the body or resolving credentials when the distributed quota is exhausted", async () => {
+    const current = createResendRoute();
+    current.security.consumeOperationRateLimit.mockRejectedValue(
+      new OperationRateLimitError(29, 0),
+    );
+    const request = streamedWebhookRequest("resend");
+    if (!request.body) throw new Error("Expected a streamed request body.");
+    const getReader = vi.spyOn(request.body, "getReader");
+    const response = await current.route.POST(request);
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("29");
+    expect(getReader).not.toHaveBeenCalled();
+    expect(current.emailService).not.toHaveBeenCalled();
+
+    current.security.consumeOperationRateLimit.mockRejectedValue(new Error("database unavailable"));
+    const unavailable = await current.route.POST(requestWithJson(`${webhookUrl}/resend`, "{}"));
+    expect(unavailable.status).toBe(503);
+    expect(current.emailService).not.toHaveBeenCalled();
   });
 });
 
@@ -347,6 +434,26 @@ describe("A2 Wompi webhook HTTP boundary", () => {
     const failed = await current.route.POST(requestWithJson(`${webhookUrl}/wompi`, "{}"));
     expect(failed.status).toBe(500);
     expect(await responseBody(failed)).toEqual({ error: "Webhook processing failed." });
+  });
+
+  it("fails closed before reading the body or resolving credentials when the distributed quota is exhausted", async () => {
+    const current = createWompiRoute();
+    current.security.consumeOperationRateLimit.mockRejectedValue(
+      new OperationRateLimitError(31, 0),
+    );
+    const request = streamedWebhookRequest("wompi");
+    if (!request.body) throw new Error("Expected a streamed request body.");
+    const getReader = vi.spyOn(request.body, "getReader");
+    const response = await current.route.POST(request);
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("31");
+    expect(getReader).not.toHaveBeenCalled();
+    expect(current.wompiWebhookService).not.toHaveBeenCalled();
+
+    current.security.consumeOperationRateLimit.mockRejectedValue(new Error("database unavailable"));
+    const unavailable = await current.route.POST(requestWithJson(`${webhookUrl}/wompi`, "{}"));
+    expect(unavailable.status).toBe(503);
+    expect(current.wompiWebhookService).not.toHaveBeenCalled();
   });
 });
 

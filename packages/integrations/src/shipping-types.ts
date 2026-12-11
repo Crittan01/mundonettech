@@ -31,6 +31,8 @@ export class ShippingConflictError extends Error {
       | "SIBLING_CLAIM_ACTIVE"
       | "IDEMPOTENCY_CONFLICT"
       | "ZONE_UNAVAILABLE"
+      | "COD_RISK_REVIEW_REQUIRED"
+      | "COD_RISK_REJECTED"
       | "SERIAL_ASSIGNMENT_INCOMPLETE" = "INVALID_STATE",
   ) {
     super(message);
@@ -151,6 +153,9 @@ export interface AveonlineQuoteRequest {
   readonly destination: AveonlineQuoteLocation;
   readonly items: readonly ShippingQuoteItem[];
   readonly cashOnDelivery: boolean;
+  readonly cashOnDeliveryCents?: bigint;
+  readonly merchandiseTotalCents?: bigint;
+  readonly carrierId?: string;
 }
 
 export interface AveonlineQuoteResult {

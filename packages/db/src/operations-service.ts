@@ -355,6 +355,14 @@ export class OperationsService {
           AND attempts."status" IN ('PENDING', 'PROCESSING')
           AND cod."status" = 'DISCREPANCY'
         UNION ALL
+        SELECT 'payment-cod-risk:' || orders."id", 'payments.review', 'WARNING',
+          'Riesgo COD por revisar ' || orders."orderNumber",
+          'La evaluación contraentrega requiere una decisión administrativa antes de alistar o generar guías.',
+          '/admin/pedidos/' || orders."id", 'Order', orders."id"::text
+        FROM "Order" orders
+        WHERE orders."codRiskStatus" = 'PENDING_REVIEW'
+          AND orders."orderStatus" = 'CONFIRMED'
+        UNION ALL
         SELECT 'payment-late-review:' || attempts."id", 'payments.review', 'CRITICAL',
           'Pago tardío por revisar ' || orders."orderNumber",
           'Wompi reportó un resultado sobre un intento no disponible o un pedido cancelado. Concilia antes de capturar o ajustar inventario.',

@@ -60,6 +60,19 @@ enum BlockedIdentityKind {
   DOCUMENT
 }
 
+enum CodRiskStatus {
+  APPROVED
+  PENDING_REVIEW
+  REJECTED
+}
+
+enum CodRiskReason {
+  NONE
+  HIGH_VALUE
+  NEGATIVE_HISTORY
+  LEGACY
+}
+
 enum StoreCreditEntryType {
   GRANT
   WITHDRAWAL

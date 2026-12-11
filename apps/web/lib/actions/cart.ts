@@ -1,6 +1,15 @@
 "use server";
 
-import { CartNotFoundError, CartService, CartStateError, CartStockError } from "@mundonettech/db";
+import { createHash } from "node:crypto";
+
+import {
+  CartNotFoundError,
+  CartService,
+  CartStateError,
+  CartStockError,
+  consumeOperationRateLimit,
+  OperationRateLimitError,
+} from "@mundonettech/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -14,6 +23,7 @@ import {
 } from "@/lib/cart";
 import { cartMutationMessage } from "@/lib/cart-errors";
 import { getDatabase } from "@/lib/db";
+import { getRequestSecurityContext } from "@/lib/security/request-context";
 
 const quantitySchema = z
   .string()
@@ -38,14 +48,52 @@ function boundedValues(entries: Record<string, string>, maxLen = 64): Record<str
   );
 }
 
+async function consumeCartBudget(
+  reference: { readonly accessTokenHash: Uint8Array<ArrayBuffer> } | null,
+  creating: boolean,
+): Promise<void> {
+  const security = await getRequestSecurityContext();
+  const db = getDatabase();
+  await consumeOperationRateLimit(db, {
+    operation: "cart.mutation.ip",
+    subject: { type: "IP" },
+    ipHash: security.ipHash,
+    limit: 60,
+    windowSeconds: 60,
+  });
+  if (creating) {
+    await consumeOperationRateLimit(db, {
+      operation: "cart.create.ip",
+      subject: { type: "IP" },
+      ipHash: security.ipHash,
+      limit: 12,
+      windowSeconds: 900,
+    });
+  } else if (reference) {
+    await consumeOperationRateLimit(db, {
+      operation: "cart.mutation.subject",
+      subject: {
+        type: "SUBJECT",
+        subjectHash: createHash("sha256").update(reference.accessTokenHash).digest(),
+      },
+      ipHash: security.ipHash,
+      limit: 60,
+      windowSeconds: 60,
+    });
+  }
+}
+
 async function perform(
   values: Record<string, string>,
   operation: () => Promise<
     { readonly items: ReadonlyArray<{ readonly quantity: number }> } | unknown
   >,
   success: string,
+  options: { readonly allowCreate?: boolean } = {},
 ): Promise<ActionState> {
   try {
+    const reference = await existingCartReference();
+    await consumeCartBudget(reference, options.allowCreate === true && reference === null);
     const result = await operation();
     if (
       typeof result === "object" &&
@@ -63,6 +111,15 @@ async function perform(
     revalidatePath("/carrito");
     return actionSuccess(success);
   } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return {
+        ...actionError(
+          `Realizaste varias operaciones seguidas. Inténtalo de nuevo en ${error.retryAfterSeconds} segundos.`,
+          boundedValues(values),
+        ),
+        retryAfterSeconds: error.retryAfterSeconds,
+      };
+    }
     if (
       error instanceof CartStockError ||
       error instanceof CartStateError ||
@@ -97,6 +154,7 @@ export async function addCartVariantAction(
       return service().addVariant(reference, parsed.data.variantId, parsed.data.quantity);
     },
     "Producto añadido a tu carrito con precio y disponibilidad vigentes.",
+    { allowCreate: true },
   );
 }
 
@@ -123,6 +181,7 @@ export async function addCartBundleAction(
       return service().addBundle(reference, parsed.data.bundleId, parsed.data.quantity);
     },
     "Paquete añadido con todos sus componentes y precio vigente.",
+    { allowCreate: true },
   );
 }
 
@@ -241,8 +300,18 @@ export async function claimAssistedCartAction(
   const values = raw.origin !== undefined ? boundedValues({ origin: raw.origin }, 64) : {};
   const token = raw.token ?? "";
   try {
+    await consumeCartBudget(null, true);
     await claimAssistedCart(token);
   } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return {
+        ...actionError(
+          `Realizaste varias operaciones seguidas. Inténtalo de nuevo en ${error.retryAfterSeconds} segundos.`,
+          values,
+        ),
+        retryAfterSeconds: error.retryAfterSeconds,
+      };
+    }
     return actionError(cartMutationMessage(error, "customer"), values);
   }
   redirect("/carrito?venta-asistida=aceptada");

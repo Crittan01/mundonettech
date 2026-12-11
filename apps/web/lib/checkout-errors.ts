@@ -6,6 +6,7 @@ import {
   CheckoutCouponError,
   CheckoutReviewRequiredError,
   CheckoutStockError,
+  CodRiskError,
   LocalDeliveryConflictError,
   LocalDeliveryValidationError,
   OrderValidationError,
@@ -34,6 +35,11 @@ export function checkoutMutationMessage(error: unknown): string {
     error instanceof PaymentValidationError
   ) {
     return "No pudimos validar el método de pago seleccionado. Revisa tu selección o elige otro medio de pago.";
+  }
+  if (error instanceof CodRiskError) {
+    return error.code === "OPEN_ORDER_LIMIT"
+      ? "Ya existe un pedido contraentrega pendiente para estos datos. Completa ese pedido o elige otro método de pago."
+      : "El pago contraentrega no está disponible para esta entrega. Elige otro método de pago.";
   }
   if (error instanceof CheckoutReviewRequiredError || error instanceof LocalDeliveryConflictError) {
     return "Los precios, impuestos o condiciones de entrega cambiaron. Recarga la página y revisa nuevamente antes de confirmar.";

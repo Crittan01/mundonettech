@@ -170,7 +170,7 @@ describe("F3.3 — Wompi credentials and signed Web Checkout", () => {
     assert.equal(url.toString().includes(credentials.privateKey), false);
 
     // Loopback returnUrl omits redirect-url so Wompi CloudFront WAF does not return HTTP 403,
-    // and optional customer prefill fields are appended safely.
+    // and customer PII never becomes part of the hosted URL.
     const localUrl = new URL(
       createWompiCheckoutUrl(
         credentials,
@@ -193,12 +193,12 @@ describe("F3.3 — Wompi credentials and signed Web Checkout", () => {
     );
     assert.equal(localUrl.searchParams.get("redirect-url"), null);
     assert.equal(localUrl.searchParams.get("signature:integrity"), expected);
-    assert.equal(localUrl.searchParams.get("customer-data:email"), "comprador@example.test");
-    assert.equal(localUrl.searchParams.get("customer-data:full-name"), "Laura Gómez");
-    assert.equal(localUrl.searchParams.get("customer-data:phone-number-prefix"), "57");
-    assert.equal(localUrl.searchParams.get("customer-data:phone-number"), "3001234567");
-    assert.equal(localUrl.searchParams.get("customer-data:legal-id-type"), "CC");
-    assert.equal(localUrl.searchParams.get("customer-data:legal-id"), "1020304050");
+    for (const key of [...localUrl.searchParams.keys()]) {
+      assert.equal(key.startsWith("customer-data:"), false);
+    }
+    assert.equal(localUrl.toString().includes("comprador@example.test"), false);
+    assert.equal(localUrl.toString().includes("1020304050"), false);
+    assert.equal(localUrl.toString().includes("3001234567"), false);
     assert.throws(
       () =>
         createWompiCheckoutUrl(

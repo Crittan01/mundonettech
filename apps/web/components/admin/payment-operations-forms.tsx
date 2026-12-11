@@ -23,6 +23,7 @@ import {
   confirmBankTransferAction,
   executeRefundAction,
   reconcileCodAction,
+  reviewCodRiskAction,
   unblockIdentityAction,
   voidPaymentAction,
 } from "@/lib/actions/admin-payments";
@@ -264,6 +265,67 @@ export function BankTransferConfirmationForm({ paymentAttemptId }: { paymentAtte
       <Button type="submit" disabled={!hydrated || pending}>
         {pending ? "Confirmando…" : "Confirmar transferencia"}
       </Button>
+      <FormMessage state={state} />
+    </form>
+  );
+}
+
+export function CodRiskReviewForm({
+  orderId,
+  operationId,
+  decision,
+}: {
+  readonly orderId: string;
+  readonly operationId: string;
+  readonly decision: "APPROVED" | "REJECTED";
+}) {
+  const hydrated = useHydrated();
+  const formRef = useRef<HTMLFormElement>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [state, action, pending] = useActionState(reviewCodRiskAction, initialActionState);
+  const rejected = decision === "REJECTED";
+  function review() {
+    const form = formRef.current;
+    if (!form || pending) return;
+    startTransition(() => action(new FormData(form)));
+  }
+  return (
+    <form
+      ref={formRef}
+      method="post"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!hydrated || pending) return;
+        setConfirmOpen(true);
+      }}
+      aria-busy={pending}
+      className="space-y-2"
+    >
+      <input type="hidden" name="orderId" value={orderId} />
+      <input type="hidden" name="operationId" value={operationId} />
+      <input type="hidden" name="decision" value={decision} />
+      <Button
+        type="submit"
+        variant={rejected ? "destructive" : "default"}
+        disabled={!hydrated || pending}
+      >
+        {pending ? "Registrando…" : rejected ? "Rechazar COD" : "Aprobar COD"}
+      </Button>
+      <AdminConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={rejected ? "¿Rechazar el pago contraentrega?" : "¿Aprobar el riesgo de este COD?"}
+        description={
+          rejected
+            ? "El intento contraentrega y su conciliación pendiente quedarán cancelados. Esta decisión queda auditada."
+            : "La aprobación permite extender la reserva vigente y continuar la validación logística. Verifica el riesgo antes de confirmar."
+        }
+        confirmLabel={rejected ? "Sí, rechazar COD" : "Sí, aprobar COD"}
+        tone={rejected ? "destructive" : "primary"}
+        busy={pending}
+        onConfirm={review}
+      />
       <FormMessage state={state} />
     </form>
   );

@@ -24,10 +24,10 @@ Todos responden `no-store` con contadores agregados (cero PII), verifican `Autho
 
 - **`DomainOutbox` (0-PII):** desacopla efectos externos de las transacciones de pedido/pago. Ningún evento almacena nombres, correos, teléfonos ni direcciones; el worker consulta datos mínimos bajo demanda.
 - **`AdminActionLog`:** registro inmutable de toda mutación administrativa con actor, objetivo, `requestId`, hashes IP/UA, `before/after` saneado y bandera `selfDealing`.
-- **`SecurityEvent`:** eventos de autenticación fallida, bloqueos, abuso de cuotas, invalidación de sesiones y anomalías de webhook (deduplicados por minuto).
+- **`SecurityEvent`:** eventos de autenticación fallida, bloqueos, abuso de cuotas, invalidación de sesiones y anomalías de webhook (deduplicados por minuto). Checkout registra `CHECKOUT_CONFIRM_CAPTCHA_FAILED` y `CHECKOUT_CONFIRM_RATE_LIMITED` con códigos de operación cerrados y hashes de contexto; nunca incluye token CAPTCHA, ofertas, correo, documento, dirección ni payload.
 - **Vigilancia fiscal `3.500 UVT` (`/admin/finanzas`):** `UvtThresholdMeter` y `FiscalWatchSnapshot` diario monitorean ingresos acumulados frente al tope de `NO_RESPONSABLE_IVA` para planear con anticipación la transición a `RESPONSABLE_IVA` + DIAN.
-- **Notificaciones operativas (`Notification` / `NotificationRead`):** contador vivo en el sidebar de `/admin` filtrado estrictamente por RBAC (fallos de outbox, pagos inciertos, stock bajo, SLA de PQR/retracto, alertas de salud).
-- **Embudo Storefront (`POST /api/metrics/funnel`):** telemetría *first-party* agregada, bloqueada por defecto hasta que el visitante acepte cookies *Analíticas*.
+- **Notificaciones operativas (`Notification` / `NotificationRead`):** contador vivo en el sidebar de `/admin` filtrado estrictamente por RBAC (fallos de outbox, pagos inciertos, stock bajo, SLA de PQR/retracto, alertas de salud). `payments.review` deduplica `payment-cod-risk:<orderId>` mientras `codRiskStatus=PENDING_REVIEW`, enlaza al detalle del pedido y se resuelve al aprobar/rechazar en la próxima sincronización; no contiene hashes ni PII.
+- **Embudo Storefront (`POST /api/metrics/funnel`):** telemetría *first-party* no autoritativa, bloqueada por defecto hasta que el visitante acepte cookies *Analíticas*. Cada petición contiene un solo evento y UUID; el servidor aplica 60/min/IP distribuida y deduplica durante siete días con hashes en `IdempotencyKey`, sin contadores agregados del cliente, cookies analíticas ni PII. Los pedidos confirmados y pagados del tablero provienen de las transacciones de dominio, no de este endpoint.
 
 ## 4. Respaldos cifrados y simulacro DR
 
@@ -65,3 +65,9 @@ Todos responden `no-store` con contadores agregados (cero PII), verifican `Autho
 1. Ante alerta en `/admin/finanzas` (`UvtThresholdMeter`), coordina con contador la actualización del RUT ante la DIAN y la habilitación del proveedor autorizado de facturación electrónica.
 2. Carga la credencial DIAN en `/admin/integraciones` y actualiza `taxRegime = RESPONSABLE_IVA` en `/admin/configuracion` (pestaña *Fiscal y Operación*, con step-up MFA).
 3. El cambio invalida `storefront:settings` y `legal` al instante: las nuevas órdenes aplican las reglas de IVA dual (`50`/`22 UVT`) y `/legal/terminos-y-condiciones` refleja automáticamente el nuevo régimen.
+
+
+### Runbook 7 — Riesgo COD pendiente o pico de abuso de checkout
+1. En `/admin/hoy`, abre la alerta `payments.review` y revisa en `/admin/pedidos/[id]` motivo, órdenes abiertas, entregas reconciliadas y antecedentes; los hashes nunca se muestran. Aprueba solo con reserva vigente e identidad/operación verificadas, o rechaza para cancelar el COD abierto.
+2. Si hay picos `CHECKOUT_CONFIRM_CAPTCHA_FAILED`/`RATE_LIMITED`, confirma primero que el origen solo admita tráfico del proxy verificado. No desactives Turnstile ni eleves cuotas como primera respuesta; correlaciona por hash/minuto sin intentar reconstruir PII.
+3. Si Aveonline deja una transportadora sin COD, comprueba la evidencia sandbox de cotización y el recaudo exacto. No fuerces `codEligible`: una respuesta ambigua o fallback estimado debe permanecer no elegible.

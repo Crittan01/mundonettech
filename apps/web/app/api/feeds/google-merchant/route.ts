@@ -1,3 +1,7 @@
+import { consumeOperationRateLimit, OperationRateLimitError } from "@mundonettech/db";
+
+import { getDatabase } from "@/lib/db";
+import { getRequestSecurityContext } from "@/lib/security/request-context";
 import { getGoogleMerchantFeed } from "@/lib/seo-data";
 
 const headers = {
@@ -14,6 +18,27 @@ function methodNotAllowed(): Response {
 }
 
 export async function GET() {
+  try {
+    const { ipHash } = await getRequestSecurityContext();
+    await consumeOperationRateLimit(getDatabase(), {
+      operation: "feeds.google-merchant.ip",
+      subject: { type: "IP" },
+      ipHash,
+      limit: 60,
+      windowSeconds: 60,
+    });
+  } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return Response.json(
+        { error: "Rate limit exceeded." },
+        {
+          status: 429,
+          headers: { ...headers, "Retry-After": String(error.retryAfterSeconds) },
+        },
+      );
+    }
+    return new Response("Feed unavailable.", { status: 503, headers });
+  }
   try {
     const feed = await getGoogleMerchantFeed();
     return new Response(feed, {

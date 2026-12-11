@@ -177,7 +177,7 @@ export async function POST(request: Request) {
     }
     return Response.json(
       { ok: false, error: "No pudimos procesar tu suscripción en este momento." },
-      { status: 500, headers: responseHeaders },
+      { status: 503, headers: responseHeaders },
     );
   }
 

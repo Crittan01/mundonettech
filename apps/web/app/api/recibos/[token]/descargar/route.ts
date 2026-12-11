@@ -109,25 +109,34 @@ export async function GET(
     }
     throw error;
   }
-  let receipt;
   try {
-    const db = getDatabase();
     const { ipHash } = await getRequestSecurityContext();
-    await consumeOperationRateLimit(db, {
+    await consumeOperationRateLimit(getDatabase(), {
       operation: "receipt.download.ip",
       subject: { type: "IP" },
       ipHash,
       limit: 60,
       windowSeconds: 60,
     });
-    receipt = await orderService().getReceiptByToken(tokenHash);
   } catch (error) {
     if (error instanceof OperationRateLimitError) {
       return Response.json(
         { error: "Demasiadas solicitudes. Intenta nuevamente en un momento." },
-        { status: 429, headers: privateNoIndexHeaders },
+        {
+          status: 429,
+          headers: { ...privateNoIndexHeaders, "Retry-After": String(error.retryAfterSeconds) },
+        },
       );
     }
+    return Response.json(
+      { error: "Descarga del comprobante no disponible temporalmente." },
+      { status: 503, headers: privateNoIndexHeaders },
+    );
+  }
+  let receipt;
+  try {
+    receipt = await orderService().getReceiptByToken(tokenHash);
+  } catch (error) {
     if (error instanceof ReceiptBalanceError) {
       return Response.json(
         { error: "La verificación del comprobante falló y quedó en revisión operativa." },

@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 
 import {
   acquireOperationLocks,
+  CodRiskError,
+  evaluateCodRiskInTransaction,
   hasUniqueViolation,
   inInventoryTransaction,
   IntegrationEnvironment,
@@ -39,8 +41,6 @@ import {
   type PaymentAttemptSnapshot,
   type PaymentAuditContext,
   type PaymentStartInput,
-  type WompiCustomerPrefill,
-  type WompiWidgetPayload,
 } from "./payment-types.js";
 import { resolveWompiProvider, type WompiResolution } from "./wompi-resolver.js";
 
@@ -57,35 +57,6 @@ function optionalDate(value: Date | undefined, field: string): Date | undefined 
     throw new PaymentValidationError(`${field} must be a valid Date.`);
   }
   return value;
-}
-
-const dianToWompiLegalIdType: Readonly<Record<string, WompiCustomerPrefill["legalIdType"]>> = {
-  "12": "TI",
-  "13": "CC",
-  "22": "CE",
-  "31": "NIT",
-  "41": "PP",
-  "42": "OTHER",
-};
-
-function buildWompiCustomerPrefill(order: {
-  emailSnapshot: string | null;
-  recipientNameSnapshot: string | null;
-  phoneE164Snapshot: string | null;
-  buyerDocumentTypeSnapshot: string | null;
-  buyerDocumentNumberSnapshot: string | null;
-}): WompiCustomerPrefill {
-  const rawType = order.buyerDocumentTypeSnapshot?.trim() ?? "";
-  const legalIdType =
-    (Object.hasOwn(dianToWompiLegalIdType, rawType) ? dianToWompiLegalIdType[rawType] : null) ??
-    null;
-  return {
-    email: order.emailSnapshot,
-    fullName: order.recipientNameSnapshot,
-    phoneE164: order.phoneE164Snapshot,
-    legalIdType,
-    legalId: order.buyerDocumentNumberSnapshot,
-  };
 }
 
 export class PaymentService {
@@ -195,7 +166,6 @@ export class PaymentService {
           attempt: existing,
           replayed: true,
           now,
-          customer: buildWompiCustomerPrefill(order),
         };
       }
       if (order.orderStatus !== "CONFIRMED") {
@@ -307,6 +277,7 @@ export class PaymentService {
         expiresAt: resolvedExpiry,
         identityHashes,
       });
+      let codRiskStatus = order.codRiskStatus;
       if (providerCode === PaymentProvider.COD) {
         const storeSettings = await tx.storeSettings.findUnique({
           where: { key: "default" },
@@ -333,6 +304,72 @@ export class PaymentService {
             "Cash on delivery is blocked for this identity.",
             "BLOCKED_IDENTITY",
           );
+        }
+        if (codRiskStatus === "REJECTED") {
+          throw new PaymentConflictError(
+            "Cash on delivery was rejected by risk review.",
+            "COD_RISK_REJECTED",
+          );
+        }
+        const persistedHashes = {
+          ...(order.codEmailHash ? { EMAIL: order.codEmailHash } : {}),
+          ...(order.codPhoneHash ? { PHONE: order.codPhoneHash } : {}),
+          ...(order.codDocumentHash ? { DOCUMENT: order.codDocumentHash } : {}),
+        };
+        for (const [kind, persisted] of Object.entries(persistedHashes)) {
+          const supplied = identityHashes[kind];
+          if (!persisted || (supplied && !equalHash(persisted, supplied))) {
+            throw new PaymentConflictError(
+              "Cash-on-delivery identity does not match its risk assessment.",
+              "BLOCKED_IDENTITY",
+            );
+          }
+        }
+        if (codRiskStatus === null) {
+          const proposal = order.shippingCodEligible
+            ? null
+            : await tx.opportunityProposal.findUnique({
+                where: { orderId: order.id },
+                select: { id: true },
+              });
+          try {
+            const evaluation = await evaluateCodRiskInTransaction(tx, {
+              identityHashes,
+              totalCents: order.totalCents,
+              shippingEligible:
+                order.shippingCodEligible ||
+                order.fulfillmentMethod === "CLICK_COLLECT" ||
+                order.fulfillmentMethod === "LOCAL_DELIVERY" ||
+                proposal !== null,
+              now,
+            });
+            await tx.order.update({
+              where: { id: order.id },
+              data: {
+                codRiskStatus: evaluation.status,
+                codRiskReason: evaluation.reason,
+                codOpenOrderCount: evaluation.openOrderCount,
+                codSuccessfulOrderCount: evaluation.successfulOrderCount,
+                codNegativeOrderCount: evaluation.negativeOrderCount,
+                codEmailHash: evaluation.identityHashes.EMAIL,
+                codPhoneHash: evaluation.identityHashes.PHONE,
+                codDocumentHash: evaluation.identityHashes.DOCUMENT ?? null,
+              },
+            });
+            codRiskStatus = evaluation.status;
+          } catch (error) {
+            if (!(error instanceof CodRiskError)) throw error;
+            const code =
+              error.code === "OPEN_ORDER_LIMIT"
+                ? "COD_OPEN_ORDER_LIMIT"
+                : error.code === "SHIPPING_NOT_ELIGIBLE"
+                  ? "COD_SHIPPING_NOT_ELIGIBLE"
+                  : "COD_RISK_REJECTED";
+            throw new PaymentConflictError(
+              "Cash-on-delivery risk policy rejected the request.",
+              code,
+            );
+          }
         }
       }
       const attemptId = randomUUID();
@@ -398,7 +435,8 @@ export class PaymentService {
       }
       if (
         resolvedExpiry &&
-        (providerCode === PaymentProvider.COD || providerCode === PaymentProvider.BANK_TRANSFER)
+        (providerCode === PaymentProvider.BANK_TRANSFER ||
+          (providerCode === PaymentProvider.COD && codRiskStatus === "APPROVED"))
       ) {
         if (!order.reservationExpiresAt || resolvedExpiry > order.reservationExpiresAt) {
           await tx.order.update({
@@ -448,7 +486,7 @@ export class PaymentService {
         });
         await refreshOrderPaymentStatus(tx, order.id);
       }
-      return { attempt, replayed: false, now, customer: buildWompiCustomerPrefill(order) };
+      return { attempt, replayed: false, now };
     });
     let checkoutUrl: string | null = null;
     if (result.attempt.provider === PaymentProvider.WOMPI && wompi) {
@@ -464,7 +502,6 @@ export class PaymentService {
             ...(input.returnUrl ? { returnUrl: input.returnUrl } : {}),
             ...(result.attempt.expiresAt ? { expiresAt: result.attempt.expiresAt } : {}),
             now: result.now,
-            customer: result.customer,
           })
         ).checkoutUrl;
       }
@@ -533,7 +570,7 @@ export class PaymentService {
         }
         return { expired: true as const };
       }
-      return { expired: false as const, attempt, now, customer: buildWompiCustomerPrefill(order) };
+      return { expired: false as const, attempt, now };
     });
     if (checked.expired) {
       throw new PaymentConflictError("The Wompi payment window has expired.");
@@ -549,83 +586,8 @@ export class PaymentService {
       returnUrl: options.returnUrl,
       ...(checked.attempt.expiresAt ? { expiresAt: checked.attempt.expiresAt } : {}),
       now: checked.now,
-      customer: checked.customer,
     });
     return paymentAttemptSnapshot(checked.attempt, true, checkoutUrl);
-  }
-
-  async getWompiWidgetPayload(options: {
-    paymentAttemptId: string;
-    orderId: string;
-    returnUrl: string;
-  }): Promise<WompiWidgetPayload | null> {
-    assertPaymentUuid(options.paymentAttemptId, "paymentAttemptId");
-    assertPaymentUuid(options.orderId, "orderId");
-    const [order, attempt, now] = await Promise.all([
-      this.db.order.findUnique({
-        where: { id: options.orderId },
-        select: {
-          id: true,
-          orderStatus: true,
-          paymentStatus: true,
-          reservationExpiresAt: true,
-          emailSnapshot: true,
-          recipientNameSnapshot: true,
-          phoneE164Snapshot: true,
-          buyerDocumentTypeSnapshot: true,
-          buyerDocumentNumberSnapshot: true,
-        },
-      }),
-      this.db.paymentAttempt.findUnique({
-        where: { id: options.paymentAttemptId },
-        select: {
-          id: true,
-          orderId: true,
-          provider: true,
-          status: true,
-          reference: true,
-          amountCents: true,
-          environment: true,
-          credentialId: true,
-          expiresAt: true,
-        },
-      }),
-      databaseNow(this.db),
-    ]);
-    if (
-      !order ||
-      !attempt ||
-      attempt.orderId !== order.id ||
-      attempt.provider !== PaymentProvider.WOMPI ||
-      attempt.status !== "REQUIRES_ACTION" ||
-      order.orderStatus !== "CONFIRMED" ||
-      ["PAID", "PARTIALLY_REFUNDED", "REFUNDED"].includes(order.paymentStatus)
-    ) {
-      return null;
-    }
-    const expiredByWindow =
-      (attempt.expiresAt !== null && attempt.expiresAt.getTime() <= now.getTime()) ||
-      (order.reservationExpiresAt !== null &&
-        order.reservationExpiresAt.getTime() <= now.getTime());
-    if (expiredByWindow) return null;
-    const wompi = await this.wompi(attempt.environment, attempt.credentialId ?? undefined);
-    const effectiveExpiry =
-      attempt.expiresAt ??
-      new Date(
-        Math.min(
-          now.getTime() + 1_800_000,
-          order.reservationExpiresAt?.getTime() ?? now.getTime() + 1_800_000,
-        ),
-      );
-    return wompi.provider.createWidgetPayload({
-      attemptId: attempt.id,
-      reference: attempt.reference,
-      amountCents: attempt.amountCents,
-      returnUrl: options.returnUrl,
-      expiresAt: effectiveExpiry,
-      now,
-      customer: buildWompiCustomerPrefill(order),
-    });
   }
 
   async confirmBankTransfer(options: {
@@ -730,6 +692,124 @@ export class PaymentService {
       }
       throw error;
     }
+  }
+
+  async reviewCodRisk(options: {
+    readonly orderId: string;
+    readonly operationId: string;
+    readonly decision: "APPROVED" | "REJECTED";
+    readonly audit: PaymentAuditContext;
+  }): Promise<{
+    readonly orderId: string;
+    readonly status: "APPROVED" | "REJECTED";
+    readonly replayed: boolean;
+  }> {
+    assertPaymentUuid(options.orderId, "orderId");
+    assertPaymentUuid(options.operationId, "operationId");
+    if (!["APPROVED", "REJECTED"].includes(options.decision)) {
+      throw new PaymentValidationError("Unknown COD risk decision.");
+    }
+    return inInventoryTransaction(this.db, async (tx) => {
+      const actor = await assertFinancialActor(tx, options.audit.actorAdminUserId);
+      await acquireOperationLocks(tx, [`order-payment:${options.orderId}`]);
+      const order = await lockPaymentOrder(tx, options.orderId);
+      const audit = { ...options.audit, requestId: options.operationId };
+      const previous = await tx.adminActionLog.findFirst({
+        where: {
+          requestId: options.operationId,
+          targetType: "Order",
+          targetId: order.id,
+          action: { in: ["ORDER_COD_RISK_APPROVED", "ORDER_COD_RISK_REJECTED"] },
+        },
+        select: { id: true },
+      });
+      if (previous) {
+        if (order.codRiskStatus !== options.decision) {
+          throw new PaymentConflictError(
+            "COD risk operation was already used for another decision.",
+            "IDEMPOTENCY_CONFLICT",
+          );
+        }
+        return { orderId: order.id, status: options.decision, replayed: true };
+      }
+      if (order.codRiskStatus !== "PENDING_REVIEW") {
+        throw new PaymentConflictError("COD risk is not awaiting review.");
+      }
+      const attempts = await tx.paymentAttempt.findMany({
+        where: {
+          orderId: order.id,
+          provider: PaymentProvider.COD,
+          status: { in: ["PENDING", "PROCESSING", "AUTHORIZED"] },
+        },
+        select: { id: true, expiresAt: true },
+      });
+      const now = await databaseNow(tx);
+      if (options.decision === "APPROVED") {
+        if (order.reservationExpiresAt === null || order.reservationExpiresAt <= now) {
+          throw new PaymentConflictError("COD risk review requires a valid inventory reservation.");
+        }
+        const activeAttempts = attempts.filter(
+          (attempt) => attempt.expiresAt === null || attempt.expiresAt > now,
+        );
+        if (activeAttempts.length === 0) {
+          throw new PaymentConflictError("COD risk review requires an active COD payment attempt.");
+        }
+        const reservationExpiresAt = activeAttempts.reduce(
+          (latest, attempt) =>
+            attempt.expiresAt && attempt.expiresAt > latest ? attempt.expiresAt : latest,
+          order.reservationExpiresAt,
+        );
+        await tx.order.update({
+          where: { id: order.id },
+          data: {
+            codRiskStatus: "APPROVED",
+            codRiskReviewedByAdminUserId: actor.id,
+            codRiskReviewedAt: now,
+            reservationExpiresAt,
+          },
+        });
+      } else {
+        await tx.order.update({
+          where: { id: order.id },
+          data: {
+            codRiskStatus: "REJECTED",
+            codRiskReviewedByAdminUserId: actor.id,
+            codRiskReviewedAt: now,
+          },
+        });
+        await tx.paymentAttempt.updateMany({
+          where: { id: { in: attempts.map((attempt) => attempt.id) } },
+          data: { status: "CANCELLED", completedAt: now },
+        });
+        await tx.codReconciliation.updateMany({
+          where: {
+            paymentAttemptId: { in: attempts.map((attempt) => attempt.id) },
+            status: "PENDING_COLLECTION",
+          },
+          data: { status: "CANCELLED" },
+        });
+      }
+      const selfDealing = await isAdminSelfDealingCustomer(tx, actor, {
+        customerId: order.customerId,
+        email: order.emailSnapshot,
+      });
+      await writePaymentAudit(tx, {
+        action:
+          options.decision === "APPROVED" ? "ORDER_COD_RISK_APPROVED" : "ORDER_COD_RISK_REJECTED",
+        targetType: "Order",
+        targetId: order.id,
+        audit,
+        selfDealing,
+        metadata: {
+          decision: options.decision,
+          previousReason: order.codRiskReason,
+          openOrderCount: order.codOpenOrderCount,
+          successfulOrderCount: order.codSuccessfulOrderCount,
+          negativeOrderCount: order.codNegativeOrderCount,
+        },
+      });
+      return { orderId: order.id, status: options.decision, replayed: false };
+    });
   }
 
   async setCodEnabled(options: {

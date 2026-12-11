@@ -5,6 +5,7 @@ import { connection } from "next/server";
 
 import { CheckoutForm } from "@/components/orders/checkout-form";
 import { readCheckoutPreview } from "@/lib/checkout";
+import { getAuthPageSecurity } from "@/lib/security/auth-page";
 
 export const metadata = {
   title: "Finalizar compra",
@@ -13,7 +14,7 @@ export const metadata = {
 
 export default async function CheckoutPage() {
   await connection();
-  const preview = await readCheckoutPreview();
+  const [preview, security] = await Promise.all([readCheckoutPreview(), getAuthPageSecurity()]);
   return (
     <div className="space-y-8">
       <div className="mnt-store-hero space-y-2 rounded-[26px] border border-studio-frame-border p-6 text-brand-surface-foreground sm:p-8 short-landscape:space-y-1 short-landscape:p-4">
@@ -59,7 +60,12 @@ export default async function CheckoutPage() {
           </Link>
         </section>
       ) : (
-        <CheckoutForm preview={preview} submissionId={randomUUID()} />
+        <CheckoutForm
+          preview={preview}
+          submissionId={randomUUID()}
+          turnstileSiteKey={security.siteKey}
+          turnstileNonce={security.nonce}
+        />
       )}
     </div>
   );

@@ -232,21 +232,22 @@ test("schedulers, webhooks and public metrics reject unauthenticated or cross-si
   expect(mlDuplicateDataId.status()).toBe(400);
   expect(mlDuplicateDataId.headers()["cache-control"]).toContain("no-store");
 
-  const missingOrigin = await request.post("/api/metrics/funnel", { data: { pageViews: 1 } });
+  const metricEvent = { eventId: randomUUID(), event: "page_view" };
+  const missingOrigin = await request.post("/api/metrics/funnel", { data: metricEvent });
   expect(missingOrigin.status()).toBe(403);
   const crossSite = await request.post("/api/metrics/funnel", {
     headers: { Origin: "https://evil.example", "Content-Type": "application/json" },
-    data: { pageViews: 1 },
+    data: metricEvent,
   });
   expect(crossSite.status()).toBe(403);
   const wrongType = await request.post("/api/metrics/funnel", {
     headers: { Origin: baseURL!, "Content-Type": "text/plain" },
-    data: JSON.stringify({ pageViews: 1 }),
+    data: JSON.stringify(metricEvent),
   });
   expect(wrongType.status()).toBe(415);
   const oversized = await request.post("/api/metrics/funnel", {
     headers: { Origin: baseURL!, "Content-Type": "application/json" },
-    data: `{"pageViews":1,"padding":"${"x".repeat(16_384)}"}`,
+    data: `{"eventId":"${randomUUID()}","event":"page_view","padding":"${"x".repeat(1_024)}"}`,
   });
   expect(oversized.status()).toBe(413);
   const preflight = await request.fetch("/api/metrics/funnel", {

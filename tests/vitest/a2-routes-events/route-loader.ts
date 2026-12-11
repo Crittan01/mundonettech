@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 export interface RouteHandlers {
-  readonly GET: () => Response | Promise<Response>;
+  readonly GET: (request?: Request) => Response | Promise<Response>;
   readonly POST: (request: Request) => Response | Promise<Response>;
 }
 

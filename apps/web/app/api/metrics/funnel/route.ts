@@ -1,63 +1,30 @@
-import { FunnelService } from "@mundonettech/db";
+import {
+  consumeOperationRateLimit,
+  FunnelEventConflictError,
+  FunnelService,
+  OperationRateLimitError,
+} from "@mundonettech/db";
 import { z } from "zod";
 
 import { getDatabase } from "@/lib/db";
 import { hasCanonicalSameOrigin } from "@/lib/security/origin";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
 
-const maximumBodyBytes = 16_384;
+const maximumBodyBytes = 1_024;
 const headers = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
   "X-Robots-Tag": "noindex, nofollow, noarchive",
 } as const;
 
-const counter = z.number().int().min(0).max(1000).optional();
-const batchSchema = z
+const eventSchema = z
   .object({
-    pageViews: counter,
-    productViews: counter,
-    cartAdditions: counter,
-    checkoutStarts: counter,
+    eventId: z
+      .string()
+      .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
+    event: z.enum(["page_view", "product_view", "cart_addition", "checkout_start"]),
   })
-  .strict()
-  .refine((value) => {
-    const sum = [
-      value.pageViews,
-      value.productViews,
-      value.cartAdditions,
-      value.checkoutStarts,
-    ].reduce<number>((total, entry) => total + (entry ?? 0), 0);
-    return sum >= 1 && sum <= 2000;
-  });
-
-const rateState = globalThis as typeof globalThis & {
-  __funnelMetricWindow?: {
-    readonly startedAt: number;
-    globalCount: number;
-    readonly perClient: Map<string, number>;
-  };
-};
-
-function acceptRate(clientKey: string): boolean {
-  const now = Date.now();
-  if (!rateState.__funnelMetricWindow || now - rateState.__funnelMetricWindow.startedAt >= 60_000) {
-    rateState.__funnelMetricWindow = {
-      startedAt: now,
-      globalCount: 1,
-      perClient: new Map([[clientKey, 1]]),
-    };
-    return true;
-  }
-  const window = rateState.__funnelMetricWindow;
-  if (window.globalCount >= 6_000) return false;
-  const current = window.perClient.get(clientKey) ?? 0;
-  if (current >= 60) return false;
-  if (!window.perClient.has(clientKey) && window.perClient.size >= 5_000) return false;
-  window.globalCount += 1;
-  window.perClient.set(clientKey, current + 1);
-  return true;
-}
+  .strict();
 
 function hasValidOrigin(request: Request): boolean {
   return hasCanonicalSameOrigin(request);
@@ -135,39 +102,49 @@ export async function POST(request: Request) {
   try {
     declaredBodyLength(request);
   } catch {
-    return Response.json({ error: "Invalid batch size." }, { status: 413, headers });
+    return Response.json({ error: "Invalid event size." }, { status: 413, headers });
   }
-  let clientKey: string;
+
+  const db = getDatabase();
   try {
-    const context = await getRequestSecurityContext();
-    clientKey = Buffer.from(context.ipHash).toString("hex");
-  } catch {
+    const { ipHash } = await getRequestSecurityContext();
+    await consumeOperationRateLimit(db, {
+      operation: "metrics.funnel.ip",
+      subject: { type: "IP" },
+      ipHash,
+      limit: 60,
+      windowSeconds: 60,
+    });
+  } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return Response.json(
+        { error: "Rate limit exceeded." },
+        {
+          status: 429,
+          headers: { ...headers, "Retry-After": String(error.retryAfterSeconds) },
+        },
+      );
+    }
     return Response.json({ error: "Metrics are unavailable." }, { status: 503, headers });
   }
-  if (!acceptRate(clientKey)) {
-    return Response.json(
-      { error: "Rate limit exceeded." },
-      { status: 429, headers: { ...headers, "Retry-After": "60" } },
-    );
-  }
+
   try {
     const text = await readBody(request);
-    const batch = batchSchema.parse(JSON.parse(text));
-    await new FunnelService(getDatabase()).recordPublicBatch({
-      ...(batch.pageViews === undefined ? {} : { pageViews: BigInt(batch.pageViews) }),
-      ...(batch.productViews === undefined ? {} : { productViews: BigInt(batch.productViews) }),
-      ...(batch.cartAdditions === undefined ? {} : { cartAdditions: BigInt(batch.cartAdditions) }),
-      ...(batch.checkoutStarts === undefined
-        ? {}
-        : { checkoutStarts: BigInt(batch.checkoutStarts) }),
-    });
-    return Response.json({ accepted: true }, { status: 202, headers });
+    const event = eventSchema.parse(JSON.parse(text));
+    const result = await new FunnelService(db).recordPublicEvent(event);
+    return Response.json({ accepted: true, replayed: result.replayed }, { status: 202, headers });
   } catch (error) {
     if (error instanceof RangeError) {
-      return Response.json({ error: "Invalid batch size." }, { status: 413, headers });
+      return Response.json({ error: "Invalid event size." }, { status: 413, headers });
     }
     if (error instanceof z.ZodError || error instanceof SyntaxError) {
-      return Response.json({ error: "Invalid aggregate batch." }, { status: 400, headers });
+      return Response.json({ error: "Invalid event." }, { status: 400, headers });
+    }
+    if (error instanceof FunnelEventConflictError) {
+      return Response.json(
+        { error: "Event conflicts with a previously recorded event." },
+        { status: 409, headers },
+      );
     }
     return Response.json({ error: "Metrics could not be recorded." }, { status: 500, headers });
   }

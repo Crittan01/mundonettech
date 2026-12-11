@@ -116,6 +116,10 @@ function failure(error: unknown, values: Record<string, string>): ActionState {
       PROVIDER_UNCERTAIN:
         "El resultado externo es incierto. Ejecuta conciliación antes de reintentar.",
       ZONE_UNAVAILABLE: "La zona de entrega propia no está disponible o perdió cobertura.",
+      COD_RISK_REVIEW_REQUIRED:
+        "El pago contraentrega requiere aprobación de riesgo antes de alistar o generar guías.",
+      COD_RISK_REJECTED:
+        "El pago contraentrega no tiene una evaluación de riesgo aprobada. Revisa el pedido antes de continuar.",
       IDEMPOTENCY_CONFLICT:
         "La operación ya existe o cambió en otra sesión. Recarga antes de continuar.",
       SERIAL_ASSIGNMENT_INCOMPLETE:

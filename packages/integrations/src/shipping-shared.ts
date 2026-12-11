@@ -203,6 +203,18 @@ export async function assertPaidOrder(
       ? capturedNetCents + openCodCents === order.totalCents
       : capturedNetCents + openCodCents <= order.totalCents;
     if (capturedNetCents >= 0n && openCodCents > 0n && codCoversOrder) {
+      if (order.codRiskStatus === "PENDING_REVIEW") {
+        throw new ShippingConflictError(
+          "Cash-on-delivery order requires risk review before fulfillment.",
+          "COD_RISK_REVIEW_REQUIRED",
+        );
+      }
+      if (order.codRiskStatus !== "APPROVED") {
+        throw new ShippingConflictError(
+          "Cash-on-delivery order does not have an approved risk assessment.",
+          "COD_RISK_REJECTED",
+        );
+      }
       return;
     }
   }

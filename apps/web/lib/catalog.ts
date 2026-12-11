@@ -61,6 +61,17 @@ export async function searchCatalog(filters: CatalogSearchFilters): Promise<Cata
   return catalogService().search(filters);
 }
 
+async function readCachedQuickCatalogSearch(query: string): Promise<CatalogSearchResult> {
+  "use cache";
+  cacheLife(catalogLife);
+  cacheTag("catalog", "storefront:catalog", "catalog:search", "catalog:inventory");
+  return catalogService().search({ q: query, pageSize: 6, sort: "relevance" });
+}
+
+export function searchQuickCatalog(query: string): Promise<CatalogSearchResult> {
+  return readCachedQuickCatalogSearch(query);
+}
+
 async function readCachedProduct(slug: string): Promise<CatalogProductDetail | null> {
   "use cache";
   cacheLife(catalogLife);

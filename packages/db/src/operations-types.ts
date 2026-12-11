@@ -211,6 +211,13 @@ export interface AdminOrderDetail {
   readonly taxCents: string;
   readonly shippingCents: string;
   readonly shippingCarrierName: string | null;
+  readonly codRisk?: {
+    readonly status: string;
+    readonly reason: string;
+    readonly openOrderCount: number;
+    readonly successfulOrderCount: number;
+    readonly negativeOrderCount: number;
+  };
   readonly totalCents: string;
   readonly contact: {
     readonly email: string;

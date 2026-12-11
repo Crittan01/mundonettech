@@ -1,17 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { OperationRateLimitError } from "../../packages/db/dist/index.js";
 import { connection } from "./next-server-stub";
 import { expectMethodAllowlist, expectNoStoreNoIndex } from "./test-helpers";
 
 const mocks = vi.hoisted(() => ({
   connection: vi.fn(),
+  consumeOperationRateLimit: vi.fn(),
   executeRaw: vi.fn(),
   getGoogleMerchantFeed: vi.fn(),
   getMetaCatalogFeed: vi.fn(),
+  getRequestSecurityContext: vi.fn(),
   getSitemapPartitions: vi.fn(),
   queryRaw: vi.fn(),
 }));
 
+vi.mock("@mundonettech/db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../packages/db/dist/index.js")>();
+  return { ...actual, consumeOperationRateLimit: mocks.consumeOperationRateLimit };
+});
+vi.mock("@/lib/security/request-context", () => ({
+  getRequestSecurityContext: mocks.getRequestSecurityContext,
+}));
 vi.mock("@/lib/db", () => ({
   getDatabase: () => ({
     $transaction: async <T>(
@@ -53,6 +63,15 @@ function partitionRequest(id: string): Promise<Response> {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.connection.mockResolvedValue(undefined);
+  mocks.consumeOperationRateLimit.mockResolvedValue({
+    allowed: true,
+    retryAfterSeconds: 0,
+    remaining: 10,
+  });
+  mocks.getRequestSecurityContext.mockResolvedValue({
+    ipHash: new Uint8Array(32),
+    userAgentHash: null,
+  });
   mocks.getSitemapPartitions.mockResolvedValue([[{ url: "https://mundonettech.co/productos" }]]);
   mocks.queryRaw.mockResolvedValue([readyRow]);
 });
@@ -174,6 +193,27 @@ describe("public catalog feeds", () => {
     expectNoStoreNoIndex(meta);
     expect(await google.text()).toBe("Feed unavailable.");
     expect(await meta.text()).toBe("Feed unavailable.");
+  });
+
+  it("fails closed with dynamic Retry-After before generating either feed", async () => {
+    mocks.consumeOperationRateLimit.mockRejectedValueOnce(new OperationRateLimitError(19, 0));
+    const google = await googleRoute.GET();
+    expect(google.status).toBe(429);
+    expect(google.headers.get("retry-after")).toBe("19");
+    expectNoStoreNoIndex(google);
+
+    mocks.consumeOperationRateLimit.mockRejectedValueOnce(new OperationRateLimitError(23, 0));
+    const meta = await metaRoute.GET();
+    expect(meta.status).toBe(429);
+    expect(meta.headers.get("retry-after")).toBe("23");
+    expect(mocks.getGoogleMerchantFeed).not.toHaveBeenCalled();
+    expect(mocks.getMetaCatalogFeed).not.toHaveBeenCalled();
+
+    mocks.consumeOperationRateLimit.mockRejectedValue(new Error("database unavailable"));
+    expect((await googleRoute.GET()).status).toBe(503);
+    expect((await metaRoute.GET()).status).toBe(503);
+    expect(mocks.getGoogleMerchantFeed).not.toHaveBeenCalled();
+    expect(mocks.getMetaCatalogFeed).not.toHaveBeenCalled();
   });
 
   it("rejects mutations and automatic HEAD fallback without reading feeds", async () => {

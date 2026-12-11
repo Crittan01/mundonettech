@@ -1443,6 +1443,9 @@ export class AccountService {
         deliveryLongitudeE6: null,
         acceptanceIpHash: null,
         acceptanceUserAgentHash: null,
+        codEmailHash: null,
+        codPhoneHash: null,
+        codDocumentHash: null,
         anonymizedAt: now,
       },
     });

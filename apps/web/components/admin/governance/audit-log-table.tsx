@@ -112,12 +112,16 @@ export function AuditLogTable({ logs }: { readonly logs: readonly SerializedAudi
             selfDealing: log.selfDealing ? "0" : "1",
             createdAt: log.createdAtMs,
           },
-          mobileTitle: displayTitle,
+          mobileTitle: log.actionLabel ? (
+            log.actionLabel
+          ) : (
+            <span className="font-mono text-xs break-all">{log.actionCode}</span>
+          ),
           mobileSubtitle: `${log.actorDisplayName} · ${log.createdAtLabel}`,
           mobileBadge: badge,
           mobileFooter: (
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[11px] text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[11px] break-all text-muted-foreground">
                 Sol. {log.maskedRequestId}
               </span>
               <Button

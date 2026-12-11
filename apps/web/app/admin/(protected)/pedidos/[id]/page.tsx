@@ -17,6 +17,7 @@ import {
 } from "@/components/admin/order-operations-forms";
 import {
   BankTransferConfirmationForm,
+  CodRiskReviewForm,
   RefundExecutionForm,
   VoidPaymentForm,
 } from "@/components/admin/payment-operations-forms";
@@ -348,6 +349,67 @@ export default async function OrderDetailPage({ params }: PageProps<"/admin/pedi
           ))}
         </dl>
       </AdminCard>
+
+      {order.codRisk ? (
+        <AdminCard
+          id="riesgo-cod"
+          headingId="order-cod-risk"
+          title="Riesgo de pago contraentrega"
+          badge={
+            <AdminStatusBadge
+              status={order.codRisk.status}
+              label={
+                order.codRisk.status === "APPROVED"
+                  ? "Aprobado"
+                  : order.codRisk.status === "PENDING_REVIEW"
+                    ? "Revisión pendiente"
+                    : "Rechazado"
+              }
+              tone={resolveAdminStatusTone(order.codRisk.status)}
+            />
+          }
+        >
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              {order.codRisk.reason === "HIGH_VALUE"
+                ? "El importe supera el umbral automático para el historial de esta identidad."
+                : order.codRisk.reason === "NEGATIVE_HISTORY"
+                  ? "La identidad tiene antecedentes COD que exigen revisión."
+                  : order.codRisk.reason === "LEGACY"
+                    ? "Evaluación de continuidad para un pedido anterior a este control."
+                    : "La evaluación automática no encontró señales que impidan continuar."}
+            </p>
+            <dl className="grid gap-3 text-sm sm:grid-cols-3">
+              <div>
+                <dt className="text-xs text-muted-foreground">Abiertas al evaluar</dt>
+                <dd className="font-semibold tabular-nums">{order.codRisk.openOrderCount}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Entregas reconciliadas</dt>
+                <dd className="font-semibold tabular-nums">{order.codRisk.successfulOrderCount}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Antecedentes negativos</dt>
+                <dd className="font-semibold tabular-nums">{order.codRisk.negativeOrderCount}</dd>
+              </div>
+            </dl>
+            {order.codRisk.status === "PENDING_REVIEW" && canRefund ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <CodRiskReviewForm
+                  orderId={order.id}
+                  operationId={randomUUID()}
+                  decision="APPROVED"
+                />
+                <CodRiskReviewForm
+                  orderId={order.id}
+                  operationId={randomUUID()}
+                  decision="REJECTED"
+                />
+              </div>
+            ) : null}
+          </div>
+        </AdminCard>
+      ) : null}
 
       <AdminCard
         id="lineas"

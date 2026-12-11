@@ -139,6 +139,10 @@ export function ShipmentsQueuePanel({
                   ? (orderFulfillmentStatusLabels[shipment.fulfillment.status] ??
                     shipment.fulfillment.status)
                   : (shipmentStatusLabels[shipment.status] ?? shipment.status);
+                const codRiskBlocked =
+                  ["UNPAID", "PARTIALLY_PAID"].includes(shipment.order.paymentStatus) &&
+                  ["PENDING_REVIEW", "REJECTED"].includes(shipment.order.codRiskStatus ?? "");
+                const canOperate = canWrite && !codRiskBlocked;
                 return (
                   <li
                     key={shipment.id}
@@ -200,11 +204,21 @@ export function ShipmentsQueuePanel({
                           : ""}
                       </p>
                     ) : null}
-                    {canWrite &&
+                    {codRiskBlocked ? (
+                      <p
+                        role="status"
+                        className="mt-3 rounded-lg border border-warning bg-warning/10 p-3 text-sm"
+                      >
+                        {shipment.order.codRiskStatus === "PENDING_REVIEW"
+                          ? "Revisión de riesgo COD pendiente. Aprueba el riesgo desde el detalle del pedido antes de alistar o generar guías."
+                          : "El pago contraentrega no tiene una evaluación de riesgo aprobada. Revisa el detalle del pedido."}
+                      </p>
+                    ) : null}
+                    {canOperate &&
                     (!shipment.fulfillment || shipment.fulfillment.status === "PENDING") ? (
                       <StartPickingForm shipmentId={shipment.id} />
                     ) : null}
-                    {canWrite && shipment.fulfillment?.status === "PICKING" ? (
+                    {canOperate && shipment.fulfillment?.status === "PICKING" ? (
                       <PackShipmentForm
                         shipmentId={shipment.id}
                         items={shipment.items.map((item) => ({
@@ -252,19 +266,19 @@ export function ShipmentsQueuePanel({
                                 Abrir rótulo
                               </a>
                             ) : null}
-                            {canWrite &&
+                            {canOperate &&
                             record.status === "SEALED" &&
                             shipment.fulfillment?.provider === "AVEONLINE" ? (
                               <LabelOperationForm packageId={record.id} />
                             ) : null}
-                            {canWrite && record.status === "RECONCILING" ? (
+                            {canOperate && record.status === "RECONCILING" ? (
                               <LabelOperationForm packageId={record.id} reconcile />
                             ) : null}
                           </li>
                         ))}
                       </ul>
                     ) : null}
-                    {canWrite && shipment.fulfillment?.status === "LABELLED" ? (
+                    {canOperate && shipment.fulfillment?.status === "LABELLED" ? (
                       <DispatchShipmentForm
                         shipmentId={shipment.id}
                         flex={shipment.fulfillment.provider === "FLEX"}
@@ -282,7 +296,7 @@ export function ShipmentsQueuePanel({
                         )}
                       />
                     ) : null}
-                    {canWrite && shipment.fulfillment?.status === "SHIPPED" ? (
+                    {canOperate && shipment.fulfillment?.status === "SHIPPED" ? (
                       <DeliverShipmentForm shipmentId={shipment.id} />
                     ) : null}
                   </li>

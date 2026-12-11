@@ -1,9 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { expect, test, type Page } from "@playwright/test";
+import { passCheckoutTurnstile, registerCheckoutTurnstileHooks } from "./checkout-turnstile";
+
+registerCheckoutTurnstileHooks();
 
 import { createTimeoutToken } from "../packages/core/dist/index.js";
 import { createDatabaseClient } from "../packages/db/dist/index.js";
@@ -11,6 +14,7 @@ import {
   DianInvoiceProvider,
   EmailService,
   parseDianCredentials,
+  PaymentService,
 } from "../packages/integrations/dist/index.js";
 import { createXmlDsigSigner, signFiscalDocument } from "../tests/helpers/xml-dsig-fixtures.mjs";
 import {
@@ -26,6 +30,7 @@ const zoneCode = `E2E-${runSuffix}`;
 const dianSigner = createXmlDsigSigner("E2E DIAN Signer");
 let db: ReturnType<typeof createDatabaseClient>;
 let admin: { id: string; authUserId: string; email: string };
+const credentialIds = new Set<string>();
 
 async function authenticateAdmin(page: Page, mfaAgeSeconds = 30) {
   const secret = process.env.SESSION_TIMEOUT_SECRET;
@@ -75,6 +80,33 @@ async function authenticateAdmin(page: Page, mfaAgeSeconds = 30) {
   ]);
 }
 
+async function approveCodRiskForFulfillment(orderId: string): Promise<void> {
+  const order = await db.order.findUniqueOrThrow({
+    where: { id: orderId },
+    select: { codRiskStatus: true },
+  });
+  if (order.codRiskStatus === "APPROVED") return;
+  if (order.codRiskStatus !== "PENDING_REVIEW") {
+    throw new Error(`Unexpected COD risk state: ${order.codRiskStatus ?? "null"}.`);
+  }
+  await new PaymentService(db).reviewCodRisk({
+    orderId,
+    operationId: randomUUID(),
+    decision: "APPROVED",
+    audit: {
+      actorAdminUserId: admin.id,
+      ipHash: Uint8Array.from(randomBytes(32)),
+      userAgentHash: Uint8Array.from(randomBytes(32)),
+    },
+  });
+}
+
+async function openGeminiConnector(page: Page): Promise<void> {
+  const card = page.getByTestId("integration-status-gemini");
+  await expect(card).toContainText("Sin configurar");
+  await card.getByRole("button", { name: "Conectar Gemini", exact: true }).click();
+}
+
 test.beforeAll(async () => {
   db = createDatabaseClient({ databaseUrl, maxConnections: 6 });
   admin = await db.adminUser.create({
@@ -109,7 +141,15 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (db) await db.$disconnect();
+  if (db) {
+    if (credentialIds.size > 0) {
+      await db.integrationCredential.updateMany({
+        where: { id: { in: [...credentialIds] }, environment: "LOCAL", revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+    await db.$disconnect();
+  }
 });
 
 test("operational vault, communications and fiscal views stay accessible with MFA", async ({
@@ -132,7 +172,7 @@ test("operational vault, communications and fiscal views stay accessible with MF
   await resendDrawer.getByRole("button", { name: "Cerrar panel lateral" }).click();
   await expect(resendDrawer).toBeHidden();
 
-  await page.getByRole("button", { name: "Conectar Gemini" }).click();
+  await openGeminiConnector(page);
   const geminiDrawer = page.getByTestId("integration-drawer-gemini");
   await expect(geminiDrawer.getByLabel("Base oficial de modelos")).toHaveValue(
     "https://generativelanguage.googleapis.com/v1beta/models",
@@ -166,13 +206,14 @@ test("operational vault, communications and fiscal views stay accessible with MF
   const credential = await db.integrationCredential.findFirstOrThrow({
     where: { provider: "resend", accountName: resendAccount },
   });
+  credentialIds.add(credential.id);
   expect(credential.ciphertext).not.toEqual(Buffer.from("re_e2e_1234567890abcdef"));
   await page.reload();
   const resendCard = page.getByTestId("integration-status-resend");
   await expect(resendCard).toContainText("Conectado");
   await expect(resendCard.getByRole("button", { name: "Conectar Resend" })).toHaveCount(0);
   await expect(resendCard.getByRole("button", { name: "Rotar secretos" })).toBeVisible();
-  await page.getByRole("button", { name: "Conectar Gemini" }).click();
+  await openGeminiConnector(page);
   await expect(
     page.getByTestId("integration-drawer-gemini").getByLabel("Base oficial de modelos"),
   ).toHaveValue("https://generativelanguage.googleapis.com/v1beta/models");
@@ -338,6 +379,7 @@ test("DIAN wizard encrypts the trust anchor and accepts only cryptographically v
   const credential = await db.integrationCredential.findFirstOrThrow({
     where: { provider: "dian", accountName },
   });
+  credentialIds.add(credential.id);
   expect(credential.ciphertext).not.toEqual(Buffer.from(dianSigner.certificate));
   expect(JSON.stringify(credential)).not.toContain(dianSigner.certificate);
   await expect(page.locator("body")).not.toContainText(dianSigner.certificate);
@@ -411,8 +453,8 @@ test("Flex checkout and local fulfillment work end to end", async ({ page }) => 
   await page.getByLabel("Nombres").fill("Laura");
   await page.getByLabel("Apellidos").fill("Rodríguez");
   await page.getByLabel("Persona que recibe").fill("Laura Rodríguez");
-  await page.getByLabel("Teléfono").fill("3001234567");
-  await page.getByLabel("Documento de identidad").fill("1020304050");
+  await page.getByLabel("Teléfono").fill("3005550101");
+  await page.getByLabel("Documento de identidad").fill("1098765402");
   const municipality = page.getByLabel("Ciudad o municipio");
   await municipality.fill("bogota");
   await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
@@ -438,6 +480,7 @@ test("Flex checkout and local fulfillment work end to end", async ({ page }) => 
   }
   await page.getByLabel(/Acepto los términos/).check();
   await page.getByLabel(/Autorizo el tratamiento/).check();
+  await passCheckoutTurnstile(page);
   await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
   await expect(page).toHaveURL(/\/recibo\//);
   const order = await db.order.findFirstOrThrow({
@@ -446,6 +489,7 @@ test("Flex checkout and local fulfillment work end to end", async ({ page }) => 
   });
   expect(order.fulfillmentMethod).toBe("LOCAL_DELIVERY");
   expect(order.shipments[0]?.localDeliveryZoneId).not.toBeNull();
+  await approveCodRiskForFulfillment(order.id);
 
   await authenticateAdmin(page);
   await page.goto("/admin/logistica");
@@ -488,6 +532,13 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
   const lookupReferences: string[] = [];
   const token = `e2e-aveonline-${"x".repeat(48)}`;
   let firstRequestKey = "";
+  let mainLocation: {
+    id: string;
+    addressLine1: string | null;
+    departmentCode: string | null;
+    municipalityCode: string | null;
+    phoneE164: string | null;
+  } | null = null;
   const server = createServer(async (request, response) => {
     const send = (status: number, body: unknown) => {
       response.writeHead(status, { "content-type": "application/json" });
@@ -499,7 +550,8 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
       const operation = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
         tipo?: string;
         dsreferencia?: string;
-        valorrecaudo?: string;
+        valorrecaudo?: string | number;
+        productos?: Array<{ valorDeclarado?: number }>;
         contraentrega?: number;
         idasumecosto?: number;
         bloquegenerarguia?: string;
@@ -526,6 +578,40 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
               email: "logistica@example.test",
               identificacion: "9010000001",
               principal: "SI",
+            },
+          ],
+        });
+        return;
+      }
+      if (operation.tipo === "cotizarDoble") {
+        const collectionPesos = Number(operation.valorrecaudo ?? 0);
+        const declaredValuePesos = operation.productos?.[0]?.valorDeclarado;
+        if (
+          !Number.isSafeInteger(collectionPesos) ||
+          collectionPesos < 0 ||
+          typeof declaredValuePesos !== "number" ||
+          !Number.isSafeInteger(declaredValuePesos)
+        ) {
+          send(400, { status: "error", message: "Invalid quote fixture operation" });
+          return;
+        }
+        const cod = collectionPesos > 0;
+        const transportPesos = 12_500;
+        const collectionFeePesos = cod ? 500 : 0;
+        send(200, {
+          status: "ok",
+          cotizaciones: [
+            {
+              numbererror: "-0-",
+              codTransportadora: "29",
+              nombreTransportadora: "ENVIA",
+              diasentrega: 2,
+              contraentrega: cod,
+              valoracion: declaredValuePesos,
+              valorTotal: transportPesos,
+              valorOtrosRecaudos: collectionFeePesos,
+              total: transportPesos + collectionFeePesos,
+              ...(cod ? { valorrecaudo: String(collectionPesos) } : {}),
             },
           ],
         });
@@ -604,13 +690,11 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     const address = server.address() as AddressInfo;
     const origin = `http://127.0.0.1:${address.port}`;
 
-    await db.integrationCredential.updateMany({
-      where: { provider: "aveonline", environment: "LOCAL", revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
     await authenticateAdmin(page);
     await page.goto("/admin/integraciones");
-    const connectAveonline = page.getByRole("button", { name: "Conectar Aveonline" });
+    const aveonlineCard = page.getByTestId("integration-status-aveonline");
+    await expect(aveonlineCard).toContainText("Sin configurar");
+    const connectAveonline = aveonlineCard.getByRole("button", { name: "Conectar Aveonline" });
     await expect(connectAveonline).toBeEnabled();
     await connectAveonline.click();
     const credentialRegion = page.getByTestId("integration-drawer-aveonline");
@@ -636,9 +720,21 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     await credentialRegion.getByRole("button", { name: "Cifrar y guardar credencial" }).click();
     await expect(page.getByText(/Credencial cifrada y registrada en LOCAL/)).toBeVisible();
 
-    const mainLocation = await db.stockLocation.findFirstOrThrow({
-      where: { code: "MAIN", type: "LOCAL_MAIN", deletedAt: null },
+    const aveonlineCredential = await db.integrationCredential.findFirstOrThrow({
+      where: { provider: "aveonline", accountName: `Aveonline E2E ${runSuffix}` },
       select: { id: true },
+    });
+    credentialIds.add(aveonlineCredential.id);
+
+    mainLocation = await db.stockLocation.findFirstOrThrow({
+      where: { code: "MAIN", type: "LOCAL_MAIN", deletedAt: null },
+      select: {
+        id: true,
+        addressLine1: true,
+        departmentCode: true,
+        municipalityCode: true,
+        phoneE164: true,
+      },
     });
     await db.stockLocation.update({
       where: { id: mainLocation.id },
@@ -650,13 +746,16 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
       },
     });
     await page.goto("/admin/logistica?tab=aveonline");
-    const syncMainButton = page.getByRole("button", {
-      name: /Sincronizar desde Aveonline.*MAIN/i,
+    const mainOrigin = page.getByTestId("logistics-origin-MAIN");
+    await expect(mainOrigin).toHaveCount(1);
+    const syncMainButton = mainOrigin.getByRole("button", {
+      name: "Sincronizar desde Aveonline para MAIN",
+      exact: true,
     });
     await expect(syncMainButton).toBeEnabled();
     await syncMainButton.click();
     await expect(
-      page.getByText(/Bodega MAIN sincronizada con el agente #2600.*11001/),
+      mainOrigin.getByText(/Bodega MAIN sincronizada con el agente #2600.*11001/),
     ).toBeVisible();
     const syncedMain = await db.stockLocation.findUniqueOrThrow({
       where: { id: mainLocation.id },
@@ -684,8 +783,8 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     await page.getByLabel("Nombres").fill("Laura");
     await page.getByLabel("Apellidos").fill("Rodríguez");
     await page.getByLabel("Persona que recibe").fill("Laura Rodríguez");
-    await page.getByLabel("Teléfono").fill("3001234567");
-    await page.getByLabel("Documento de identidad").fill("1020304050");
+    await page.getByLabel("Teléfono").fill("3005550102");
+    await page.getByLabel("Documento de identidad").fill("1098765403");
     const municipality = page.getByLabel("Ciudad o municipio");
     await municipality.fill("bogota");
     await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
@@ -695,10 +794,14 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     await expect(page.locator("#checkout-locality")).toHaveValue("chapinero");
     await page.getByRole("button", { name: "Continuar al paso 2" }).click();
     await page.getByLabel(/Envío a domicilio/).check();
+    await expect(page.locator('input[name="selectedShippingQuoteId"]:checked')).toHaveCount(1, {
+      timeout: 15_000,
+    });
     await page.getByRole("button", { name: "Continuar al paso 3" }).click();
     await page.getByLabel(/Pago contraentrega/).check();
     await page.getByLabel(/Acepto los términos/).check();
     await page.getByLabel(/Autorizo el tratamiento/).check();
+    await passCheckoutTurnstile(page);
     await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
     await expect(page).toHaveURL(/\/recibo\//);
     const order = await db.order.findFirstOrThrow({
@@ -706,6 +809,7 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
       include: { shipments: true },
     });
     expect(order.fulfillmentMethod).toBe("HOME_DELIVERY");
+    await approveCodRiskForFulfillment(order.id);
 
     await authenticateAdmin(page);
     await page.goto("/admin/logistica");
@@ -800,6 +904,18 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
       .analyze();
     expect(axe.violations).toEqual([]);
   } finally {
+    if (mainLocation) {
+      const snapshot = mainLocation;
+      await db.stockLocation.update({
+        where: { id: snapshot.id },
+        data: {
+          addressLine1: snapshot.addressLine1,
+          departmentCode: snapshot.departmentCode,
+          municipalityCode: snapshot.municipalityCode,
+          phoneE164: snapshot.phoneE164,
+        },
+      });
+    }
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
       server.closeAllConnections();

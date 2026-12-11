@@ -2,6 +2,9 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { passCheckoutTurnstile, registerCheckoutTurnstileHooks } from "./checkout-turnstile";
+
+registerCheckoutTurnstileHooks();
 
 import { createTimeoutToken } from "../packages/core/dist/index.js";
 import { createDatabaseClient } from "../packages/db/dist/index.js";
@@ -156,6 +159,21 @@ test("P7 Integral Admin ↔ Storefront: live settings, catalog stock, focused CO
     }
     await page.getByRole("button", { name: "Guardar configuración" }).click();
     await expect(page.getByText(/Configuración guardada/i)).toBeVisible();
+    await db.storeSettings.update({
+      where: { key: "default" },
+      data: {
+        shippingConfig: {
+          ownCarrier: {
+            enabled: true,
+            label: "Envío propio P7",
+            priceCents: "0",
+            cutoffHour: 14,
+            codEnabled: true,
+            zones: { "11001": ["chapinero"] },
+          },
+        },
+      },
+    });
 
     // 2. Verify catalog visibility chip in /admin/catalogo
     await page.goto("/admin/catalogo?q=sony-wh-1000xm5", { waitUntil: "domcontentloaded" });
@@ -241,6 +259,9 @@ test("P7 Integral Admin ↔ Storefront: live settings, catalog stock, focused CO
 
     await page.getByRole("button", { name: "Continuar al paso 2" }).click();
     await expect(page.getByText(/Destino:/)).toBeVisible();
+    await expect(page.locator('input[name="selectedShippingQuoteId"]:checked')).toHaveCount(1, {
+      timeout: 15_000,
+    });
     await page.getByRole("button", { name: "Continuar al paso 3" }).click();
 
     const retractoNotice = page.getByTestId("checkout-retracto-notice");
@@ -253,6 +274,7 @@ test("P7 Integral Admin ↔ Storefront: live settings, catalog stock, focused CO
     await codRadio.check();
     await page.locator('input[name="termsAccepted"]').check();
     await page.locator('input[name="dataProcessingAccepted"]').check();
+    await passCheckoutTurnstile(page);
     await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
 
     await expect(page).toHaveURL(/\/recibo\/[A-Za-z0-9_-]+/);
@@ -380,6 +402,10 @@ test("P7 Integral Admin ↔ Storefront: live settings, catalog stock, focused CO
           .catch(() => undefined);
       }
     }
+    await db.storeSettings.updateMany({
+      where: { key: "default" },
+      data: { shippingConfig: previousSettings?.shippingConfig ?? {} },
+    });
   }
 });
 

@@ -16,6 +16,7 @@ import {
 } from "@mundonettech/core";
 
 import { CartService, CartNotFoundError } from "./cart-service.js";
+import { evaluateCodRiskInTransaction, type CodRiskEvaluation } from "./cod-risk.js";
 import { assertProposalIntegrity } from "./b2b-shared.js";
 import { CrmService } from "./crm-service.js";
 import { LocalDeliveryConflictError, quoteLocalDeliveryZone } from "./local-delivery-service.js";
@@ -1512,6 +1513,19 @@ export class OrderService {
           const promiseAt = rawQuote.deliveryPromiseAt
             ? validDate(rawQuote.deliveryPromiseAt, "quotedShipping.deliveryPromiseAt")
             : undefined;
+          const codCollectionCents = rawQuote.codCollectionCents;
+          if (codCollectionCents !== undefined) {
+            assertMoney(codCollectionCents, "quotedShipping.codCollectionCents", true);
+          }
+          if (
+            rawQuote.codEligible === true &&
+            quoteId.startsWith("aveonline:") &&
+            codCollectionCents === undefined
+          ) {
+            throw new OrderValidationError(
+              "Aveonline COD quotes require a sealed collection total.",
+            );
+          }
           quotedShipping = {
             shippingCents: rawQuote.shippingCents,
             carrierCode,
@@ -1519,8 +1533,30 @@ export class OrderService {
             carrierId,
             deliveryDays: rawQuote.deliveryDays,
             quoteId,
+            codEligible: rawQuote.codEligible === true,
+            ...(codCollectionCents !== undefined ? { codCollectionCents } : {}),
             ...(promiseAt ? { deliveryPromiseAt: promiseAt } : {}),
           };
+        }
+        const configuredStandardShipping =
+          input.fulfillment.method === "HOME_DELIVERY" &&
+          input.fulfillment.useConfiguredStandardShipping === true;
+        if (input.fulfillment.method === "HOME_DELIVERY") {
+          if (quotedShipping && configuredStandardShipping) {
+            throw new OrderValidationError(
+              "Home delivery cannot combine a carrier quote with the configured standard tariff.",
+            );
+          }
+          if (cart.kind === "B2B" && configuredStandardShipping) {
+            throw new OrderValidationError(
+              "B2B checkout must retain its frozen proposal shipping.",
+            );
+          }
+          if (cart.kind !== "B2B" && !quotedShipping && !configuredStandardShipping) {
+            throw new OrderValidationError(
+              "Storefront home delivery requires explicit sealed shipping terms.",
+            );
+          }
         }
         const shippingCents = isPickup
           ? 0n
@@ -1569,6 +1605,21 @@ export class OrderService {
           uvtYear: settings.uvtYear,
         });
         if (reviewFingerprint !== input.expectedReviewFingerprint) {
+          throw new CheckoutReviewRequiredError();
+        }
+        const taxCents = totalTax(taxes);
+        const merchandiseTotal = BigInt(cart.totalCents) + taxCents;
+        const totalCents = merchandiseTotal + shippingCents;
+        assertMoney(totalCents, "totalCents");
+        if (totalCents === 0n) {
+          throw new OrderValidationError(
+            "Order total must be greater than zero COP to initiate payment.",
+          );
+        }
+        if (
+          quotedShipping?.codCollectionCents !== undefined &&
+          totalCents !== quotedShipping.codCollectionCents
+        ) {
           throw new CheckoutReviewRequiredError();
         }
 
@@ -1762,14 +1813,22 @@ export class OrderService {
         const orderNumber = `${settings.orderNumberPrefix}-${year}-${String(sequence).padStart(settings.orderNumberPadding, "0")}`;
         if (orderNumber.length > 32)
           throw new OrderValidationError("Generated order number exceeds 32 characters.");
-        const taxCents = totalTax(taxes);
-        const merchandiseTotal = BigInt(cart.totalCents) + taxCents;
-        const totalCents = merchandiseTotal + shippingCents;
-        assertMoney(totalCents, "totalCents");
-        if (totalCents === 0n) {
-          throw new OrderValidationError(
-            "Order total must be greater than zero COP to initiate payment.",
-          );
+        const shippingCodEligible =
+          isPickup ||
+          isLocal ||
+          cart.kind === "B2B" ||
+          quotedShipping?.codEligible === true ||
+          (configuredStandardShipping &&
+            input.fulfillment.method === "HOME_DELIVERY" &&
+            input.fulfillment.configuredStandardCodEligible === true);
+        let codRisk: CodRiskEvaluation | null = null;
+        if (input.cod) {
+          codRisk = await evaluateCodRiskInTransaction(tx, {
+            identityHashes: input.cod.identityHashes,
+            totalCents,
+            shippingEligible: shippingCodEligible,
+            now,
+          });
         }
         const reservationExpiresAt = new Date(now.getTime() + settings.reservationMinutes * 60_000);
         const created = await tx.order.create({
@@ -1824,6 +1883,19 @@ export class OrderService {
             shippingCarrierId: quotedShipping?.carrierId ?? null,
             shippingEstimatedDays: quotedShipping?.deliveryDays ?? null,
             shippingQuoteId: quotedShipping?.quoteId ?? null,
+            shippingCodEligible,
+            ...(codRisk
+              ? {
+                  codRiskStatus: codRisk.status,
+                  codRiskReason: codRisk.reason,
+                  codOpenOrderCount: codRisk.openOrderCount,
+                  codSuccessfulOrderCount: codRisk.successfulOrderCount,
+                  codNegativeOrderCount: codRisk.negativeOrderCount,
+                  codEmailHash: codRisk.identityHashes.EMAIL,
+                  codPhoneHash: codRisk.identityHashes.PHONE,
+                  codDocumentHash: codRisk.identityHashes.DOCUMENT ?? null,
+                }
+              : {}),
             totalCents,
             reservationKey,
             reservationExpiresAt,
@@ -2249,6 +2321,31 @@ export class OrderService {
           compareStrings(left.locationId, right.locationId),
       ),
     };
+  }
+
+  async hasActiveCheckoutReplay(input: {
+    readonly keyHash: Uint8Array;
+    readonly subjectHash: Uint8Array;
+    readonly receiptAccessTokenHash: Uint8Array;
+  }): Promise<boolean> {
+    const keyHash = hash32(input.keyHash, "keyHash");
+    const subjectHash = hash32(input.subjectHash, "subjectHash");
+    const receiptAccessTokenHash = hash32(input.receiptAccessTokenHash, "receiptAccessTokenHash");
+    const rows = await this.db.$queryRaw<Array<{ matched: boolean }>>`
+      SELECT EXISTS (
+        SELECT 1
+        FROM "IdempotencyKey" ik
+        JOIN "OrderReceipt" receipt ON receipt."orderId"::text = ik."resultId"
+        WHERE ik."scope" = ${checkoutScope}
+          AND ik."keyHash" = ${keyHash}
+          AND ik."subjectHash" = ${subjectHash}
+          AND ik."status" = 'SUCCEEDED'
+          AND ik."resultType" = 'Order'
+          AND ik."expiresAt" > CURRENT_TIMESTAMP
+          AND receipt."accessTokenHash" = ${receiptAccessTokenHash}
+      ) AS matched
+    `;
+    return rows[0]?.matched === true;
   }
 
   async getReceiptByToken(accessTokenHash: Uint8Array): Promise<OrderReceiptSnapshot | null> {

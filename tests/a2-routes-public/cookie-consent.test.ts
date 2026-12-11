@@ -143,11 +143,29 @@ describe("cookie consent route (POST /api/consent/cookies)", () => {
     await expect(response.json()).resolves.toMatchObject({ policyVersion: "2.0.0" });
   });
 
-  it("returns 429 with Retry-After when PG rate limit is exceeded", async () => {
+  it("returns 429 with Retry-After before reading streamed body and 503 on limiter outage", async () => {
     mocks.consumeOperationRateLimit.mockRejectedValueOnce(new OperationRateLimitError(45, 0));
-    const response = await postConsent(validPayload());
+    const streamed = new Request("http://127.0.0.1:4010/api/consent/cookies", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.enqueue(new TextEncoder().encode(validPayload()));
+          controller.close();
+        },
+      }),
+      duplex: "half",
+    } as RequestInit);
+    const getReader = vi.spyOn(streamed.body!, "getReader");
+    const response = await cookieConsentRoute.POST(streamed);
     expect(response.status).toBe(429);
     expect(response.headers.get("retry-after")).toBe("45");
+    expect(getReader).not.toHaveBeenCalled();
+
+    mocks.consumeOperationRateLimit.mockRejectedValueOnce(new Error("pg down"));
+    const unavailable = await postConsent(validPayload());
+    expect(unavailable.status).toBe(503);
+    expect(mocks.recordPreferences).not.toHaveBeenCalled();
   });
 
   it("persists preferences with 202 and sets Secure cookie on multi-hop uppercase X-Forwarded-Proto", async () => {

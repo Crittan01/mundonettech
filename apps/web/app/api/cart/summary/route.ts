@@ -1,4 +1,7 @@
+import { consumeOperationRateLimit, OperationRateLimitError } from "@mundonettech/db";
+
 import { readCartItemCountReadOnly } from "@/lib/cart";
+import { getDatabase } from "@/lib/db";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
 import { cartQtyHintCookie } from "@/lib/security/session-policy";
 
@@ -7,34 +10,6 @@ const headers = {
   "X-Content-Type-Options": "nosniff",
   "X-Robots-Tag": "noindex, nofollow, noarchive",
 } as const;
-
-const rateState = globalThis as typeof globalThis & {
-  __cartSummaryWindow?: {
-    readonly startedAt: number;
-    globalCount: number;
-    readonly perClient: Map<string, number>;
-  };
-};
-
-function acceptRate(clientKey: string): boolean {
-  const now = Date.now();
-  if (!rateState.__cartSummaryWindow || now - rateState.__cartSummaryWindow.startedAt >= 60_000) {
-    rateState.__cartSummaryWindow = {
-      startedAt: now,
-      globalCount: 1,
-      perClient: new Map([[clientKey, 1]]),
-    };
-    return true;
-  }
-  const window = rateState.__cartSummaryWindow;
-  if (window.globalCount >= 6_000) return false;
-  const current = window.perClient.get(clientKey) ?? 0;
-  if (current >= 120) return false;
-  if (!window.perClient.has(clientKey) && window.perClient.size >= 5_000) return false;
-  window.globalCount += 1;
-  window.perClient.set(clientKey, current + 1);
-  return true;
-}
 
 function methodNotAllowed(): Response {
   return Response.json(
@@ -54,19 +29,26 @@ export const DELETE = methodNotAllowed;
 export const OPTIONS = methodNotAllowed;
 
 export async function GET(request: Request) {
-  let clientKey: string;
   try {
-    const context = await getRequestSecurityContext();
-    clientKey = Buffer.from(context.ipHash).toString("hex");
-  } catch {
+    const { ipHash } = await getRequestSecurityContext();
+    await consumeOperationRateLimit(getDatabase(), {
+      operation: "cart.summary.ip",
+      subject: { type: "IP" },
+      ipHash,
+      limit: 120,
+      windowSeconds: 60,
+    });
+  } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return Response.json(
+        { error: "Rate limit exceeded." },
+        {
+          status: 429,
+          headers: { ...headers, "Retry-After": String(error.retryAfterSeconds) },
+        },
+      );
+    }
     return Response.json({ error: "Cart summary is unavailable." }, { status: 503, headers });
-  }
-
-  if (!acceptRate(clientKey)) {
-    return Response.json(
-      { error: "Rate limit exceeded." },
-      { status: 429, headers: { ...headers, "Retry-After": "60" } },
-    );
   }
 
   try {

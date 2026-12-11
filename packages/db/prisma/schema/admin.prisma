@@ -81,6 +81,7 @@ model AdminUser {
   releaseNoteReads         AdminReleaseNoteRead[]
   helpProgress             AdminHelpProgress[]
   helpFeedback             AdminHelpFeedback[]
+  reviewedCodRiskOrders    Order[]                 @relation("CodRiskReviewer")
 
   @@index([role, status])
   @@index([createdAt])

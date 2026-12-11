@@ -1,10 +1,13 @@
+import { consumeOperationRateLimit, OperationRateLimitError } from "@mundonettech/db";
 import {
   EmailConflictError,
   EmailProviderError,
   EmailValidationError,
 } from "@mundonettech/integrations";
 
+import { getDatabase } from "@/lib/db";
 import { emailService } from "@/lib/integrations";
+import { getRequestSecurityContext } from "@/lib/security/request-context";
 
 const maxWebhookBytes = 1_000_000;
 const headers = {
@@ -75,6 +78,27 @@ export async function POST(request: Request) {
   const contentType = request.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
   if (contentType !== "application/json") {
     return Response.json({ error: "JSON is required." }, { status: 415, headers });
+  }
+  try {
+    const { ipHash } = await getRequestSecurityContext();
+    await consumeOperationRateLimit(getDatabase(), {
+      operation: "webhooks.resend.ip",
+      subject: { type: "IP" },
+      ipHash,
+      limit: 20,
+      windowSeconds: 60,
+    });
+  } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return Response.json(
+        { error: "Rate limit exceeded." },
+        {
+          status: 429,
+          headers: { ...headers, "Retry-After": String(error.retryAfterSeconds) },
+        },
+      );
+    }
+    return Response.json({ error: "Webhook is unavailable." }, { status: 503, headers });
   }
   try {
     const body = await readBoundedBody(request);

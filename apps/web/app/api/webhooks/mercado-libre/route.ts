@@ -1,6 +1,9 @@
+import { consumeOperationRateLimit, OperationRateLimitError } from "@mundonettech/db";
 import { ChannelOrderError, MercadoLibreCatalogError } from "@mundonettech/integrations";
 
+import { getDatabase } from "@/lib/db";
 import { channelOrderService } from "@/lib/integrations";
+import { getRequestSecurityContext } from "@/lib/security/request-context";
 
 const maximumBodyBytes = 16_384;
 const headers = {
@@ -71,6 +74,27 @@ export async function POST(request: Request): Promise<Response> {
   const contentType = request.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
   if (contentType !== "application/json") {
     return Response.json({ error: "JSON is required." }, { status: 415, headers });
+  }
+  try {
+    const { ipHash } = await getRequestSecurityContext();
+    await consumeOperationRateLimit(getDatabase(), {
+      operation: "webhooks.mercado-libre.ip",
+      subject: { type: "IP" },
+      ipHash,
+      limit: 20,
+      windowSeconds: 60,
+    });
+  } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return Response.json(
+        { error: "Rate limit exceeded." },
+        {
+          status: 429,
+          headers: { ...headers, "Retry-After": String(error.retryAfterSeconds) },
+        },
+      );
+    }
+    return Response.json({ error: "Webhook is unavailable." }, { status: 503, headers });
   }
   try {
     const url = new URL(request.url);

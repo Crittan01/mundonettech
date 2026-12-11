@@ -52,4 +52,4 @@
 1. **Estáticas:** `make check` (`guards` + `eslint --max-warnings 0` + `prettier --check` + `turbo typecheck` + `tsc --noEmit`).
 2. **Unitarias y dominio (`pnpm test:unit`):** Vitest de dominio, guardas, formularios *Poka-Yoke*, legal-co, tokens CMS, rutas públicas y seguridad.
 3. **Integración y RLS (`pnpm test:integration`, `pnpm test:rls`, `verify-security-posture`):** PostgreSQL 17 real desechable en `:54428`, matriz exacta de `2.377` casos RLS sobre `137` tablas y manifiesto de constraints/índices/triggers.
-4. **End-to-End, Seguridad y Rendimiento (`pnpm test:e2e`, `test:owasp`, `test:k6`, `test:lighthouse`, `audit:dependencies`):** artefacto `.next/standalone` real en `:4110`, 178 escenarios Playwright + `axe-core` WCAG 2.1 AA, contención real `k6` (`0` deadlocks) y Lighthouse `≥ 95` móvil/escritorio.
+4. **End-to-End, Seguridad y Rendimiento (`pnpm test:e2e`, `test:owasp`, `test:k6`, `test:lighthouse`, `audit:dependencies`):** artefacto `.next/standalone` real en `:4110`, 180 escenarios Playwright + `axe-core` WCAG 2.1 AA, contención real `k6` (`0` deadlocks) y Lighthouse `≥ 95` móvil/escritorio.

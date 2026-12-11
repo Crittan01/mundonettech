@@ -30,6 +30,9 @@ export class PaymentConflictError extends Error {
       | "AMOUNT_EXCEEDED"
       | "BLOCKED_IDENTITY"
       | "COD_DISABLED"
+      | "COD_OPEN_ORDER_LIMIT"
+      | "COD_SHIPPING_NOT_ELIGIBLE"
+      | "COD_RISK_REJECTED"
       | "INSUFFICIENT_CREDIT"
       | "PROVIDER_UNCERTAIN"
       | "DUPLICATE_REFERENCE" = "INVALID_STATE",
@@ -94,27 +97,6 @@ export interface WompiCustomerPrefill {
   readonly phoneE164?: string | null;
   readonly legalIdType?: "CC" | "CE" | "NIT" | "PP" | "TI" | "DNI" | "RG" | "OTHER" | null;
   readonly legalId?: string | null;
-}
-
-export interface WompiWidgetCustomerData {
-  readonly email?: string;
-  readonly fullName?: string;
-  readonly phoneNumber?: string;
-  readonly phoneNumberPrefix?: "+57";
-  readonly legalId?: string;
-  readonly legalIdType?: NonNullable<WompiCustomerPrefill["legalIdType"]>;
-}
-
-export interface WompiWidgetPayload {
-  readonly publicKey: string;
-  readonly currency: "COP";
-  readonly amountInCents: number;
-  readonly reference: string;
-  readonly signatureIntegrity: string;
-  readonly expirationTime: string;
-  readonly redirectUrl: string | null;
-  readonly hostedCheckoutUrl: string;
-  readonly customerData: WompiWidgetCustomerData;
 }
 
 export interface ProviderStartInput {

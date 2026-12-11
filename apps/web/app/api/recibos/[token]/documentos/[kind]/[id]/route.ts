@@ -35,9 +35,8 @@ export async function GET(
   ) {
     return new Response(null, { status: 404, headers: baseHeaders });
   }
-  let receipt;
+  const db = getDatabase();
   try {
-    const db = getDatabase();
     const { ipHash } = await getRequestSecurityContext();
     await consumeOperationRateLimit(db, {
       operation: "receipt.document.download.ip",
@@ -46,6 +45,20 @@ export async function GET(
       limit: 60,
       windowSeconds: 60,
     });
+  } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return Response.json(
+        { error: "Too many document download requests." },
+        {
+          status: 429,
+          headers: { ...baseHeaders, "Retry-After": String(error.retryAfterSeconds) },
+        },
+      );
+    }
+    return new Response(null, { status: 503, headers: baseHeaders });
+  }
+  let receipt;
+  try {
     receipt = await orderService().getReceiptByToken(hashCartToken(token));
     if (!receipt) return new Response(null, { status: 404, headers: baseHeaders });
     const document =
@@ -69,15 +82,6 @@ export async function GET(
       },
     });
   } catch (error) {
-    if (error instanceof OperationRateLimitError) {
-      return Response.json(
-        { error: "Too many document download requests." },
-        {
-          status: 429,
-          headers: { ...baseHeaders, "Retry-After": String(error.retryAfterSeconds) },
-        },
-      );
-    }
     if (error instanceof TypeError || error instanceof ReceiptBalanceError) {
       return new Response(null, { status: 404, headers: baseHeaders });
     }

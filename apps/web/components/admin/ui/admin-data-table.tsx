@@ -342,16 +342,16 @@ export function AdminDataTable({
               <article
                 key={row.id}
                 data-testid={row.testId ? `${row.testId}-card` : undefined}
-                className="mnt-admin-surface flex flex-col justify-between rounded-xl border border-border/80 bg-card p-4 text-sm"
+                className="mnt-admin-surface flex min-w-0 flex-col justify-between rounded-xl border border-border/80 bg-card p-4 text-sm"
               >
-                <div>
+                <div className="min-w-0">
                   <div className="flex flex-wrap items-start justify-between gap-2 pb-3">
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="font-semibold break-words text-foreground">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="font-semibold wrap-anywhere text-foreground">
                         {row.mobileTitle}
                       </div>
                       {row.mobileSubtitle ? (
-                        <div className="text-xs break-words text-muted-foreground">
+                        <div className="text-xs wrap-anywhere text-muted-foreground">
                           {row.mobileSubtitle}
                         </div>
                       ) : null}
@@ -369,7 +369,7 @@ export function AdminDataTable({
                             {column.header}
                           </dt>
                           <dd
-                            className={`min-w-0 text-right font-medium break-words text-foreground ${
+                            className={`min-w-0 text-right font-medium wrap-anywhere text-foreground ${
                               column.mono ? "font-mono tabular-nums" : ""
                             }`}
                           >
@@ -381,7 +381,9 @@ export function AdminDataTable({
                   ) : null}
                 </div>
                 {row.mobileFooter ? (
-                  <div className="mt-2 border-t border-border/70 pt-3">{row.mobileFooter}</div>
+                  <div className="mt-2 min-w-0 border-t border-border/70 pt-3">
+                    {row.mobileFooter}
+                  </div>
                 ) : null}
               </article>
             ))}

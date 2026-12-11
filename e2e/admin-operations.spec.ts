@@ -2,6 +2,9 @@ import AxeBuilder from "@axe-core/playwright";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { expect, test, type Page } from "@playwright/test";
+import { passCheckoutTurnstile, registerCheckoutTurnstileHooks } from "./checkout-turnstile";
+
+registerCheckoutTurnstileHooks();
 
 import { createTimeoutToken } from "../packages/core/dist/index.js";
 import {
@@ -69,6 +72,27 @@ async function authenticateAdmin(page: Page, profile = admin, mfaAgeSeconds = 30
       sameSite: "Strict",
     },
   ]);
+}
+
+async function refreshCatalogInventoryCache(page: Page) {
+  await authenticateAdmin(page);
+  await page.goto("/admin/inventario?q=SONY-WH1000XM5-BLACK", {
+    waitUntil: "domcontentloaded",
+  });
+  await page.getByRole("button", { name: "Ajustar stock" }).first().click();
+  const form = page
+    .getByTestId("inventory-stock-drawer")
+    .locator("form")
+    .filter({ has: page.getByRole("button", { name: "Guardar stock", exact: true }) })
+    .first();
+  const onHand = await form.getByLabel("Físico").inputValue();
+  const safetyStock = await form.getByLabel("Colchón").inputValue();
+  await form.getByLabel("Físico").fill(onHand);
+  await form.getByLabel("Colchón").fill(safetyStock);
+  await form.getByLabel("Motivo (opcional)").fill("Invalidación de caché para fixture operaciones");
+  await form.getByRole("button", { name: "Guardar stock", exact: true }).click();
+  await expect(page.getByText(/Inventario actualizado:/)).toBeVisible();
+  await page.context().clearCookies();
 }
 
 async function expectAccessible(page: Page) {
@@ -181,9 +205,12 @@ test("operations, serialized dispatch, completed refund and finance work end to 
 }) => {
   test.setTimeout(180_000);
   const email = `operations-${randomUUID()}@example.test`;
+  await refreshCatalogInventoryCache(page);
   await page.goto("/producto/macbook-air-m3-13-256gb");
   await page.getByLabel("Cantidad").fill("1");
-  await page.getByRole("button", { name: "Añadir al carrito" }).click();
+  const addToCart = page.getByRole("button", { name: "Añadir al carrito" });
+  await expect(addToCart).toBeEnabled();
+  await addToCart.click();
   await expect(page.getByText(/Producto añadido/)).toBeVisible();
   await page.goto("/checkout");
   await page.getByLabel("Correo electrónico").fill(email);
@@ -199,6 +226,7 @@ test("operations, serialized dispatch, completed refund and finance work end to 
   await page.getByRole("radio", { name: /Transferencia bancaria/ }).check();
   await page.getByLabel(/Acepto los términos/).check();
   await page.getByLabel(/Autorizo el tratamiento/).check();
+  await passCheckoutTurnstile(page);
   await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
   await expect(page).toHaveURL(/\/recibo\//);
   const order = await db.order.findFirstOrThrow({
@@ -262,13 +290,21 @@ test("operations, serialized dispatch, completed refund and finance work end to 
     .toBe(1);
   await expectAccessible(page);
 
+  const metricEvent = { eventId: randomUUID(), event: "page_view" } as const;
   const metricResponse = await page.request.post("/api/metrics/funnel", {
-    data: { pageViews: 2, productViews: 1, cartAdditions: 1, checkoutStarts: 1 },
+    data: metricEvent,
     headers: { origin: "http://127.0.0.1:4110" },
   });
   expect(metricResponse.status()).toBe(202);
+  expect(await metricResponse.json()).toEqual({ accepted: true, replayed: false });
+  const metricReplay = await page.request.post("/api/metrics/funnel", {
+    data: metricEvent,
+    headers: { origin: "http://127.0.0.1:4110" },
+  });
+  expect(metricReplay.status()).toBe(202);
+  expect(await metricReplay.json()).toEqual({ accepted: true, replayed: true });
   const invalidMetric = await page.request.post("/api/metrics/funnel", {
-    data: { pageViews: 1, email: "forbidden@example.test" },
+    data: { ...metricEvent, email: "forbidden@example.test" },
     headers: { origin: "http://127.0.0.1:4110" },
   });
   expect(invalidMetric.status()).toBe(400);

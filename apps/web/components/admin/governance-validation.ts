@@ -88,11 +88,13 @@ export const auditActionLabels: Readonly<Record<string, string>> = {
   INTEGRATION_CREDENTIAL_ROTATED: "Credencial rotada en bóveda",
   INTEGRATION_CREDENTIAL_REENCRYPTED: "Credencial recifrada en bóveda",
   INTEGRATION_CREDENTIAL_REVOKED: "Credencial revocada en bóveda",
+  INTEGRATION_CONNECTION_TESTED: "Prueba de conexión de integración",
   META_CATALOG_FEED_REFRESHED: "Actualización del catálogo Meta",
   META_CAPI_RETRY_RECONCILED: "Reintento Meta CAPI conciliado",
   META_CAPI_UNCERTAIN_CONFIRMED: "Recepción Meta CAPI confirmada",
   META_CAPI_EVENT_DISCARDED: "Evento Meta CAPI descartado",
   STORE_SETTINGS_UPDATED: "Actualización de configuración de tienda",
+  STORE_SETTINGS_COD_TOGGLED: "Estado de pago contraentrega actualizado",
 
   // Catálogo, taxonomía, inventario y medios
   CATALOG_PRODUCT_CREATED: "Producto creado",
@@ -175,6 +177,8 @@ export const auditActionLabels: Readonly<Record<string, string>> = {
   LOCAL_DELIVERY_ZONE_CREATED: "Zona de entrega propia creada",
   LOCAL_DELIVERY_ZONE_UPDATED: "Zona de entrega propia actualizada",
   LOCAL_DELIVERY_ZONE_ARCHIVED: "Zona de entrega propia archivada",
+  STOCK_LOCATION_ORIGIN_UPDATED: "Origen de despacho de bodega actualizado",
+  STOCK_LOCATION_ORIGIN_SYNCED_AVEONLINE: "Origen de bodega sincronizado con Aveonline",
 
   // Facturación electrónica DIAN y finanzas
   TAX_INVOICE_PREPARED: "Factura electrónica preparada",
@@ -362,6 +366,7 @@ export const auditTargetTypeLabels: Readonly<Record<string, string>> = {
   Review: "Reseña de producto",
   Shipment: "Envío",
   ShipmentPackage: "Bulto de envío",
+  StockLocation: "Bodega de inventario",
   StoreCreditAccount: "Cuenta de saldo a favor",
   StoreSettings: "Configuración de tienda",
   SupportTicket: "Solicitud de soporte PQR",

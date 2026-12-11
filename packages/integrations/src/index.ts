@@ -65,8 +65,6 @@ export type {
   WompiCredentials,
   WompiCustomerPrefill,
   WompiTransactionEvent,
-  WompiWidgetCustomerData,
-  WompiWidgetPayload,
 } from "./payment-types.js";
 export { ShippingService } from "./shipping-service.js";
 export type { LabelProcessResult, PackShipmentResult } from "./shipping-service.js";

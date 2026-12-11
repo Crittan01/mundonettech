@@ -17,7 +17,7 @@
 - **Cloudflare R2 (dos buckets independientes por ambiente):**
   - *Medios:* imágenes AVIF/WebP, Spin 360° y modelos 3D (`.glb`/`.usdz`) con origen público HTTPS en `NEXT_PUBLIC_MEDIA_BASE_URL` / `MEDIA_BASE_URL`.
   - *Respaldos privado (`R2_BACKUP_*`):* sin acceso público, dedicado a volcados cifrados GPG AES-256 (`pnpm backup:create`) y verificado en `pnpm dr:drill`.
-- **Cloudflare Turnstile:** en `LOCAL` acepta claves de prueba (`1x00000000000000000000AA`) con paridad entre `localhost:4010` y `127.0.0.1:4010`; en `STG`/`PRD` exige llaves reales y `TURNSTILE_EXPECTED_HOSTNAME` en modo *fail-closed*.
+- **Cloudflare Turnstile:** en `LOCAL` acepta claves de prueba (`1x00000000000000000000AA`) con paridad entre `localhost:4010` y `127.0.0.1:4010`; en `STG`/`PRD` exige llaves reales y `TURNSTILE_EXPECTED_HOSTNAME` en modo *fail-closed*. Además de autenticación/B2B, el checkout exige la acción propia `checkout_confirm`; Origin no la sustituye y las cuotas distribuidas siguen siendo obligatorias.
 - **Túnel HTTPS gratuito para pruebas en `LOCAL`:** para recibir webhooks reales (Wompi, Svix, Mercado Libre) o OAuth callbacks sobre `:4010` sin montar Vercel todavía, ejecuta un túnel `cloudflared` apuntando un subdominio estable de prueba (ej. `dev.mundonettech.co` → `http://127.0.0.1:4010`) y ajusta temporalmente `SITE_URL` en `.env.local`.
 
 ### 2.2 Resend, Svix y correos `@mundonettech.co`
@@ -33,11 +33,11 @@
 ### 2.3 Wompi (Pagos electrónicos) + COD y Crédito de tienda
 - **Ambientes:** credencial `wompi` en `/admin/integraciones` con `mode: "sandbox"` (`https://sandbox.wompi.co`) en `LOCAL`/`STG` y `mode: "prod"` (`https://production.wompi.co`) en `PRD`.
 - **Webhook:** `POST {SITE_URL}/api/webhooks/wompi` (verifica firma criptográfica de eventos, idempotencia por `eventKey`, captura y emisión de evento `DomainOutbox` sin PII).
-- **Reembolsos y COD:** reembolsos y conciliaciones COD se operan desde `/admin/pagos` con step-up MFA. La disponibilidad de Contraentrega (COD) se activa o desactiva en vivo en `/admin/configuracion` y actualiza simultáneamente Footer, PDP y Checkout.
+- **Reembolsos y COD:** reembolsos y conciliaciones COD se operan desde `/admin/pagos` con step-up MFA. La disponibilidad de Contraentrega (COD) se activa o desactiva en vivo en `/admin/configuracion` y actualiza simultáneamente Footer, PDP y Checkout, pero el toggle no garantiza elegibilidad logística ni aprobación de riesgo. El límite de órdenes abiertas se aplica por identidad antes de reservar; importe alto/historial negativo abre `payments.review` y requiere aprobar o rechazar desde `/admin/pedidos/[id]`. Mientras esté pendiente no se extiende la reserva ni se permite picking/guía.
 
 ### 2.4 Aveonline y Entrega Propia en Bogotá
 - **Entrega propia en Bogotá:** administrada en `/admin/logistica` (`LocalDeliveryZone`) con localidades/municipios DANE, tarifa en `$ COP`, umbral de envío gratis, hora de corte `HH:MM` y promesa de entrega; se habilita/deshabilita en `/admin/configuracion`.
-- **Aveonline (envíos nacionales):** tráfico 100 % saliente (no requiere túnel en `LOCAL`). Carga credenciales de pruebas en `/admin/integraciones` (`provider: "aveonline"`) para cotizar y generar guías multi-bulto reales desde `/admin/logistica` o vía `/api/jobs/domain-events`.
+- **Aveonline (envíos nacionales):** tráfico 100 % saliente (no requiere túnel en `LOCAL`). Carga credenciales de pruebas en `/admin/integraciones` (`provider: "aveonline"`) para cotizar y generar guías multi-bulto reales desde `/admin/logistica` o vía `/api/jobs/domain-events`. La cotización conserva valor declarado, modo/recaudo y transportadora en la clave de fallback. COD solo se habilita con respuesta estricta y recaudo exacto `mercancía + envío`; caché estimada o campos ambiguos lo inhabilitan. Antes de usar COD con una cuenta/transportadora nueva, valida en sandbox que devuelve la evidencia exigida (`contraentrega`, `valoracion`, `valorTotal`, `valorOtrosRecaudos`, `valorrecaudo` exacto y cuadre) sin crear guías ni cobros reales; si no la confirma o omite `valorrecaudo`, el sistema permanece no elegible por diseño.
 
 ### 2.5 Mercado Libre (`MCO`)
 - **OAuth 2.0 PKCE:** registra en la aplicación de Mercado Libre Colombia el callback `{SITE_URL}/api/channels/mercado-libre/oauth/callback`.

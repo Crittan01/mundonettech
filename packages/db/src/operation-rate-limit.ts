@@ -10,7 +10,8 @@ const globalSubjectIpHash = new Uint8Array(32);
 export type OperationRateLimitSubject =
   | { readonly type: "ADMIN_USER"; readonly adminUserId: string }
   | { readonly type: "ORDER"; readonly orderId: string }
-  | { readonly type: "IP" };
+  | { readonly type: "IP" }
+  | { readonly type: "SUBJECT"; readonly subjectHash: Uint8Array };
 
 export type OperationRateLimitScope = "subject" | "subject-ip";
 
@@ -53,6 +54,8 @@ function validateOptions(options: {
     assertUuid(options.subject.adminUserId, "adminUserId");
   } else if (options.subject.type === "ORDER") {
     assertUuid(options.subject.orderId, "orderId");
+  } else if (options.subject.type === "SUBJECT") {
+    hash32(options.subject.subjectHash, "subjectHash");
   }
   if (!Number.isInteger(options.limit) || options.limit < 1 || options.limit > 1000) {
     throw new RangeError("Rate-limit threshold must be between 1 and 1000.");
@@ -69,7 +72,7 @@ function validateOptions(options: {
 function subjectIdentity(
   subject: OperationRateLimitSubject,
   ipHash: Uint8Array<ArrayBuffer>,
-): { subjectType: "ADMIN_USER" | "ORDER" | "IP"; subjectHash: Uint8Array } {
+): { subjectType: "ADMIN_USER" | "ORDER" | "IP" | "SUBJECT"; subjectHash: Uint8Array } {
   switch (subject.type) {
     case "ADMIN_USER":
       return {
@@ -85,6 +88,8 @@ function subjectIdentity(
       };
     case "IP":
       return { subjectType: subject.type, subjectHash: ipHash };
+    case "SUBJECT":
+      return { subjectType: subject.type, subjectHash: hash32(subject.subjectHash, "subjectHash") };
   }
 }
 
@@ -106,7 +111,10 @@ export async function consumeOperationRateLimit(
   const scope: OperationRateLimitScope =
     options.subject.type === "IP"
       ? "subject-ip"
-      : (options.scope ?? (options.subject.type === "ADMIN_USER" ? "subject" : "subject-ip"));
+      : (options.scope ??
+        (options.subject.type === "ADMIN_USER" || options.subject.type === "SUBJECT"
+          ? "subject"
+          : "subject-ip"));
   const bucketIpHash = scope === "subject" ? globalSubjectIpHash : verifiedIpHash;
   const rows = await db.$queryRaw<
     Array<{ allowed: boolean; retryAfterSeconds: number; remaining: number }>

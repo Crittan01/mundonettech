@@ -436,6 +436,14 @@ describe("newsletter subscribe route (POST /api/newsletter/subscribe)", () => {
     expect(response.headers.get("retry-after")).toBe("45");
     expectNoStoreNoIndex(response);
     expect(mocks.subscribeNewsletter).not.toHaveBeenCalled();
+
+    mocks.consumeOperationRateLimit.mockRejectedValueOnce(new Error("limiter down"));
+    const unavailable = await newsletterPost(
+      JSON.stringify({ email: "cliente@example.test", consentAccepted: true }),
+    );
+    expect(unavailable.status).toBe(503);
+    expectNoStoreNoIndex(unavailable);
+    expect(mocks.subscribeNewsletter).not.toHaveBeenCalled();
   });
 
   it("rejects missing Origin, cross-origin, wrong Content-Type, oversized payloads, invalid JSON, extra fields, and context outages", async () => {

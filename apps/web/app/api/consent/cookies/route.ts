@@ -42,37 +42,6 @@ const payloadSchema = z
   })
   .strict();
 
-const rateState = globalThis as typeof globalThis & {
-  __cookieConsentWindow?: {
-    readonly startedAt: number;
-    globalCount: number;
-    readonly perClient: Map<string, number>;
-  };
-};
-
-function acceptRate(clientKey: string): boolean {
-  const now = Date.now();
-  if (
-    !rateState.__cookieConsentWindow ||
-    now - rateState.__cookieConsentWindow.startedAt >= 60_000
-  ) {
-    rateState.__cookieConsentWindow = {
-      startedAt: now,
-      globalCount: 1,
-      perClient: new Map([[clientKey, 1]]),
-    };
-    return true;
-  }
-  const window = rateState.__cookieConsentWindow;
-  if (window.globalCount >= 3_000) return false;
-  const current = window.perClient.get(clientKey) ?? 0;
-  if (current >= 30) return false;
-  if (!window.perClient.has(clientKey) && window.perClient.size >= 5_000) return false;
-  window.globalCount += 1;
-  window.perClient.set(clientKey, current + 1);
-  return true;
-}
-
 function hasValidOrigin(request: Request): boolean {
   return hasCanonicalSameOrigin(request);
 }
@@ -166,18 +135,8 @@ export async function POST(request: Request) {
     return Response.json({ error: "Consent audit is unavailable." }, { status: 503, headers });
   }
 
-  const clientKey = Buffer.from(context.ipHash).toString("hex");
-  if (!acceptRate(clientKey)) {
-    return Response.json(
-      { error: "Rate limit exceeded." },
-      { status: 429, headers: { ...headers, "Retry-After": "60" } },
-    );
-  }
-
+  const db = getDatabase();
   try {
-    const text = await readBody(request);
-    const parsed = payloadSchema.parse(JSON.parse(text));
-    const db = getDatabase();
     await consumeOperationRateLimit(db, {
       operation: "cookie.consent.record",
       subject: { type: "IP" },
@@ -185,6 +144,19 @@ export async function POST(request: Request) {
       limit: 30,
       windowSeconds: 60,
     });
+  } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return Response.json(
+        { error: "Rate limit exceeded." },
+        { status: 429, headers: { ...headers, "Retry-After": String(error.retryAfterSeconds) } },
+      );
+    }
+    return Response.json({ error: "Consent audit is unavailable." }, { status: 503, headers });
+  }
+
+  try {
+    const text = await readBody(request);
+    const parsed = payloadSchema.parse(JSON.parse(text));
     const customerId = await optionalCustomerId();
     const service = new CookieConsentService(db);
     const result = await service.recordPreferences({
@@ -230,12 +202,6 @@ export async function POST(request: Request) {
       { status: 202, headers: responseHeaders },
     );
   } catch (error) {
-    if (error instanceof OperationRateLimitError) {
-      return Response.json(
-        { error: "Rate limit exceeded." },
-        { status: 429, headers: { ...headers, "Retry-After": String(error.retryAfterSeconds) } },
-      );
-    }
     if (error instanceof RangeError) {
       return Response.json({ error: "Invalid payload size." }, { status: 413, headers });
     }

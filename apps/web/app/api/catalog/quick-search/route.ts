@@ -1,10 +1,12 @@
+import { consumeOperationRateLimit, OperationRateLimitError } from "@mundonettech/db";
 import { z } from "zod";
 
 import {
   resolveCatalogCardImages,
   resolveCatalogThumbnailUrl,
 } from "@/components/catalog/media-url";
-import { searchCatalog } from "@/lib/catalog";
+import { searchQuickCatalog } from "@/lib/catalog";
+import { getDatabase } from "@/lib/db";
 import { getPublicMediaOrigin } from "@/lib/env";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
 
@@ -21,34 +23,6 @@ const querySchema = z
   .min(1)
   .max(100)
   .refine((value) => !controlCharsPattern.test(value), "Invalid control characters.");
-
-const rateState = globalThis as typeof globalThis & {
-  __quickSearchWindow?: {
-    readonly startedAt: number;
-    globalCount: number;
-    readonly perClient: Map<string, number>;
-  };
-};
-
-function acceptRate(clientKey: string): boolean {
-  const now = Date.now();
-  if (!rateState.__quickSearchWindow || now - rateState.__quickSearchWindow.startedAt >= 60_000) {
-    rateState.__quickSearchWindow = {
-      startedAt: now,
-      globalCount: 1,
-      perClient: new Map([[clientKey, 1]]),
-    };
-    return true;
-  }
-  const window = rateState.__quickSearchWindow;
-  if (window.globalCount >= 6_000) return false;
-  const current = window.perClient.get(clientKey) ?? 0;
-  if (current >= 60) return false;
-  if (!window.perClient.has(clientKey) && window.perClient.size >= 5_000) return false;
-  window.globalCount += 1;
-  window.perClient.set(clientKey, current + 1);
-  return true;
-}
 
 function methodNotAllowed(): Response {
   return Response.json(
@@ -68,19 +42,26 @@ export const DELETE = methodNotAllowed;
 export const OPTIONS = methodNotAllowed;
 
 export async function GET(request: Request) {
-  let clientKey: string;
   try {
-    const context = await getRequestSecurityContext();
-    clientKey = Buffer.from(context.ipHash).toString("hex");
-  } catch {
+    const { ipHash } = await getRequestSecurityContext();
+    await consumeOperationRateLimit(getDatabase(), {
+      operation: "catalog.quick-search.ip",
+      subject: { type: "IP" },
+      ipHash,
+      limit: 60,
+      windowSeconds: 60,
+    });
+  } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return Response.json(
+        { error: "Rate limit exceeded." },
+        {
+          status: 429,
+          headers: { ...headers, "Retry-After": String(error.retryAfterSeconds) },
+        },
+      );
+    }
     return Response.json({ error: "Search is unavailable." }, { status: 503, headers });
-  }
-
-  if (!acceptRate(clientKey)) {
-    return Response.json(
-      { error: "Rate limit exceeded." },
-      { status: 429, headers: { ...headers, "Retry-After": "60" } },
-    );
   }
 
   const url = new URL(request.url);
@@ -96,7 +77,7 @@ export async function GET(request: Request) {
   const normalizedQuery = parsed.data.replace(/\s+/g, " ").toLowerCase();
 
   try {
-    const result = await searchCatalog({ q: normalizedQuery, pageSize: 6, sort: "relevance" });
+    const result = await searchQuickCatalog(normalizedQuery);
     const mediaOrigin = getPublicMediaOrigin();
     const items = result.items.map((product) => {
       const { primary } = resolveCatalogCardImages(product.media, product.name, mediaOrigin);

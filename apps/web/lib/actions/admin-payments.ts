@@ -476,6 +476,32 @@ export async function unblockIdentityAction(
   }
 }
 
+export async function reviewCodRiskAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const values = safeSnapshot(formData);
+  try {
+    const audit = await authorize(formData, ["orderId", "operationId", "decision"]);
+    const result = await paymentService().reviewCodRisk({
+      orderId: z.string().uuid().parse(formString(formData, "orderId")),
+      operationId: z.string().uuid().parse(formString(formData, "operationId")),
+      decision: z.enum(["APPROVED", "REJECTED"]).parse(formString(formData, "decision")),
+      audit,
+    });
+    revalidatePaymentViews(result.orderId);
+    return actionSuccess(
+      result.replayed
+        ? "La revisión de riesgo ya estaba registrada; no se duplicó."
+        : result.status === "APPROVED"
+          ? "Riesgo COD aprobado. El pedido puede continuar su validación logística."
+          : "Riesgo COD rechazado. El intento contraentrega quedó cancelado.",
+    );
+  } catch (error) {
+    return failure(error, values);
+  }
+}
+
 export async function toggleCodEnabledAction(
   _previous: ActionState,
   formData: FormData,
