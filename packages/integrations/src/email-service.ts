@@ -1335,7 +1335,7 @@ export class EmailService {
       !options.signature ||
       options.signature.length > 2048
     ) {
-      throw new EmailValidationError("Svix webhook envelope is invalid.");
+      throw new EmailValidationError("Svix webhook envelope is invalid.", "INVALID_SIGNATURE");
     }
     const credentials = await this.options.vault.list({ includeRevoked: false, limit: 100 });
     const active = credentials.items.filter(

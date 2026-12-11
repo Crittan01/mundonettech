@@ -33,6 +33,7 @@ import {
   type MercadoLibreCatalogClientOptions,
 } from "./mercado-libre-catalog.js";
 import {
+  assertMercadoLibreNotificationSignatureEnvelope,
   MercadoLibreOrderClient,
   parseMercadoLibreNotification,
   verifyMercadoLibreNotificationSignature,
@@ -427,6 +428,10 @@ export class ChannelOrderService {
     readonly signature: string | null;
     readonly queryDataId?: string | null;
   }): Promise<ChannelNotificationResult> {
+    assertMercadoLibreNotificationSignatureEnvelope({
+      requestId: options.requestId,
+      signature: options.signature,
+    });
     const notification = parseMercadoLibreNotification(
       options.body,
       options.requestId,

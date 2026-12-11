@@ -240,7 +240,7 @@ export async function loadRecoveryConfig(environment = process.env, options = {}
       "INTEGRATION_ENVIRONMENT must be LOCAL, STG or PRD.",
     );
   }
-  const databaseUrl = options.databaseUrl ?? environment.DATABASE_URL;
+  const databaseUrl = options.databaseUrl ?? environment.DIRECT_URL ?? environment.DATABASE_URL;
   parseDatabaseUrl(databaseUrl);
   if (environment.NODE_ENV === "test") {
     assertSafeTestEnvironment(environment, databaseUrl);

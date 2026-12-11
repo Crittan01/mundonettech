@@ -40,6 +40,11 @@ function webhookSecurityMocks() {
       "@mundonettech/db": { consumeOperationRateLimit, OperationRateLimitError },
       "@/lib/db": { getDatabase },
       "@/lib/security/request-context": { getRequestSecurityContext },
+      "@/lib/security/webhook-events": {
+        recordWebhookRateLimit: vi.fn(async () => undefined),
+        recordWebhookServerError: vi.fn(async () => undefined),
+        recordWebhookSignatureRejection: vi.fn(async () => undefined),
+      },
     },
   };
 }
@@ -502,6 +507,10 @@ describe("A8 channel scheduler ingestion fence", () => {
           ipHash: new Uint8Array(32).fill(4),
           userAgentHash: new Uint8Array(32).fill(5),
         }),
+      },
+      "@/lib/security/scheduler-events": {
+        recordSchedulerAuthFailure: vi.fn(async () => undefined),
+        recordSchedulerServerError: vi.fn(async () => undefined),
       },
     });
     vi.stubEnv("CHANNEL_CRON_SECRET", secret);

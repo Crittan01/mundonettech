@@ -1,7 +1,10 @@
 import type { IntegrationEnvironment } from "@mundonettech/db";
 
 export class EmailValidationError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly code: "INVALID_INPUT" | "INVALID_SIGNATURE" = "INVALID_INPUT",
+  ) {
     super(message);
     this.name = "EmailValidationError";
   }

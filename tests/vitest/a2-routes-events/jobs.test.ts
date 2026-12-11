@@ -27,7 +27,18 @@ function coreMocks() {
   return { hasAdminPermission, matchesSecretTimingSafe, verifyCronBearer };
 }
 
+function schedulerEventMocks() {
+  const recordSchedulerAuthFailure = vi.fn(async () => undefined);
+  const recordSchedulerServerError = vi.fn(async () => undefined);
+  return {
+    recordSchedulerAuthFailure,
+    recordSchedulerServerError,
+    module: { recordSchedulerAuthFailure, recordSchedulerServerError },
+  };
+}
+
 function createOrdersRoute() {
+  const events = schedulerEventMocks();
   const findFirst = vi.fn().mockResolvedValue({ id: actorId, role: "SUPERADMIN" });
   const db = { adminUser: { findFirst } };
   const captureAbandonedCarts = vi
@@ -94,6 +105,7 @@ function createOrdersRoute() {
     "@/lib/finance": { financeService: vi.fn(() => ({ refreshFiscalWatch })) },
     "@/lib/lifecycle": { lifecycleService: vi.fn(() => ({ runScheduledWork })) },
     "@/lib/security/request-context": { getRequestSecurityContext },
+    "@/lib/security/scheduler-events": events.module,
   });
   return {
     route,
@@ -108,10 +120,12 @@ function createOrdersRoute() {
     purgeExpiredIdempotencyKeys,
     synchronizeNotifications,
     revalidateTag,
+    ...events,
   };
 }
 
 function createCmsRoute() {
+  const events = schedulerEventMocks();
   const findFirst = vi.fn().mockResolvedValue({ id: actorId, role: "SUPERADMIN" });
   const db = { adminUser: { findFirst } };
   const publishScheduled = vi.fn().mockResolvedValue({
@@ -136,11 +150,13 @@ function createCmsRoute() {
         userAgentHash: null,
       }),
     },
+    "@/lib/security/scheduler-events": events.module,
   });
-  return { route, findFirst, publishScheduled, revalidatePath, revalidateTag };
+  return { route, findFirst, publishScheduled, revalidatePath, revalidateTag, ...events };
 }
 
 function createDomainRoute() {
+  const events = schedulerEventMocks();
   const runBatch = vi.fn();
   const domainEventWorker = vi.fn(() => ({ runBatch }));
   const synchronizeNotifications = vi.fn().mockResolvedValue(undefined);
@@ -152,11 +168,13 @@ function createDomainRoute() {
     "@mundonettech/db": { OperationsService },
     "@/lib/db": { getDatabase: vi.fn(() => ({})) },
     "@/lib/domain-worker": { domainEventWorker },
+    "@/lib/security/scheduler-events": events.module,
   });
-  return { route, runBatch, domainEventWorker, synchronizeNotifications };
+  return { route, runBatch, domainEventWorker, synchronizeNotifications, ...events };
 }
 
 function createHealthRoute() {
+  const events = schedulerEventMocks();
   const capture = vi.fn().mockResolvedValue({
     snapshot: {
       capturedAt: new Date("2026-11-24T12:00:00.000Z"),
@@ -172,17 +190,32 @@ function createHealthRoute() {
   class OperationsService {
     synchronizeNotifications = synchronizeNotifications;
   }
+  const evaluate = vi.fn().mockResolvedValue({ queued: 0, replayed: 0 });
+  class SecurityAlertService {
+    evaluate = evaluate;
+  }
+  const getSecurityAlertChannel = vi.fn((): { url: string; secret: Uint8Array } | null => null);
   const getDatabase = vi.fn(() => ({}));
   const route = loadRoute("jobs/health", {
     "@mundonettech/core": { matchesSecretTimingSafe, verifyCronBearer },
-    "@mundonettech/db": { OperationalHealthService, OperationsService },
+    "@mundonettech/db": { OperationalHealthService, OperationsService, SecurityAlertService },
     "@/lib/db": { getDatabase },
     "@/lib/integrations": { getIntegrationEnvironment: vi.fn(() => "LOCAL") },
+    "@/lib/security-alerts": { getSecurityAlertChannel },
+    "@/lib/security/scheduler-events": events.module,
   });
-  return { route, capture, synchronizeNotifications };
+  return {
+    route,
+    capture,
+    synchronizeNotifications,
+    evaluate,
+    getSecurityAlertChannel,
+    ...events,
+  };
 }
 
 function createChannelsRoute() {
+  const events = schedulerEventMocks();
   const findFirst = vi.fn().mockResolvedValue({ id: actorId, role: "SUPERADMIN" });
   const pendingOutboxCount = vi.fn().mockResolvedValue(0);
   const db = {
@@ -234,6 +267,7 @@ function createChannelsRoute() {
         userAgentHash: new Uint8Array(32).fill(5),
       }),
     },
+    "@/lib/security/scheduler-events": events.module,
   });
   return {
     route,
@@ -244,6 +278,7 @@ function createChannelsRoute() {
     processSyncJobs,
     synchronizeNotifications,
     revalidateTag,
+    ...events,
   };
 }
 
@@ -461,6 +496,7 @@ describe("A2 health scheduler", () => {
     const current = createHealthRoute();
     expect((await current.route.GET()).status).toBe(405);
     expect((await current.route.POST(authorized(secrets.domain))).status).toBe(401);
+    expect(current.recordSchedulerAuthFailure).toHaveBeenCalledWith(expect.anything(), "health");
     const response = await current.route.POST(authorized(secrets.health));
     expect(response.status).toBe(200);
     expect(await responseBody(response)).toEqual({
@@ -473,6 +509,18 @@ describe("A2 health scheduler", () => {
     expect(await response.clone().text()).not.toContain("must-not-leak");
   });
 
+  it("evaluates centralized security alerts when the external channel is configured", async () => {
+    const current = createHealthRoute();
+    current.getSecurityAlertChannel.mockReturnValue({
+      url: "https://alerts.example.test/on-call",
+      secret: new Uint8Array(32),
+    });
+    const response = await current.route.POST(authorized(secrets.health));
+    expect(response.status).toBe(200);
+    expect(current.synchronizeNotifications).toHaveBeenCalledOnce();
+    expect(current.evaluate).toHaveBeenCalledWith("LOCAL");
+  });
+
   it("fails closed on missing configuration and sanitizes capture errors", async () => {
     const missing = createHealthRoute();
     vi.stubEnv("HEALTH_CRON_SECRET", "short");
@@ -482,6 +530,7 @@ describe("A2 health scheduler", () => {
     failure.capture.mockRejectedValue(new Error("database connection secret"));
     const response = await failure.route.POST(authorized(secrets.health));
     expect(response.status).toBe(500);
+    expect(failure.recordSchedulerServerError).toHaveBeenCalledWith(expect.anything(), "health");
     expect(await response.text()).not.toContain("database connection");
   });
 });

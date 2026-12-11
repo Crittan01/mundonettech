@@ -6,7 +6,7 @@
 
 | Capa | Dónde vive | Qué guarda |
 | --- | --- | --- |
-| **Variables de entorno** | `apps/web/.env.local` (`0600`, gitignored) en `LOCAL`; gestor de secretos del hosting en `STG`/`PRD` | `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_*`, `R2_*`, `TURNSTILE_*`, `SESSION_TIMEOUT_SECRET`, `*_PEPPER`, `INTEGRATION_CREDENTIAL_KEYS_*`, `*_CRON_SECRET`, `BACKUP_GPG_PASSPHRASE`, `BANK_TRANSFER_INSTRUCTIONS`. |
+| **Variables de entorno** | `apps/web/.env.local` (`0600`, gitignored) en `LOCAL`; gestor de secretos del hosting en `STG`/`PRD` | `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_*`, `R2_*`, `TURNSTILE_*`, `SESSION_TIMEOUT_SECRET`, `*_PEPPER`, `SECURITY_ALERT_WEBHOOK_*`, `INTEGRATION_CREDENTIAL_KEYS_*`, `*_CRON_SECRET`, `BACKUP_GPG_PASSPHRASE`, `BANK_TRANSFER_INSTRUCTIONS`. |
 | **Bóveda cifrada en PG (`IntegrationCredential`)** | `/admin/integraciones` (cifrado autenticado `AES-256-GCM`, RLS *deny-by-default*, MFA `aal2` + step-up `≤ 10 min`) | Credenciales por ambiente (`LOCAL`/`STG`/`PRD`) de **Wompi**, **Aveonline**, **Resend/Svix**, **Mercado Libre `MCO`**, **Meta CAPI**, **DIAN** y **Gemini** (Copiloto B2B). |
 | **Identidad pública del operador** | `/admin/configuracion` (`StoreSettings.storefrontConfig.legalIdentity`) | Nombre completo del titular/razón social, NIT/RUT, dirección judicial, WhatsApp real y correos visibles (nunca versionados en Git). |
 
@@ -50,7 +50,11 @@
   - `GET /api/feeds/google-merchant` (RSS 2.0 XML con namespace Google; envío e impuestos se configuran en Merchant Center).
 - **Meta CAPI:** despacho 100 % server-to-server desde `/api/jobs/domain-events` únicamente cuando existe consentimiento `ADVERTISING` previo al pago y vigente al despacho, con deduplicación por `event_id` y reconciliación MFA ante incertidumbre. Puede probarse directo en `LOCAL` usando *Test Event Code* de Events Manager.
 
-### 2.7 DIAN UBL 2.1 y Gemini Copiloto B2B (0-PII)
+### 2.7 Canal on-call de seguridad
+- **Receptor HTTPS firmado:** configura `SECURITY_ALERT_WEBHOOK_URL` + `SECURITY_ALERT_WEBHOOK_SECRET` (32 bytes independientes). El contrato `security-alert.v1`, HMAC y deduplicación están en `docs/OBSERVABILITY.md`; no se envían PII, payloads ni secretos.
+- **Simulacro:** `release:verify` envía `CHANNEL_PROBE` por el dispatcher real y exige 2xx. Confirma también su visibilidad al responsable antes de marcar `RELEASE_ALERT_CHANNEL_VERIFIED=YES`; un fixture local no acredita el canal STG/PRD.
+
+### 2.8 DIAN UBL 2.1 y Gemini Copiloto B2B (0-PII)
 - **DIAN:** mientras la operación siga en `NO_RESPONSABLE_IVA` (`< 3.500 UVT`), se emiten comprobantes comerciales no fiscales (`/recibo/[token]`). Al activar `RESPONSABLE_IVA`, `InvoiceProvider` transmite facturas UBL 2.1 y notas crédito con CUFE/CUDE usando la credencial del proveedor autorizado en bóveda.
 - **Gemini (Copiloto B2B):** credencial en bóveda; el payload elimina toda PII antes de salir hacia el modelo y cada corrida queda auditada en `OpportunityCopilotRun`.
 

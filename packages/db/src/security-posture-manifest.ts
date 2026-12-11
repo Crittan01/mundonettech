@@ -9114,6 +9114,17 @@ export const securityPostureManifest = {
     },
     {
       table: "SecurityEvent",
+      name: "SecurityEvent_occurrences_positive",
+      kind: "c",
+      columns: ["occurrences"],
+      referencedTable: null,
+      referencedColumns: [],
+      deleteAction: null,
+      validated: true,
+      definition: "CHECK (occurrences >= 1)",
+    },
+    {
+      table: "SecurityEvent",
       name: "SecurityEvent_userAgentHash_length",
       kind: "c",
       columns: ["userAgentHash"],
@@ -11409,7 +11420,7 @@ export const securityPostureManifest = {
     {
       identity: "immutable_unaccent(text)",
       kind: "f",
-      securityDefiner: false,
+      securityDefiner: true,
       owner: "postgres",
       searchPath: ["search_path=pg_catalog,public"],
     },
@@ -11429,6 +11440,13 @@ export const securityPostureManifest = {
     },
     {
       identity: "normalize_redirect_path(text)",
+      kind: "f",
+      securityDefiner: false,
+      owner: "postgres",
+      searchPath: ["search_path=pg_catalog,public"],
+    },
+    {
+      identity: "enforce_security_event_history()",
       kind: "f",
       securityDefiner: false,
       owner: "postgres",
@@ -22385,7 +22403,7 @@ export const securityPostureManifest = {
     {
       table: "SecurityEvent",
       name: "SecurityEvent_append_only",
-      function: "prevent_append_only_mutation()",
+      function: "enforce_security_event_history()",
       timing: "BEFORE",
       level: "ROW",
       events: ["DELETE", "UPDATE"],
@@ -22393,7 +22411,7 @@ export const securityPostureManifest = {
       deferrable: false,
       initiallyDeferred: false,
       definition:
-        'CREATE TRIGGER "SecurityEvent_append_only" BEFORE DELETE OR UPDATE ON "SecurityEvent" FOR EACH ROW EXECUTE FUNCTION prevent_append_only_mutation()',
+        'CREATE TRIGGER "SecurityEvent_append_only" BEFORE DELETE OR UPDATE ON "SecurityEvent" FOR EACH ROW EXECUTE FUNCTION enforce_security_event_history()',
     },
     {
       table: "SecurityEvent",
@@ -23177,6 +23195,9 @@ export const securityPostureManifest = {
     "20261210020000_shipping_live_quoting_own_carrier",
     "20261210030000_checkout_abuse_controls",
     "20261210040000_cod_risk_controls",
+    "20261211010000_runtime_least_privilege",
+    "20261211020000_security_alert_reliability",
+    "20261211030000_runtime_posture_hardening",
   ],
   signedColumns: [
     {
@@ -23218,6 +23239,22 @@ export const securityPostureManifest = {
       reason:
         "Generic typed product technical attribute values may be negative (for example operating temperatures or dB gains).",
     },
+  ],
+  runtimeFunctions: [
+    "acquire_idempotency_key(text,bytea,bytea,bytea,timestamp with time zone,timestamp with time zone)",
+    "available_stock(integer,integer,integer)",
+    "claim_domain_outbox_events(text,text[],integer,timestamp with time zone)",
+    "complete_domain_outbox(uuid,text,timestamp with time zone)",
+    'complete_idempotency_key(text,bytea,bytea,bytea,"IdempotencyStatus",integer,character varying,character varying,timestamp with time zone)',
+    "consume_admin_recovery_code(uuid,bytea,timestamp with time zone)",
+    "fail_domain_outbox(uuid,text,character varying,timestamp with time zone)",
+    "immutable_unaccent(text)",
+    "normalize_redirect_path(text)",
+    "purge_expired_idempotency_keys(integer,timestamp with time zone)",
+    "refresh_product_search_vector(uuid)",
+    "retry_domain_outbox(uuid,text,timestamp with time zone,character varying,timestamp with time zone)",
+    "validate_copilot_output_zero_pii(jsonb)",
+    "validate_gs1_check_digit(text)",
   ],
   requiredExtensions: [
     {

@@ -155,6 +155,11 @@ export type {
 export { DomainEventWorker } from "./domain-event-worker.js";
 export type { DomainEventBatchResult, DomainEventWorkerOptions } from "./domain-event-worker.js";
 export {
+  SecurityAlertDispatcher,
+  validateSecurityAlertChannelUrl,
+} from "./security-alert-dispatcher.js";
+export type { SecurityAlertDispatcherOptions } from "./security-alert-dispatcher.js";
+export {
   buildMetaCapiPurchaseRequest,
   MetaCapiError,
   MetaConversionsApiClient,

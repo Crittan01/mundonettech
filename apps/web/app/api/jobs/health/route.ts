@@ -1,8 +1,17 @@
 import { verifyCronBearer } from "@mundonettech/core";
-import { OperationalHealthService, OperationsService } from "@mundonettech/db";
+import {
+  OperationalHealthService,
+  OperationsService,
+  SecurityAlertService,
+} from "@mundonettech/db";
 
 import { getDatabase } from "@/lib/db";
 import { getIntegrationEnvironment } from "@/lib/integrations";
+import { getSecurityAlertChannel } from "@/lib/security-alerts";
+import {
+  recordSchedulerAuthFailure,
+  recordSchedulerServerError,
+} from "@/lib/security/scheduler-events";
 
 const headers = {
   "Cache-Control": "no-store",
@@ -36,6 +45,7 @@ export async function POST(request: Request) {
   if (auth === "UNCONFIGURED") {
     console.error("Health scheduler secret is not configured.");
     if (!authorization) {
+      await recordSchedulerAuthFailure(getDatabase(), "health");
       return Response.json({ error: "Unauthorized." }, { status: 401, headers });
     }
     return Response.json(
@@ -44,12 +54,17 @@ export async function POST(request: Request) {
     );
   }
   if (auth === "UNAUTHORIZED") {
+    await recordSchedulerAuthFailure(getDatabase(), "health");
     return Response.json({ error: "Unauthorized." }, { status: 401, headers });
   }
   try {
     const db = getDatabase();
-    const result = await new OperationalHealthService(db).capture(getIntegrationEnvironment());
+    const environment = getIntegrationEnvironment();
+    const result = await new OperationalHealthService(db).capture(environment);
     await new OperationsService(db).synchronizeNotifications();
+    if (getSecurityAlertChannel()) {
+      await new SecurityAlertService(db).evaluate(environment);
+    }
     return Response.json(
       {
         capturedAt: result.snapshot.capturedAt,
@@ -63,6 +78,7 @@ export async function POST(request: Request) {
       "Health scheduler execution failed.",
       error instanceof Error ? error.name : "UnknownError",
     );
+    await recordSchedulerServerError(getDatabase(), "health");
     return Response.json({ error: "Health scheduler execution failed." }, { status: 500, headers });
   }
 }

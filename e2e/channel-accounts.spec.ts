@@ -501,6 +501,14 @@ test("Mercado Libre OAuth, encrypted refresh, scheduler, reconnection and revoca
     data: notificationBody,
   });
   expect(rejectedWebhook.status()).toBe(401);
+  const rejectedEvent = await db.securityEvent.findFirstOrThrow({
+    where: { eventType: "WEBHOOK_MERCADO_LIBRE_SIGNATURE_REJECTED" },
+    orderBy: { occurredAt: "desc" },
+  });
+  expect(rejectedEvent.metadata).toEqual({
+    provider: "mercado-libre",
+    reason: "INVALID_SIGNATURE",
+  });
   const webhook = await page.request.post("/api/webhooks/mercado-libre", {
     headers: {
       "content-type": "application/json",

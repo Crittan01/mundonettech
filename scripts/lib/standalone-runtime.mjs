@@ -12,6 +12,8 @@ export function standaloneTestEnvironment({ databaseUrl, authOrigin, port = 4110
   const environment = {
     ...process.env,
     EMAIL_SEND_DISABLED: "1",
+    SECURITY_ALERT_WEBHOOK_URL: "",
+    SECURITY_ALERT_WEBHOOK_SECRET: "",
     HOSTNAME: "127.0.0.1",
     PORT: String(port),
     NEXT_PUBLIC_SITE_URL: origin,

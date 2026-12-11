@@ -3,7 +3,15 @@ import { ChannelOrderError, MercadoLibreCatalogError } from "@mundonettech/integ
 
 import { getDatabase } from "@/lib/db";
 import { channelOrderService } from "@/lib/integrations";
-import { getRequestSecurityContext } from "@/lib/security/request-context";
+import {
+  getRequestSecurityContext,
+  type RequestSecurityContext,
+} from "@/lib/security/request-context";
+import {
+  recordWebhookRateLimit,
+  recordWebhookServerError,
+  recordWebhookSignatureRejection,
+} from "@/lib/security/webhook-events";
 
 const maximumBodyBytes = 16_384;
 const headers = {
@@ -75,17 +83,26 @@ export async function POST(request: Request): Promise<Response> {
   if (contentType !== "application/json") {
     return Response.json({ error: "JSON is required." }, { status: 415, headers });
   }
+  let context: RequestSecurityContext | null = null;
   try {
-    const { ipHash } = await getRequestSecurityContext();
+    context = await getRequestSecurityContext();
     await consumeOperationRateLimit(getDatabase(), {
       operation: "webhooks.mercado-libre.ip",
       subject: { type: "IP" },
-      ipHash,
+      ipHash: context.ipHash,
       limit: 20,
       windowSeconds: 60,
     });
   } catch (error) {
     if (error instanceof OperationRateLimitError) {
+      if (context) {
+        await recordWebhookRateLimit(
+          getDatabase(),
+          context,
+          "mercado-libre",
+          error.retryAfterSeconds,
+        );
+      }
       return Response.json(
         { error: "Rate limit exceeded." },
         {
@@ -111,13 +128,23 @@ export async function POST(request: Request): Promise<Response> {
     });
     return Response.json(result, { status: 202, headers });
   } catch (error) {
+    if (
+      context &&
+      error instanceof MercadoLibreCatalogError &&
+      error.code === "INVALID_SIGNATURE"
+    ) {
+      await recordWebhookSignatureRejection(getDatabase(), context, "mercado-libre");
+    }
     if (error instanceof RangeError) {
       return Response.json({ error: "Payload too large." }, { status: 413, headers });
     }
     if (error instanceof SyntaxError) {
       return Response.json({ error: "Invalid webhook." }, { status: 400, headers });
     }
-    if (error instanceof MercadoLibreCatalogError && error.code === "INVALID_INPUT") {
+    if (
+      error instanceof MercadoLibreCatalogError &&
+      (error.code === "INVALID_INPUT" || error.code === "INVALID_SIGNATURE")
+    ) {
       return Response.json({ error: "Webhook authentication failed." }, { status: 401, headers });
     }
     if (error instanceof MercadoLibreCatalogError) {
@@ -125,10 +152,14 @@ export async function POST(request: Request): Promise<Response> {
     }
     if (error instanceof ChannelOrderError) {
       if (["NOT_FOUND", "FORBIDDEN", "REAUTH_REQUIRED"].includes(error.code)) {
+        if (context) {
+          await recordWebhookSignatureRejection(getDatabase(), context, "mercado-libre");
+        }
         return Response.json({ error: "Webhook authentication failed." }, { status: 401, headers });
       }
       return Response.json({ error: "Invalid webhook." }, { status: 400, headers });
     }
+    if (context) await recordWebhookServerError(getDatabase(), context, "mercado-libre");
     return Response.json({ error: "Webhook processing failed." }, { status: 500, headers });
   }
 }

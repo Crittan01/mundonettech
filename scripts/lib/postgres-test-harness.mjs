@@ -76,7 +76,7 @@ export function deployPrismaMigrations(databaseUrl) {
     ["--filter", "@mundonettech/db", "exec", "prisma", "migrate", "deploy"],
     {
       cwd: repositoryRoot,
-      env: { ...process.env, DATABASE_URL: databaseUrl },
+      env: { ...process.env, DATABASE_URL: databaseUrl, DIRECT_URL: databaseUrl },
     },
   );
   if (migrated.status !== 0) {

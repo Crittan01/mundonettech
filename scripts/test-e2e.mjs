@@ -8,6 +8,7 @@ import { seedCanonicalCatalog } from "./lib/catalog-seed.mjs";
 import { acquireIsolatedTestDatabase } from "./lib/postgres-test-harness.mjs";
 import { startMercadoLibreFixture } from "./lib/mercado-libre-fixture.mjs";
 import { startSupabaseAuthFixture } from "./lib/supabase-auth-fixture.mjs";
+import { provisionRuntimeRole } from "./lib/runtime-role.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 const harness = await acquireIsolatedTestDatabase({
@@ -22,6 +23,7 @@ try {
   authFixture = await startSupabaseAuthFixture();
   mercadoLibreFixture = await startMercadoLibreFixture();
   await seedCanonicalCatalog(harness.databaseUrl);
+  const runtimeDatabaseUrl = await provisionRuntimeRole(harness.databaseUrl);
   const fixtureDatabase = new pg.Client({ connectionString: harness.databaseUrl });
   await fixtureDatabase.connect();
   try {
@@ -48,6 +50,7 @@ try {
       NODE_ENV: "test",
       EMAIL_SEND_DISABLED: "1",
       DATABASE_URL: harness.databaseUrl,
+      RUNTIME_DATABASE_URL: runtimeDatabaseUrl,
       TEST_DATABASE_URL: harness.databaseUrl,
       SUPABASE_URL: authFixture.origin,
       NEXT_PUBLIC_SUPABASE_URL: authFixture.origin,

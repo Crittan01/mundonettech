@@ -2,7 +2,7 @@
 
 > Documento de hallazgos y remediación. Alcance revisado: commit `049d34c` (`develop`). Las afirmaciones de seguridad se validan contra código y pruebas, no contra la documentación. Los estados son **Abierto**, **En corrección**, **Resuelto** o **Refutado con evidencia**.
 >
-> **Remediación acotada:** `MNT-SEC-001`..`006` y `MNT-QA-001` quedaron certificados tras auditoría independiente y corrección de brechas en `fix/security-audit-remediation` con evidencia ejecutable en vivo sobre standalone y PostgreSQL 17. `MNT-SEC-007`..`012` permanecen abiertos; este cambio **no declara completada la auditoría global** ni habilita STG/PRD.
+> **Remediación acotada:** `MNT-SEC-001`..`008` y `MNT-QA-001` quedaron certificados tras auditoría independiente con pruebas ejecutables reales sobre standalone, receptor HTTP y PostgreSQL 17. `MNT-SEC-009`..`012` permanecen abiertos; este cambio **no declara completada la auditoría global** ni habilita STG/PRD.
 
 ## 1. Resumen ejecutivo
 
@@ -15,7 +15,7 @@ También se identifican riesgos medios y bajos en exposición a terceros, rate l
 
 El proyecto tiene controles fuertes de MFA/RBAC/RLS, validación de pagos, manejo de dinero `BigInt`, idempotencia, uploads, cabeceras y pruebas de concurrencia. No se confirmó ejecución remota de código, inyección SQL, bypass de MFA ni IDOR directo en las rutas revisadas. Estos resultados positivos **no eliminan** los hallazgos de negocio: las suites actuales no ejercitan los escenarios abusivos descritos aquí.
 
-**Prioridad actual:** `MNT-SEC-001`..`006` y `MNT-QA-001` ya tienen remediación implementada en la rama acotada; continuar con `MNT-SEC-007`..`012` en sus propios cambios. No habilitar PRD sin evidencia real de los bloqueos de infraestructura de la sección 6. Las colisiones Gemini/`MAIN*` quedaron reproducidas y corregidas; cualquier fallo E2E ajeno se reporta por separado sin reclasificarlo como vulnerabilidad de estos IDs.
+**Prioridad actual:** `MNT-SEC-001`..`008` y `MNT-QA-001` están certificados; continuar con `MNT-SEC-009`..`012` en sus propios cambios. No habilitar PRD sin evidencia real de los bloqueos de infraestructura de la sección 6. Las colisiones Gemini/`MAIN*` quedaron reproducidas y corregidas; cualquier fallo E2E ajeno se reporta por separado sin reclasificarlo como vulnerabilidad de estos IDs.
 
 ## 2. Método, evidencia y límites
 
@@ -257,7 +257,7 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 
 ### MNT-SEC-007 — Media: no se certifica mínimo privilegio del runtime PostgreSQL
 
-**Estado:** Abierto · **Clase:** brecha de control de autorización y despliegue.
+**Estado:** Resuelto · **Clase:** brecha de control de autorización y despliegue.
 
 **Evidencia**
 
@@ -276,9 +276,17 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 
 **Pruebas de aceptación:** las operaciones aplicativas necesarias funcionan con el rol; crear/modificar tablas, leer `auth.users`, alterar roles y acciones administrativas no autorizadas fallan; las 2.377 denegaciones actuales siguen verdes.
 
+**Remediación verificada**
+
+- Las migraciones `60`–`62` crean `app_runtime_grants` (`NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS NOREPLICATION`) y `app_runtime` como única identidad `LOGIN`, `INHERIT` y `BYPASSRLS` explícito, revocan `extensions`/`CREATE ON DATABASE`/`ADMIN OPTION`, sellan `immutable_unaccent` como `SECURITY DEFINER` (`SET search_path = pg_catalog, public`), migran `lifecycle-service`/`segmentation-service` a `sha256(convert_to(..., 'UTF8'))` y retiran la extensión no usada `pg_net` (`DROP EXTENSION IF EXISTS pg_net`) que exponía el esquema `net` a `PUBLIC` en Supabase. `verifyRuntimeRolePosture` valida flags, membresías, DML de las 137 tablas, `SELECT` exclusivo sobre `_prisma_migrations` (incluidos privilegios a nivel de columna vía `has_any_column_privilege`), funciones individuales, cero vistas/tablas foráneas públicas, cero ownership de objetos (`pg_class`/`pg_proc`/`pg_namespace`/`pg_type`/`pg_database`) y cero acceso a `auth`, `extensions` o cualquier otro esquema no público (`vault`, `storage`, `net`, etc.); PostgREST y las 137 tablas deny-by-default no cambian.
+- La configuración Prisma y de recuperación separa `DIRECT_URL` para migraciones/respaldos; `pnpm db:provision-runtime` fija la contraseña por conexión administrativa sin imprimirla. `release:verify` exige usuario runtime y migrador distinto por configuración y comprueba en vivo `current_user`, flags, membresías, ownership y ACL mediante `verifyRuntimeDatabasePrivileges`; `/api/health/ready` exige además identidad `app_runtime` no superusuario en `STG`/`PRD`.
+- La auditoría independiente reprodujo 4 bypasses adicionales en la versión inicial (grant por columna `UPDATE (migration_name)` en `_prisma_migrations`, acceso a esquema `vault`, vista pública sobre `auth.users`, ownership de función y acceso real de `app_runtime` a `net.*` en Supabase local) y verificó su bloqueo definitivo: los 16 mutantes fallan en `tests/database-security.test.mjs`, los 4 escenarios en vivo fallan en `tests/mnt-security-runtime.test.mjs`, Supabase local (`:54422`) queda con `0` errores y `0` acceso no público, y las 2.377 denegaciones permanecen verdes. Los standalone de E2E/OWASP/k6 corren con `app_runtime`.
+
+**Riesgo residual:** `BYPASSRLS` es una decisión explícita porque no existen políticas para el backend; una credencial runtime comprometida conserva acceso a los datos aplicativos permitidos. Deben protegerse la URL, el origen y la identidad migradora, y repetir la verificación real en cada STG/PRD. El fallback `postgres` queda limitado al desarrollo local y no supera el release. Supabase puede asignar al migrador `postgres`/`supabase_admin` una membresía con `ADMIN OPTION`; se admite solo por su privilegio previo y cualquier otro miembro falla la postura.
+
 ### MNT-SEC-008 — Media: eventos de ataque sin canal de alerta y webhooks rechazados sin traza prometida
 
-**Estado:** Abierto · **Clase:** detección y respuesta.
+**Estado:** Resuelto · **Clase:** detección y respuesta.
 
 **Evidencia**
 
@@ -293,6 +301,15 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 - Registrar rechazos de firma con códigos cerrados y metadatos redactados antes de respuestas 4xx, evitando payloads, tokens y PII.
 - Implementar exportación centralizada y alertas accionables para picos de rechazos, errores, cuotas y anomalías de pago; incluir runbook y destino on-call.
 - Probar que una alerta llega realmente al canal y que no transporta secretos ni datos personales.
+
+**Remediación verificada**
+
+- Wompi (incluidos ambiente divergente y propiedades obligatorias no firmadas), Resend/Svix y Mercado Libre (validando el sobre de firma antes de consultar BD y registrando también rechazos `401` de vendedor no autenticado) clasifican `INVALID_SIGNATURE` y esperan `recordSecurityEvent` antes de sus respuestas 400/401, con eventos cerrados `WEBHOOK_{WOMPI,RESEND,MERCADO_LIBRE}_SIGNATURE_REJECTED` y metadatos `{provider, reason}`. Webhooks y los cinco schedulers `/api/jobs/*` registran rechazos `401` (`SCHEDULER_AUTH_FAILED`), cuotas (`*_RATE_LIMITED`) y errores `500` (`APPLICATION_ERROR`) con fallback HMAC si faltan cabeceras de proxy; conflictos autenticados y validaciones ordinarias no se etiquetan como ataques de firma. `/admin/auditoria?tab=eventos` (`audit:read`) expone globalmente `SecurityEvent` en `es-CO` con ocurrencias y metadatos redactados, sin PII ni hashes (verificado con WCAG 2.1 AA y `0` overflow en `375`/`1440 px`).
+- `SecurityAlertService` evalúa ventanas cerradas de cinco minutos con catch-up de 24 h y suma `occurrences` monotónico para no perder ráfagas: 5 firmas inválidas, 10 fallos de autenticación (incluyendo `SCHEDULER_AUTH_FAILED`), 20 límites de cuota o 3 errores `500` de webhooks/schedulers; también exporta anomalías `payments.review`/`payments.partial-review` abiertas. Cada regla/ventana se inserta con `ON CONFLICT` en `DomainOutbox` como `security.alert.dispatch.v1`, sin PII ni metadatos crudos.
+- `getSecurityAlertChannel` valida la URL en origen mediante `validateSecurityAlertChannelUrl` (sin query strings ni hosts privados fuera de `LOCAL`) y `domainEventWorker` aísla errores de configuración del canal de alertas para no detener correos, envíos, DIAN ni Meta CAPI. `SecurityAlertDispatcher` entrega JSON HTTPS firmado HMAC-SHA256 con timestamp, `Idempotency-Key`, `alertId` estable y `redirect: "error"`. `release:verify` rechaza IPs privadas/internas ya en `validateReleaseConfiguration`, exige `RELEASE_ALERT_CHANNEL_VERIFIED`, envía una sonda `CHANNEL_PROBE` real y reencola dead-letters con auditoría `SECURITY_ALERT_RECOVERY_QUEUED`; `docs/OBSERVABILITY.md` define contrato y runbooks on-call alineados con `/admin/auditoria?tab=eventos`.
+- La auditoría independiente reprodujo los huecos iniciales (10× Mercado Libre `401` y 15× `/api/jobs/health` `401` sin `SecurityEvent`, Wompi ambiente/propiedades como `INVALID_INPUT`, caída `500` del `DomainEventWorker` con URL inválida, `169.254.169.254` aceptada en configuración de release y ausencia de vista `SecurityEvent` en `/admin/auditoria`) y verificó su bloqueo definitivo en pruebas unitarias, integración PG17, standalone en vivo y E2E (`181/181`).
+
+**Riesgo residual:** se probó un receptor HTTP local real, no un proveedor on-call comercial. STG/PRD deben configurar un receptor HTTPS compatible, comprobar la sonda y confirmar recepción humana antes de `RELEASE_ALERT_CHANNEL_VERIFIED=YES`. El receptor debe deduplicar por `alertId`; la disponibilidad de los schedulers y del canal sigue siendo un control operativo. Una anomalía persistente puede generar un recordatorio por ventana. El catch-up cubre 24 h; una interrupción mayor exige revisar los eventos históricos manualmente.
 
 ### MNT-SEC-009 — Media/baja: CSP permite scripts inline y el nonce no participa en la política
 
@@ -383,10 +400,10 @@ La ejecución completa reveló tres fallos con solo dos causas, cuyas trazas des
 | **A. Infraestructura/red** | Parcial y pendiente de evidencia | HSTS, nosniff, frame deny, COOP/CORP/OAC, referrer y permisos están en `proxy.ts`; OWASP pasó. CSP tiene `unsafe-inline`; no hay evidencia de WAF/DDoS, redirección HTTP real, certificado PRD ni restricción de acceso directo al origen. No se halló ACAO `*`, Swagger ni debug. Wompi quedó fuera de scripts/conexiones/frames y usa checkout alojado. |
 | **B. Secretos** | Parcial | `.env*` ignorados, cliente admin `server-only`, bóveda AES-GCM y separación de claves verificadas en código. Falta escaneo CI/historial y evidencia de bóvedas PRD/rotación operativa. |
 | **C. Auth/sesiones/acceso** | Fuerte en código, configuración PRD pendiente | MFA `aal2`, step-up, RBAC, cookies, timeout, recuperación, HIBP y ownership revisados. Hashing delegado a Supabase; su configuración PRD debe comprobarse. No se confirmó IDOR directo. |
-| **D. Datos/RLS/backups** | Parcial | 137 tablas y 2.377 denegaciones reales pasaron. Falta rol runtime mínimo y evidencia de red/cifrado gestionado/Object Lock. Backups GPG AES-256 y DR real pasaron en pruebas. No se almacenan tarjetas; Wompi delega captura. |
+| **D. Datos/RLS/backups** | Parcial | 137 tablas y 2.377 denegaciones reales pasaron. El rol runtime de mínimo privilegio y su gate vivo ya existen; falta evidencia PRD de red/cifrado gestionado/Object Lock y del rol desplegado. Backups GPG AES-256 y DR real pasaron en pruebas. No se almacenan tarjetas; Wompi delega captura. |
 | **E. Entradas/lógica** | Controles altos y acotados remediados; otros pendientes | SQL parametrizado, React/JSON-LD seguros, uploads robustos y redirects allowlist. Envío obligatorio, anti-automatización, consistencia B2B y telemetría unitaria deduplicada ya corregidos en esta rama; SSRF DNS y formularios ajenos permanecen en sus hallazgos abiertos. |
 | **F. Pagos/webhooks/APIs** | Parcial por infraestructura externa | Wompi valida firma, ambiente, referencia, moneda y monto exacto, con replay/estado protegido y checkout alojado sin script/PII. Integridad Aveonline/COD y cuotas distribuidas tempranas en webhooks/APIs fueron corregidas; WAF/origen protegido siguen pendientes de evidencia. Svix/Mercado Libre tienen firma y replay revisados. |
-| **G. Errores/logs/monitoreo** | Parcial | Errores públicos genéricos, auditoría admin y sanitización revisados. Falta canal externo probado y traza coherente de firmas rechazadas. |
+| **G. Errores/logs/monitoreo** | Implementado localmente; PRD pendiente | Errores públicos genéricos, traza de firmas/cuotas/500, exportación idempotente y canal local real verificados. Falta evidencia del destino on-call STG/PRD. |
 
 ## 5. Controles que sí quedaron respaldados
 
@@ -417,19 +434,20 @@ Estos puntos no se marcan como vulnerabilidades confirmadas; se marcan como **ev
 | Comando/verificación | Resultado |
 | --- | --- |
 | Reproducción previa `MNT-SEC-003/004/005` | 12 pruebas rojas por las causas documentadas: widget + seis `customer-data:*`, cero cuotas distribuidas, petición webhook 21 admitida, lote de 2.000 aceptado y evento unitario rechazado. `MNT-QA-001` reprodujo además dos esperas Gemini y la colisión `MAIN`/`MAIN-*` en la E2E completa original. |
+| Reproducción y bloqueo `MNT-SEC-007/008` | 6 pruebas rojas iniciales + 8 brechas adicionales detectadas en auditoría independiente (grant por columna en `_prisma_migrations`, esquemas `vault`/`net`, vista pública, ownership de función, ML/Wompi/`/api/jobs/*` `401` sin evento, caída del worker ante URL inválida, `169.254.169.254` en release y vista `/admin/auditoria?tab=eventos`). Todo bloqueado y verificado: 16 mutantes de rol, Supabase local sin `pg_net`, 2.377 denegaciones, concurrencia 12→1 y 6→1, workers 2→1, replay sin efecto, receptor HTTP HMAC real y drenaje de 101 dead-letters (`remaining=0`) en verde. |
 | `make check` | Guardas, ESLint, Prettier y typecheck en verde. |
 | `pnpm audit:dependencies` | Sin vulnerabilidades productivas altas/críticas conocidas. |
 | `pnpm audit --audit-level=low` | Una baja de desarrollo: `minimatch@11.0.9`, GHSA-3924-r96c-gp9w. |
-| `pnpm test` | 116 archivos/1.954 pruebas Vitest + 7 archivos/141 rutas públicas, y 686 pruebas Node de integración PostgreSQL, todas en verde (`0` fallos). Incluye exploits acotados (`wompi`, `resend`, `mercado-libre`, `wishlist`, `consent/cookies`, `recibos`), `codCollectionCents`, `hasActiveCheckoutReplay`, backfill `LEGACY`, cuotas IP/SUBJECT entre dos procesos, telemetría 1+11 replays y conteos exactos de pedido/pago. |
-| `pnpm build` | Build productivo y standalone en verde (`8/8` tareas, `152/152` páginas). |
-| `verify-security-posture` en PostgreSQL limpio al HEAD | 137 tablas protegidas, 59 migraciones y manifiesto exacto en verde dentro de `tests/database-security.test.mjs` sobre base desechable. |
+| `pnpm test` | 118 archivos/1.970 pruebas Vitest + 7 archivos/142 rutas públicas, y 700 pruebas Node de integración PostgreSQL, todas en verde (`0` fallos). Incluye los exploits `007`/`008`, 16 mutantes de rol, firmas/cuotas/401/500, aislamiento del worker, concurrencia de alertas, replay, `auth`/DDL/esquemas no públicos/ownership denegados y toda la cobertura previa. |
+| `pnpm build` | Build productivo y standalone en verde (`8/8` tareas), incluidas las migraciones `60`–`62` en Supabase local. |
+| `verify-security-posture` en PostgreSQL limpio al HEAD | 137 tablas protegidas, 62 migraciones, rol runtime/membresías/ACL/ownership y manifiesto exacto en verde dentro de `tests/database-security.test.mjs` sobre base desechable y sin acceso no público en Supabase local. |
 | `pnpm test:rls` | 2.377 denegaciones reales en verde (`137` tablas: `685` SQL-grant + `1.692` Data API). |
-| `pnpm test:owasp` | CSP (incluyendo ausencia explícita de `wompi.co`), aislamiento, HSTS, authn, CSRF/CORS y límites de entrada en verde sobre standalone. |
-| `pnpm test:k6` | 1.033/1.033 checks, 76 invariantes, cero deadlocks y cero resultados inesperados sobre el build final. |
-| Reproducción adversaria en vivo (standalone + PG17) | `MNT-SEC-003` sin `wompi.co` en CSP/HTML/URL ni `customer-data:*`; `MNT-SEC-004` con 429 + `Retry-After` dinámico y filas PG17 en los 3 webhooks y todas las APIs públicas (cero DoS global en memoria en `wishlist`/`consent/cookies`); `MNT-SEC-005` con `400` en lotes/UUID inválidos, carrera concurrente `1+9+10×409` y cuota `60/min` en PG17. |
-| `pnpm test:e2e` y shards | Secuencia de colisión `MNT-QA-001` **13/13**, secuencia 6 specs (con `payment-providers` `/recibo/[token]` y `admin-operations`) **18/18**, `u4-growth-poka-yoke` `--repeat-each=3` en verde, `--shard=3/4` **47/47**, suite completa previa **180/181** (único fallo corregido en `DurationInput`/`StrictIntegerInput` `onBlur`) y 4/4 shards verdes en CI. |
+| `pnpm test:owasp` | CSP (incluyendo ausencia explícita de `wompi.co`), aislamiento, HSTS, authn, CSRF/CORS y límites de entrada en verde sobre standalone conectado como `app_runtime`. |
+| `pnpm test:k6` | 100 % checks, 76 invariantes, cero deadlocks y cero resultados inesperados sobre el build final conectado como `app_runtime`. |
+| Reproducción adversaria en vivo (standalone + PG17) | `MNT-SEC-003`..`005` bloqueados + `MNT-SEC-007`/`008`: Supabase local sin `pg_net`/`net.*`, 10× ML `401` y 15× `/api/jobs/health` `401` registrados en `SecurityEvent`, entrega HMAC real end-to-end, aislamiento del worker ante URL inválida (`health=500`, `domain-events=200`) y rechazo de `169.254.169.254` en `release:verify`. |
+| `pnpm test:e2e` y shards | Matriz completa sobre `app_runtime`: **181/181**; suite focalizada tras remediación final (`u4-governance-poka-yoke` incluyendo `/admin/auditoria?tab=eventos` WCAG 2.1 AA en `375`/`1440 px`, `payment-providers`, `channel-accounts`, `release-hardening`): **18/18**; validada además en los 4 shards de CI antes del merge. |
 
-Las suites originales no ejercitaban los exploits `001`..`006` ni las colisiones de fixtures. Esta rama añade reproducción y bloqueo para los seis hallazgos de seguridad acotados y aislamiento para `MNT-QA-001`; `MNT-SEC-007`..`012` permanecen sin cambios funcionales.
+Las suites originales no ejercitaban los exploits `001`..`008` ni las colisiones de fixtures. Esta rama conserva la certificación `001`..`006`/`MNT-QA-001` y certifica `007`/`008`; `MNT-SEC-009`..`012` permanecen sin cambios funcionales y la auditoría global sigue abierta.
 
 ## 8. Prompt para el agente de VS Code
 

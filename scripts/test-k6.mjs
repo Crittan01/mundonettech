@@ -8,6 +8,7 @@ import { startLoadGateway } from "./lib/load-gateway.mjs";
 import { acquireIsolatedTestDatabase } from "./lib/postgres-test-harness.mjs";
 import { startStandaloneRuntime } from "./lib/standalone-runtime.mjs";
 import { startSupabaseAuthFixture } from "./lib/supabase-auth-fixture.mjs";
+import { provisionRuntimeRole } from "./lib/runtime-role.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 const loadDirectory = path.join(repositoryRoot, "scripts", "load");
@@ -108,8 +109,9 @@ let gateway;
 try {
   authFixture = await startSupabaseAuthFixture();
   await seedCanonicalCatalog(harness.databaseUrl);
+  const runtimeDatabaseUrl = await provisionRuntimeRole(harness.databaseUrl);
   runtime = await startStandaloneRuntime({
-    databaseUrl: harness.databaseUrl,
+    databaseUrl: runtimeDatabaseUrl,
     authOrigin: authFixture.origin,
     port: 4110,
   });

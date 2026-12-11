@@ -304,11 +304,27 @@ test("Wompi checkout uses only the hosted signed URL and its signed webhook sett
 
   const externalId = `trx-e2e-${randomUUID()}`;
   const webhook = signedWebhook(attempt, externalId);
-  const rejected = await page.request.post(`/api/webhooks/wompi?credentialId=${credentialId}`, {
-    data: webhook.body.replace(externalId, "trx-tampered"),
-    headers: { "content-type": "application/json", "x-event-checksum": webhook.checksum },
+  const signatureBurstStart = new Date(Date.now() - 2_000);
+  for (let attemptIndex = 0; attemptIndex < 5; attemptIndex += 1) {
+    const rejected = await page.request.post(`/api/webhooks/wompi?credentialId=${credentialId}`, {
+      data: webhook.body.replace(externalId, "trx-tampered"),
+      headers: { "content-type": "application/json", "x-event-checksum": webhook.checksum },
+    });
+    expect(rejected.status()).toBe(400);
+  }
+  const rejectedEvents = await db.securityEvent.findMany({
+    where: {
+      eventType: "WEBHOOK_WOMPI_SIGNATURE_REJECTED",
+      occurredAt: { gte: signatureBurstStart },
+    },
+    orderBy: { occurredAt: "desc" },
   });
-  expect(rejected.status()).toBe(400);
+  expect(rejectedEvents.length).toBeGreaterThanOrEqual(1);
+  expect(rejectedEvents[0]?.metadata).toEqual({
+    provider: "wompi",
+    reason: "INVALID_SIGNATURE",
+  });
+  expect(rejectedEvents.reduce((sum, item) => sum + item.occurrences, 0)).toBeGreaterThanOrEqual(5);
   const response = await page.request.post(`/api/webhooks/wompi?credentialId=${credentialId}`, {
     data: webhook.body,
     headers: { "content-type": "application/json", "x-event-checksum": webhook.checksum },

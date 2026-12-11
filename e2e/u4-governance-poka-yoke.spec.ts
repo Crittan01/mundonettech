@@ -366,6 +366,30 @@ test("U4 audit and security filters validate inline and query real persisted eve
   await expect(page).toHaveURL(/selfDealing=true/);
   await expect(page.getByText("Autogestión detectada", { exact: true }).first()).toBeVisible();
 
+  await db.securityEvent.create({
+    data: {
+      eventType: "WEBHOOK_WOMPI_SIGNATURE_REJECTED",
+      ipHash: randomBytes(32),
+      occurrences: 5,
+      metadata: { provider: "wompi", reason: "INVALID_SIGNATURE" },
+    },
+  });
+  await page.getByRole("link", { name: "Eventos de seguridad", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/auditoria\?tab=eventos/);
+  await page.getByLabel("Tipo de evento").selectOption("WEBHOOK_WOMPI_SIGNATURE_REJECTED");
+  await page.getByRole("button", { name: "Aplicar filtros" }).click();
+  await expect(page).toHaveURL(/eventType=WEBHOOK_WOMPI_SIGNATURE_REJECTED/);
+  const securityEventsTable = page.getByRole("region", { name: "Tabla de eventos de seguridad" });
+  await expect(
+    securityEventsTable.getByText("Firma rechazada en webhook de Wompi", { exact: true }).first(),
+  ).toBeVisible();
+  await securityEventsTable.getByRole("button", { name: "Metadatos" }).first().click();
+  await expect(page.getByTestId("security-event-metadata-drawer")).toContainText(
+    "INVALID_SIGNATURE",
+  );
+  await expect(page.getByTestId("security-event-metadata-drawer")).not.toContainText("ipHash");
+  await page.getByRole("button", { name: "Cerrar detalle de evento de seguridad" }).click();
+
   await page.goto("/admin/seguridad?tab=actividad", { waitUntil: "domcontentloaded" });
   await page.getByLabel("Tipo de evento").selectOption("ADMIN_STEP_UP_VERIFIED");
   await page.getByLabel("Desde", { exact: true }).fill("2020-01-01");
@@ -459,7 +483,11 @@ test("U4 governance tabs pass WCAG 2.1 AA and avoid overflow at 375px and 1440px
     }
   }
 
-  for (const route of ["/admin/usuarios", "/admin/auditoria"] as const) {
+  for (const route of [
+    "/admin/usuarios",
+    "/admin/auditoria",
+    "/admin/auditoria?tab=eventos",
+  ] as const) {
     await page.goto(route, { waitUntil: "domcontentloaded" });
     for (const viewport of [
       { width: 375, height: 812, label: "375px" },
@@ -467,7 +495,11 @@ test("U4 governance tabs pass WCAG 2.1 AA and avoid overflow at 375px and 1440px
     ]) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await expectAccessibleAndNoOverflow(page, `${route} ${viewport.label}`);
-      await capture(page, testInfo, `${route.replaceAll("/", "-")}-${viewport.label}`);
+      await capture(
+        page,
+        testInfo,
+        `${route.replaceAll("/", "-").replaceAll("?", "-").replaceAll("=", "-")}-${viewport.label}`,
+      );
     }
   }
 });

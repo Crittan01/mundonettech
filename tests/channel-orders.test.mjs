@@ -339,7 +339,7 @@ describe("F6.3 — signed ingestion, stock and financial ledger", () => {
         requestId,
         signature: `ts=${ts},v1=${"0".repeat(64)}`,
       }),
-      (error) => error.code === "INVALID_INPUT",
+      (error) => error.code === "INVALID_SIGNATURE",
     );
 
     const processed = await orderService.processResourceEvents(audit());

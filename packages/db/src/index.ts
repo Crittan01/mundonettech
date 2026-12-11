@@ -1,4 +1,5 @@
 export { createDatabaseClient } from "./client.js";
+export { verifyRuntimeDatabasePrivileges } from "./runtime-privileges.js";
 export { CodRiskError, evaluateCodRiskInTransaction } from "./cod-risk.js";
 export type { CodIdentityHashes, CodRiskEvaluation } from "./cod-risk.js";
 export type { DatabaseClientOptions } from "./client.js";
@@ -360,6 +361,18 @@ export type {
   LocalDeliveryQuote,
   LocalDeliveryZoneInput,
 } from "./local-delivery-service.js";
+export {
+  SecurityAlertService,
+  createSecurityAlertProbe,
+  parseSecurityAlertMessage,
+  securityAlertDedupKey,
+  securityAlertRules,
+} from "./security-alert-service.js";
+export type {
+  SecurityAlertMessage,
+  SecurityAlertRule,
+  SecurityAlertSeverity,
+} from "./security-alert-service.js";
 export { OperationalHealthService } from "./health-service.js";
 export type {
   BackupRunView,

@@ -137,6 +137,7 @@ model SecurityEvent {
   ipHash        Bytes      @db.ByteA
   userAgentHash Bytes?     @db.ByteA
   metadata      Json       @default("{}") @db.JsonB
+  occurrences   Int        @default(1)
   occurredAt    DateTime   @default(now()) @db.Timestamptz(6)
   dedupMinute   DateTime   @default(now()) @db.Timestamptz(6)
   adminUser     AdminUser? @relation(fields: [adminUserId], references: [id], onDelete: Restrict)

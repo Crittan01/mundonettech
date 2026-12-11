@@ -206,6 +206,21 @@ test("schedulers, webhooks and public metrics reject unauthenticated or cross-si
     expect(response.status()).toBeGreaterThanOrEqual(400);
     expect(response.status()).toBeLessThan(500);
   }
+  const databaseUrl =
+    process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
+  const db = createDatabaseClient({ databaseUrl, maxConnections: 1 });
+  try {
+    const rejectedEvent = await db.securityEvent.findFirstOrThrow({
+      where: { eventType: "WEBHOOK_RESEND_SIGNATURE_REJECTED" },
+      orderBy: { occurredAt: "desc" },
+    });
+    expect(rejectedEvent.metadata).toEqual({
+      provider: "resend",
+      reason: "INVALID_SIGNATURE",
+    });
+  } finally {
+    await db.$disconnect();
+  }
   const mlWrongType = await request.post("/api/webhooks/mercado-libre", {
     headers: { "Content-Type": "text/plain" },
     data: "{}",

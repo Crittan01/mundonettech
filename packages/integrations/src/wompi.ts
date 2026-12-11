@@ -203,25 +203,37 @@ function signatureValue(data: Record<string, unknown>, path: string): string {
     segments.length > 8 ||
     segments.some((segment) => !/^[A-Za-z0-9_]+$/.test(segment) || unsafePathSegments.has(segment))
   ) {
-    throw new PaymentValidationError("Wompi signature contains an unsafe property path.");
+    throw new PaymentValidationError(
+      "Wompi signature contains an unsafe property path.",
+      "INVALID_SIGNATURE",
+    );
   }
   let current: unknown = data;
   for (const segment of segments) {
     const record = objectValue(current);
     if (!record || !Object.hasOwn(record, segment)) {
-      throw new PaymentValidationError("Wompi signature references a missing property.");
+      throw new PaymentValidationError(
+        "Wompi signature references a missing property.",
+        "INVALID_SIGNATURE",
+      );
     }
     current = record[segment];
   }
   if (current === null) return "null";
   if (typeof current === "string" || typeof current === "boolean") return String(current);
   if (typeof current === "number" && Number.isFinite(current)) return String(current);
-  throw new PaymentValidationError("Wompi signature properties must contain scalar values.");
+  throw new PaymentValidationError(
+    "Wompi signature properties must contain scalar values.",
+    "INVALID_SIGNATURE",
+  );
 }
 
 function checksumBytes(value: unknown): Buffer {
   if (typeof value !== "string" || !/^[0-9a-fA-F]{64}$/.test(value)) {
-    throw new PaymentValidationError("Wompi event checksum must be a SHA-256 hexadecimal value.");
+    throw new PaymentValidationError(
+      "Wompi event checksum must be a SHA-256 hexadecimal value.",
+      "INVALID_SIGNATURE",
+    );
   }
   return Buffer.from(value.toLowerCase(), "hex");
 }
@@ -257,16 +269,23 @@ export function verifyWompiWebhook(options: {
   const data = objectValue(root?.data);
   const signature = objectValue(root?.signature);
   if (!root || !data || !signature || typeof root.event !== "string") {
-    throw new PaymentValidationError("Wompi webhook is missing its signed envelope.");
+    throw new PaymentValidationError(
+      "Wompi webhook is missing its signed envelope.",
+      "INVALID_SIGNATURE",
+    );
   }
   const timestamp = root.timestamp;
   if (!Number.isSafeInteger(timestamp) || typeof timestamp !== "number" || timestamp <= 0) {
-    throw new PaymentValidationError("Wompi webhook timestamp must be a positive Unix timestamp.");
+    throw new PaymentValidationError(
+      "Wompi webhook timestamp must be a positive Unix timestamp.",
+      "INVALID_SIGNATURE",
+    );
   }
   const nowSeconds = Math.floor((options.now?.getTime() ?? Date.now()) / 1000);
   if (timestamp > nowSeconds + 300 || timestamp < nowSeconds - 172_800) {
     throw new PaymentValidationError(
       "Wompi webhook timestamp is outside the accepted replay window.",
+      "INVALID_SIGNATURE",
     );
   }
   if (
@@ -274,30 +293,43 @@ export function verifyWompiWebhook(options: {
     signature.properties.length < 1 ||
     signature.properties.length > 32
   ) {
-    throw new PaymentValidationError("Wompi webhook signature properties are invalid.");
+    throw new PaymentValidationError(
+      "Wompi webhook signature properties are invalid.",
+      "INVALID_SIGNATURE",
+    );
   }
   const properties = signature.properties;
   if (
     properties.some((property) => typeof property !== "string") ||
     new Set(properties).size !== properties.length
   ) {
-    throw new PaymentValidationError("Wompi webhook signature properties must be unique strings.");
+    throw new PaymentValidationError(
+      "Wompi webhook signature properties must be unique strings.",
+      "INVALID_SIGNATURE",
+    );
   }
   const material = `${properties.map((property) => signatureValue(data, property as string)).join("")}${timestamp}${options.credentials.eventsSecret}`;
   const expected = createHash("sha256").update(material, "utf8").digest();
   const supplied = checksumBytes(signature.checksum);
   if (!timingSafeEqual(expected, supplied)) {
-    throw new PaymentValidationError("Wompi webhook signature verification failed.");
+    throw new PaymentValidationError(
+      "Wompi webhook signature verification failed.",
+      "INVALID_SIGNATURE",
+    );
   }
   if (options.headerChecksum !== undefined && options.headerChecksum !== null) {
     const header = checksumBytes(options.headerChecksum);
     if (!timingSafeEqual(header, supplied)) {
-      throw new PaymentValidationError("Wompi header and body checksums differ.");
+      throw new PaymentValidationError(
+        "Wompi header and body checksums differ.",
+        "INVALID_SIGNATURE",
+      );
     }
   }
   if (root.environment !== options.credentials.mode) {
     throw new PaymentValidationError(
       "Wompi webhook environment does not match the credential mode.",
+      "INVALID_SIGNATURE",
     );
   }
   const payloadHash = createHash("sha256").update(options.body, "utf8").digest();
@@ -323,6 +355,7 @@ export function verifyWompiWebhook(options: {
   if (!requiredProperties.every((required) => signedProperties.has(required))) {
     throw new PaymentValidationError(
       "Wompi transaction webhook signature must cover its amount and routing fields.",
+      "INVALID_SIGNATURE",
     );
   }
   const transaction = objectValue(data.transaction);

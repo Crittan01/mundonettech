@@ -205,7 +205,7 @@ describe("F0.3 — PostgreSQL 17 migration and security posture", () => {
     const migrations = await admin.query(
       "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL",
     );
-    assert.equal(migrations.rows.length, 59);
+    assert.equal(migrations.rows.length, 62);
   });
 
   it("forces RLS on every application table and denies rows even with SQL grants", async () => {
@@ -644,6 +644,96 @@ describe("F0.3 — PostgreSQL 17 migration and security posture", () => {
         statements: ["ALTER ROLE service_role SUPERUSER"],
         expected: "Role service_role must exist without SUPERUSER or BYPASSRLS",
       },
+      {
+        statements: ["ALTER ROLE app_runtime SUPERUSER"],
+        expected: "Runtime LOGIN role must be NOSUPERUSER",
+      },
+      {
+        statements: ["ALTER ROLE app_runtime_grants LOGIN"],
+        expected: "Runtime grant role must be NOLOGIN",
+      },
+      {
+        statements: ["REVOKE app_runtime_grants FROM app_runtime"],
+        expected:
+          "Runtime roles allow only the LOGIN-to-NOLOGIN grant and privileged platform migrators.",
+      },
+      {
+        statements: ["GRANT app_runtime TO anon"],
+        expected:
+          "Runtime roles allow only the LOGIN-to-NOLOGIN grant and privileged platform migrators.",
+      },
+      {
+        statements: ["GRANT app_runtime_grants TO app_runtime WITH ADMIN OPTION"],
+        expected:
+          "Runtime roles allow only the LOGIN-to-NOLOGIN grant and privileged platform migrators.",
+      },
+      {
+        statements: [
+          `DO $runtime$
+           BEGIN
+             EXECUTE format(
+               'GRANT CREATE ON DATABASE %I TO app_runtime_grants', current_database()
+             );
+           END
+           $runtime$;`,
+        ],
+        expected: "Runtime role must not have CREATE on the current database.",
+      },
+      {
+        statements: ["GRANT USAGE ON SCHEMA extensions TO app_runtime_grants"],
+        expected: "Runtime role must use the sealed public function instead of schema extensions.",
+      },
+      {
+        statements: ["GRANT CREATE ON SCHEMA public TO app_runtime_grants"],
+        expected: "Runtime role requires USAGE and must not have CREATE on schema public.",
+      },
+      {
+        statements: ['GRANT UPDATE ON "_prisma_migrations" TO app_runtime_grants'],
+        expected: "Runtime role must not have privileges on _prisma_migrations.",
+      },
+      {
+        statements: ['GRANT TRUNCATE ON "Customer" TO app_runtime_grants'],
+        expected: "Runtime role retains administrative privileges on Customer.",
+      },
+      {
+        statements: [
+          'GRANT EXECUTE ON FUNCTION "prevent_append_only_mutation"() TO app_runtime_grants',
+        ],
+        expected: "Runtime role retains unexpected EXECUTE on prevent_append_only_mutation().",
+      },
+      {
+        statements: ['REVOKE SELECT ON "Customer" FROM app_runtime_grants'],
+        expected: "Runtime role lacks required DML on Customer.",
+      },
+      {
+        statements: [
+          'GRANT UPDATE ("migration_name") ON "_prisma_migrations" TO app_runtime_grants',
+        ],
+        expected: "Runtime role must not have privileges on _prisma_migrations.",
+      },
+      {
+        statements: [
+          'CREATE SCHEMA "vault_mutant"',
+          'CREATE TABLE "vault_mutant"."secret" (value text)',
+          'GRANT USAGE ON SCHEMA "vault_mutant" TO app_runtime_grants',
+          'GRANT SELECT ON TABLE "vault_mutant"."secret" TO app_runtime_grants',
+        ],
+        expected: "Runtime role must not have USAGE or CREATE on schema vault_mutant.",
+      },
+      {
+        statements: [
+          'CREATE VIEW public."runtime_view_mutant" AS SELECT 1 AS ok',
+          'GRANT SELECT ON TABLE public."runtime_view_mutant" TO app_runtime_grants',
+        ],
+        expected: "Runtime role retains SELECT on public relation.runtime_view_mutant.",
+      },
+      {
+        statements: [
+          "ALTER FUNCTION public.available_stock(integer, integer, integer) OWNER TO app_runtime",
+        ],
+        expected:
+          "Runtime role app_runtime must not own routine public.available_stock(integer,integer,integer).",
+      },
     ];
 
     for (const mutant of mutants) {
@@ -869,6 +959,25 @@ describe("F0.3 — relational integrity and immutable security records", () => {
         [adminOne.id, ipHash, new Date("2026-01-15T14:22:55.000Z")],
       ),
       "23505",
+    );
+    const incremented = await admin.query(
+      `UPDATE "SecurityEvent" SET "occurrences" = "occurrences" + 1
+       WHERE "id" = $1 RETURNING "occurrences"`,
+      [inserted.rows[0].id],
+    );
+    assert.equal(incremented.rows[0].occurrences, 2);
+    await expectSqlViolation(
+      admin.query('UPDATE "SecurityEvent" SET "eventType" = $1 WHERE "id" = $2', [
+        "TAMPERED",
+        inserted.rows[0].id,
+      ]),
+      "55000",
+    );
+    await expectSqlViolation(
+      admin.query('UPDATE "SecurityEvent" SET "occurrences" = 0 WHERE "id" = $1', [
+        inserted.rows[0].id,
+      ]),
+      "55000",
     );
   });
 

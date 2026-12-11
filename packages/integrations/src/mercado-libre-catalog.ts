@@ -8,6 +8,7 @@ const maxResponseBytes = 1_000_000;
 
 export type MercadoLibreCatalogErrorCode =
   | "INVALID_INPUT"
+  | "INVALID_SIGNATURE"
   | "INVALID_RESPONSE"
   | "UNAUTHORIZED"
   | "PROVIDER_REJECTED"

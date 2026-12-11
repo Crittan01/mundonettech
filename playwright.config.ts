@@ -13,6 +13,8 @@ const webServerEnv: Record<string, string> = {
     ),
   ),
   EMAIL_SEND_DISABLED: "1",
+  SECURITY_ALERT_WEBHOOK_URL: "",
+  SECURITY_ALERT_WEBHOOK_SECRET: "",
   HOSTNAME: "127.0.0.1",
   PORT: "4110",
   NEXT_PUBLIC_SITE_URL: "http://127.0.0.1:4110",
@@ -32,7 +34,9 @@ const webServerEnv: Record<string, string> = {
   SUPABASE_SERVICE_ROLE_KEY:
     process.env.SUPABASE_SERVICE_ROLE_KEY ?? "sb_secret_e2e_isolated_test_only_key",
   DATABASE_URL:
-    process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54422/postgres",
+    process.env.RUNTIME_DATABASE_URL ??
+    process.env.DATABASE_URL ??
+    "postgresql://postgres:postgres@127.0.0.1:54422/postgres",
   SESSION_TIMEOUT_SECRET: process.env.SESSION_TIMEOUT_SECRET ?? fallbackSecret(),
   SECURITY_EVENT_PEPPER: process.env.SECURITY_EVENT_PEPPER ?? fallbackSecret(),
   RECOVERY_CODE_PEPPER: process.env.RECOVERY_CODE_PEPPER ?? fallbackSecret(),

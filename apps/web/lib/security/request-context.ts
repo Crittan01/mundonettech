@@ -88,21 +88,37 @@ export async function recordSecurityEvent(
     metadata?: Record<string, unknown>;
   },
 ): Promise<void> {
-  try {
-    const metadata = sanitizeAuditValue(options.metadata ?? {}) as Prisma.InputJsonValue;
-    await db.securityEvent.create({
-      data: {
-        eventType: options.eventType,
-        ipHash: options.context.ipHash,
-        userAgentHash: options.context.userAgentHash,
-        ...(options.adminUserId ? { adminUserId: options.adminUserId } : {}),
-        ...(options.customerId ? { customerId: options.customerId } : {}),
-        metadata,
-      },
-    });
-  } catch (error) {
-    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002")
-      return;
-    throw error;
+  const metadata = sanitizeAuditValue(options.metadata ?? {}) as Prisma.InputJsonValue;
+  const shared = {
+    eventType: options.eventType,
+    ipHash: options.context.ipHash,
+    userAgentHash: options.context.userAgentHash ?? null,
+    customerId: options.customerId ?? null,
+    metadata: JSON.stringify(metadata),
+  };
+  if (options.adminUserId) {
+    await db.$executeRaw`
+      INSERT INTO "SecurityEvent" (
+        "eventType", "ipHash", "userAgentHash", "adminUserId", "customerId", "metadata"
+      ) VALUES (
+        ${shared.eventType}, ${shared.ipHash}, ${shared.userAgentHash},
+        ${options.adminUserId}::uuid, ${shared.customerId}::uuid, ${shared.metadata}::jsonb
+      )
+      ON CONFLICT ("eventType", "adminUserId", "ipHash", "dedupMinute")
+      WHERE "adminUserId" IS NOT NULL
+      DO UPDATE SET "occurrences" = "SecurityEvent"."occurrences" + 1
+    `;
+    return;
   }
+  await db.$executeRaw`
+    INSERT INTO "SecurityEvent" (
+      "eventType", "ipHash", "userAgentHash", "customerId", "metadata"
+    ) VALUES (
+      ${shared.eventType}, ${shared.ipHash}, ${shared.userAgentHash},
+      ${shared.customerId}::uuid, ${shared.metadata}::jsonb
+    )
+    ON CONFLICT ("eventType", "ipHash", "dedupMinute")
+    WHERE "adminUserId" IS NULL
+    DO UPDATE SET "occurrences" = "SecurityEvent"."occurrences" + 1
+  `;
 }

@@ -156,7 +156,7 @@ function eligibilityCtes(
       JOIN consent_evidence evidence ON evidence."customerId" = customer."id" AND evidence."status" = 'GRANTED' AND evidence."unrevoked"
       WHERE NOT EXISTS (
         SELECT 1 FROM "EmailSuppression" suppression
-        WHERE suppression."recipientHash" = digest(customer."email"::text, 'sha256'::text) AND suppression."topic" = 'lifecycle'
+        WHERE suppression."recipientHash" = sha256(convert_to(customer."email"::text, 'UTF8')) AND suppression."topic" = 'lifecycle'
       ) ${additional}
     )
   `;
@@ -422,7 +422,7 @@ export class SegmentationService {
           SELECT 1
           FROM "Customer" exited_customer
           JOIN "EmailSuppression" suppression
-            ON suppression."recipientHash" = digest(exited_customer."email"::text, 'sha256'::text)
+            ON suppression."recipientHash" = sha256(convert_to(exited_customer."email"::text, 'UTF8'))
            AND suppression."topic" = 'lifecycle'
           WHERE exited_customer."id" = "CustomerSegmentMembership"."customerId"
         ) AS "suppressed"

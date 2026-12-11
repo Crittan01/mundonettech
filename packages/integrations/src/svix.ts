@@ -28,12 +28,15 @@ export function verifySvixWebhook(options: {
     !options.signature ||
     options.signature.length > 2048
   ) {
-    throw new EmailValidationError("Svix webhook envelope is invalid.");
+    throw new EmailValidationError("Svix webhook envelope is invalid.", "INVALID_SIGNATURE");
   }
   const timestamp = Number(options.timestamp);
   const nowSeconds = Math.floor((options.now?.getTime() ?? Date.now()) / 1000);
   if (!Number.isSafeInteger(timestamp) || Math.abs(nowSeconds - timestamp) > 300)
-    throw new EmailValidationError("Svix webhook timestamp is outside the replay window.");
+    throw new EmailValidationError(
+      "Svix webhook timestamp is outside the replay window.",
+      "INVALID_SIGNATURE",
+    );
   const encodedSecret = options.secret.startsWith("whsec_")
     ? options.secret.slice(6)
     : options.secret;
@@ -50,7 +53,10 @@ export function verifySvixWebhook(options: {
     .digest();
   const rawEntries = options.signature.trim().split(/\s+/);
   if (rawEntries.length > 16) {
-    throw new EmailValidationError("Svix webhook signature header has too many entries.");
+    throw new EmailValidationError(
+      "Svix webhook signature header has too many entries.",
+      "INVALID_SIGNATURE",
+    );
   }
   const signatures = rawEntries
     .map((entry) => entry.split(","))
@@ -61,7 +67,8 @@ export function verifySvixWebhook(options: {
     const candidate = Buffer.from(value, "base64");
     return candidate.length === expected.length && timingSafeEqual(candidate, expected);
   });
-  if (!valid) throw new EmailValidationError("Svix webhook signature is invalid.");
+  if (!valid)
+    throw new EmailValidationError("Svix webhook signature is invalid.", "INVALID_SIGNATURE");
   let root: Record<string, unknown> | null;
   try {
     root = recordValue(JSON.parse(options.body));

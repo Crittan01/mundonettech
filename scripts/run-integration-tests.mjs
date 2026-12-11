@@ -110,6 +110,8 @@ async function main() {
         ...process.env,
         NODE_ENV: "test",
         EMAIL_SEND_DISABLED: "1",
+        SECURITY_ALERT_WEBHOOK_URL: "",
+        SECURITY_ALERT_WEBHOOK_SECRET: "",
         TEST_DATABASE_URL: process.env.TEST_DATABASE_URL ?? suiteContainer.databaseUrl,
       },
     });
