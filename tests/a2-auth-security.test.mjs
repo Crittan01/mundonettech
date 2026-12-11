@@ -770,10 +770,10 @@ describe("A2 verified request context and persisted audit redaction", () => {
 
   it("redacts secrets/PII and serializes BigInt/Date before persistence", async () => {
     const { module } = requestContextHarness();
-    const create = spy(async () => ({}));
+    const executeRaw = spy(async () => 1);
     const occurredAt = new Date("2026-11-24T12:00:00.000Z");
     await module.recordSecurityEvent(
-      { securityEvent: { create } },
+      { $executeRaw: executeRaw },
       {
         context: { ipHash: randomBytes(32), userAgentHash: null },
         eventType: "TEST_SECURITY_EVENT",
@@ -786,7 +786,9 @@ describe("A2 verified request context and persisted audit redaction", () => {
         },
       },
     );
-    const persisted = create.calls[0][0].data.metadata;
+    const call = executeRaw.calls[0];
+    assert.match(call[0].join(" "), /ON CONFLICT[\s\S]*occurrences/);
+    const persisted = JSON.parse(call.at(-1));
     assert.equal(persisted.email, "[redactado]");
     assert.equal(persisted.password, "[redactado]");
     assert.equal(persisted.amountCents, "15990000");
@@ -796,29 +798,29 @@ describe("A2 verified request context and persisted audit redaction", () => {
     assert.equal(JSON.stringify(persisted).includes("raw@example.test"), false);
   });
 
-  it("deduplicates only P2002 and does not hide other database failures", async () => {
+  it("uses the matching unique branch and does not hide database failures", async () => {
     const { module } = requestContextHarness();
     const base = {
       context: { ipHash: randomBytes(32), userAgentHash: null },
       eventType: "TEST_SECURITY_EVENT",
     };
+    const executeRaw = spy(async () => 1);
+    await module.recordSecurityEvent({ $executeRaw: executeRaw }, base);
     await module.recordSecurityEvent(
-      {
-        securityEvent: {
-          create: async () => {
-            throw { code: "P2002" };
-          },
-        },
-      },
-      base,
+      { $executeRaw: executeRaw },
+      { ...base, adminUserId: randomUUID() },
+    );
+    assert.match(executeRaw.calls[0][0].join(" "), /WHERE "adminUserId" IS NULL/);
+    assert.match(executeRaw.calls[1][0].join(" "), /WHERE "adminUserId" IS NOT NULL/);
+    assert.match(
+      executeRaw.calls[1][0].join(" "),
+      /"occurrences" = "SecurityEvent"\."occurrences" \+ 1/,
     );
     await assert.rejects(
       module.recordSecurityEvent(
         {
-          securityEvent: {
-            create: async () => {
-              throw new Error("database down");
-            },
+          $executeRaw: async () => {
+            throw new Error("database down");
           },
         },
         base,

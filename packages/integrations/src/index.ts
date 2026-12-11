@@ -154,6 +154,8 @@ export type {
 } from "./invoice-types.js";
 export { DomainEventWorker } from "./domain-event-worker.js";
 export type { DomainEventBatchResult, DomainEventWorkerOptions } from "./domain-event-worker.js";
+export { SecurityAlertDispatcher } from "./security-alert-dispatcher.js";
+export type { SecurityAlertDispatcherOptions } from "./security-alert-dispatcher.js";
 export {
   buildMetaCapiPurchaseRequest,
   MetaCapiError,

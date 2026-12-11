@@ -40,6 +40,11 @@ function webhookSecurityMocks() {
       "@mundonettech/db": { consumeOperationRateLimit, OperationRateLimitError },
       "@/lib/db": { getDatabase },
       "@/lib/security/request-context": { getRequestSecurityContext },
+      "@/lib/security/webhook-events": {
+        recordWebhookRateLimit: vi.fn(async () => undefined),
+        recordWebhookServerError: vi.fn(async () => undefined),
+        recordWebhookSignatureRejection: vi.fn(async () => undefined),
+      },
     },
   };
 }

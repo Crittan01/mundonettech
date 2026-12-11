@@ -8,7 +8,10 @@ import type {
 export type PaymentProviderCode = PaymentProviderValue;
 
 export class PaymentValidationError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly code: "INVALID_INPUT" | "INVALID_SIGNATURE" = "INVALID_INPUT",
+  ) {
     super(message);
     this.name = "PaymentValidationError";
   }

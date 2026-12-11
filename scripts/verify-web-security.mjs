@@ -299,7 +299,9 @@ async function verifyOAuthReplay(response, label, forbiddenValues = []) {
 
 async function withAdminMediaSession(callback, environment = process.env, options = {}) {
   const databaseUrl =
-    environment.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
+    environment.TEST_DATABASE_URL ??
+    environment.DATABASE_URL ??
+    "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
   const secret = environment.SESSION_TIMEOUT_SECRET;
   if (!secret) throw new Error("SESSION_TIMEOUT_SECRET is required for admin upload verification.");
   const role = options.role ?? "STORE_MANAGER";

@@ -8,11 +8,16 @@ import {
   inInventoryTransaction,
   LifecycleService,
   OperationsService,
+  parseSecurityAlertMessage,
   retryDomainOutbox,
   type DomainOutbox,
 } from "@mundonettech/db";
 
 import { EmailService } from "./email-service.js";
+import {
+  SecurityAlertDispatchError,
+  type SecurityAlertDispatcher,
+} from "./security-alert-dispatcher.js";
 import {
   InvoiceConflictError,
   InvoiceNotFoundError,
@@ -72,6 +77,7 @@ const supportedEvents = [
   "postsale.warranty.status.v1",
   "support.ticket.created.v1",
   "support.ticket.updated.v1",
+  "security.alert.dispatch.v1",
 ] as const;
 
 class RetryableDomainEventError extends Error {
@@ -103,6 +109,7 @@ export interface DomainEventWorkerOptions {
   readonly storeName: string;
   readonly receiptTokenForSubmission: (reference: string) => string;
   readonly metaCapi?: MetaCapiService;
+  readonly securityAlerts?: SecurityAlertDispatcher;
   readonly eraseAuthUser?: (authUserId: string) => Promise<void>;
   readonly maximumAttempts?: number;
 }
@@ -548,6 +555,13 @@ export class DomainEventWorker {
         ]);
         return;
       }
+      case "security.alert.dispatch.v1": {
+        if (!this.options.securityAlerts) {
+          throw new SecurityAlertDispatchError("NOT_CONFIGURED");
+        }
+        await this.options.securityAlerts.send(parseSecurityAlertMessage(this.payload(event)));
+        return;
+      }
       case "payment.late-review-required.v1": {
         const match = /^payment-webhook:([0-9a-f]{64}):late-review:v1$/.exec(
           event.deduplicationKey,
@@ -759,6 +773,7 @@ export class DomainEventWorker {
       error instanceof EmailProviderError ||
       error instanceof InvoiceProviderError ||
       error instanceof MetaCapiServiceError ||
+      error instanceof SecurityAlertDispatchError ||
       error instanceof ShippingConflictError ||
       error instanceof InvoiceConflictError
     )

@@ -12,6 +12,7 @@
     "admin:bootstrap": "node scripts/bootstrap-admin.mjs",
     "check": "pnpm guards && pnpm lint && pnpm format:check && pnpm typecheck",
     "db:migrate": "pnpm --filter @mundonettech/db db:migrate",
+    "db:provision-runtime": "node scripts/provision-runtime-role.mjs",
     "db:seed": "turbo run build --filter=@mundonettech/config --filter=@mundonettech/core --filter=@mundonettech/db && node scripts/seed-catalog.mjs",
     "db:start": "node scripts/supabase-local.mjs start && pnpm db:migrate && node scripts/local-development-env.mjs",
     "db:status": "node scripts/supabase-local.mjs status",

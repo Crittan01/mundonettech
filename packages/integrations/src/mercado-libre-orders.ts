@@ -616,18 +616,27 @@ export function verifyMercadoLibreNotificationSignature(options: {
   readonly nowMs?: number;
 }): void {
   if (!options.requestId || !/^[A-Za-z0-9_-]{8,160}$/.test(options.requestId)) {
-    throw new MercadoLibreCatalogError("INVALID_INPUT", "The notification request ID is missing.");
+    throw new MercadoLibreCatalogError(
+      "INVALID_SIGNATURE",
+      "The notification request ID is missing.",
+    );
   }
   const pairs = (options.signature ?? "").split(",").map((part) => {
     const trimmed = part.trim();
     const separator = trimmed.indexOf("=");
     if (separator <= 0) {
-      throw new MercadoLibreCatalogError("INVALID_INPUT", "The notification signature is invalid.");
+      throw new MercadoLibreCatalogError(
+        "INVALID_SIGNATURE",
+        "The notification signature is invalid.",
+      );
     }
     return [trimmed.slice(0, separator).trim(), trimmed.slice(separator + 1).trim()] as const;
   });
   if (pairs.length !== 2 || new Set(pairs.map(([key]) => key)).size !== 2) {
-    throw new MercadoLibreCatalogError("INVALID_INPUT", "The notification signature is invalid.");
+    throw new MercadoLibreCatalogError(
+      "INVALID_SIGNATURE",
+      "The notification signature is invalid.",
+    );
   }
   const parts = new Map(pairs);
   const timestamp = parts.get("ts");
@@ -638,7 +647,10 @@ export function verifyMercadoLibreNotificationSignature(options: {
     !supplied ||
     !/^[a-f0-9]{64}$/.test(supplied)
   ) {
-    throw new MercadoLibreCatalogError("INVALID_INPUT", "The notification signature is invalid.");
+    throw new MercadoLibreCatalogError(
+      "INVALID_SIGNATURE",
+      "The notification signature is invalid.",
+    );
   }
   const nowMs = options.nowMs ?? Date.now();
   const timestampMs = timestamp.length === 10 ? Number(timestamp) * 1_000 : Number(timestamp);
@@ -648,7 +660,10 @@ export function verifyMercadoLibreNotificationSignature(options: {
     timestampMs > nowMs + 300_000 ||
     timestampMs < nowMs - 900_000
   ) {
-    throw new MercadoLibreCatalogError("INVALID_INPUT", "The notification signature is invalid.");
+    throw new MercadoLibreCatalogError(
+      "INVALID_SIGNATURE",
+      "The notification signature is invalid.",
+    );
   }
   const normalizedId = options.notificationId.toLowerCase();
   const manifest = `id:${normalizedId};request-id:${options.requestId};ts:${timestamp};`;
@@ -656,7 +671,7 @@ export function verifyMercadoLibreNotificationSignature(options: {
   const actual = Buffer.from(supplied, "hex");
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
     throw new MercadoLibreCatalogError(
-      "INVALID_INPUT",
+      "INVALID_SIGNATURE",
       "The notification signature does not match.",
     );
   }

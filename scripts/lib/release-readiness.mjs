@@ -15,6 +15,7 @@ const commonApprovals = [
   "RELEASE_MERCADO_LIBRE_VERIFIED",
   "RELEASE_META_VERIFIED",
   "RELEASE_BACKUP_RESTORE_VERIFIED",
+  "RELEASE_ALERT_CHANNEL_VERIFIED",
   "RELEASE_SCHEDULERS_VERIFIED",
   "RELEASE_ROLLBACK_APPROVED",
 ];
@@ -170,6 +171,22 @@ function validPostgresqlUrl(value, targetEnvironment) {
   }
 }
 
+function databaseRole(value) {
+  try {
+    return decodeURIComponent(new URL(value).username);
+  } catch {
+    return null;
+  }
+}
+
+function databasePassword(value) {
+  try {
+    return decodeURIComponent(new URL(value).password);
+  } catch {
+    return null;
+  }
+}
+
 function validOutboundEmailSetting(rawValue) {
   const normalized = rawValue?.trim().toLowerCase();
   return !normalized || normalized === "0" || normalized === "false";
@@ -308,6 +325,20 @@ export function validateReleaseConfiguration(environment, options = {}) {
     check("release.turnstileHostname", false);
   }
   check("release.database", validPostgresqlUrl(environment.DATABASE_URL, targetEnvironment));
+  check(
+    "release.runtimeRole",
+    validPostgresqlUrl(environment.DATABASE_URL, targetEnvironment) &&
+      databaseRole(environment.DATABASE_URL) === "app_runtime",
+  );
+  check(
+    "release.migrationDatabase",
+    validPostgresqlUrl(environment.DIRECT_URL, targetEnvironment) &&
+      databaseRole(environment.DIRECT_URL) !== null &&
+      databaseRole(environment.DIRECT_URL) !== "app_runtime" &&
+      Boolean(databasePassword(environment.DATABASE_URL)) &&
+      Boolean(databasePassword(environment.DIRECT_URL)) &&
+      databasePassword(environment.DATABASE_URL) !== databasePassword(environment.DIRECT_URL),
+  );
   if (environment.DIRECT_URL?.trim()) {
     check("release.directDatabase", validPostgresqlUrl(environment.DIRECT_URL, targetEnvironment));
   }
@@ -404,6 +435,11 @@ export function validateReleaseConfiguration(environment, options = {}) {
       turnstileSiteKey !== turnstileSecretKey,
   );
   check("release.turnstileVerificationEndpoint", !environment.TURNSTILE_VERIFY_ENDPOINT);
+  check(
+    "release.alertChannel",
+    validHttpsUrl(environment.SECURITY_ALERT_WEBHOOK_URL) &&
+      validBase64Key(environment.SECURITY_ALERT_WEBHOOK_SECRET),
+  );
   const keyRingKeys = parseValidKeyRingKeys(
     environment[`INTEGRATION_CREDENTIAL_KEYS_${targetEnvironment}`],
     environment[`INTEGRATION_CREDENTIAL_ACTIVE_KEY_VERSION_${targetEnvironment}`],
@@ -424,6 +460,7 @@ export function validateReleaseConfiguration(environment, options = {}) {
     environment.DOMAIN_WORKER_CRON_SECRET,
     environment.HEALTH_CRON_SECRET,
     environment.CHANNEL_CRON_SECRET,
+    environment.SECURITY_ALERT_WEBHOOK_SECRET,
     supabaseServiceRoleKey,
     turnstileSecretKey,
     environment.R2_SECRET_ACCESS_KEY?.trim(),
@@ -434,7 +471,7 @@ export function validateReleaseConfiguration(environment, options = {}) {
   const expectedSecretCount =
     hmacSecretNames.length +
     cronSecretNames.length +
-    4 +
+    5 +
     (includePassphraseInDistinct ? 1 : 0) +
     (keyRingKeys?.length ?? 0);
   check(

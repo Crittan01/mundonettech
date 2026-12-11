@@ -7,7 +7,15 @@ import {
 
 import { getDatabase } from "@/lib/db";
 import { emailService } from "@/lib/integrations";
-import { getRequestSecurityContext } from "@/lib/security/request-context";
+import {
+  getRequestSecurityContext,
+  type RequestSecurityContext,
+} from "@/lib/security/request-context";
+import {
+  recordWebhookRateLimit,
+  recordWebhookServerError,
+  recordWebhookSignatureRejection,
+} from "@/lib/security/webhook-events";
 
 const maxWebhookBytes = 1_000_000;
 const headers = {
@@ -79,17 +87,21 @@ export async function POST(request: Request) {
   if (contentType !== "application/json") {
     return Response.json({ error: "JSON is required." }, { status: 415, headers });
   }
+  let context: RequestSecurityContext | null = null;
   try {
-    const { ipHash } = await getRequestSecurityContext();
+    context = await getRequestSecurityContext();
     await consumeOperationRateLimit(getDatabase(), {
       operation: "webhooks.resend.ip",
       subject: { type: "IP" },
-      ipHash,
+      ipHash: context.ipHash,
       limit: 20,
       windowSeconds: 60,
     });
   } catch (error) {
     if (error instanceof OperationRateLimitError) {
+      if (context) {
+        await recordWebhookRateLimit(getDatabase(), context, "resend", error.retryAfterSeconds);
+      }
       return Response.json(
         { error: "Rate limit exceeded." },
         {
@@ -110,6 +122,9 @@ export async function POST(request: Request) {
     });
     return Response.json(result, { headers });
   } catch (error) {
+    if (context && error instanceof EmailValidationError && error.code === "INVALID_SIGNATURE") {
+      await recordWebhookSignatureRejection(getDatabase(), context, "resend");
+    }
     if (error instanceof RangeError) {
       return Response.json({ error: "Payload too large." }, { status: 413, headers });
     }
@@ -128,6 +143,7 @@ export async function POST(request: Request) {
     if (error instanceof EmailValidationError || error instanceof SyntaxError) {
       return Response.json({ error: "Invalid webhook." }, { status: 401, headers });
     }
+    if (context) await recordWebhookServerError(getDatabase(), context, "resend");
     return Response.json({ error: "Webhook processing failed." }, { status: 500, headers });
   }
 }

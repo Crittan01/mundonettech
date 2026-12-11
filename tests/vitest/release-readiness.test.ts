@@ -24,6 +24,7 @@ const channelCronKey = distinctKey(8);
 const prdRingKey = distinctKey(9);
 const stgRingKey = distinctKey(10);
 const localRingKey = distinctKey(11);
+const alertChannelKey = distinctKey(12);
 const approvals = [
   "RELEASE_LEGAL_REVIEW_APPROVED",
   "RELEASE_BUSINESS_IDENTITY_VERIFIED",
@@ -36,6 +37,7 @@ const approvals = [
   "RELEASE_MERCADO_LIBRE_VERIFIED",
   "RELEASE_META_VERIFIED",
   "RELEASE_BACKUP_RESTORE_VERIFIED",
+  "RELEASE_ALERT_CHANNEL_VERIFIED",
   "RELEASE_SCHEDULERS_VERIFIED",
   "RELEASE_ROLLBACK_APPROVED",
   "RELEASE_DNS_TLS_VERIFIED",
@@ -58,7 +60,12 @@ function environment(
     NEXT_PUBLIC_SITE_URL: "https://shop.example.test",
     SITE_URL: "https://shop.example.test",
     TURNSTILE_EXPECTED_HOSTNAME: "shop.example.test",
-    DATABASE_URL: "postgresql://postgres.example.test/store?sslmode=verify-full",
+    DATABASE_URL:
+      "postgresql://app_runtime:runtime-password@postgres.example.test/store?sslmode=verify-full",
+    DIRECT_URL:
+      "postgresql://app_migrator:migration-password@postgres.example.test/store?sslmode=verify-full",
+    SECURITY_ALERT_WEBHOOK_URL: "https://alerts.example.test/mundonettech",
+    SECURITY_ALERT_WEBHOOK_SECRET: alertChannelKey,
     NEXT_PUBLIC_SUPABASE_URL: "https://supabase.example.test",
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_real_environment_key",
     SUPABASE_SERVICE_ROLE_KEY: "sb_secret_real_environment_key",
@@ -95,6 +102,54 @@ function environment(
 }
 
 describe("release configuration gate", () => {
+  it("rejects a superuser runtime and an unverified external alert channel", () => {
+    const checks = validateReleaseConfiguration(
+      environment({
+        DATABASE_URL:
+          "postgresql://postgres:secret@postgres.example.test/store?sslmode=verify-full",
+        SECURITY_ALERT_WEBHOOK_URL: undefined,
+        SECURITY_ALERT_WEBHOOK_SECRET: undefined,
+        RELEASE_ALERT_CHANNEL_VERIFIED: undefined,
+      }),
+    );
+    expect(checks.filter((check) => !check.passed).map((check) => check.name)).toEqual(
+      expect.arrayContaining([
+        "release.runtimeRole",
+        "release.alertChannel",
+        "attestation.RELEASE_ALERT_CHANNEL_VERIFIED",
+      ]),
+    );
+
+    const sharedIdentityAndSecret = validateReleaseConfiguration(
+      environment({
+        DIRECT_URL: "postgresql://app_runtime@postgres.example.test/store?sslmode=verify-full",
+        SECURITY_ALERT_WEBHOOK_URL: "http://127.0.0.1:54427/alerts",
+        SECURITY_ALERT_WEBHOOK_SECRET: sessionKey,
+      }),
+    );
+    expect(
+      sharedIdentityAndSecret.filter((check) => !check.passed).map((check) => check.name),
+    ).toEqual(
+      expect.arrayContaining([
+        "release.migrationDatabase",
+        "release.alertChannel",
+        "release.distinctSecrets",
+      ]),
+    );
+
+    const sharedDatabasePassword = validateReleaseConfiguration(
+      environment({
+        DATABASE_URL:
+          "postgresql://app_runtime:shared-password@postgres.example.test/store?sslmode=verify-full",
+        DIRECT_URL:
+          "postgresql://app_migrator:shared-password@postgres.example.test/store?sslmode=verify-full",
+      }),
+    );
+    expect(
+      sharedDatabasePassword.find((check) => check.name === "release.migrationDatabase")?.passed,
+    ).toBe(false);
+  });
+
   it("accepts a complete isolated production configuration and human attestations", () => {
     const checks = validateReleaseConfiguration(environment());
     expect(checks.filter((check) => !check.passed)).toEqual([]);
@@ -179,6 +234,8 @@ describe("release configuration gate", () => {
     );
     expect(checks.filter((check) => !check.passed).map((check) => check.name)).toEqual([
       "release.database",
+      "release.runtimeRole",
+      "release.migrationDatabase",
       "release.supabaseUrl",
       "release.r2Bucket",
       "release.r2RecoveryBuckets",
@@ -280,8 +337,10 @@ describe("release configuration gate", () => {
   });
 
   it("enforces secret uniqueness, exact 32-byte base64 keys, non-placeholder values, sslmode, DIRECT_URL DR isolation, and R2 endpoint isolation", () => {
-    const emptyDirectOk = validateReleaseConfiguration(environment({ DIRECT_URL: "" }));
-    expect(emptyDirectOk.filter((check) => !check.passed)).toEqual([]);
+    const emptyDirect = validateReleaseConfiguration(environment({ DIRECT_URL: "" }));
+    expect(emptyDirect.find((check) => check.name === "release.migrationDatabase")?.passed).toBe(
+      false,
+    );
 
     const badChecks = validateReleaseConfiguration(
       environment({

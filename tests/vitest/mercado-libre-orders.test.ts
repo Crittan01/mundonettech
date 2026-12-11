@@ -272,7 +272,7 @@ describe("Mercado Libre signed notifications", () => {
         signature: `ts=${ts},v1=${signature}`,
         clientSecret: credential.clientSecret,
       }),
-    ).toThrowError(expect.objectContaining({ code: "INVALID_INPUT" }));
+    ).toThrowError(expect.objectContaining({ code: "INVALID_SIGNATURE" }));
     expect(() =>
       verifyMercadoLibreNotificationSignature({
         notificationId: "",
@@ -280,7 +280,7 @@ describe("Mercado Libre signed notifications", () => {
         signature: `ts=${ts},ts=${ts},v1=${signature}`,
         clientSecret: credential.clientSecret,
       }),
-    ).toThrowError(expect.objectContaining({ code: "INVALID_INPUT" }));
+    ).toThrowError(expect.objectContaining({ code: "INVALID_SIGNATURE" }));
   });
 
   it("rejects cross-topic resources and unsigned notifications without an idempotency key", () => {
@@ -326,7 +326,7 @@ describe("Mercado Libre signed notifications", () => {
         clientSecret: credential.clientSecret,
         nowMs,
       }),
-    ).toThrowError(expect.objectContaining({ code: "INVALID_INPUT" }));
+    ).toThrowError(expect.objectContaining({ code: "INVALID_SIGNATURE" }));
     const staleSec = String(Math.floor((nowMs - 901_000) / 1000));
     const staleSig = createHmac("sha256", credential.clientSecret)
       .update(`id:abc-987;request-id:request-unit-2;ts:${staleSec};`)
@@ -339,7 +339,7 @@ describe("Mercado Libre signed notifications", () => {
         clientSecret: credential.clientSecret,
         nowMs,
       }),
-    ).toThrowError(expect.objectContaining({ code: "INVALID_INPUT" }));
+    ).toThrowError(expect.objectContaining({ code: "INVALID_SIGNATURE" }));
     const validMs = String(nowMs);
     const validMsSig = createHmac("sha256", credential.clientSecret)
       .update(`id:abc-987;request-id:request-unit-2;ts:${validMs};`)
@@ -386,7 +386,7 @@ describe("Mercado Libre signed notifications", () => {
         clientSecret: credential.clientSecret,
         nowMs: Number.NaN,
       }),
-    ).toThrowError(expect.objectContaining({ code: "INVALID_INPUT" }));
+    ).toThrowError(expect.objectContaining({ code: "INVALID_SIGNATURE" }));
 
     const nowMs = 1_760_000_000_000;
     const ts = String(Math.floor(nowMs / 1000));

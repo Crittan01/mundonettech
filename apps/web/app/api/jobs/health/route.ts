@@ -1,8 +1,13 @@
 import { verifyCronBearer } from "@mundonettech/core";
-import { OperationalHealthService, OperationsService } from "@mundonettech/db";
+import {
+  OperationalHealthService,
+  OperationsService,
+  SecurityAlertService,
+} from "@mundonettech/db";
 
 import { getDatabase } from "@/lib/db";
 import { getIntegrationEnvironment } from "@/lib/integrations";
+import { getSecurityAlertChannel } from "@/lib/security-alerts";
 
 const headers = {
   "Cache-Control": "no-store",
@@ -48,8 +53,12 @@ export async function POST(request: Request) {
   }
   try {
     const db = getDatabase();
-    const result = await new OperationalHealthService(db).capture(getIntegrationEnvironment());
+    const environment = getIntegrationEnvironment();
+    const result = await new OperationalHealthService(db).capture(environment);
     await new OperationsService(db).synchronizeNotifications();
+    if (getSecurityAlertChannel()) {
+      await new SecurityAlertService(db).evaluate(environment);
+    }
     return Response.json(
       {
         capturedAt: result.snapshot.capturedAt,

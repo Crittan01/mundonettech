@@ -9,7 +9,15 @@ import { z } from "zod";
 
 import { getDatabase } from "@/lib/db";
 import { getIntegrationEnvironment, wompiWebhookService } from "@/lib/integrations";
-import { getRequestSecurityContext } from "@/lib/security/request-context";
+import {
+  getRequestSecurityContext,
+  type RequestSecurityContext,
+} from "@/lib/security/request-context";
+import {
+  recordWebhookRateLimit,
+  recordWebhookServerError,
+  recordWebhookSignatureRejection,
+} from "@/lib/security/webhook-events";
 
 const maximumBodyBytes = 1_000_000;
 const headers = {
@@ -61,17 +69,21 @@ export async function POST(request: Request): Promise<Response> {
   if (contentType !== "application/json") {
     return Response.json({ error: "JSON is required." }, { status: 415, headers });
   }
+  let context: RequestSecurityContext | null = null;
   try {
-    const { ipHash } = await getRequestSecurityContext();
+    context = await getRequestSecurityContext();
     await consumeOperationRateLimit(getDatabase(), {
       operation: "webhooks.wompi.ip",
       subject: { type: "IP" },
-      ipHash,
+      ipHash: context.ipHash,
       limit: 20,
       windowSeconds: 60,
     });
   } catch (error) {
     if (error instanceof OperationRateLimitError) {
+      if (context) {
+        await recordWebhookRateLimit(getDatabase(), context, "wompi", error.retryAfterSeconds);
+      }
       return Response.json(
         { error: "Rate limit exceeded." },
         {
@@ -99,6 +111,9 @@ export async function POST(request: Request): Promise<Response> {
     });
     return Response.json(result, { status: 200, headers });
   } catch (error) {
+    if (context && error instanceof PaymentValidationError && error.code === "INVALID_SIGNATURE") {
+      await recordWebhookSignatureRejection(getDatabase(), context, "wompi");
+    }
     if (error instanceof RangeError) {
       return Response.json({ error: "Payload too large." }, { status: 413, headers });
     }
@@ -122,6 +137,7 @@ export async function POST(request: Request): Promise<Response> {
         { status: 400, headers },
       );
     }
+    if (context) await recordWebhookServerError(getDatabase(), context, "wompi");
     return Response.json({ error: "Webhook processing failed." }, { status: 500, headers });
   }
 }

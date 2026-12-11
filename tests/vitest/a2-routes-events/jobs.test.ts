@@ -172,14 +172,20 @@ function createHealthRoute() {
   class OperationsService {
     synchronizeNotifications = synchronizeNotifications;
   }
+  const evaluate = vi.fn().mockResolvedValue({ queued: 0, replayed: 0 });
+  class SecurityAlertService {
+    evaluate = evaluate;
+  }
+  const getSecurityAlertChannel = vi.fn((): { url: string; secret: Uint8Array } | null => null);
   const getDatabase = vi.fn(() => ({}));
   const route = loadRoute("jobs/health", {
     "@mundonettech/core": { matchesSecretTimingSafe, verifyCronBearer },
-    "@mundonettech/db": { OperationalHealthService, OperationsService },
+    "@mundonettech/db": { OperationalHealthService, OperationsService, SecurityAlertService },
     "@/lib/db": { getDatabase },
     "@/lib/integrations": { getIntegrationEnvironment: vi.fn(() => "LOCAL") },
+    "@/lib/security-alerts": { getSecurityAlertChannel },
   });
-  return { route, capture, synchronizeNotifications };
+  return { route, capture, synchronizeNotifications, evaluate, getSecurityAlertChannel };
 }
 
 function createChannelsRoute() {
@@ -471,6 +477,18 @@ describe("A2 health scheduler", () => {
     expect(current.capture).toHaveBeenCalledWith("LOCAL");
     expect(current.synchronizeNotifications).toHaveBeenCalledOnce();
     expect(await response.clone().text()).not.toContain("must-not-leak");
+  });
+
+  it("evaluates centralized security alerts when the external channel is configured", async () => {
+    const current = createHealthRoute();
+    current.getSecurityAlertChannel.mockReturnValue({
+      url: "https://alerts.example.test/on-call",
+      secret: new Uint8Array(32),
+    });
+    const response = await current.route.POST(authorized(secrets.health));
+    expect(response.status).toBe(200);
+    expect(current.synchronizeNotifications).toHaveBeenCalledOnce();
+    expect(current.evaluate).toHaveBeenCalledWith("LOCAL");
   });
 
   it("fails closed on missing configuration and sanitizes capture errors", async () => {

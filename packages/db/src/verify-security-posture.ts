@@ -2,6 +2,7 @@ import { pathToFileURL } from "node:url";
 
 import pg from "pg";
 
+import { verifyRuntimeRolePosture } from "./runtime-privileges.js";
 import { securityPostureManifest } from "./security-posture-manifest.js";
 
 const dataApiRoles = ["anon", "authenticated", "service_role"] as const;
@@ -348,6 +349,8 @@ export async function verifySecurityPosture(
     ) {
       errors.push(`PostgreSQL 17 is required; found ${versionRow?.server_version ?? "unknown"}.`);
     }
+
+    errors.push(...(await verifyRuntimeRolePosture(client)));
 
     const roleFlags = await client.query<{
       role_name: string;

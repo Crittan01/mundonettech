@@ -482,7 +482,7 @@ export class LifecycleService {
           AND NOT EXISTS (SELECT 1 FROM "Consent" revocation WHERE revocation."revokesId" = consent."id")
           AND NOT EXISTS (
             SELECT 1 FROM "EmailSuppression" suppression
-            WHERE suppression."recipientHash" = digest(customer."email"::text, 'sha256'::text) AND suppression."topic" = 'lifecycle'
+            WHERE suppression."recipientHash" = sha256(convert_to(customer."email"::text, 'UTF8')) AND suppression."topic" = 'lifecycle'
           )
           AND NOT EXISTS (
             SELECT 1 FROM "LifecycleEnrollment" enrollment
@@ -530,7 +530,7 @@ export class LifecycleService {
           AND NOT EXISTS (SELECT 1 FROM "Consent" revocation WHERE revocation."revokesId" = consent."id")
           AND NOT EXISTS (
             SELECT 1 FROM "EmailSuppression" suppression
-            WHERE suppression."recipientHash" = digest(customer."email"::text, 'sha256'::text) AND suppression."topic" = 'lifecycle'
+            WHERE suppression."recipientHash" = sha256(convert_to(customer."email"::text, 'UTF8')) AND suppression."topic" = 'lifecycle'
           )
           AND NOT EXISTS (
             SELECT 1 FROM "LifecycleEnrollment" enrollment
