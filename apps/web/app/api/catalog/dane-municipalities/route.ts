@@ -1,3 +1,6 @@
+import { consumeOperationRateLimit, OperationRateLimitError } from "@mundonettech/db";
+
+import { getDatabase } from "@/lib/db";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
 import { getCachedDaneMunicipalityOptions } from "@/lib/storefront";
 
@@ -6,37 +9,6 @@ const headers = {
   "X-Content-Type-Options": "nosniff",
   "X-Robots-Tag": "noindex, nofollow, noarchive",
 } as const;
-
-const rateState = globalThis as typeof globalThis & {
-  __daneDirectoryWindow?: {
-    readonly startedAt: number;
-    globalCount: number;
-    readonly perClient: Map<string, number>;
-  };
-};
-
-function acceptRate(clientKey: string): boolean {
-  const now = Date.now();
-  if (
-    !rateState.__daneDirectoryWindow ||
-    now - rateState.__daneDirectoryWindow.startedAt >= 60_000
-  ) {
-    rateState.__daneDirectoryWindow = {
-      startedAt: now,
-      globalCount: 1,
-      perClient: new Map([[clientKey, 1]]),
-    };
-    return true;
-  }
-  const window = rateState.__daneDirectoryWindow;
-  if (window.globalCount >= 6_000) return false;
-  const current = window.perClient.get(clientKey) ?? 0;
-  if (current >= 60) return false;
-  if (!window.perClient.has(clientKey) && window.perClient.size >= 5_000) return false;
-  window.globalCount += 1;
-  window.perClient.set(clientKey, current + 1);
-  return true;
-}
 
 function methodNotAllowed(): Response {
   return Response.json(
@@ -56,19 +28,26 @@ export const DELETE = methodNotAllowed;
 export const OPTIONS = methodNotAllowed;
 
 export async function GET() {
-  let clientKey: string;
   try {
-    const context = await getRequestSecurityContext();
-    clientKey = Buffer.from(context.ipHash).toString("hex");
-  } catch {
+    const { ipHash } = await getRequestSecurityContext();
+    await consumeOperationRateLimit(getDatabase(), {
+      operation: "catalog.dane.ip",
+      subject: { type: "IP" },
+      ipHash,
+      limit: 60,
+      windowSeconds: 60,
+    });
+  } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return Response.json(
+        { error: "Rate limit exceeded." },
+        {
+          status: 429,
+          headers: { ...headers, "Retry-After": String(error.retryAfterSeconds) },
+        },
+      );
+    }
     return Response.json({ error: "Directory is unavailable." }, { status: 503, headers });
-  }
-
-  if (!acceptRate(clientKey)) {
-    return Response.json(
-      { error: "Rate limit exceeded." },
-      { status: 429, headers: { ...headers, "Retry-After": "60" } },
-    );
   }
 
   try {

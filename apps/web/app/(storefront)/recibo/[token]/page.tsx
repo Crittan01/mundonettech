@@ -33,7 +33,6 @@ import {
   getBankTransferInstructions,
   getIntegrationCredentialVault,
   getIntegrationEnvironment,
-  getPublicSiteUrl,
   paymentService,
   storeCreditService,
   wompiWebhookService,
@@ -333,19 +332,6 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
         attempt.status === "REQUIRES_ACTION" &&
         (attempt.expiresAt === null || attempt.expiresAt.getTime() > now.getTime()),
     )?.id ?? null;
-  const wompiWidgetPayload =
-    resumableWompiAttemptId &&
-    receipt.orderStatus !== "CANCELLED" &&
-    receipt.paymentStatus !== "PAID"
-      ? await paymentService(db)
-          .getWompiWidgetPayload({
-            paymentAttemptId: resumableWompiAttemptId,
-            orderId: receipt.orderId,
-            returnUrl: `${getPublicSiteUrl()}/recibo/${token}`,
-          })
-          .catch(() => null)
-      : null;
-  const autoOpenWompi = query.pagar === "wompi" && !validTxId && wompiWidgetPayload !== null;
   const allowNewPayment =
     receipt.orderStatus !== "CANCELLED" &&
     ["UNPAID", "PARTIALLY_PAID", "FAILED"].includes(receipt.paymentStatus) &&
@@ -528,8 +514,6 @@ export default async function ReceiptPage({ params, searchParams }: PageProps<"/
         allowNewPayment={allowNewPayment}
         uncommittedCents={uncommittedCents}
         resumableWompiAttemptId={resumableWompiAttemptId}
-        wompiWidgetPayload={wompiWidgetPayload}
-        autoOpenWompi={autoOpenWompi}
         externalId={validTxId ?? ""}
         paymentStatus={receipt.paymentStatus}
       />

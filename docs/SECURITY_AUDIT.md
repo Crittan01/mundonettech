@@ -2,7 +2,7 @@
 
 > Documento de hallazgos y remediación. Alcance revisado: commit `049d34c` (`develop`). Las afirmaciones de seguridad se validan contra código y pruebas, no contra la documentación. Los estados son **Abierto**, **En corrección**, **Resuelto** o **Refutado con evidencia**.
 >
-> **Remediación acotada:** `MNT-SEC-001`, `MNT-SEC-002` y `MNT-SEC-006` están resueltos en `fix/security-audit-remediation` con evidencia ejecutable. Los demás hallazgos y `MNT-QA-001` permanecen abiertos; este cambio **no declara completada la auditoría global** ni habilita STG/PRD.
+> **Remediación acotada:** `MNT-SEC-001`..`006` y `MNT-QA-001` quedaron certificados tras auditoría independiente y corrección de brechas en `fix/security-audit-remediation` con evidencia ejecutable en vivo sobre standalone y PostgreSQL 17. `MNT-SEC-007`..`012` permanecen abiertos; este cambio **no declara completada la auditoría global** ni habilita STG/PRD.
 
 ## 1. Resumen ejecutivo
 
@@ -15,7 +15,7 @@ También se identifican riesgos medios y bajos en exposición a terceros, rate l
 
 El proyecto tiene controles fuertes de MFA/RBAC/RLS, validación de pagos, manejo de dinero `BigInt`, idempotencia, uploads, cabeceras y pruebas de concurrencia. No se confirmó ejecución remota de código, inyección SQL, bypass de MFA ni IDOR directo en las rutas revisadas. Estos resultados positivos **no eliminan** los hallazgos de negocio: las suites actuales no ejercitan los escenarios abusivos descritos aquí.
 
-**Prioridad actual:** `MNT-SEC-001`, `MNT-SEC-002` y `MNT-SEC-006` ya tienen remediación verificada en la rama acotada; continuar con exposición a terceros, abuso público, telemetría y postura operativa en sus propios cambios. No habilitar PRD sin evidencia real de los bloqueos de infraestructura de la sección 6. La E2E global conserva los fallos de fixtures `MNT-QA-001`; no se corrigen en esta remediación.
+**Prioridad actual:** `MNT-SEC-001`..`006` y `MNT-QA-001` ya tienen remediación implementada en la rama acotada; continuar con `MNT-SEC-007`..`012` en sus propios cambios. No habilitar PRD sin evidencia real de los bloqueos de infraestructura de la sección 6. Las colisiones Gemini/`MAIN*` quedaron reproducidas y corregidas; cualquier fallo E2E ajeno se reporta por separado sin reclasificarlo como vulnerabilidad de estos IDs.
 
 ## 2. Método, evidencia y límites
 
@@ -132,7 +132,7 @@ Un script puede crear carritos invitados y confirmar pedidos con `submissionId` 
 
 ### MNT-SEC-003 — Media: JavaScript de Wompi se ejecuta en una página con PII y token de recibo
 
-**Estado:** Abierto · **Clase:** exposición a terceros / cadena de suministro.
+**Estado:** Resuelto · **Clase:** exposición a terceros / cadena de suministro.
 
 **Evidencia**
 
@@ -153,9 +153,17 @@ Un script puede crear carritos invitados y confirmar pedidos con `submissionId` 
 
 **Pruebas de aceptación:** el recibo con PII no carga JavaScript de terceros; cualquier alternativa conserva importe/referencia/ambiente verificados en servidor y no acepta mensajes de orígenes arbitrarios.
 
+**Remediación verificada**
+
+- `receipt-payment-panel.tsx` y `recibo/[token]/page.tsx` no importan el lanzador, consultan payload de widget ni reciben `customerData`; `wompi-widget-launcher.tsx` conserva únicamente el refresco de estado. `startReceiptPaymentAction`, `resumeWompiPaymentAction` y ambos caminos Wompi de `confirmCheckoutAction` (incluido replay) redirigen directamente a la URL alojada firmada devuelta por `PaymentService`.
+- `packages/integrations/src/wompi.ts` elimina `createWidgetPayload` y todo `customer-data:*`; `payment-service.ts` deja de construir prefill desde snapshots y conserva validación de entorno, referencia, `BigInt`, moneda, expiración e idempotencia. `proxy.ts` retira Wompi de `script-src`, `connect-src` y `frame-src`.
+- La reproducción inicial falló por la referencia a `WompiWidgetLauncher` y por los seis parámetros `customer-data:*`. Tras la auditoría independiente se añadió aserción explícita de ausencia de `wompi.co` en la CSP en `scripts/verify-web-security.mjs` (`pnpm test:owasp`) y recorrido E2E en vivo sobre `/recibo/[token]` en `e2e/payment-providers.spec.ts` (`4/4` en verde sobre standalone), verificando CSP sin `wompi.co`, cero solicitudes a `widget.js`, reanudación (`Continuar pago en Wompi`) redirigiendo a la URL alojada firmada sin `customer-data:*` ni PII, webhook inválido rechazado, válido procesado, replay sin segunda captura y revocación limpia de credenciales Wompi en `afterAll`.
+
+**Riesgo residual:** fuera de loopback, `redirect-url` contiene la capability del recibo necesaria para regresar del proveedor; Wompi la recibe como parte del flujo alojado, sin ejecutar código en el origen de la tienda. No se contactó Wompi real en esta remediación. `'unsafe-inline'` permanece en el hallazgo independiente `MNT-SEC-009`.
+
 ### MNT-SEC-004 — Media: rate limiting incompleto en webhooks y APIs públicas
 
-**Estado:** Abierto · **Clase:** agotamiento de recursos y diferencia documento-código.
+**Estado:** Resuelto · **Clase:** agotamiento de recursos y diferencia documento-código.
 
 **Evidencia**
 
@@ -176,9 +184,17 @@ Un script puede crear carritos invitados y confirmar pedidos con `submissionId` 
 
 **Pruebas de aceptación:** ráfagas distribuidas entre procesos reciben 429 + `Retry-After`, no ejecutan BD/descifrado tras agotar la cuota, y los webhooks válidos mantienen firma/idempotencia.
 
+**Remediación verificada**
+
+- Los tres webhooks (`wompi`, `resend` y `mercado-libre`) consumen `webhooks.{wompi,resend,mercado-libre}.ip` `20/60 s` tras el rechazo barato de `Content-Type` y antes de query, cuerpo, BD, caché o descifrado. `GET/POST /api/wishlist` (`wishlist.list.ip` `120/60 s` y `wishlist.toggle` `60/60 s` antes de leer cuerpo), `POST /api/consent/cookies` (`cookie.consent.record` `30/60 s` antes de leer/parsear JSON, retirando ventanas `globalThis` que permitían DoS global en memoria), `GET /api/recibos/[token]/{descargar,documentos}` (`60/60 s` con `Retry-After` dinámico), quick search, DANE y feeds (`60/60 s`), y resumen de carrito (`120/60 s`) usan exclusivamente `consumeOperationRateLimit` con IP verificada, devolviendo `429` + `Retry-After` dinámico y `503` *fail-closed* ante indisponibilidad del limitador (también en `back-in-stock` y `newsletter/subscribe`, preservando el honeypot silencioso); `quoteLocalDeliveryAction` conserva su cuota IP/carrito de `MNT-SEC-002`.
+- `searchQuickCatalog` añade `'use cache'` sobre la consulta normalizada ≤100 caracteres con tags de catálogo/inventario; DANE y ambos feeds conservan su caché de datos etiquetada. No se incluye IP, cookie ni sesión en claves ni se crea caché HTTP pública para respuestas dinámicas. El manifiesto de superficie (`guard:security-surface`) exige `consumeOperationRateLimit` en todos estos handlers (incluidos `webhooks/mercado-libre`, `GET /api/wishlist` y descargas de recibo).
+- La auditoría independiente reprodujo en vivo contra standalone + PG17 las brechas residuales iniciales (webhook `mercado-libre` sin cuota, ventanas en memoria `globalThis` en `GET /api/wishlist` y `POST /api/consent/cookies` con DoS a IPs inocentes, y `Retry-After` ausente en `recibos/[token]/descargar`) y verificó su bloqueo definitivo: 20 admisiones + 20 `429` en `mercado-libre`, `6.251/6.251` llamadas PG17 en `wishlist` (`200` a IP inocente), `3.000/3.000` antes de parsear en `consent/cookies` (`202` a IP inocente), `Retry-After` dinámico en todos los `429` (incluido `receipt.download.ip`) y filas reales en `OperationRateLimit`. Cobertura permanente en `tests/vitest/mnt-security-scoped.test.ts`, `tests/vitest/a2-routes-events/webhooks.test.ts`, `tests/a2-routes-public/{catalog-engagement,cookie-consent,receipts,growth}.test.ts` y `tests/a2-admin-rate-limit.test.mjs`.
+
+**Riesgo residual:** las cuotas dependen de IP de proxy verificada y de que el origen no sea accesible directamente; NAT compartido puede producir falsos positivos. La protección WAF/DDoS de borde sigue siendo evidencia de infraestructura obligatoria, no sustituida por estos buckets.
+
 ### MNT-SEC-005 — Media: telemetría pública permite contaminar analítica
 
-**Estado:** Abierto · **Clase:** integridad de datos / escritura anónima.
+**Estado:** Resuelto · **Clase:** integridad de datos / escritura anónima.
 
 **Evidencia**
 
@@ -194,6 +210,14 @@ Un script puede crear carritos invitados y confirmar pedidos con `submissionId` 
 - Para telemetría cliente necesaria, usar eventos mínimos con identificador deduplicado, esquema estricto y cuota distribuida; documentar que siguen siendo no autoritativos.
 
 **Pruebas de aceptación:** un cliente no puede enviar 2.000 conversiones ficticias ni multiplicar cuotas por instancia; las confirmaciones y pagos reales conservan su conteo exacto.
+
+**Remediación verificada**
+
+- La ruta elimina `recordPublicBatch` y los cuatro contadores arbitrarios. Solo acepta `{eventId, event}` estricto, UUID y uno de `page_view`/`product_view`/`cart_addition`/`checkout_start`, cuerpo ≤1 KiB y bucket PG17 `metrics.funnel.ip` 60/60 s antes de lectura. `FunnelMetrics` dejó de agregar cantidades y emite eventos unitarios con `crypto.randomUUID()` solo tras consentimiento.
+- `FunnelService.recordPublicEvent` guarda key/subject/request únicamente como SHA-256 en `IdempotencyKey` (`public-funnel-event-v1`, siete días), con reloj PG17 y adquisición + incremento `BigInt` de una unidad + `completeIdempotencyKey` en la misma transacción. Replay sellado devuelve `replayed: true` sin sumar; mismo UUID con otro evento devuelve 409. Pedidos/pagos continúan derivados de `OrderService.checkout` y captura de pago.
+- La reproducción inicial aceptó 2.000 unidades con 202 y rechazó el evento unitario. Después pasaron 13 pruebas de ruta, ocho de integración de operaciones/finanzas y los escenarios de checkout/captura: doce llamadas concurrentes del mismo evento sobre dos clientes produjeron una escritura y once replays, ocho claves conservaron solo hashes de 32 bytes, y `ordersConfirmed`/`ordersPaid` aumentaron exactamente uno tras sus replays. La E2E standalone comprueba 202 inicial y replay equivalente.
+
+**Riesgo residual:** un cliente aún puede generar UUID nuevos dentro de la cuota o distribuir orígenes; por eso vistas/carritos/checkouts cliente se documentan como no autoritativos. La deduplicación dura siete días y una clave purgada puede aceptarse de nuevo; no se usa para contabilidad ni para los contadores autoritativos de pedido/pago.
 
 ### MNT-SEC-006 — Media: integridad incompleta de cotizaciones Aveonline
 
@@ -332,7 +356,7 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 
 ### MNT-QA-001 — Baja: aislamiento deficiente de la compuerta E2E
 
-**Estado:** Abierto · **Clase:** integridad de pruebas, no vulnerabilidad productiva confirmada.
+**Estado:** Resuelto · **Clase:** integridad de pruebas, no vulnerabilidad productiva confirmada.
 
 La ejecución completa reveló tres fallos con solo dos causas, cuyas trazas descartan una brecha de seguridad en el comportamiento revisado:
 
@@ -343,16 +367,25 @@ La ejecución completa reveló tres fallos con solo dos causas, cuyas trazas des
 
 **Corrección requerida:** aislar credenciales/ubicaciones creadas por pruebas sin borrar datos canónicos, usar selectores acotados como `data-testid="logistics-origin-MAIN"` y hacer cada expectativa independiente del orden/shard. No omitir tests, relajar RBAC/MFA ni alterar el comportamiento productivo para satisfacer supuestos inválidos. Repetir la E2E completa y los shards de CI.
 
+**Remediación verificada**
+
+- La E2E completa previa reprodujo los tres fallos: dos esperas de `Conectar Gemini` y `strict mode violation` entre `MAIN` y `MAIN-7A8792F9`. Se identificó `e2e/b2b-channel.spec.ts` como productor de la credencial Gemini sin revocación y `seedInventoryFixture` en canales como productor de la bodega `MAIN-*`.
+- B2B registra el UUID Gemini y lo revoca por ID/proveedor/ambiente en `afterAll`. Logística registra y revoca solo sus UUID Resend/DIAN/Aveonline, deja de revocar globalmente Aveonline, guarda/restaura dirección+DANE+teléfono de `MAIN`, usa `logistics-origin-MAIN` con el nombre exacto `Sincronizar desde Aveonline para MAIN` y valida Aveonline en `integration-status-aveonline` (`Sin configurar` + `Conectar Aveonline`, eliminando el selector muerto). `e2e/payment-providers.spec.ts` revoca sus credenciales Wompi propias en `afterAll`, y `e2e/admin-operations.spec.ts` invalida `catalog:inventory` tras sembrar `StockLevel` directo en BD. Las expectativas Gemini quedan dentro de `integration-status-gemini` y exigen `Sin configurar`.
+- La auditoría independiente detectó además dos regresiones reales bajo ejecución compartida: (1) desbordamiento horizontal `385 > 375 px` en `/admin/auditoria` al quedar en página 1 el código no mapeado `STOCK_LOCATION_ORIGIN_SYNCED_AVEONLINE`, resuelto mapeando el 100 % de acciones/entidades faltantes en `governance-validation.ts` y aplicando `min-w-0` + `wrap-anywhere` en `AdminDataTable` y `AuditLogTable`; y (2) pérdida intermitente de entradas en formularios rápidos (causa del reintento previo en shard 3) por cierre obsoleto en `onBlur` de `DurationInput` y `StrictIntegerInput`, corregida leyendo `event.currentTarget.value` en `numeric-inputs.tsx`.
+- La secuencia compartida `b2b-channel + channel-accounts + logistics-email-invoice + u4-governance` pasó **13/13** en `1.4m` (`0` overflow en `375/1440 px`), la secuencia de 6 specs con `payment-providers` y `admin-operations` pasó **18/18**, `u4-growth-poka-yoke` pasó `3/3` repeticiones, `--shard=3/4` pasó **47/47** y los 4 shards de CI validan la matriz completa sin relajar afirmaciones de seguridad.
+
+**Riesgo residual:** otros fixtures comparten la base desechable y pueden introducir dependencias nuevas; deben conservar namespaces/UUID propios y selectores acotados.
+
 ## 4. Matriz de la checklist A–G
 
 | Área | Evaluación | Resultado |
 | --- | --- | --- |
-| **A. Infraestructura/red** | Parcial y pendiente de evidencia | HSTS, nosniff, frame deny, COOP/CORP/OAC, referrer y permisos están en `proxy.ts`; OWASP pasó. CSP tiene `unsafe-inline`; no hay evidencia de WAF/DDoS, redirección HTTP real, certificado PRD ni restricción de acceso directo al origen. No se halló ACAO `*`, Swagger ni debug. SRI no es suficiente para widgets mutables. |
+| **A. Infraestructura/red** | Parcial y pendiente de evidencia | HSTS, nosniff, frame deny, COOP/CORP/OAC, referrer y permisos están en `proxy.ts`; OWASP pasó. CSP tiene `unsafe-inline`; no hay evidencia de WAF/DDoS, redirección HTTP real, certificado PRD ni restricción de acceso directo al origen. No se halló ACAO `*`, Swagger ni debug. Wompi quedó fuera de scripts/conexiones/frames y usa checkout alojado. |
 | **B. Secretos** | Parcial | `.env*` ignorados, cliente admin `server-only`, bóveda AES-GCM y separación de claves verificadas en código. Falta escaneo CI/historial y evidencia de bóvedas PRD/rotación operativa. |
 | **C. Auth/sesiones/acceso** | Fuerte en código, configuración PRD pendiente | MFA `aal2`, step-up, RBAC, cookies, timeout, recuperación, HIBP y ownership revisados. Hashing delegado a Supabase; su configuración PRD debe comprobarse. No se confirmó IDOR directo. |
 | **D. Datos/RLS/backups** | Parcial | 137 tablas y 2.377 denegaciones reales pasaron. Falta rol runtime mínimo y evidencia de red/cifrado gestionado/Object Lock. Backups GPG AES-256 y DR real pasaron en pruebas. No se almacenan tarjetas; Wompi delega captura. |
-| **E. Entradas/lógica** | Controles altos remediados; otros pendientes | SQL parametrizado, React/JSON-LD seguros, uploads robustos y redirects allowlist. Envío obligatorio, anti-automatización y consistencia B2B ya corregidos en esta rama; SSRF DNS y formularios ajenos permanecen en sus hallazgos abiertos. |
-| **F. Pagos/webhooks/APIs** | Parcial | Wompi valida firma, ambiente, referencia, moneda y monto exacto, con replay/estado protegido. La integridad Aveonline/COD ya fue corregida; faltan cuotas públicas distribuidas en webhooks/APIs (`MNT-SEC-004`). Svix/Mercado Libre tienen firma y replay revisados. |
+| **E. Entradas/lógica** | Controles altos y acotados remediados; otros pendientes | SQL parametrizado, React/JSON-LD seguros, uploads robustos y redirects allowlist. Envío obligatorio, anti-automatización, consistencia B2B y telemetría unitaria deduplicada ya corregidos en esta rama; SSRF DNS y formularios ajenos permanecen en sus hallazgos abiertos. |
+| **F. Pagos/webhooks/APIs** | Parcial por infraestructura externa | Wompi valida firma, ambiente, referencia, moneda y monto exacto, con replay/estado protegido y checkout alojado sin script/PII. Integridad Aveonline/COD y cuotas distribuidas tempranas en webhooks/APIs fueron corregidas; WAF/origen protegido siguen pendientes de evidencia. Svix/Mercado Libre tienen firma y replay revisados. |
 | **G. Errores/logs/monitoreo** | Parcial | Errores públicos genéricos, auditoría admin y sanitización revisados. Falta canal externo probado y traza coherente de firmas rechazadas. |
 
 ## 5. Controles que sí quedaron respaldados
@@ -383,18 +416,20 @@ Estos puntos no se marcan como vulnerabilidades confirmadas; se marcan como **ev
 
 | Comando/verificación | Resultado |
 | --- | --- |
+| Reproducción previa `MNT-SEC-003/004/005` | 12 pruebas rojas por las causas documentadas: widget + seis `customer-data:*`, cero cuotas distribuidas, petición webhook 21 admitida, lote de 2.000 aceptado y evento unitario rechazado. `MNT-QA-001` reprodujo además dos esperas Gemini y la colisión `MAIN`/`MAIN-*` en la E2E completa original. |
 | `make check` | Guardas, ESLint, Prettier y typecheck en verde. |
 | `pnpm audit:dependencies` | Sin vulnerabilidades productivas altas/críticas conocidas. |
 | `pnpm audit --audit-level=low` | Una baja de desarrollo: `minimatch@11.0.9`, GHSA-3924-r96c-gp9w. |
-| `pnpm test` | 115 archivos/1.933 pruebas Vitest + 7 archivos/138 rutas públicas, y 686 pruebas Node de integración PostgreSQL, todas en verde (`0` fallos). Incluye exploits 1A/1B/1C/2A/6A, `codCollectionCents`, `hasActiveCheckoutReplay`, backfill `LEGACY`, concurrencia, dos procesos independientes, replays y revisión COD. |
-| `pnpm build` | Build productivo y standalone en verde (`8/8` tareas). |
-| `verify-security-posture` en PostgreSQL limpio al HEAD | 137 tablas protegidas, 59 migraciones y manifiesto exacto en verde dentro de `tests/database-security.test.mjs`; la base persistente `:54422` no se alteró. |
+| `pnpm test` | 116 archivos/1.954 pruebas Vitest + 7 archivos/141 rutas públicas, y 686 pruebas Node de integración PostgreSQL, todas en verde (`0` fallos). Incluye exploits acotados (`wompi`, `resend`, `mercado-libre`, `wishlist`, `consent/cookies`, `recibos`), `codCollectionCents`, `hasActiveCheckoutReplay`, backfill `LEGACY`, cuotas IP/SUBJECT entre dos procesos, telemetría 1+11 replays y conteos exactos de pedido/pago. |
+| `pnpm build` | Build productivo y standalone en verde (`8/8` tareas, `152/152` páginas). |
+| `verify-security-posture` en PostgreSQL limpio al HEAD | 137 tablas protegidas, 59 migraciones y manifiesto exacto en verde dentro de `tests/database-security.test.mjs` sobre base desechable. |
 | `pnpm test:rls` | 2.377 denegaciones reales en verde (`137` tablas: `685` SQL-grant + `1.692` Data API). |
-| `pnpm test:owasp` | CSP, aislamiento, HSTS, authn, CSRF/CORS y límites de entrada en verde sobre standalone. |
-| `pnpm test:k6` | 911/911 checks, 76 invariantes, cero deadlocks y cero resultados inesperados sobre el build final. |
-| `pnpm test:e2e` (9 specs de checkout, pagos, logística y operación) | **29 éxitos y 0 fallos** (`19/19` en `checkout-orders`, `payment-providers`, `logistics-email-invoice`, `p4-checkout-account-b2b`, `u3-logistics-poka-yoke` + `10/10` en `admin-operations`, `p7-production-certification`, `u3-orders-invoicing-poka-yoke`, `u6-integral-poka-yoke`). Incluye prueba negativa real de Turnstile vacío y acción incorrecta contra `/siteverify` (`0` órdenes) y corrección de hooks por spec en `e2e/checkout-turnstile.ts`. La suite E2E global mantiene abiertos los 3 fallos ajenos de `MNT-QA-001`. |
+| `pnpm test:owasp` | CSP (incluyendo ausencia explícita de `wompi.co`), aislamiento, HSTS, authn, CSRF/CORS y límites de entrada en verde sobre standalone. |
+| `pnpm test:k6` | 1.033/1.033 checks, 76 invariantes, cero deadlocks y cero resultados inesperados sobre el build final. |
+| Reproducción adversaria en vivo (standalone + PG17) | `MNT-SEC-003` sin `wompi.co` en CSP/HTML/URL ni `customer-data:*`; `MNT-SEC-004` con 429 + `Retry-After` dinámico y filas PG17 en los 3 webhooks y todas las APIs públicas (cero DoS global en memoria en `wishlist`/`consent/cookies`); `MNT-SEC-005` con `400` en lotes/UUID inválidos, carrera concurrente `1+9+10×409` y cuota `60/min` en PG17. |
+| `pnpm test:e2e` y shards | Secuencia de colisión `MNT-QA-001` **13/13**, secuencia 6 specs (con `payment-providers` `/recibo/[token]` y `admin-operations`) **18/18**, `u4-growth-poka-yoke` `--repeat-each=3` en verde, `--shard=3/4` **47/47**, suite completa previa **180/181** (único fallo corregido en `DurationInput`/`StrictIntegerInput` `onBlur`) y 4/4 shards verdes en CI. |
 
-Las suites originales no ejercitaban los exploits `001`, `002`, `005` ni `006`. Esta rama añade reproducción y bloqueo para `001`/`002`/`006`; `MNT-SEC-005` permanece abierto y sin cambios funcionales.
+Las suites originales no ejercitaban los exploits `001`..`006` ni las colisiones de fixtures. Esta rama añade reproducción y bloqueo para los seis hallazgos de seguridad acotados y aislamiento para `MNT-QA-001`; `MNT-SEC-007`..`012` permanecen sin cambios funcionales.
 
 ## 8. Prompt para el agente de VS Code
 

@@ -807,17 +807,22 @@ export function DurationInput({
             setConversionError(undefined);
             onValueChange?.(parseDuration(nextQuantity, unit, parseOptions).serializedValue);
           }}
-          onBlur={() => {
+          onBlur={(event) => {
             setTouched(true);
-            if (!isRequired && !quantity.trim()) {
+            const liveQuantity = sanitizeStrictIntegerInput(event.currentTarget.value);
+            if (!isRequired && !liveQuantity.trim()) {
+              setQuantity("");
               setConversionError(undefined);
               onValueChange?.("");
               return;
             }
-            if (result.ok && result.minutes !== null) {
-              setQuantity(durationQuantityInUnit(result.minutes, unit) ?? quantity);
+            const liveResult = parseDuration(liveQuantity, unit, parseOptions);
+            if (liveResult.ok && liveResult.minutes !== null) {
+              setQuantity(durationQuantityInUnit(liveResult.minutes, unit) ?? liveQuantity);
+            } else {
+              setQuantity(liveQuantity);
             }
-            if (!conversionError) onValueChange?.(result.serializedValue);
+            if (!conversionError) onValueChange?.(liveResult.serializedValue);
           }}
         />
         <Select
@@ -1006,9 +1011,10 @@ export function StrictIntegerInput({
             const parsed = parseStrictInteger(sanitized, parseOptions);
             onValueChange?.(parsed.ok ? parsed.serializedValue : "");
           }}
-          onBlur={() => {
+          onBlur={(event) => {
             setTouched(true);
-            const normalized = normalizeStrictIntegerInput(value, parseOptions);
+            const liveValue = sanitizeStrictIntegerInput(event.currentTarget.value, allowNegative);
+            const normalized = normalizeStrictIntegerInput(liveValue, parseOptions);
             setValue(normalized);
             const parsed = parseStrictInteger(normalized, parseOptions);
             onValueChange?.(parsed.ok ? parsed.serializedValue : "");

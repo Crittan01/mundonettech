@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 
 import { expect, test, type Page } from "@playwright/test";
 import { passCheckoutTurnstile, registerCheckoutTurnstileHooks } from "./checkout-turnstile";
@@ -28,6 +28,7 @@ const secondaryAccountName = `Cuenta Wompi Secundaria ${runSuffix}`;
 let db: ReturnType<typeof createDatabaseClient>;
 let admin: { id: string; authUserId: string; email: string };
 let credentialId: string;
+const createdCredentialIds = new Set<string>();
 
 async function authenticateAdmin(page: Page, mfaAgeSeconds = 30) {
   const secret = process.env.SESSION_TIMEOUT_SECRET;
@@ -160,7 +161,20 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (db) await db.$disconnect();
+  if (db) {
+    if (createdCredentialIds.size > 0) {
+      await db.integrationCredential.updateMany({
+        where: {
+          id: { in: [...createdCredentialIds] },
+          provider: "wompi",
+          environment: "LOCAL",
+          revokedAt: null,
+        },
+        data: { revokedAt: new Date() },
+      });
+    }
+    await db.$disconnect();
+  }
 });
 
 test("integration wizard seals Wompi credentials and keeps an accessible MFA vault", async ({
@@ -197,6 +211,7 @@ test("integration wizard seals Wompi credentials and keeps an accessible MFA vau
     where: { provider: "wompi", accountName: primaryAccountName, environment: "LOCAL" },
   });
   credentialId = credential.id;
+  createdCredentialIds.add(credential.id);
   expect(credential.nonce).toHaveLength(12);
   expect(credential.authTag).toHaveLength(16);
   const serialized = JSON.stringify(credential);
@@ -214,15 +229,21 @@ test("integration wizard seals Wompi credentials and keeps an accessible MFA vau
   expect(operationsAxe.violations).toEqual([]);
 });
 
-test("Wompi checkout opens official WidgetCheckout on receipt, preserves hosted fallback, and signed webhook settles once", async ({
+test("Wompi checkout uses only the hosted signed URL and its signed webhook settles once", async ({
   page,
 }) => {
   expect(credentialId).toBeTruthy();
-  await page.route("https://checkout.wompi.co/widget.js", async (route) => {
+  const widgetRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url() === "https://checkout.wompi.co/widget.js") {
+      widgetRequests.push(request.url());
+    }
+  });
+  await page.route("https://checkout.wompi.co/p/**", async (route) => {
     await route.fulfill({
       status: 200,
-      contentType: "application/javascript",
-      body: `window.__wompiWidgetOpened = []; window.WidgetCheckout = function(cfg){ this.cfg = cfg; }; window.WidgetCheckout.prototype.open = function(cb){ window.__wompiWidgetOpened.push(this.cfg); };`,
+      contentType: "text/html",
+      body: '<!doctype html><html lang="es"><title>Wompi alojado E2E</title><main>Checkout alojado</main></html>',
     });
   });
   await addProduct(page);
@@ -236,21 +257,13 @@ test("Wompi checkout opens official WidgetCheckout on receipt, preserves hosted 
   await page.getByLabel(/Autorizo el tratamiento/).check();
   await passCheckoutTurnstile(page);
   await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
-  await expect(page).toHaveURL(/\/recibo\/[A-Za-z0-9_-]{43}\?confirmado=1&pagar=wompi/);
-  await expect(page.getByTestId("wompi-widget-launcher")).toBeVisible();
-  const fallbackHref = await page.getByTestId("wompi-hosted-fallback").getAttribute("href");
-  expect(fallbackHref).toContain("https://checkout.wompi.co/p/");
-  expect(fallbackHref).not.toContain("redirect-url");
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const w = window as unknown as {
-          __wompiWidgetOpened?: Array<{ publicKey?: string; reference?: string }>;
-        };
-        return w.__wompiWidgetOpened?.length ?? 0;
-      }),
-    )
-    .toBeGreaterThanOrEqual(1);
+  await expect(page).toHaveURL(/https:\/\/checkout\.wompi\.co\/p\//);
+  const hostedUrl = new URL(page.url());
+  expect(hostedUrl.searchParams.has("redirect-url")).toBe(false);
+  expect(
+    [...hostedUrl.searchParams.keys()].filter((key) => key.startsWith("customer-data:")),
+  ).toEqual([]);
+  expect(widgetRequests).toEqual([]);
   const attempt = await db.paymentAttempt.findFirstOrThrow({
     where: { provider: "WOMPI", credentialId },
     include: { order: true },
@@ -258,6 +271,37 @@ test("Wompi checkout opens official WidgetCheckout on receipt, preserves hosted 
   });
   expect(attempt.status).toBe("REQUIRES_ACTION");
   expect(attempt.order.paymentStatus).toBe("UNPAID");
+  expect(hostedUrl.toString()).not.toContain(attempt.order.emailSnapshot ?? "missing-email");
+  expect(hostedUrl.toString()).not.toContain("1020304050");
+  expect(hostedUrl.toString()).not.toContain("3001234567");
+  expect(hostedUrl.searchParams.get("reference")).toBe(attempt.reference);
+
+  const sessionSecret = process.env.SESSION_TIMEOUT_SECRET;
+  if (!sessionSecret) throw new Error("SESSION_TIMEOUT_SECRET is required for E2E.");
+  const submissionId = attempt.idempotencyKey.replace(/^checkout:/, "");
+  const receiptToken = createHmac("sha256", Buffer.from(sessionSecret, "base64"))
+    .update(`order-receipt:${submissionId}`, "utf8")
+    .digest("base64url");
+  const receiptResponse = await page.goto(`/recibo/${receiptToken}`, {
+    waitUntil: "domcontentloaded",
+  });
+  expect(receiptResponse?.status()).toBe(200);
+  expect(receiptResponse?.headers()["content-security-policy"] ?? "").not.toContain("wompi.co");
+  const resumeButton = page.getByRole("button", { name: "Continuar pago en Wompi" });
+  await expect(resumeButton).toBeEnabled();
+  await resumeButton.click();
+  await expect(page).toHaveURL(/https:\/\/checkout\.wompi\.co\/p\//);
+  const resumedUrl = new URL(page.url());
+  expect(resumedUrl.searchParams.get("reference")).toBe(attempt.reference);
+  expect(resumedUrl.searchParams.has("redirect-url")).toBe(false);
+  expect(
+    [...resumedUrl.searchParams.keys()].filter((key) => key.startsWith("customer-data:")),
+  ).toEqual([]);
+  expect(resumedUrl.toString()).not.toContain(attempt.order.emailSnapshot ?? "missing-email");
+  expect(resumedUrl.toString()).not.toContain("1020304050");
+  expect(resumedUrl.toString()).not.toContain("3001234567");
+  expect(widgetRequests).toEqual([]);
+
   const externalId = `trx-e2e-${randomUUID()}`;
   const webhook = signedWebhook(attempt, externalId);
   const rejected = await page.request.post(`/api/webhooks/wompi?credentialId=${credentialId}`, {
@@ -373,6 +417,7 @@ test("enforces recent MFA on financial actions, blocks COD pre-checkout without 
     const secondaryCredential = await db.integrationCredential.findFirstOrThrow({
       where: { provider: "wompi", accountName: secondaryAccountName, environment: "LOCAL" },
     });
+    createdCredentialIds.add(secondaryCredential.id);
 
     await page.goto("/admin/pagos");
     await page.getByRole("tab", { name: /^Bloqueos COD/ }).click();
@@ -386,11 +431,11 @@ test("enforces recent MFA on financial actions, blocks COD pre-checkout without 
     await expect(blockDrawer.getByText(/Identidad bloqueada para COD/)).toBeVisible();
 
     await page.context().clearCookies();
-    await page.route("https://checkout.wompi.co/widget.js", async (route) => {
+    await page.route("https://checkout.wompi.co/p/**", async (route) => {
       await route.fulfill({
         status: 200,
-        contentType: "application/javascript",
-        body: `window.WidgetCheckout = function(){}; window.WidgetCheckout.prototype.open = function(){};`,
+        contentType: "text/html",
+        body: '<!doctype html><html lang="es"><title>Wompi alojado E2E</title><main>Checkout alojado</main></html>',
       });
     });
     await addProduct(page);
@@ -409,8 +454,7 @@ test("enforces recent MFA on financial actions, blocks COD pre-checkout without 
     await page.getByLabel("Cuenta Wompi").selectOption(secondaryCredential.id);
     await passCheckoutTurnstile(page);
     await page.getByRole("button", { name: "Registrar pedido e iniciar pago" }).click();
-    await expect(page).toHaveURL(/\/recibo\/[A-Za-z0-9_-]{43}\?confirmado=1&pagar=wompi/);
-    await expect(page.getByTestId("wompi-widget-launcher")).toBeVisible();
+    await expect(page).toHaveURL(/https:\/\/checkout\.wompi\.co\/p\//);
 
     const attempt = await db.paymentAttempt.findFirstOrThrow({
       where: { provider: "WOMPI", order: { emailSnapshot: blockedEmail } },

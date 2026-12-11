@@ -58,12 +58,12 @@ function securityPolicy(
 ): string {
   const directives = [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://checkout.wompi.co${isDevelopment ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com${isDevelopment ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob:${mediaOrigin ? ` ${mediaOrigin}` : ""}`,
     "font-src 'self' data:",
-    `connect-src 'self' blob: ${supabaseUrl}${mediaOrigin ? ` ${mediaOrigin}` : ""} https://challenges.cloudflare.com https://checkout.wompi.co https://sandbox.wompi.co https://production.wompi.co${isDevelopment ? " ws:" : ""}`,
-    "frame-src https://challenges.cloudflare.com https://checkout.wompi.co",
+    `connect-src 'self' blob: ${supabaseUrl}${mediaOrigin ? ` ${mediaOrigin}` : ""} https://challenges.cloudflare.com${isDevelopment ? " ws:" : ""}`,
+    "frame-src https://challenges.cloudflare.com",
     `media-src 'self' blob:${mediaOrigin ? ` ${mediaOrigin}` : ""}`,
     "object-src 'none'",
     "base-uri 'self'",

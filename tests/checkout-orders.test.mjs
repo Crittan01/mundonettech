@@ -266,6 +266,10 @@ describe("F3.2 — atomic checkout, receipt and inventory snapshots", () => {
     assert.equal(result.totalCents, "1100000");
     const replay = await orders.checkout(input);
     assert.deepEqual(replay, { ...result, replayed: true });
+    const confirmedMetric = await db.dailyFunnelMetric.aggregate({
+      _sum: { ordersConfirmed: true },
+    });
+    assert.equal(confirmedMetric._sum.ordersConfirmed, 1n);
     await assert.rejects(
       orders.checkout({ ...input, receiptAccessTokenHash: hash() }),
       CheckoutConflictError,

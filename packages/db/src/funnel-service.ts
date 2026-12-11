@@ -1,10 +1,13 @@
+import { createHash } from "node:crypto";
+
 import { assertMoney, hasAdminPermission, isAdminRole } from "@mundonettech/core";
 
-import { assertUuid } from "./inventory-shared.js";
+import { assertUuid, hasUniqueViolation } from "./inventory-shared.js";
 import { notificationWhereForRole } from "./operations-service.js";
 import type { DashboardSnapshot } from "./operations-types.js";
 import type { DatabaseExecutor } from "./primitives.js";
-import type { PrismaClient } from "./generated/client.js";
+import { IdempotencyStatus, type PrismaClient } from "./generated/client.js";
+import { acquireIdempotencyKey, completeIdempotencyKey, databaseNow } from "./primitives.js";
 
 export interface FunnelCounters {
   readonly pageViews?: bigint;
@@ -13,6 +16,15 @@ export interface FunnelCounters {
   readonly checkoutStarts?: bigint;
   readonly ordersConfirmed?: bigint;
   readonly ordersPaid?: bigint;
+}
+
+export type PublicFunnelEvent = "page_view" | "product_view" | "cart_addition" | "checkout_start";
+
+export class FunnelEventConflictError extends Error {
+  constructor() {
+    super("The public funnel event conflicts with an existing event.");
+    this.name = "FunnelEventConflictError";
+  }
 }
 
 const fields = [
@@ -26,7 +38,24 @@ const fields = [
 
 type FunnelField = (typeof fields)[number];
 
-function validated(counters: FunnelCounters, publicBatch: boolean): Required<FunnelCounters> {
+function publicCounter(event: PublicFunnelEvent): FunnelCounters {
+  switch (event) {
+    case "page_view":
+      return { pageViews: 1n };
+    case "product_view":
+      return { productViews: 1n };
+    case "cart_addition":
+      return { cartAdditions: 1n };
+    case "checkout_start":
+      return { checkoutStarts: 1n };
+  }
+}
+
+function eventDigest(value: string): Uint8Array<ArrayBuffer> {
+  return createHash("sha256").update(value, "utf8").digest();
+}
+
+function validated(counters: FunnelCounters): Required<FunnelCounters> {
   if (typeof counters !== "object" || counters === null || Array.isArray(counters)) {
     throw new TypeError("Funnel counters must be an object.");
   }
@@ -42,16 +71,10 @@ function validated(counters: FunnelCounters, publicBatch: boolean): Required<Fun
     if (typeof value !== "bigint" || value < 0n) {
       throw new TypeError(`${field} must be a non-negative BigInt.`);
     }
-    if (publicBatch && (field === "ordersConfirmed" || field === "ordersPaid") && value > 0n) {
-      throw new TypeError(`${field} cannot be incremented from public batches.`);
-    }
     assertMoney(value, field);
-    if (publicBatch && value > 1000n) throw new RangeError(`${field} exceeds the batch limit.`);
     total += value;
   }
   if (total === 0n) throw new RangeError("A funnel batch must increment at least one counter.");
-  if (publicBatch && total > 2000n)
-    throw new RangeError("The aggregate funnel batch is too large.");
   return result;
 }
 
@@ -59,7 +82,7 @@ export async function recordDailyFunnelCounters(
   db: DatabaseExecutor,
   counters: FunnelCounters,
 ): Promise<void> {
-  const values = validated(counters, false);
+  const values = validated(counters);
   await db.$executeRaw`
     INSERT INTO "DailyFunnelMetric" (
       "metricDate", "source", "pageViews", "productViews", "cartAdditions",
@@ -88,9 +111,57 @@ function ratio(numerator: bigint, denominator: bigint): number | null {
 export class FunnelService {
   constructor(private readonly db: PrismaClient) {}
 
-  async recordPublicBatch(counters: FunnelCounters): Promise<void> {
-    validated(counters, true);
-    await recordDailyFunnelCounters(this.db, counters);
+  async recordPublicEvent(options: {
+    readonly eventId: string;
+    readonly event: PublicFunnelEvent;
+  }): Promise<{ readonly replayed: boolean }> {
+    assertUuid(options.eventId, "eventId");
+    if (!["page_view", "product_view", "cart_addition", "checkout_start"].includes(options.event)) {
+      throw new TypeError("Unknown public funnel event.");
+    }
+    const keyHash = eventDigest(options.eventId);
+    const subjectHash = eventDigest("storefront-public-funnel-v1");
+    const requestHash = eventDigest(`${options.eventId}:${options.event}`);
+    try {
+      return await this.db.$transaction(async (tx) => {
+        const now = await databaseNow(tx);
+        const acquired = await acquireIdempotencyKey(tx, {
+          scope: "public-funnel-event-v1",
+          keyHash,
+          subjectHash,
+          requestHash,
+          expiresAt: new Date(now.getTime() + 7 * 24 * 3_600_000),
+          now,
+        });
+        if (!acquired.acquired) {
+          if (
+            acquired.status === IdempotencyStatus.SUCCEEDED &&
+            acquired.resultType === "PublicFunnelEvent" &&
+            acquired.resultId === options.event
+          ) {
+            return { replayed: true };
+          }
+          throw new FunnelEventConflictError();
+        }
+        await recordDailyFunnelCounters(tx, publicCounter(options.event));
+        const completed = await completeIdempotencyKey(tx, {
+          scope: "public-funnel-event-v1",
+          keyHash,
+          subjectHash,
+          requestHash,
+          status: IdempotencyStatus.SUCCEEDED,
+          responseStatus: 202,
+          resultType: "PublicFunnelEvent",
+          resultId: options.event,
+          now,
+        });
+        if (!completed) throw new Error("Unable to seal the public funnel event.");
+        return { replayed: false };
+      });
+    } catch (error) {
+      if (hasUniqueViolation(error)) throw new FunnelEventConflictError();
+      throw error;
+    }
   }
 
   async dashboard(adminUserId: string, dayCount = 30): Promise<DashboardSnapshot> {

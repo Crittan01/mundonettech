@@ -371,8 +371,12 @@ export type {
   RecoveryBucketCheckView,
   RecoveryRunStatusValue,
 } from "./health-types.js";
-export { FunnelService, recordDailyFunnelCounters } from "./funnel-service.js";
-export type { FunnelCounters } from "./funnel-service.js";
+export {
+  FunnelEventConflictError,
+  FunnelService,
+  recordDailyFunnelCounters,
+} from "./funnel-service.js";
+export type { FunnelCounters, PublicFunnelEvent } from "./funnel-service.js";
 export { FinanceService, bogotaDayStart, currentYearRange } from "./finance-service.js";
 export type { FiscalWatchDefaults } from "./finance-service.js";
 export { OperationsService, canReadNotificationCategory } from "./operations-service.js";

@@ -63,7 +63,7 @@ export const securitySurfaceManifest = {
     OPTIONS: [],
   },
   "apps/web/app/api/cart/summary/route.ts": {
-    GET: [],
+    GET: ["consumeOperationRateLimit"],
     HEAD: [],
     POST: [],
     PUT: [],
@@ -81,7 +81,7 @@ export const securitySurfaceManifest = {
     OPTIONS: [],
   },
   "apps/web/app/api/catalog/dane-municipalities/route.ts": {
-    GET: [],
+    GET: ["consumeOperationRateLimit"],
     HEAD: [],
     POST: [],
     PUT: [],
@@ -90,7 +90,7 @@ export const securitySurfaceManifest = {
     OPTIONS: [],
   },
   "apps/web/app/api/catalog/quick-search/route.ts": {
-    GET: [],
+    GET: ["consumeOperationRateLimit"],
     HEAD: [],
     POST: [],
     PUT: [],
@@ -117,7 +117,7 @@ export const securitySurfaceManifest = {
     OPTIONS: [],
   },
   "apps/web/app/api/feeds/google-merchant/route.ts": {
-    GET: [],
+    GET: ["consumeOperationRateLimit"],
     HEAD: [],
     POST: [],
     PUT: [],
@@ -126,7 +126,7 @@ export const securitySurfaceManifest = {
     OPTIONS: [],
   },
   "apps/web/app/api/feeds/meta-catalog/route.ts": {
-    GET: [],
+    GET: ["consumeOperationRateLimit"],
     HEAD: [],
     POST: [],
     PUT: [],
@@ -200,7 +200,7 @@ export const securitySurfaceManifest = {
   "apps/web/app/api/metrics/funnel/route.ts": {
     GET: [],
     HEAD: [],
-    POST: ["hasValidOrigin"],
+    POST: ["hasValidOrigin", "consumeOperationRateLimit"],
     PUT: [],
     PATCH: [],
     DELETE: [],
@@ -216,7 +216,7 @@ export const securitySurfaceManifest = {
     OPTIONS: [],
   },
   "apps/web/app/api/recibos/[token]/descargar/route.ts": {
-    GET: [],
+    GET: ["consumeOperationRateLimit"],
     HEAD: [],
     POST: [],
     PUT: [],
@@ -225,7 +225,7 @@ export const securitySurfaceManifest = {
     OPTIONS: [],
   },
   "apps/web/app/api/recibos/[token]/documentos/[kind]/[id]/route.ts": {
-    GET: [],
+    GET: ["consumeOperationRateLimit"],
     HEAD: [],
     POST: [],
     PUT: [],
@@ -236,7 +236,7 @@ export const securitySurfaceManifest = {
   "apps/web/app/api/webhooks/mercado-libre/route.ts": {
     GET: [],
     HEAD: [],
-    POST: [],
+    POST: ["consumeOperationRateLimit"],
     PUT: [],
     PATCH: [],
     DELETE: [],
@@ -245,7 +245,7 @@ export const securitySurfaceManifest = {
   "apps/web/app/api/webhooks/resend/route.ts": {
     GET: [],
     HEAD: [],
-    POST: [],
+    POST: ["consumeOperationRateLimit"],
     PUT: [],
     PATCH: [],
     DELETE: [],
@@ -254,14 +254,14 @@ export const securitySurfaceManifest = {
   "apps/web/app/api/webhooks/wompi/route.ts": {
     GET: [],
     HEAD: [],
-    POST: [],
+    POST: ["consumeOperationRateLimit"],
     PUT: [],
     PATCH: [],
     DELETE: [],
     OPTIONS: [],
   },
   "apps/web/app/api/wishlist/route.ts": {
-    GET: [],
+    GET: ["consumeOperationRateLimit"],
     HEAD: [],
     POST: ["hasValidOrigin", "consumeOperationRateLimit", "getOptionalAuthenticatedCustomer"],
     PUT: [],

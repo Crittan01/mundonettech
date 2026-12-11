@@ -42,7 +42,7 @@ function verifySecurityHeaders(
   ]) {
     requireCondition(csp.includes(required), `${label}: CSP is missing ${required}.`);
   }
-  for (const forbidden of ["'unsafe-eval'", "'strict-dynamic'", "data: text/html"]) {
+  for (const forbidden of ["'unsafe-eval'", "'strict-dynamic'", "data: text/html", "wompi.co"]) {
     requireCondition(!csp.includes(forbidden), `${label}: CSP allows ${forbidden}.`);
   }
   if (!isIsolatedNone) {
@@ -997,6 +997,7 @@ export async function verifyWebSecurity(
     funnelGet.status === 405 && funnelGet.headers.get("allow") === "POST",
     "Funnel GET must return 405 with Allow: POST.",
   );
+  const metricEvent = { eventId: randomUUID(), event: "page_view" };
   for (const headers of [
     {},
     { Origin: "https://evil.example", "Content-Type": "application/json" },
@@ -1004,20 +1005,20 @@ export async function verifyWebSecurity(
     const response = await request(origin, "/api/metrics/funnel", {
       method: "POST",
       headers,
-      body: JSON.stringify({ pageViews: 1 }),
+      body: JSON.stringify(metricEvent),
     });
     requireCondition(response.status === 403, "Funnel accepted a missing or cross-site Origin.");
   }
   const wrongType = await request(origin, "/api/metrics/funnel", {
     method: "POST",
     headers: { Origin: origin, "Content-Type": "text/plain" },
-    body: JSON.stringify({ pageViews: 1 }),
+    body: JSON.stringify(metricEvent),
   });
   requireCondition(wrongType.status === 415, "Funnel accepted a non-JSON content type.");
   const oversized = await request(origin, "/api/metrics/funnel", {
     method: "POST",
     headers: { Origin: origin, "Content-Type": "application/json" },
-    body: `{"pageViews":1,"padding":"${"x".repeat(16_384)}"}`,
+    body: `{"eventId":"${randomUUID()}","event":"page_view","padding":"${"x".repeat(1_024)}"}`,
   });
   requireCondition(oversized.status === 413, "Funnel accepted an oversized request.");
   const malformed = await request(origin, "/api/metrics/funnel", {
@@ -1029,9 +1030,15 @@ export async function verifyWebSecurity(
   const extraField = await request(origin, "/api/metrics/funnel", {
     method: "POST",
     headers: { Origin: origin, "Content-Type": "application/json" },
-    body: JSON.stringify({ pageViews: 1, unexpected: 1 }),
+    body: JSON.stringify({ ...metricEvent, unexpected: 1 }),
   });
   requireCondition(extraField.status === 400, "Funnel accepted an unknown property.");
+  const aggregate = await request(origin, "/api/metrics/funnel", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ pageViews: 1000, productViews: 1000 }),
+  });
+  requireCondition(aggregate.status === 400, "Funnel accepted client-supplied aggregate counters.");
 
   const multipartBody =
     '--a2\r\nContent-Disposition: form-data; name="altText"\r\n\r\nPrueba\r\n--a2--\r\n';

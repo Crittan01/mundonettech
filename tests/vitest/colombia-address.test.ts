@@ -143,7 +143,7 @@ describe("Colombian checkout geography, localities, postal codes and address com
   });
 });
 
-describe("Wompi WidgetCheckout payload security and loopback behavior", () => {
+describe("Wompi hosted checkout security and loopback behavior", () => {
   const credentials: WompiCredentials = {
     publicKey: "pub_test_12345678901234567890",
     privateKey: "prv_test_12345678901234567890",
@@ -154,9 +154,9 @@ describe("Wompi WidgetCheckout payload security and loopback behavior", () => {
   const now = new Date("2026-12-10T10:00:00.000Z");
   const expiresAt = new Date("2026-12-10T10:30:00.000Z");
 
-  it("firma con SHA-256 oficial, omite redirectUrl en loopback y jamás filtra secretos", () => {
+  it("firma importe y referencia, omite redirect en loopback y no expone PII ni secretos", async () => {
     const provider = new WompiPaymentProvider(credentials);
-    const payload = provider.createWidgetPayload({
+    const result = await provider.start({
       attemptId: "attempt-1",
       reference: "mnt_ref_20261210_01",
       amountCents: 12_500_000n,
@@ -178,29 +178,29 @@ describe("Wompi WidgetCheckout payload security and loopback behavior", () => {
         "utf8",
       )
       .digest("hex");
+    expect(result.checkoutUrl).not.toBeNull();
+    if (!result.checkoutUrl) throw new Error("Expected a Wompi hosted checkout URL.");
+    const url = new URL(result.checkoutUrl);
 
-    expect(payload.signatureIntegrity).toBe(expectedSignature);
-    expect(payload.amountInCents).toBe(12_500_000);
-    expect(payload.redirectUrl).toBeNull();
-    expect(payload.hostedCheckoutUrl).not.toContain("redirect-url");
-    expect(payload.customerData).toEqual({
-      email: "comprador@example.co",
-      fullName: "Laura Rodríguez",
-      phoneNumberPrefix: "+57",
-      phoneNumber: "3143066212",
-      legalIdType: "CC",
-      legalId: "1032456789",
-    });
+    expect(url.searchParams.get("signature:integrity")).toBe(expectedSignature);
+    expect(url.searchParams.get("amount-in-cents")).toBe("12500000");
+    expect(url.searchParams.get("reference")).toBe("mnt_ref_20261210_01");
+    expect(url.searchParams.has("redirect-url")).toBe(false);
+    expect([...url.searchParams.keys()].filter((key) => key.startsWith("customer-data:"))).toEqual(
+      [],
+    );
 
-    const serialized = JSON.stringify(payload);
+    const serialized = JSON.stringify(result);
     expect(serialized).not.toContain(credentials.privateKey);
     expect(serialized).not.toContain(credentials.integritySecret);
     expect(serialized).not.toContain(credentials.eventsSecret);
+    expect(serialized).not.toContain("comprador@example.co");
+    expect(serialized).not.toContain("1032456789");
   });
 
-  it("incluye redirectUrl HTTPS en ambientes públicos (STG/PRD)", () => {
+  it("incluye redirect-url HTTPS en ambientes públicos (STG/PRD)", async () => {
     const provider = new WompiPaymentProvider(credentials);
-    const payload = provider.createWidgetPayload({
+    const result = await provider.start({
       attemptId: "attempt-2",
       reference: "mnt_ref_20261210_02",
       amountCents: 5_000_000n,
@@ -208,11 +208,11 @@ describe("Wompi WidgetCheckout payload security and loopback behavior", () => {
       expiresAt,
       now,
     });
+    expect(result.checkoutUrl).not.toBeNull();
+    if (!result.checkoutUrl) throw new Error("Expected a Wompi hosted checkout URL.");
+    const url = new URL(result.checkoutUrl);
 
-    expect(payload.redirectUrl).toBe("https://mundonettech.co/recibo/token456");
-    expect(payload.hostedCheckoutUrl).toContain(
-      encodeURIComponent("https://mundonettech.co/recibo/token456"),
-    );
+    expect(url.searchParams.get("redirect-url")).toBe("https://mundonettech.co/recibo/token456");
   });
 });
 

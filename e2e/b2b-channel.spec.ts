@@ -24,6 +24,7 @@ const uniqueTaxId = `${nitBase}-${calculateColombianNitVerificationDigit(nitBase
 const listCode = `B2B-E2E-${runSuffix}`;
 let db: ReturnType<typeof createDatabaseClient>;
 let admin: { id: string; authUserId: string; email: string };
+const geminiCredentialIds = new Set<string>();
 
 async function authenticateAdmin(page: Page, mfaAgeSeconds = 30) {
   const secret = process.env.SESSION_TIMEOUT_SECRET;
@@ -118,7 +119,20 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (db) await db.$disconnect();
+  if (db) {
+    if (geminiCredentialIds.size > 0) {
+      await db.integrationCredential.updateMany({
+        where: {
+          id: { in: [...geminiCredentialIds] },
+          provider: "gemini",
+          environment: "LOCAL",
+          revokedAt: null,
+        },
+        data: { revokedAt: new Date() },
+      });
+    }
+    await db.$disconnect();
+  }
   if (turnstileFixture) {
     await new Promise<void>((resolve, reject) => {
       turnstileFixture.close((error) => (error ? reject(error) : resolve()));
@@ -156,7 +170,7 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
     include: { organization: true, contact: true },
   });
   expect(opportunity.organization.legalName).toBe(legalName);
-  await db.integrationCredential.create({
+  const geminiCredential = await db.integrationCredential.create({
     data: {
       provider: "gemini",
       environment: "LOCAL",
@@ -168,6 +182,7 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
       createdByAdminUserId: admin.id,
     },
   });
+  geminiCredentialIds.add(geminiCredential.id);
 
   await authenticateAdmin(page, 900);
   await page.goto(`/admin/b2b/${opportunity.id}`);

@@ -41,8 +41,6 @@ import {
   type PaymentAttemptSnapshot,
   type PaymentAuditContext,
   type PaymentStartInput,
-  type WompiCustomerPrefill,
-  type WompiWidgetPayload,
 } from "./payment-types.js";
 import { resolveWompiProvider, type WompiResolution } from "./wompi-resolver.js";
 
@@ -59,35 +57,6 @@ function optionalDate(value: Date | undefined, field: string): Date | undefined 
     throw new PaymentValidationError(`${field} must be a valid Date.`);
   }
   return value;
-}
-
-const dianToWompiLegalIdType: Readonly<Record<string, WompiCustomerPrefill["legalIdType"]>> = {
-  "12": "TI",
-  "13": "CC",
-  "22": "CE",
-  "31": "NIT",
-  "41": "PP",
-  "42": "OTHER",
-};
-
-function buildWompiCustomerPrefill(order: {
-  emailSnapshot: string | null;
-  recipientNameSnapshot: string | null;
-  phoneE164Snapshot: string | null;
-  buyerDocumentTypeSnapshot: string | null;
-  buyerDocumentNumberSnapshot: string | null;
-}): WompiCustomerPrefill {
-  const rawType = order.buyerDocumentTypeSnapshot?.trim() ?? "";
-  const legalIdType =
-    (Object.hasOwn(dianToWompiLegalIdType, rawType) ? dianToWompiLegalIdType[rawType] : null) ??
-    null;
-  return {
-    email: order.emailSnapshot,
-    fullName: order.recipientNameSnapshot,
-    phoneE164: order.phoneE164Snapshot,
-    legalIdType,
-    legalId: order.buyerDocumentNumberSnapshot,
-  };
 }
 
 export class PaymentService {
@@ -197,7 +166,6 @@ export class PaymentService {
           attempt: existing,
           replayed: true,
           now,
-          customer: buildWompiCustomerPrefill(order),
         };
       }
       if (order.orderStatus !== "CONFIRMED") {
@@ -518,7 +486,7 @@ export class PaymentService {
         });
         await refreshOrderPaymentStatus(tx, order.id);
       }
-      return { attempt, replayed: false, now, customer: buildWompiCustomerPrefill(order) };
+      return { attempt, replayed: false, now };
     });
     let checkoutUrl: string | null = null;
     if (result.attempt.provider === PaymentProvider.WOMPI && wompi) {
@@ -534,7 +502,6 @@ export class PaymentService {
             ...(input.returnUrl ? { returnUrl: input.returnUrl } : {}),
             ...(result.attempt.expiresAt ? { expiresAt: result.attempt.expiresAt } : {}),
             now: result.now,
-            customer: result.customer,
           })
         ).checkoutUrl;
       }
@@ -603,7 +570,7 @@ export class PaymentService {
         }
         return { expired: true as const };
       }
-      return { expired: false as const, attempt, now, customer: buildWompiCustomerPrefill(order) };
+      return { expired: false as const, attempt, now };
     });
     if (checked.expired) {
       throw new PaymentConflictError("The Wompi payment window has expired.");
@@ -619,83 +586,8 @@ export class PaymentService {
       returnUrl: options.returnUrl,
       ...(checked.attempt.expiresAt ? { expiresAt: checked.attempt.expiresAt } : {}),
       now: checked.now,
-      customer: checked.customer,
     });
     return paymentAttemptSnapshot(checked.attempt, true, checkoutUrl);
-  }
-
-  async getWompiWidgetPayload(options: {
-    paymentAttemptId: string;
-    orderId: string;
-    returnUrl: string;
-  }): Promise<WompiWidgetPayload | null> {
-    assertPaymentUuid(options.paymentAttemptId, "paymentAttemptId");
-    assertPaymentUuid(options.orderId, "orderId");
-    const [order, attempt, now] = await Promise.all([
-      this.db.order.findUnique({
-        where: { id: options.orderId },
-        select: {
-          id: true,
-          orderStatus: true,
-          paymentStatus: true,
-          reservationExpiresAt: true,
-          emailSnapshot: true,
-          recipientNameSnapshot: true,
-          phoneE164Snapshot: true,
-          buyerDocumentTypeSnapshot: true,
-          buyerDocumentNumberSnapshot: true,
-        },
-      }),
-      this.db.paymentAttempt.findUnique({
-        where: { id: options.paymentAttemptId },
-        select: {
-          id: true,
-          orderId: true,
-          provider: true,
-          status: true,
-          reference: true,
-          amountCents: true,
-          environment: true,
-          credentialId: true,
-          expiresAt: true,
-        },
-      }),
-      databaseNow(this.db),
-    ]);
-    if (
-      !order ||
-      !attempt ||
-      attempt.orderId !== order.id ||
-      attempt.provider !== PaymentProvider.WOMPI ||
-      attempt.status !== "REQUIRES_ACTION" ||
-      order.orderStatus !== "CONFIRMED" ||
-      ["PAID", "PARTIALLY_REFUNDED", "REFUNDED"].includes(order.paymentStatus)
-    ) {
-      return null;
-    }
-    const expiredByWindow =
-      (attempt.expiresAt !== null && attempt.expiresAt.getTime() <= now.getTime()) ||
-      (order.reservationExpiresAt !== null &&
-        order.reservationExpiresAt.getTime() <= now.getTime());
-    if (expiredByWindow) return null;
-    const wompi = await this.wompi(attempt.environment, attempt.credentialId ?? undefined);
-    const effectiveExpiry =
-      attempt.expiresAt ??
-      new Date(
-        Math.min(
-          now.getTime() + 1_800_000,
-          order.reservationExpiresAt?.getTime() ?? now.getTime() + 1_800_000,
-        ),
-      );
-    return wompi.provider.createWidgetPayload({
-      attemptId: attempt.id,
-      reference: attempt.reference,
-      amountCents: attempt.amountCents,
-      returnUrl: options.returnUrl,
-      expiresAt: effectiveExpiry,
-      now,
-      customer: buildWompiCustomerPrefill(order),
-    });
   }
 
   async confirmBankTransfer(options: {

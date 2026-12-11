@@ -2,7 +2,7 @@ import { Children, isValidElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { formatCopCents } from "../../packages/core/dist/index.js";
-import { ReceiptBalanceError } from "../../packages/db/dist/index.js";
+import { OperationRateLimitError, ReceiptBalanceError } from "../../packages/db/dist/index.js";
 import { expectMethodAllowlist, expectNoStoreNoIndex } from "./test-helpers";
 
 const mocks = vi.hoisted(() => ({
@@ -20,7 +20,6 @@ const mocks = vi.hoisted(() => ({
   }),
   invoiceFindFirst: vi.fn(),
   listOrderPayments: vi.fn(),
-  getWompiWidgetPayload: vi.fn(async () => null),
   optionalCustomerId: vi.fn(),
   orderFindUnique: vi.fn(),
   packageFindFirst: vi.fn(),
@@ -79,7 +78,6 @@ vi.mock("@/lib/integrations", () => ({
   getPublicSiteUrl: () => "http://127.0.0.1:4010",
   paymentService: () => ({
     listOrderPayments: mocks.listOrderPayments,
-    getWompiWidgetPayload: mocks.getWompiWidgetPayload,
   }),
   storeCreditService: () => ({ get: mocks.creditGet }),
   wompiWebhookService: () => ({ synchronize: mocks.wompiSynchronize }),
@@ -293,6 +291,21 @@ describe("receipt text download", () => {
     });
   });
 
+  it("returns 429 with Retry-After when rate-limited and 503 when rate limiter fails", async () => {
+    mocks.consumeOperationRateLimit.mockRejectedValueOnce(new OperationRateLimitError(28, 0));
+    const limited = await downloadRequest();
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe("28");
+    expectNoStoreNoIndex(limited);
+    expect(mocks.getReceiptByToken).not.toHaveBeenCalled();
+
+    mocks.consumeOperationRateLimit.mockRejectedValueOnce(new Error("limiter outage"));
+    const unavailable = await downloadRequest();
+    expect(unavailable.status).toBe(503);
+    expectNoStoreNoIndex(unavailable);
+    expect(mocks.getReceiptByToken).not.toHaveBeenCalled();
+  });
+
   it("rejects unsupported methods without resolving the capability", async () => {
     await expectMethodAllowlist(downloadRoute);
     expect(mocks.hashCartToken).not.toHaveBeenCalled();
@@ -349,6 +362,21 @@ describe("receipt fiscal XML downloads", () => {
     const response = await documentRequest();
     expect(response.status).toBe(404);
     expectNoStoreNoIndex(response);
+  });
+
+  it("returns 429 with Retry-After and 503 on limiter failure before looking up fiscal XML", async () => {
+    mocks.consumeOperationRateLimit.mockRejectedValueOnce(new OperationRateLimitError(33, 0));
+    const limited = await documentRequest();
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe("33");
+    expectNoStoreNoIndex(limited);
+    expect(mocks.getReceiptByToken).not.toHaveBeenCalled();
+
+    mocks.consumeOperationRateLimit.mockRejectedValueOnce(new Error("limiter outage"));
+    const unavailable = await documentRequest();
+    expect(unavailable.status).toBe(503);
+    expectNoStoreNoIndex(unavailable);
+    expect(mocks.getReceiptByToken).not.toHaveBeenCalled();
   });
 
   it("sanitizes the signed document filename", async () => {
@@ -460,7 +488,6 @@ describe("receipt payment clock", () => {
     expect(findPanel(tree)).toMatchObject({
       paymentStatus: "PAID",
       externalId: "wompi_tx_12345",
-      autoOpenWompi: false,
     });
   });
 });

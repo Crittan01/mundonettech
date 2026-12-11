@@ -123,6 +123,18 @@ describe("wishlist route (GET/POST /api/wishlist)", () => {
     expect(noCtx.status).toBe(503);
     expectNoStoreNoIndex(noCtx);
 
+    // Distributed rate limit on GET -> 429 + dynamic Retry-After; limiter outage -> 503
+    mocks.consumeOperationRateLimit.mockRejectedValueOnce(new OperationRateLimitError(17, 0));
+    const limitedGet = await wishlistRoute.GET();
+    expect(limitedGet.status).toBe(429);
+    expect(limitedGet.headers.get("retry-after")).toBe("17");
+    expectNoStoreNoIndex(limitedGet);
+
+    mocks.consumeOperationRateLimit.mockRejectedValueOnce(new Error("db limiter down"));
+    const limiterDownGet = await wishlistRoute.GET();
+    expect(limiterDownGet.status).toBe(503);
+    expectNoStoreNoIndex(limiterDownGet);
+
     // Unexpected DB error -> 503 so client store never poisons authenticated session
     mocks.cookies.mockResolvedValueOnce(cookieJar({ [customerActivityCookie]: "token" }));
     mocks.getOptionalAuthenticatedCustomer.mockResolvedValueOnce({
@@ -196,17 +208,43 @@ describe("wishlist route (GET/POST /api/wishlist)", () => {
     expectNoStoreNoIndex(unauth);
     expect(mocks.toggleWishlistItem).not.toHaveBeenCalled();
 
-    // Authenticated rate-limit -> 429 + Retry-After
+    // Authenticated rate-limit -> 429 + Retry-After before reading streamed body
     mocks.getOptionalAuthenticatedCustomer.mockResolvedValue({
       id: VALID_CUSTOMER_ID,
       email: "buyer@example.test",
     });
     mocks.consumeOperationRateLimit.mockRejectedValueOnce(new OperationRateLimitError(30, 0));
-    const limited = await wishlistRoute.POST(
-      makePostRequest("/api/wishlist", JSON.stringify({ variantId: VALID_VARIANT_ID })),
-    );
+    const streamed = new Request("https://mundonettech.co/api/wishlist", {
+      method: "POST",
+      headers: {
+        Host: "mundonettech.co",
+        Origin: "https://mundonettech.co",
+        "Content-Type": "application/json",
+      },
+      body: new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(JSON.stringify({ variantId: VALID_VARIANT_ID })),
+          );
+          controller.close();
+        },
+      }),
+      duplex: "half",
+    } as RequestInit);
+    const getReader = vi.spyOn(streamed.body!, "getReader");
+    const limited = await wishlistRoute.POST(streamed);
     expect(limited.status).toBe(429);
     expect(limited.headers.get("retry-after")).toBe("30");
+    expect(getReader).not.toHaveBeenCalled();
+
+    mocks.consumeOperationRateLimit.mockRejectedValueOnce(new Error("limiter unavailable"));
+    expect(
+      (
+        await wishlistRoute.POST(
+          makePostRequest("/api/wishlist", JSON.stringify({ variantId: VALID_VARIANT_ID })),
+        )
+      ).status,
+    ).toBe(503);
 
     // Service error mappings (404 / 409 / 403 / 503)
     mocks.toggleWishlistItem.mockRejectedValueOnce(
@@ -369,6 +407,22 @@ describe("back-in-stock route (POST /api/catalog/back-in-stock)", () => {
     );
     expect(limited.status).toBe(429);
     expect(limited.headers.get("retry-after")).toBe("60");
+
+    mocks.consumeOperationRateLimit.mockRejectedValueOnce(new Error("limiter down"));
+    expect(
+      (
+        await backInStockRoute.POST(
+          makePostRequest(
+            "/api/catalog/back-in-stock",
+            JSON.stringify({
+              variantId: VALID_VARIANT_ID,
+              email: "a@example.test",
+              consentAccepted: true,
+            }),
+          ),
+        )
+      ).status,
+    ).toBe(503);
 
     mocks.subscribeBackInStock.mockRejectedValueOnce(
       new CatalogEngagementError("CONFLICT", "in stock"),

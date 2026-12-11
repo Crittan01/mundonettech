@@ -30,6 +30,7 @@ const zoneCode = `E2E-${runSuffix}`;
 const dianSigner = createXmlDsigSigner("E2E DIAN Signer");
 let db: ReturnType<typeof createDatabaseClient>;
 let admin: { id: string; authUserId: string; email: string };
+const credentialIds = new Set<string>();
 
 async function authenticateAdmin(page: Page, mfaAgeSeconds = 30) {
   const secret = process.env.SESSION_TIMEOUT_SECRET;
@@ -100,6 +101,12 @@ async function approveCodRiskForFulfillment(orderId: string): Promise<void> {
   });
 }
 
+async function openGeminiConnector(page: Page): Promise<void> {
+  const card = page.getByTestId("integration-status-gemini");
+  await expect(card).toContainText("Sin configurar");
+  await card.getByRole("button", { name: "Conectar Gemini", exact: true }).click();
+}
+
 test.beforeAll(async () => {
   db = createDatabaseClient({ databaseUrl, maxConnections: 6 });
   admin = await db.adminUser.create({
@@ -134,7 +141,15 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (db) await db.$disconnect();
+  if (db) {
+    if (credentialIds.size > 0) {
+      await db.integrationCredential.updateMany({
+        where: { id: { in: [...credentialIds] }, environment: "LOCAL", revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+    await db.$disconnect();
+  }
 });
 
 test("operational vault, communications and fiscal views stay accessible with MFA", async ({
@@ -157,7 +172,7 @@ test("operational vault, communications and fiscal views stay accessible with MF
   await resendDrawer.getByRole("button", { name: "Cerrar panel lateral" }).click();
   await expect(resendDrawer).toBeHidden();
 
-  await page.getByRole("button", { name: "Conectar Gemini" }).click();
+  await openGeminiConnector(page);
   const geminiDrawer = page.getByTestId("integration-drawer-gemini");
   await expect(geminiDrawer.getByLabel("Base oficial de modelos")).toHaveValue(
     "https://generativelanguage.googleapis.com/v1beta/models",
@@ -191,13 +206,14 @@ test("operational vault, communications and fiscal views stay accessible with MF
   const credential = await db.integrationCredential.findFirstOrThrow({
     where: { provider: "resend", accountName: resendAccount },
   });
+  credentialIds.add(credential.id);
   expect(credential.ciphertext).not.toEqual(Buffer.from("re_e2e_1234567890abcdef"));
   await page.reload();
   const resendCard = page.getByTestId("integration-status-resend");
   await expect(resendCard).toContainText("Conectado");
   await expect(resendCard.getByRole("button", { name: "Conectar Resend" })).toHaveCount(0);
   await expect(resendCard.getByRole("button", { name: "Rotar secretos" })).toBeVisible();
-  await page.getByRole("button", { name: "Conectar Gemini" }).click();
+  await openGeminiConnector(page);
   await expect(
     page.getByTestId("integration-drawer-gemini").getByLabel("Base oficial de modelos"),
   ).toHaveValue("https://generativelanguage.googleapis.com/v1beta/models");
@@ -363,6 +379,7 @@ test("DIAN wizard encrypts the trust anchor and accepts only cryptographically v
   const credential = await db.integrationCredential.findFirstOrThrow({
     where: { provider: "dian", accountName },
   });
+  credentialIds.add(credential.id);
   expect(credential.ciphertext).not.toEqual(Buffer.from(dianSigner.certificate));
   expect(JSON.stringify(credential)).not.toContain(dianSigner.certificate);
   await expect(page.locator("body")).not.toContainText(dianSigner.certificate);
@@ -515,6 +532,13 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
   const lookupReferences: string[] = [];
   const token = `e2e-aveonline-${"x".repeat(48)}`;
   let firstRequestKey = "";
+  let mainLocation: {
+    id: string;
+    addressLine1: string | null;
+    departmentCode: string | null;
+    municipalityCode: string | null;
+    phoneE164: string | null;
+  } | null = null;
   const server = createServer(async (request, response) => {
     const send = (status: number, body: unknown) => {
       response.writeHead(status, { "content-type": "application/json" });
@@ -666,13 +690,11 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     const address = server.address() as AddressInfo;
     const origin = `http://127.0.0.1:${address.port}`;
 
-    await db.integrationCredential.updateMany({
-      where: { provider: "aveonline", environment: "LOCAL", revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
     await authenticateAdmin(page);
     await page.goto("/admin/integraciones");
-    const connectAveonline = page.getByRole("button", { name: "Conectar Aveonline" });
+    const aveonlineCard = page.getByTestId("integration-status-aveonline");
+    await expect(aveonlineCard).toContainText("Sin configurar");
+    const connectAveonline = aveonlineCard.getByRole("button", { name: "Conectar Aveonline" });
     await expect(connectAveonline).toBeEnabled();
     await connectAveonline.click();
     const credentialRegion = page.getByTestId("integration-drawer-aveonline");
@@ -698,9 +720,21 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     await credentialRegion.getByRole("button", { name: "Cifrar y guardar credencial" }).click();
     await expect(page.getByText(/Credencial cifrada y registrada en LOCAL/)).toBeVisible();
 
-    const mainLocation = await db.stockLocation.findFirstOrThrow({
-      where: { code: "MAIN", type: "LOCAL_MAIN", deletedAt: null },
+    const aveonlineCredential = await db.integrationCredential.findFirstOrThrow({
+      where: { provider: "aveonline", accountName: `Aveonline E2E ${runSuffix}` },
       select: { id: true },
+    });
+    credentialIds.add(aveonlineCredential.id);
+
+    mainLocation = await db.stockLocation.findFirstOrThrow({
+      where: { code: "MAIN", type: "LOCAL_MAIN", deletedAt: null },
+      select: {
+        id: true,
+        addressLine1: true,
+        departmentCode: true,
+        municipalityCode: true,
+        phoneE164: true,
+      },
     });
     await db.stockLocation.update({
       where: { id: mainLocation.id },
@@ -712,13 +746,16 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
       },
     });
     await page.goto("/admin/logistica?tab=aveonline");
-    const syncMainButton = page.getByRole("button", {
-      name: /Sincronizar desde Aveonline.*MAIN/i,
+    const mainOrigin = page.getByTestId("logistics-origin-MAIN");
+    await expect(mainOrigin).toHaveCount(1);
+    const syncMainButton = mainOrigin.getByRole("button", {
+      name: "Sincronizar desde Aveonline para MAIN",
+      exact: true,
     });
     await expect(syncMainButton).toBeEnabled();
     await syncMainButton.click();
     await expect(
-      page.getByText(/Bodega MAIN sincronizada con el agente #2600.*11001/),
+      mainOrigin.getByText(/Bodega MAIN sincronizada con el agente #2600.*11001/),
     ).toBeVisible();
     const syncedMain = await db.stockLocation.findUniqueOrThrow({
       where: { id: mainLocation.id },
@@ -867,6 +904,18 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
       .analyze();
     expect(axe.violations).toEqual([]);
   } finally {
+    if (mainLocation) {
+      const snapshot = mainLocation;
+      await db.stockLocation.update({
+        where: { id: snapshot.id },
+        data: {
+          addressLine1: snapshot.addressLine1,
+          departmentCode: snapshot.departmentCode,
+          municipalityCode: snapshot.municipalityCode,
+          phoneE164: snapshot.phoneE164,
+        },
+      });
+    }
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
       server.closeAllConnections();

@@ -704,7 +704,7 @@ describe("U5 recibo: pagos conservados y verificación accesible", () => {
     expect(html).toContain("MNT-2026-0001");
   });
 
-  it("renderiza el lanzador oficial del Widget Wompi y su enlace alternativo de página completa", () => {
+  it("reanuda el checkout alojado sin montar JavaScript de Wompi en el recibo", () => {
     const html = renderToStaticMarkup(
       createElement(ReceiptPaymentPanel, {
         token: "t".repeat(43),
@@ -718,32 +718,16 @@ describe("U5 recibo: pagos conservados y verificación accesible", () => {
         allowNewPayment: false,
         uncommittedCents: "0",
         resumableWompiAttemptId: "attempt-1",
-        wompiWidgetPayload: {
-          publicKey: "pub_test_12345678901234567890",
-          currency: "COP",
-          amountInCents: 10000000,
-          reference: "WOMPI-U5-REFERENCIA-LARGA",
-          signatureIntegrity: "a".repeat(64),
-          expirationTime: "2026-12-10T12:00:00.000Z",
-          redirectUrl: null,
-          hostedCheckoutUrl: "https://checkout.wompi.co/p/?reference=WOMPI-U5-REFERENCIA-LARGA",
-          customerData: {
-            email: "comprador@example.co",
-            fullName: "Laura Rodríguez",
-            phoneNumberPrefix: "+57",
-            phoneNumber: "3143066212",
-          },
-        },
-        autoOpenWompi: false,
         externalId: "",
         paymentStatus: "UNPAID",
       }),
     );
 
-    expect(html).toContain('data-testid="wompi-widget-launcher"');
-    expect(html).toContain("Pagar ahora con Wompi");
-    expect(html).toContain('data-testid="wompi-hosted-fallback"');
-    expect(html).toContain("https://checkout.wompi.co/p/?reference=WOMPI-U5-REFERENCIA-LARGA");
+    expect(html).toContain('name="paymentAttemptId" value="attempt-1"');
+    expect(html).toContain("Continuar pago en Wompi");
+    expect(html).not.toContain("wompi-widget-launcher");
+    expect(html).not.toContain("checkout.wompi.co/widget.js");
+    expect(html).not.toContain("customer-data:");
   });
 
   it("sanea coordenadas sin letras ni múltiples puntos y precarga documento del perfil en Checkout", () => {

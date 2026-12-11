@@ -13,10 +13,7 @@ import {
   type ProviderStartResult,
   type WompiConnectionProbeResult,
   type WompiCredentials,
-  type WompiCustomerPrefill,
   type WompiTransactionEvent,
-  type WompiWidgetCustomerData,
-  type WompiWidgetPayload,
 } from "./payment-types.js";
 
 const maximumEventBytes = 1_000_000;
@@ -124,58 +121,6 @@ function safeUrl(value: string): { url: URL; loopback: boolean } {
   return { url: parsed, loopback };
 }
 
-function sanitizeWompiCustomer(
-  customer: WompiCustomerPrefill | undefined,
-): WompiWidgetCustomerData {
-  if (!customer) return {};
-  const result: {
-    email?: string;
-    fullName?: string;
-    phoneNumber?: string;
-    phoneNumberPrefix?: "+57";
-    legalId?: string;
-    legalIdType?: NonNullable<WompiCustomerPrefill["legalIdType"]>;
-  } = {};
-  const email = customer.email?.trim();
-  if (email && email.length <= 320 && !/[\u0000-\u001f\u007f]/.test(email)) {
-    result.email = email;
-  }
-  const fullName = customer.fullName?.trim();
-  if (fullName && fullName.length <= 200 && !/[\u0000-\u001f\u007f]/.test(fullName)) {
-    result.fullName = fullName;
-  }
-  const phoneDigits = customer.phoneE164?.replace(/\D/g, "") ?? "";
-  const nationalPhone =
-    phoneDigits.length === 12 && phoneDigits.startsWith("57") ? phoneDigits.slice(2) : phoneDigits;
-  if (nationalPhone.length === 10) {
-    result.phoneNumberPrefix = "+57";
-    result.phoneNumber = nationalPhone;
-  }
-  const legalId = customer.legalId?.replace(/[^A-Za-z0-9]/g, "").slice(0, 30) ?? "";
-  if (legalId && customer.legalIdType) {
-    result.legalId = legalId;
-    result.legalIdType = customer.legalIdType;
-  }
-  return result;
-}
-
-function appendWompiCustomerPrefill(
-  params: URLSearchParams,
-  customer: WompiCustomerPrefill | undefined,
-): void {
-  const sanitized = sanitizeWompiCustomer(customer);
-  if (sanitized.email) params.set("customer-data:email", sanitized.email);
-  if (sanitized.fullName) params.set("customer-data:full-name", sanitized.fullName);
-  if (sanitized.phoneNumber) {
-    params.set("customer-data:phone-number-prefix", "57");
-    params.set("customer-data:phone-number", sanitized.phoneNumber);
-  }
-  if (sanitized.legalId && sanitized.legalIdType) {
-    params.set("customer-data:legal-id", sanitized.legalId);
-    params.set("customer-data:legal-id-type", sanitized.legalIdType);
-  }
-}
-
 function assertAmount(amountCents: bigint): void {
   if (
     typeof amountCents !== "bigint" ||
@@ -196,7 +141,6 @@ function buildSignedWompiCheckout(
   readonly expirationTime: string;
   readonly signatureIntegrity: string;
   readonly hostedCheckoutUrl: string;
-  readonly customerData: WompiWidgetCustomerData;
 } {
   assertAmount(input.amountCents);
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(input.reference)) {
@@ -235,14 +179,12 @@ function buildSignedWompiCheckout(
   }
   checkout.searchParams.set("expiration-time", expirationTime);
   checkout.searchParams.set("collect-shipping", "false");
-  appendWompiCustomerPrefill(checkout.searchParams, input.customer);
   return {
     returnUrl,
     loopback,
     expirationTime,
     signatureIntegrity,
     hostedCheckoutUrl: checkout.toString(),
-    customerData: sanitizeWompiCustomer(input.customer),
   };
 }
 
@@ -252,30 +194,6 @@ export function createWompiCheckoutUrl(
   now = new Date(),
 ): string {
   return buildSignedWompiCheckout(credentials, input, now).hostedCheckoutUrl;
-}
-
-function createWompiWidgetPayload(
-  credentials: WompiCredentials,
-  input: ProviderStartInput,
-  now = new Date(),
-): WompiWidgetPayload {
-  if (input.amountCents > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw new PaymentValidationError(
-      "Wompi widget amount exceeds the safe JavaScript integer range.",
-    );
-  }
-  const built = buildSignedWompiCheckout(credentials, input, now);
-  return {
-    publicKey: credentials.publicKey,
-    currency: "COP",
-    amountInCents: Number(input.amountCents),
-    reference: input.reference,
-    signatureIntegrity: built.signatureIntegrity,
-    expirationTime: built.expirationTime,
-    redirectUrl: built.loopback ? null : built.returnUrl.toString(),
-    hostedCheckoutUrl: built.hostedCheckoutUrl,
-    customerData: built.customerData,
-  };
 }
 
 function signatureValue(data: Record<string, unknown>, path: string): string {
@@ -488,10 +406,6 @@ export class WompiPaymentProvider implements PaymentProvider {
 
   async start(input: ProviderStartInput): Promise<ProviderStartResult> {
     return { checkoutUrl: createWompiCheckoutUrl(this.credentials, input, input.now) };
-  }
-
-  createWidgetPayload(input: ProviderStartInput): WompiWidgetPayload {
-    return createWompiWidgetPayload(this.credentials, input, input.now);
   }
 
   private async request(

@@ -945,12 +945,15 @@ export async function confirmCheckoutAction(
           existingAttempt.provider === PaymentProvider.WOMPI &&
           ["REQUIRES_ACTION", "PENDING"].includes(existingAttempt.status)
         ) {
-          await paymentService().resumeWompiCheckout({
+          const resumed = await paymentService().resumeWompiCheckout({
             paymentAttemptId: existingAttempt.id,
             orderId: checkout.orderId,
             returnUrl: `${getPublicSiteUrl()}/recibo/${receiptToken}`,
           });
-          receiptUrl = `/recibo/${receiptToken}?confirmado=1&pagar=wompi`;
+          if (!resumed.checkoutUrl) {
+            throw new PaymentValidationError("Wompi did not produce its signed checkout URL.");
+          }
+          receiptUrl = resumed.checkoutUrl;
         } else {
           receiptUrl = `/recibo/${receiptToken}?confirmado=1`;
         }
@@ -983,7 +986,7 @@ export async function confirmCheckoutAction(
         }
         receiptUrl =
           input.paymentMethod === "WOMPI" && payment.checkoutUrl
-            ? `/recibo/${receiptToken}?confirmado=1&pagar=wompi`
+            ? payment.checkoutUrl
             : `/recibo/${receiptToken}?confirmado=1`;
       }
     } catch {

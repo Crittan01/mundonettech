@@ -7,6 +7,7 @@ import pg from "pg";
 import {
   AdminOrderService,
   FinanceService,
+  FunnelEventConflictError,
   FunnelService,
   OperationsService,
   OrderRefundService,
@@ -443,13 +444,73 @@ describe("F4A.1 — exact finance, annual fiscal watch and safe exports", () => 
 });
 
 describe("F4A.1 — aggregate funnel, operational notifications and masked order reads", () => {
-  it("records monotonic daily counters without PII and isolates notification reads by operator", async () => {
-    await funnel.recordPublicBatch({ pageViews: 3n, productViews: 2n, checkoutStarts: 1n });
-    await funnel.recordPublicBatch({ pageViews: 1n, cartAdditions: 1n });
+  it("records deduplicated unit events without PII and isolates notification reads by operator", async () => {
+    const concurrentDb = createDatabaseClient({
+      databaseUrl: harness.databaseUrl,
+      maxConnections: 6,
+    });
+    const concurrentFunnel = new FunnelService(concurrentDb);
+    const raceEventId = randomUUID();
+    try {
+      const race = await Promise.all(
+        Array.from({ length: 12 }, (_, index) =>
+          (index % 2 === 0 ? funnel : concurrentFunnel).recordPublicEvent({
+            eventId: raceEventId,
+            event: "page_view",
+          }),
+        ),
+      );
+      assert.equal(race.filter((result) => !result.replayed).length, 1);
+      assert.equal(race.filter((result) => result.replayed).length, 11);
+      for (const event of [
+        "page_view",
+        "page_view",
+        "page_view",
+        "product_view",
+        "product_view",
+        "checkout_start",
+        "cart_addition",
+      ]) {
+        const eventId = randomUUID();
+        const first = await funnel.recordPublicEvent({ eventId, event });
+        const replay = await concurrentFunnel.recordPublicEvent({ eventId, event });
+        assert.equal(first.replayed, false);
+        assert.equal(replay.replayed, true);
+      }
+      assert.equal(
+        (await concurrentFunnel.recordPublicEvent({ eventId: raceEventId, event: "page_view" }))
+          .replayed,
+        true,
+      );
+      await assert.rejects(
+        funnel.recordPublicEvent({ eventId: raceEventId, event: "product_view" }),
+        FunnelEventConflictError,
+      );
+      await assert.rejects(
+        funnel.recordPublicEvent({ eventId: "invalid", event: "page_view" }),
+        TypeError,
+      );
+      const eventKeys = await sql.query(
+        `SELECT "keyHash", "subjectHash", "requestHash", "resultType", "resultId"
+         FROM "IdempotencyKey" WHERE "scope" = 'public-funnel-event-v1'`,
+      );
+      assert.equal(eventKeys.rows.length, 8);
+      assert.ok(
+        eventKeys.rows.every(
+          (row) =>
+            row.keyHash.length === 32 &&
+            row.subjectHash.length === 32 &&
+            row.requestHash.length === 32 &&
+            row.resultType === "PublicFunnelEvent" &&
+            !row.resultId.includes("-"),
+        ),
+      );
+    } finally {
+      await concurrentDb.$disconnect();
+    }
     await recordDailyFunnelCounters(db, { ordersConfirmed: 1n, ordersPaid: 1n });
-    await assert.rejects(funnel.recordPublicBatch({ pageViews: 1001n }), RangeError);
-    await assert.rejects(funnel.recordPublicBatch({ pageViews: -1n }), TypeError);
-    await assert.rejects(funnel.recordPublicBatch({}), RangeError);
+    await assert.rejects(recordDailyFunnelCounters(db, { pageViews: -1n }), TypeError);
+    await assert.rejects(recordDailyFunnelCounters(db, {}), RangeError);
 
     const hiddenNotification = await db.notification.create({
       data: {

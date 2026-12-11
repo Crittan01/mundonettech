@@ -264,14 +264,16 @@ describe("A2 — cuota administrativa persistente y distribuida", () => {
     );
   });
 
-  it("coordina el mismo bucket entre procesos Node independientes", async () => {
+  it("coordina buckets SUBJECT e IP entre procesos Node independientes", async () => {
     const subjectHash = randomBytes(32);
+    const processIpHash = randomBytes(32);
     const moduleUrl = new URL("../packages/db/dist/index.js", import.meta.url).href;
     const source = `
       import { randomBytes } from "node:crypto";
       import { consumeOperationRateLimit, createDatabaseClient } from ${JSON.stringify(moduleUrl)};
       const db = createDatabaseClient({ databaseUrl: process.env.DATABASE_URL, maxConnections: 2 });
       let allowed = 0;
+      let ipAllowed = 0;
       try {
         for (let index = 0; index < 6; index += 1) {
           const result = await consumeOperationRateLimit(db, {
@@ -283,17 +285,32 @@ describe("A2 — cuota administrativa persistente y distribuida", () => {
             throwOnLimit: false,
           });
           if (result.allowed) allowed += 1;
+          const ipResult = await consumeOperationRateLimit(db, {
+            operation: "webhooks.wompi.process",
+            subject: { type: "IP" },
+            ipHash: Buffer.from(process.argv[2], "hex"),
+            limit: 5,
+            windowSeconds: 60,
+            throwOnLimit: false,
+          });
+          if (ipResult.allowed) ipAllowed += 1;
         }
       } finally {
         await db.$disconnect();
       }
-      console.log(JSON.stringify({ allowed }));
+      console.log(JSON.stringify({ allowed, ipAllowed }));
     `;
     const execute = () =>
       new Promise((resolve, reject) => {
         const child = spawn(
           process.execPath,
-          ["--input-type=module", "-e", source, subjectHash.toString("hex")],
+          [
+            "--input-type=module",
+            "-e",
+            source,
+            subjectHash.toString("hex"),
+            processIpHash.toString("hex"),
+          ],
           {
             env: { ...process.env, DATABASE_URL: harness.databaseUrl },
             stdio: ["ignore", "pipe", "pipe"],
@@ -321,11 +338,20 @@ describe("A2 — cuota administrativa persistente y distribuida", () => {
       results.reduce((sum, result) => sum + result.allowed, 0),
       5,
     );
+    assert.equal(
+      results.reduce((sum, result) => sum + result.ipAllowed, 0),
+      5,
+    );
     const bucket = await sql.query(
       `SELECT "count" FROM "OperationRateLimit" WHERE "operation" = 'checkout.confirm.process'`,
     );
     assert.equal(bucket.rows.length, 1);
     assert.equal(bucket.rows[0].count, 12);
+    const ipBucket = await sql.query(
+      `SELECT "count" FROM "OperationRateLimit" WHERE "operation" = 'webhooks.wompi.process'`,
+    );
+    assert.equal(ipBucket.rows.length, 1);
+    assert.equal(ipBucket.rows[0].count, 12);
   });
 
   it("purga expirados por lotes y mantiene RLS/Data API deny-by-default", async () => {

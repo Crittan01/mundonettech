@@ -4,10 +4,10 @@
 
 ## Fotografía ejecutiva
 
-- **Estado:** **Fases 0–6 · `A1`–`A10` · `M1`–`V3` · `P1`–`P7` + Legal CO (`#65`) · `U1`–`U6` (`#70`–`#77`) · UX/UI 10/10 (`#79`–`#85`) · Cortes 1–5 (`#96`–`#105` + Corte 5, `ADR-074`–`077`) ✅ · siguiente: auditoría de seguridad acotada → Sandbox local + `M2`–`M4` · `Fase 7` congelada**.
+- **Estado:** **Fases 0–6 · `A1`–`A10` · `M1`–`V3` · `P1`–`P7` + Legal CO (`#65`) · `U1`–`U6` (`#70`–`#77`) · UX/UI 10/10 (`#79`–`#85`) · Cortes 1–5 (`#96`–`#105` + Corte 5, `ADR-074`–`077`) · Seguridad acotada (`MNT-SEC-001`..`006` + `MNT-QA-001`, `ADR-079`–`080`) ✅ · siguiente: `MNT-SEC-007`..`012` + Sandbox local + `M2`–`M4` · `Fase 7` congelada**.
 - **Operación:** `mundonettech.co` · `MNT-YYYY-NNNN` · Retail/mayorista tech CO · **`NO_RESPONSABLE_IVA`** (`3.500 UVT`, `ADR-009`).
-- **Inventario real:** `1.064` fuentes AST (`497` UI *Poka-Yoke*), `31` págs. Cliente, `39` módulos planos `/admin/<recurso>` (`63` págs. protegidas), `34` rutas API (`238` handlers, `196` Server Actions), `137` tablas PG 17 (`59` mig., `2.377` RLS/Data API) y `ADR-001`..`079`.
-- **Seguridad acotada `[R]`:** `MNT-SEC-001`/`002`/`006` implementados en `fix/security-audit-remediation`, con envío sellado, anti-automatización distribuida, riesgo COD/revisión MFA y Aveonline COD exacto. Pendiente auditor independiente; demás hallazgos y compuerta global permanecen abiertos.
+- **Inventario real:** `1.065` fuentes AST (`497` UI *Poka-Yoke*), `31` págs. Cliente, `39` módulos planos `/admin/<recurso>` (`63` págs. protegidas), `34` rutas API (`238` handlers, `196` Server Actions), `137` tablas PG 17 (`59` mig., `2.377` RLS/Data API) y `ADR-001`..`080`.
+- **Seguridad acotada `[x]`:** `MNT-SEC-001`..`006` y `MNT-QA-001` certificados con reproducción independiente (Wompi alojado sin script/PII/CSP, cuotas PG17 en webhooks y APIs públicas sin ventanas en memoria, telemetría unitaria idempotente y E2E aislado). `MNT-SEC-007`..`012` y certificación global abiertos.
 
 ## Topología de ambientes
 

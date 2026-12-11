@@ -1203,6 +1203,12 @@ describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
   });
 
   it("captures Wompi through a signed idempotent webhook and refunds through V2", async () => {
+    const paidMetricBefore =
+      (
+        await db.dailyFunnelMetric.aggregate({
+          _sum: { ordersPaid: true },
+        })
+      )._sum.ordersPaid ?? 0n;
     const orderId = await makeOrder();
     const attempt = await payments.start({
       orderId,
@@ -1229,6 +1235,12 @@ describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
       ).replayed,
       true,
     );
+    const paidMetricAfter = (
+      await db.dailyFunnelMetric.aggregate({
+        _sum: { ordersPaid: true },
+      })
+    )._sum.ordersPaid;
+    assert.equal(paidMetricAfter, paidMetricBefore + 1n);
     assert.equal(
       (await db.order.findUniqueOrThrow({ where: { id: orderId } })).paymentStatus,
       "PAID",

@@ -227,7 +227,9 @@ test("U4 vault guides validate inline and seal Wompi without contacting a provid
   expect(await page.content()).not.toContain(credentials.eventsSecret);
 
   await page.getByRole("tab", { name: "Conexiones y guías", exact: true }).click();
-  await page.getByRole("button", { name: "Conectar Gemini" }).click();
+  const geminiCard = page.getByTestId("integration-status-gemini");
+  await expect(geminiCard).toContainText("Sin configurar");
+  await geminiCard.getByRole("button", { name: "Conectar Gemini", exact: true }).click();
   const geminiDrawer = page.getByTestId("integration-drawer-gemini");
   await expect(
     geminiDrawer.getByText("Guía de conexión: Gemini · Copiloto B2B sin PII"),
