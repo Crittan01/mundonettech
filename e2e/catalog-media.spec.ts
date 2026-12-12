@@ -22,8 +22,15 @@ let server: Server;
 let product: { id: string; slug: string };
 let writer: { id: string; authUserId: string; email: string };
 let reader: { id: string; authUserId: string; email: string };
-const runSuffix = randomUUID().slice(0, 8);
-const sharedSpinAlt = `Recorrido 360 E2E ${runSuffix}`;
+let runSuffix = "";
+let sharedSpinAlt = "";
+
+async function openMediaTab(page: Page): Promise<void> {
+  const tab = page.getByRole("tab", { name: /^Medios/ });
+  await expect(tab).toBeEnabled();
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+}
 
 async function authenticateAdmin(
   page: Page,
@@ -83,6 +90,9 @@ function objectKey(pathname: string): string {
 }
 
 test.beforeAll(async () => {
+  runSuffix = randomUUID().slice(0, 8);
+  sharedSpinAlt = `Recorrido 360 E2E ${runSuffix}`;
+  objects.clear();
   db = createDatabaseClient({ databaseUrl, maxConnections: 6 });
   product = await db.product.findFirstOrThrow({
     where: { slug: "sony-wh-1000xm5", deletedAt: null },
@@ -178,10 +188,20 @@ test.afterAll(async () => {
 });
 
 test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
+  test.beforeAll(async () => {
+    runSuffix = randomUUID().slice(0, 8);
+    sharedSpinAlt = `Recorrido 360 E2E ${runSuffix}`;
+    await db.productMedia.updateMany({
+      where: { productId: product.id, deletedAt: null },
+      data: { deletedAt: new Date() },
+    });
+  });
+
   test("writer publishes all media types, invalidates PDP and archives without deleting R2", async ({
     page,
   }) => {
     test.setTimeout(120_000);
+    const runDimOffset = (parseInt(runSuffix.slice(0, 2), 16) % 32) + 1;
     const imageAlt = `Imagen frontal E2E ${runSuffix}`;
     const updatedAlt = `Imagen actualizada E2E ${runSuffix}`;
     const spinAlt = sharedSpinAlt;
@@ -192,18 +212,22 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     expect((await page.request.get("/api/feeds/google-merchant")).status()).toBe(200);
     expect((await page.request.get("/api/feeds/meta-catalog")).status()).toBe(200);
     await page.goto(`/admin/catalogo/${product.id}`);
-    await page.getByRole("tab", { name: /^Medios/ }).click();
+    await openMediaTab(page);
     await expect(page.getByRole("heading", { name: "Medios del producto" })).toBeVisible();
     await uploadForm.getByLabel("Texto alternativo", { exact: true }).fill(imageAlt);
     await uploadForm.getByLabel("Imagen JPEG, PNG, WebP, HEIC o AVIF").setInputFiles({
       name: "front.png",
       mimeType: "image/png",
-      buffer: createPng(64, 48),
+      buffer: createPng(64 + runDimOffset, 48),
     });
     await uploadForm.getByRole("button", { name: "Procesar y publicar medio" }).click();
     await expect(page.getByText(/Medio validado, almacenado en R2/)).toBeVisible();
     await expect
-      .poll(() => db.productMedia.count({ where: { productId: product.id, altText: imageAlt } }))
+      .poll(() =>
+        db.productMedia.count({
+          where: { productId: product.id, altText: imageAlt, deletedAt: null },
+        }),
+      )
       .toBe(1);
 
     await page.goto(`/producto/${product.slug}`);
@@ -224,12 +248,12 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
 
     const objectCountBeforeRetry = objects.size;
     await page.goto(`/admin/catalogo/${product.id}`);
-    await page.getByRole("tab", { name: /^Medios/ }).click();
+    await openMediaTab(page);
     await uploadForm.getByLabel("Texto alternativo", { exact: true }).fill(imageAlt);
     await uploadForm.getByLabel("Imagen JPEG, PNG, WebP, HEIC o AVIF").setInputFiles({
       name: "front-retry.png",
       mimeType: "image/png",
-      buffer: createPng(64, 48),
+      buffer: createPng(64 + runDimOffset, 48),
     });
     await uploadForm.getByRole("button", { name: "Procesar y publicar medio" }).click();
     await expect(page.getByText(/se reutilizó sin duplicar el registro/)).toBeVisible();
@@ -241,12 +265,16 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     expect(objects.size).toBe(objectCountBeforeRetry);
 
     await page.goto(`/admin/catalogo/${product.id}`);
-    await page.getByRole("tab", { name: /^Medios/ }).click();
+    await openMediaTab(page);
     await uploadForm.getByLabel("Tipo de medio").selectOption("SPIN_360");
     await uploadForm.getByLabel("Texto alternativo", { exact: true }).fill(spinAlt);
     await uploadForm.getByLabel("Fotogramas ordenados de la secuencia").setInputFiles([
-      { name: "001.png", mimeType: "image/png", buffer: createPng(48, 36) },
-      { name: "002.png", mimeType: "image/png", buffer: createPng(48, 36, true, 2) },
+      { name: "001.png", mimeType: "image/png", buffer: createPng(48 + runDimOffset, 36) },
+      {
+        name: "002.png",
+        mimeType: "image/png",
+        buffer: createPng(48 + runDimOffset, 36, true, 2),
+      },
     ]);
     await uploadForm.getByRole("button", { name: "Procesar y publicar medio" }).click();
     await expect(page.getByText(/Medio validado, almacenado en R2/)).toBeVisible();
@@ -269,7 +297,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     await expect(spin).toHaveAttribute("aria-valuenow", "180");
 
     await page.goto(`/admin/catalogo/${product.id}`);
-    await page.getByRole("tab", { name: /^Medios/ }).click();
+    await openMediaTab(page);
     await uploadForm.getByLabel("Tipo de medio").selectOption("MODEL_3D");
     await uploadForm.getByLabel("Texto alternativo", { exact: true }).fill(modelAlt);
     await uploadForm.getByLabel("Modelo GLB 2.0 autocontenido").setInputFiles({
@@ -280,7 +308,9 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     await uploadForm.getByLabel("Modelo USDZ para AR en iOS (opcional)").setInputFiles({
       name: "model.usdz",
       mimeType: "model/vnd.usdz+zip",
-      buffer: createUsdz([{ name: "model.usdc", data: Buffer.from("PXR-USDC-e2e-model") }]),
+      buffer: createUsdz([
+        { name: "model.usdc", data: Buffer.from(`PXR-USDC-e2e-model-${runSuffix}`) },
+      ]),
     });
     await uploadForm.getByRole("button", { name: "Procesar y publicar medio" }).click();
     await expect(page.getByText(/Medio validado, almacenado en R2/)).toBeVisible();
@@ -312,11 +342,19 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     releaseModelRequest();
     await page.unroute(modelRoute);
 
+    const beforeReorder = await db.productMedia.findMany({
+      where: { productId: product.id, deletedAt: null, altText: { contains: runSuffix } },
+      select: { altText: true, position: true },
+      orderBy: { position: "asc" },
+    });
+    const startPosition = beforeReorder[0]!.position;
+    const highestPosition = beforeReorder.at(-1)!.position;
+
     await page.goto(`/admin/catalogo/${product.id}`);
-    await page.getByRole("tab", { name: /^Medios/ }).click();
+    await openMediaTab(page);
     const imageCard = page.getByRole("listitem").filter({ hasText: imageAlt });
     await imageCard.getByLabel("Texto alternativo").fill(updatedAlt);
-    await imageCard.getByLabel(/^Posición(?:\s*\*)?$/).fill("2");
+    await imageCard.getByLabel(/^Posición(?:\s*\*)?$/).fill(String(highestPosition));
     await imageCard.getByRole("button", { name: "Guardar cambios y encuadre" }).click();
     await expect(page.getByText(/Texto alternativo, orden y encuadre actualizados/)).toBeVisible();
     const activePositions = await db.productMedia.findMany({
@@ -325,15 +363,15 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
       orderBy: { position: "asc" },
     });
     expect(activePositions).toEqual([
-      { altText: spinAlt, position: 0 },
-      { altText: modelAlt, position: 1 },
-      { altText: updatedAlt, position: 2 },
+      { altText: spinAlt, position: startPosition },
+      { altText: modelAlt, position: startPosition + 1 },
+      { altText: updatedAlt, position: highestPosition },
     ]);
     await page.goto(`/producto/${product.slug}`);
     await expect(page.getByRole("img", { name: updatedAlt, exact: true })).toBeVisible();
 
     await page.goto(`/admin/catalogo/${product.id}`);
-    await page.getByRole("tab", { name: /^Medios/ }).click();
+    await openMediaTab(page);
     const updatedCard = page.getByRole("listitem").filter({ hasText: updatedAlt });
     await updatedCard.getByRole("button", { name: "Archivar medio" }).click();
     await page
@@ -357,6 +395,17 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     const auditActions = await db.adminActionLog.findMany({
       where: {
         actorAdminUserId: writer.id,
+        targetId: {
+          in: (
+            await db.productMedia.findMany({
+              where: {
+                productId: product.id,
+                altText: { in: [updatedAlt, spinAlt, modelAlt] },
+              },
+              select: { id: true },
+            })
+          ).map((entry) => entry.id),
+        },
         action: {
           in: ["CATALOG_MEDIA_CREATED", "CATALOG_MEDIA_UPDATED", "CATALOG_MEDIA_ARCHIVED"],
         },
@@ -375,7 +424,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
   }) => {
     await authenticateAdmin(page, reader);
     await page.goto(`/admin/catalogo/${product.id}`);
-    await page.getByRole("tab", { name: /^Medios/ }).click();
+    await openMediaTab(page);
     await expect(page.getByText(/Puedes consultar y previsualizar los medios/)).toBeVisible();
     await expect(page.getByText("Archivado", { exact: false }).first()).toBeVisible();
     await expect(page.getByRole("slider").first()).toBeVisible();
@@ -390,7 +439,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
 
     await authenticateAdmin(page, writer);
     await page.goto(`/admin/catalogo/${product.id}`);
-    await page.getByRole("tab", { name: /^Medios/ }).click();
+    await openMediaTab(page);
     const svgUploadForm = page.getByRole("form", { name: "Añadir medio del producto" });
     await svgUploadForm
       .getByLabel("Texto alternativo", { exact: true })
@@ -414,7 +463,7 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
 
     await authenticateAdmin(page, writer, 900);
     await page.goto(`/admin/catalogo/${product.id}`);
-    await page.getByRole("tab", { name: /^Medios/ }).click();
+    await openMediaTab(page);
     const spinCard = page.getByRole("listitem", { name: new RegExp(sharedSpinAlt) });
     const spinAlt = await spinCard.getByLabel("Texto alternativo").inputValue();
     await spinCard.getByLabel("Texto alternativo").fill(`${spinAlt} bloqueado`);
@@ -499,8 +548,10 @@ test.describe.serial("Admin CMS media Route Handler → R2 → metadata lifecycl
     page,
   }) => {
     test.setTimeout(90_000);
-    const alt = `CMS imagen E2E ${runSuffix}`;
-    const updatedAlt = `CMS imagen actualizada E2E ${runSuffix}`;
+    const cmsRunSuffix = randomUUID().slice(0, 8);
+    const cmsDimOffset = (parseInt(cmsRunSuffix.slice(0, 2), 16) % 32) + 1;
+    const alt = `CMS imagen E2E ${cmsRunSuffix}`;
+    const updatedAlt = `CMS imagen actualizada E2E ${cmsRunSuffix}`;
     await authenticateAdmin(page, writer);
     await page.goto("/admin/medios");
     await page.getByTestId("cms-media-upload-open").click();
@@ -510,14 +561,16 @@ test.describe.serial("Admin CMS media Route Handler → R2 → metadata lifecycl
     await form.getByLabel("Imagen JPEG, PNG, WebP, HEIC o AVIF").setInputFiles({
       name: "cms.png",
       mimeType: "image/png",
-      buffer: createPng(72, 48),
+      buffer: createPng(72 + cmsDimOffset, 48),
     });
     await form.getByRole("button", { name: "Procesar y subir imagen" }).click();
     await expect(uploadDrawer.getByText(/Imagen procesada, almacenada en R2/)).toBeVisible();
     await expect
       .poll(() => db.cmsMedia.count({ where: { altText: alt, deletedAt: null } }))
       .toBe(1);
-    const stored = await db.cmsMedia.findFirstOrThrow({ where: { altText: alt } });
+    const stored = await db.cmsMedia.findFirstOrThrow({
+      where: { altText: alt, deletedAt: null },
+    });
     expect(objects.has(stored.storageKey)).toBe(true);
     expect(objects.has(stored.storageKey.replace(/\.webp$/, ".avif"))).toBe(true);
     const objectCountBeforeRetry = objects.size;
@@ -526,13 +579,15 @@ test.describe.serial("Admin CMS media Route Handler → R2 → metadata lifecycl
     await form.getByLabel("Imagen JPEG, PNG, WebP, HEIC o AVIF").setInputFiles({
       name: "cms-retry.png",
       mimeType: "image/png",
-      buffer: createPng(72, 48),
+      buffer: createPng(72 + cmsDimOffset, 48),
     });
     await form.getByRole("button", { name: "Procesar y subir imagen" }).click();
     await expect(
       uploadDrawer.getByText(/La imagen ya existía; se reutilizó el activo persistido/),
     ).toBeVisible();
-    expect(await db.cmsMedia.count({ where: { contentHash: stored.contentHash } })).toBe(1);
+    expect(
+      await db.cmsMedia.count({ where: { contentHash: stored.contentHash, deletedAt: null } }),
+    ).toBe(1);
     expect(objects.size).toBe(objectCountBeforeRetry);
     expect(
       await db.adminActionLog.count({

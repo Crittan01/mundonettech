@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useId, useRef, useState, type ReactNode } from "react";
 
+import { useHydrated } from "@/lib/use-hydrated";
+
 export interface AdminTabItem {
   readonly id: string;
   readonly label: string;
@@ -59,6 +61,7 @@ export function AdminTabs({
   readonly sticky?: boolean | undefined;
 }) {
   const baseId = useId();
+  const hydrated = useHydrated();
   const [uncontrolledId, setUncontrolledId] = useState(() => defaultTabId ?? tabs[0]?.id ?? "");
   const selectedId = activeTabId ?? uncontrolledId;
   const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -75,7 +78,11 @@ export function AdminTabs({
     const target = tabs[index];
     if (!target) return;
     selectTab(target.id);
-    buttonRefs.current[index]?.focus();
+    const button = buttonRefs.current[index];
+    if (button) {
+      button.disabled = false;
+      button.focus();
+    }
   }
 
   return (
@@ -90,6 +97,7 @@ export function AdminTabs({
         <div
           role="tablist"
           aria-label={ariaLabel}
+          data-hydrated={hydrated ? "true" : "false"}
           className="mnt-tabs-scroll flex items-center gap-1 overflow-x-auto rounded-xl border border-border/80 bg-card p-1.5 shadow-2xs"
         >
           {tabs.map((tab, index) => {
@@ -103,6 +111,7 @@ export function AdminTabs({
                 id={`${baseId}-tab-${tab.id}`}
                 type="button"
                 role="tab"
+                disabled={!hydrated && !active}
                 aria-selected={active}
                 aria-controls={`${baseId}-panel-${tab.id}`}
                 tabIndex={active ? 0 : -1}

@@ -21,7 +21,7 @@ async function jsonBody(request) {
   return body ? JSON.parse(body) : {};
 }
 
-function defaultGrant(body) {
+function defaultGrant(body, sellerId) {
   if (!["authorization_code", "refresh_token"].includes(body.get("grant_type") ?? "")) {
     return { status: 400, body: { error: "unsupported_grant_type" } };
   }
@@ -32,7 +32,7 @@ function defaultGrant(body) {
       token_type: "bearer",
       expires_in: 3600,
       scope: "offline_access read write",
-      user_id: 8035443,
+      user_id: Number(sellerId),
       refresh_token: `TG-test-${randomUUID()}`,
     },
   };
@@ -45,7 +45,7 @@ export async function startMercadoLibreFixture(options = {}) {
   const orders = new Map();
   const packs = new Map();
   const shipments = new Map();
-  const sellerId = String(options.externalAccountId ?? 8035443);
+  let sellerId = String(options.externalAccountId ?? 8035443);
   let sequence = 0;
   const server = createServer(async (request, response) => {
     response.setHeader("cache-control", "no-store");
@@ -81,6 +81,12 @@ export async function startMercadoLibreFixture(options = {}) {
       };
       if (method === "POST" && url.pathname === "/__fixture/resources") {
         const body = await jsonBody(request);
+        if (body.sellerId !== undefined) {
+          if (!/^[0-9]{1,20}$/.test(String(body.sellerId))) {
+            if (await reply({ status: 400, body: { error: "invalid_seller_id" } })) return;
+          }
+          sellerId = String(body.sellerId);
+        }
         for (const [kind, collection] of [
           ["orders", orders],
           ["packs", packs],
@@ -96,14 +102,16 @@ export async function startMercadoLibreFixture(options = {}) {
             collection.set(String(resource.id), resource);
           }
         }
-        if (await reply({ status: 200, body: { accepted: true } })) return;
+        if (await reply({ status: 200, body: { accepted: true, sellerId: Number(sellerId) } })) {
+          return;
+        }
       }
       if (method === "POST" && url.pathname === "/oauth/token") {
         const body = await formBody(request);
         recordCall(Object.fromEntries(body));
         const result =
           (options.onToken ? await options.onToken(body, calls.length) : undefined) ??
-          defaultGrant(body);
+          defaultGrant(body, sellerId);
         if (result !== undefined && (await reply(result))) return;
       }
       const revokeMatch = /^\/users\/([0-9]+)\/applications\/([0-9]+)$/.exec(url.pathname);
@@ -124,7 +132,11 @@ export async function startMercadoLibreFixture(options = {}) {
           status: 200,
           body: {
             results: [...items.values()]
-              .filter((item) => item.seller_sku === url.searchParams.get("seller_sku"))
+              .filter(
+                (item) =>
+                  item.seller_id === Number(searchMatch[1]) &&
+                  item.seller_sku === url.searchParams.get("seller_sku"),
+              )
               .map((item) => item.id),
           },
         };
@@ -155,7 +167,7 @@ export async function startMercadoLibreFixture(options = {}) {
         recordCall();
         const result = (options.onSeller ? await options.onSeller(calls.at(-1)) : undefined) ?? {
           status: 200,
-          body: { id: Number(sellerId), tags: ["user_product_seller", "normal"] },
+          body: { id: Number(sellerMatch[1]), tags: ["user_product_seller", "normal"] },
         };
         if (result !== undefined && (await reply(result))) return;
       }
