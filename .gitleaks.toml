@@ -3,14 +3,34 @@ title = "MundoNetTech Gitleaks Configuration"
 [extend]
 useDefault = true
 
-[allowlist]
-description = "Safe placeholders in example files and test fixtures"
-paths = [
-  '''(^|/)\.env\.example$''',
-  '''\.test\.ts$''',
-  '''\.spec\.ts$''',
-]
+[[allowlists]]
+description = "Placeholder-only example environment file"
+paths = ['''(^|/)\.env\.example$''']
+
+[[allowlists]]
+description = "Cloudflare's documented always-pass Turnstile test credentials"
+regexTarget = "line"
 regexes = [
-  '''(pub_test_|prv_test_|test_integrity_|test_events_|1x00000000000000000000AA)''',
+  '''1x00000000000000000000AA''',
+  '''1x0000000000000000000000000000000AA''',
+]
+
+[[allowlists]]
+description = "Deterministic provider fixtures restricted to test code"
+targetRules = ["generic-api-key", "jwt"]
+condition = "AND"
+paths = ['''^(?:tests|e2e)/''']
+regexTarget = "line"
+regexes = [
+  '''(?:pub|prv)_test_''',
+  '''test_(?:integrity|events)_''',
+  '''re_(?:test_1234567890(?:abcdef|1234567890)|e2e_1234567890abcdef)''',
+  '''whsec_(?:c2VjcmV0LWV2ZW50b3Mtd2l0aC0zMi1ieXRlcw|c2VjcmV0LXdpdGgtMzItYnl0ZXM|test_12345678901234567890|12345678901234567890123456789012)''',
+  '''test-secret-with-24-byte''',
+  '''publishable-test-key-1234567890''',
+  '''123e4567-e89b-42d3-a456-426614174000''',
+  '''12345678-1234-4123-8123-123456789abc\.signature_1234567890123456789012345678901234''',
+  '''(?:prv_prod|prod_integrity)_1234567890abcdef''',
+  '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c''',
 ]
 

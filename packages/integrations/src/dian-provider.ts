@@ -838,6 +838,7 @@ export class DianInvoiceProvider implements InvoiceProvider {
     private readonly options: {
       readonly fetchImpl?: typeof fetch;
       readonly timeoutMs?: number;
+      readonly allowLoopback?: boolean;
     } = {},
   ) {}
 
@@ -859,6 +860,7 @@ export class DianInvoiceProvider implements InvoiceProvider {
         },
         fetchImpl: this.options.fetchImpl ?? fetch,
         timeoutMs: this.options.timeoutMs ?? 20_000,
+        allowLoopback: this.options.allowLoopback === true,
         maximumBytes: 5_000_000,
       });
       if (response.status === 404) return null;

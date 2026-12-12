@@ -5,6 +5,8 @@ on:
     branches: [develop, production]
   push:
     branches: [develop, production]
+  schedule:
+    - cron: "17 4 * * 1"
 
 permissions:
   contents: read
@@ -26,12 +28,33 @@ env:
   TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
 
 jobs:
+  secret-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Scan PR changes and scheduled Git history
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+          GITLEAKS_VERSION: "8.30.1"
+          GITLEAKS_CONFIG: ".gitleaks.toml"
+          GITLEAKS_ENABLE_COMMENTS: "false"
+      - name: Scan complete Git history in pull requests
+        if: github.event_name == 'pull_request'
+        run: gitleaks git --config .gitleaks.toml --redact --verbose .
+
   checks-and-domain:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:17.12-alpine@sha256:e80acae3f1109e8e4533618b594918936f2858c63afc7204c4773148a673add8
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -83,6 +106,7 @@ jobs:
         run: test -z "$(git status --porcelain)"
 
   e2e:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -91,7 +115,7 @@ jobs:
         shard: [1, 2, 3, 4]
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:17.12-alpine@sha256:e80acae3f1109e8e4533618b594918936f2858c63afc7204c4773148a673add8
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -165,11 +189,12 @@ jobs:
           if-no-files-found: ignore
 
   owasp-and-k6:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:17.12-alpine@sha256:e80acae3f1109e8e4533618b594918936f2858c63afc7204c4773148a673add8
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -233,11 +258,12 @@ jobs:
           if-no-files-found: ignore
 
   lighthouse:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:17.12-alpine@sha256:e80acae3f1109e8e4533618b594918936f2858c63afc7204c4773148a673add8
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -304,19 +330,20 @@ jobs:
           if-no-files-found: ignore
 
   verify:
-    needs: [checks-and-domain, e2e, owasp-and-k6, lighthouse]
-    if: always()
+    needs: [secret-scan, checks-and-domain, e2e, owasp-and-k6, lighthouse]
+    if: always() && github.event_name != 'schedule'
     permissions: {}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Require all parallel verification planes to succeed
         run: |
-          if [ "${{ needs.checks-and-domain.result }}" != "success" ] || \
+          if [ "${{ needs.secret-scan.result }}" != "success" ] || \
+             [ "${{ needs.checks-and-domain.result }}" != "success" ] || \
              [ "${{ needs.e2e.result }}" != "success" ] || \
              [ "${{ needs.owasp-and-k6.result }}" != "success" ] || \
              [ "${{ needs.lighthouse.result }}" != "success" ]; then
-            echo "Verification failed: checks-and-domain=${{ needs.checks-and-domain.result }}, e2e=${{ needs.e2e.result }}, owasp-and-k6=${{ needs.owasp-and-k6.result }}, lighthouse=${{ needs.lighthouse.result }}"
+            echo "Verification failed: secret-scan=${{ needs.secret-scan.result }}, checks-and-domain=${{ needs.checks-and-domain.result }}, e2e=${{ needs.e2e.result }}, owasp-and-k6=${{ needs.owasp-and-k6.result }}, lighthouse=${{ needs.lighthouse.result }}"
             exit 1
           fi
           echo "All verification planes succeeded."

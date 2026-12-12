@@ -1,7 +1,15 @@
+import { promises as dns } from "node:dns";
+import { isIP, type LookupFunction } from "node:net";
+
+import { Agent } from "undici";
+
+import { isLoopbackIpAddress, isNonPublicIpAddress } from "./integration-utils.js";
+
 export class IntegrationTransportError extends Error {
   constructor(
     message: string,
-    readonly code: "RESPONSE_TOO_LARGE" | "NETWORK_UNCERTAIN" = "NETWORK_UNCERTAIN",
+    readonly code:
+      "RESPONSE_TOO_LARGE" | "NETWORK_UNCERTAIN" | "UNSAFE_ADDRESS" = "NETWORK_UNCERTAIN",
   ) {
     super(message);
     this.name = "IntegrationTransportError";
@@ -14,12 +22,76 @@ export interface LimitedHttpResponse {
   readonly headers: Headers;
 }
 
+export interface IntegrationLookupAddress {
+  readonly address: string;
+  readonly family: number;
+}
+
+export type IntegrationLookupImplementation = (
+  hostname: string,
+) => Promise<readonly IntegrationLookupAddress[]>;
+
+function unsafeAddress(): IntegrationTransportError {
+  return new IntegrationTransportError(
+    "Provider DNS resolution did not produce only public addresses.",
+    "UNSAFE_ADDRESS",
+  );
+}
+
+function assertSafeAddress(address: string, allowLoopback: boolean): 4 | 6 {
+  const family = isIP(address);
+  if (family !== 4 && family !== 6) throw unsafeAddress();
+  if (allowLoopback && isLoopbackIpAddress(address)) return family;
+  if (isNonPublicIpAddress(address)) throw unsafeAddress();
+  return family;
+}
+
+function normalizedAddresses(
+  addresses: readonly IntegrationLookupAddress[],
+  allowLoopback: boolean,
+): IntegrationLookupAddress[] {
+  if (addresses.length < 1 || addresses.length > 32) throw unsafeAddress();
+  return addresses.map((entry) => {
+    const family = assertSafeAddress(entry.address, allowLoopback);
+    return { address: entry.address, family };
+  });
+}
+
+export function createPinnedLookup(
+  options: {
+    readonly allowLoopback?: boolean;
+    readonly lookupImpl?: IntegrationLookupImplementation;
+  } = {},
+): LookupFunction {
+  const allowLoopback = options.allowLoopback === true;
+  const lookupImpl =
+    options.lookupImpl ??
+    (async (hostname: string) => await dns.lookup(hostname, { all: true, verbatim: true }));
+  return (hostname, lookupOptions, callback) => {
+    void lookupImpl(hostname)
+      .then((addresses) => normalizedAddresses(addresses, allowLoopback))
+      .then((addresses) => {
+        if (lookupOptions.all) {
+          callback(null, addresses);
+          return;
+        }
+        const first = addresses[0]!;
+        callback(null, first.address, first.family);
+      })
+      .catch((error: unknown) => {
+        callback(error instanceof Error ? error : unsafeAddress(), "");
+      });
+  };
+}
+
 export async function fetchWithLimit(options: {
   readonly url: string;
   readonly init: RequestInit;
   readonly fetchImpl: typeof fetch;
   readonly timeoutMs: number;
   readonly maximumBytes?: number;
+  readonly allowLoopback?: boolean;
+  readonly lookupImpl?: IntegrationLookupImplementation;
 }): Promise<LimitedHttpResponse> {
   const maximumBytes = options.maximumBytes ?? 1_000_000;
   if (!Number.isInteger(maximumBytes) || maximumBytes < 1 || maximumBytes > 50_000_000) {
@@ -32,6 +104,19 @@ export async function fetchWithLimit(options: {
   ) {
     throw new TypeError("timeoutMs must be between 100 and 60000.");
   }
+  const url = new URL(options.url);
+  const literalHostname = url.hostname.replace(/^\[|\]$/g, "");
+  if (isIP(literalHostname) !== 0) {
+    assertSafeAddress(literalHostname, options.allowLoopback === true);
+  }
+  const dispatcher = new Agent({
+    connect: {
+      lookup: createPinnedLookup({
+        allowLoopback: options.allowLoopback === true,
+        ...(options.lookupImpl ? { lookupImpl: options.lookupImpl } : {}),
+      }),
+    },
+  });
   const controller = new AbortController();
   const callerSignal = options.init.signal;
   const abortFromCaller = () => controller.abort(callerSignal?.reason);
@@ -43,7 +128,8 @@ export async function fetchWithLimit(options: {
       ...options.init,
       redirect: "error",
       signal: controller.signal,
-    });
+      dispatcher,
+    } as RequestInit & { dispatcher: Agent });
     const declaredLength = Number(response.headers.get("content-length") ?? 0);
     if (declaredLength > maximumBytes) {
       await response.body?.cancel();
@@ -85,13 +171,19 @@ export async function fetchWithLimit(options: {
       headers: response.headers,
     };
   } catch (error) {
-    if (error instanceof IntegrationTransportError) throw error;
+    let cause: unknown = error;
+    for (let depth = 0; depth < 6; depth += 1) {
+      if (cause instanceof IntegrationTransportError) throw cause;
+      if (typeof cause !== "object" || cause === null || !("cause" in cause)) break;
+      cause = cause.cause;
+    }
     throw new IntegrationTransportError(
       "Provider communication did not produce a deterministic response.",
     );
   } finally {
     clearTimeout(timeout);
     callerSignal?.removeEventListener("abort", abortFromCaller);
+    await dispatcher.close().catch(() => undefined);
   }
 }
 

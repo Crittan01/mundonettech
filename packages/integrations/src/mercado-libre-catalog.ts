@@ -438,6 +438,7 @@ export class MercadoLibreUserProductsClient {
         },
         fetchImpl: this.fetchImpl,
         timeoutMs: this.timeoutMs,
+        allowLoopback: this.allowLoopback,
         maximumBytes: maxResponseBytes,
       });
     } catch (error) {

@@ -181,7 +181,10 @@ export class EmailService {
   }
 
   private provider(credentials: EmailCredentials): EmailProvider {
-    return this.options.providerFactory?.(credentials) ?? new ResendEmailProvider(credentials);
+    return (
+      this.options.providerFactory?.(credentials) ??
+      new ResendEmailProvider(credentials, { allowLoopback: this.allowLoopback })
+    );
   }
 
   async saveTemplate(input: EmailTemplateInput, audit: EmailAuditContext): Promise<string> {

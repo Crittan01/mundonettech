@@ -21,6 +21,27 @@ function cspDirective(csp, name) {
     .find((directive) => directive.startsWith(`${name} `));
 }
 
+function usesDynamicNonceCsp(pathname) {
+  return (
+    [
+      "/admin",
+      "/mi-cuenta",
+      "/carrito",
+      "/checkout",
+      "/pagar",
+      "/pedido",
+      "/recibo",
+      "/propuesta",
+      "/rastrear",
+      "/ingresar",
+      "/registro",
+      "/recuperar",
+      "/verificar-correo",
+    ].some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)) ||
+    pathname === "/empresas"
+  );
+}
+
 function verifySecurityHeaders(
   response,
   label,
@@ -28,6 +49,7 @@ function verifySecurityHeaders(
     allowIsolatedNonePolicy = false,
     expectedReferrerPolicy = "strict-origin-when-cross-origin",
     expectedGeolocation = "()",
+    expectedNonce = false,
   } = {},
 ) {
   const csp = response.headers.get("content-security-policy") ?? "";
@@ -51,6 +73,16 @@ function verifySecurityHeaders(
       script.includes("'self'") && script.includes("https://challenges.cloudflare.com"),
       `${label}: script-src does not match the application policy.`,
     );
+    if (expectedNonce && response.status !== 404) {
+      requireCondition(
+        /(?:^|\s)'nonce-[A-Za-z0-9+/=]+'/.test(script),
+        `${label}: dynamic response is missing its request nonce. Received: ${script}`,
+      );
+      requireCondition(
+        !script.includes("'unsafe-inline'"),
+        `${label}: an unnonced inline-script payload would be allowed.`,
+      );
+    }
     for (const directiveName of ["img-src", "media-src"]) {
       const directive = cspDirective(csp, directiveName) ?? "";
       requireCondition(directive.length > 0, `${label}: missing ${directiveName}.`);
@@ -115,8 +147,29 @@ async function request(base, path, options = {}, headerOptions = {}) {
     signal: AbortSignal.timeout(15_000),
     ...options,
   });
-  verifySecurityHeaders(response, `${options.method ?? "GET"} ${path}`, headerOptions);
+  const pathname = new URL(path, base).pathname;
+  verifySecurityHeaders(response, `${options.method ?? "GET"} ${path}`, {
+    expectedNonce: usesDynamicNonceCsp(pathname),
+    ...headerOptions,
+  });
   return response;
+}
+
+function verifyDocumentScripts(response, html, label) {
+  const csp = response.headers.get("content-security-policy") ?? "";
+  const script = cspDirective(csp, "script-src") ?? "";
+  const nonce = /(?:^|\s)'nonce-([A-Za-z0-9+/=]+)'/.exec(script)?.[1];
+  if (!nonce) return;
+  const scripts = html.matchAll(/<script\b([^>]*)>/gi);
+  for (const match of scripts) {
+    const attributes = match[1] ?? "";
+    if (/type=["']application\/ld\+json["']/i.test(attributes)) continue;
+    const tagNonce = /(?:^|\s)nonce=["']([^"']+)["']/i.exec(attributes)?.[1];
+    requireCondition(
+      tagNonce === nonce,
+      `${label}: executable script has a missing or stale nonce and would be blocked.`,
+    );
+  }
 }
 
 function rawRequest(base, path, options = {}) {
@@ -442,6 +495,7 @@ export async function verifyWebSecurity(
       }
     } else if (!routePath.startsWith("/api/")) {
       const html = await response.text();
+      verifyDocumentScripts(response, html, routePath);
       if (
         routePath === "/" ||
         routePath === "/productos" ||

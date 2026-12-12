@@ -254,7 +254,9 @@ export class MetaCapiService {
     this.publicSiteUrl = publicHttpsUrl(options.publicSiteUrl, "publicSiteUrl", {
       allowLoopback: options.allowLoopback === true,
     }).replace(/\/$/, "");
-    this.client = options.client ?? new MetaConversionsApiClient();
+    this.client =
+      options.client ??
+      new MetaConversionsApiClient({ allowLoopback: options.allowLoopback === true });
     this.maximumAttempts = options.maximumAttempts ?? 5;
     this.claimMilliseconds = options.claimMilliseconds ?? 60_000;
     if (

@@ -2,7 +2,7 @@
 
 > Documento de hallazgos y remediación. Alcance revisado: commit `049d34c` (`develop`). Las afirmaciones de seguridad se validan contra código y pruebas, no contra la documentación. Los estados son **Abierto**, **En corrección**, **Resuelto** o **Refutado con evidencia**.
 >
-> **Remediación acotada:** `MNT-SEC-001`..`008` y `MNT-QA-001` quedaron certificados tras auditoría independiente con pruebas ejecutables reales sobre standalone, receptor HTTP y PostgreSQL 17. `MNT-SEC-009`..`012` permanecen abiertos; este cambio **no declara completada la auditoría global** ni habilita STG/PRD.
+> **Remediación acotada:** `MNT-SEC-001`..`008` y `MNT-QA-001` están certificados. `MNT-SEC-009`..`012` quedan implementados `[R]` con reproducción previa y pruebas de bloqueo, pendientes de auditoría independiente; este cambio **no declara completada la auditoría global** ni habilita STG/PRD.
 
 ## 1. Resumen ejecutivo
 
@@ -15,7 +15,7 @@ También se identifican riesgos medios y bajos en exposición a terceros, rate l
 
 El proyecto tiene controles fuertes de MFA/RBAC/RLS, validación de pagos, manejo de dinero `BigInt`, idempotencia, uploads, cabeceras y pruebas de concurrencia. No se confirmó ejecución remota de código, inyección SQL, bypass de MFA ni IDOR directo en las rutas revisadas. Estos resultados positivos **no eliminan** los hallazgos de negocio: las suites actuales no ejercitan los escenarios abusivos descritos aquí.
 
-**Prioridad actual:** `MNT-SEC-001`..`008` y `MNT-QA-001` están certificados; continuar con `MNT-SEC-009`..`012` en sus propios cambios. No habilitar PRD sin evidencia real de los bloqueos de infraestructura de la sección 6. Las colisiones Gemini/`MAIN*` quedaron reproducidas y corregidas; cualquier fallo E2E ajeno se reporta por separado sin reclasificarlo como vulnerabilidad de estos IDs.
+**Prioridad actual:** `MNT-SEC-001`..`008` y `MNT-QA-001` están certificados; `MNT-SEC-009`..`012` están `[R]` y requieren auditoría independiente antes de `[x]`. No habilitar PRD sin evidencia real de los bloqueos de infraestructura de la sección 6. Las colisiones Gemini/`MAIN*` quedaron reproducidas y corregidas; cualquier fallo E2E ajeno se reporta por separado sin reclasificarlo como vulnerabilidad de estos IDs.
 
 ## 2. Método, evidencia y límites
 
@@ -313,7 +313,7 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 
 ### MNT-SEC-009 — Media/baja: CSP permite scripts inline y el nonce no participa en la política
 
-**Estado:** Abierto · **Clase:** defensa en profundidad XSS / cadena de suministro.
+**Estado:** Resuelto · `[R]` en auditoría independiente · **Clase:** defensa en profundidad XSS / cadena de suministro.
 
 **Evidencia**
 
@@ -328,9 +328,17 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 - Evaluar nonce/hash con la compatibilidad real de Next 16 + Cache Components/PPR sobre standalone. No añadir `strict-dynamic` a ciegas: la documentación actual advierte incompatibilidad.
 - Si no puede eliminarse `'unsafe-inline'`, documentar el riesgo aceptado y reducir terceros y sinks, manteniendo pruebas de inyección. SRI solo para recursos versionados/estables; no romper Turnstile/Wompi con un hash inválido.
 
+**Remediación implementada**
+
+- La documentación instalada de Next 16 (`content-security-policy.md`, líneas 179–197 y 385–415) confirma que el nonce exige renderizado dinámico y es incompatible con PPR. Por eso `apps/web/proxy.ts` emite nonce CSPRNG por request en rutas sensibles dinámicas (auth, admin, cuenta, carrito/checkout, recibos, propuestas y seguimiento), retira `'unsafe-inline'` allí y nunca añade `'strict-dynamic'`. Los headers de request se reconstruyen, se elimina cualquier `x-nonce` del cliente y se propaga nonce+CSP también en rewrites anticipados.
+- PPR y documentos estáticos de error conservan una excepción inline explícita; no se cambió `cacheComponents` ni se degradó rendimiento. Turnstile conserva su nonce y Wompi sigue fuera de `script-src`, `connect-src` y `frame-src`. JSON-LD continúa limitado a `serializeJsonLd`, sin nuevos sinks.
+- Reproducción: la prueba inicial falló en `/admin/login` con `script-src 'self' 'unsafe-inline'...` y ningún nonce. Después, las pruebas de rotación/política pasan y `scripts/verify-web-security.mjs` exige nonce en respuestas activas, ausencia de inline sin nonce y coincidencia exacta en cada script ejecutable del HTML standalone; los 404 estáticos quedan clasificados dentro de la excepción.
+
+**Riesgo residual:** una futura inyección HTML en contenido PPR/estático aún encuentra `'unsafe-inline'`; es la excepción aceptada por compatibilidad documentada, no una afirmación de eliminación total de XSS. Las rutas dinámicas sensibles sí bloquean ese payload sin nonce. Cloudflare sigue siendo el único origen de script de terceros.
+
 ### MNT-SEC-010 — Baja: validación SSRF no resuelve ni fija direcciones IP
 
-**Estado:** Abierto · **Clase:** SSRF por DNS/rebinding desde credenciales administrativas.
+**Estado:** Resuelto · `[R]` en auditoría independiente · **Clase:** SSRF por DNS/rebinding desde credenciales administrativas.
 
 **Evidencia**
 
@@ -346,9 +354,17 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 - Si se permiten hosts personalizados, validar todas las IPs en el momento de conexión con un lookup seguro, cubriendo rebinding, IPv6, NAT64 y redes especiales; conservar TLS/SNI y `redirect: "error"`.
 - Probar hostname → IP privada, cambio DNS entre resoluciones y respuestas redirigidas.
 
+**Remediación implementada**
+
+- `packages/integrations/src/integration-http.ts` incorpora `undici@7.30.5` como dependencia directa y un dispatcher por petición. `createPinnedLookup` valida todas las direcciones devueltas (máximo 32) en el momento de conectar, bloquea resultados vacíos/mixtos, IPv4 privada, loopback, CGNAT, link-local, metadata, benchmarks/documentación, IPv6 ULA/multicast, IPv4-mapeado, NAT64, 6to4/Teredo y otras redes especiales. La conexión usa exactamente la lista validada; TLS/SNI conserva el hostname y `redirect: "error"` se mantiene. Los errores `UNSAFE_ADDRESS` se propagan por la cadena `cause` sin convertir el bloqueo en un resultado externo exitoso ni revelar host/IP.
+- `integration-utils.ts` clasifica direcciones por bytes, no por prefijos textuales. Loopback solo se permite explícitamente en clientes `LOCAL`; un hostname público que resuelva a loopback sigue rechazado. Resend exige `api.resend.com` y Aveonline `app.aveonline.co` fuera de `LOCAL`; DIAN y alertas personalizadas comparten el pinning.
+- Las 18 pruebas iniciales fallaron por ausencia del lookup/dispatcher y por aceptar hosts personalizados. Después, `tests/vitest/mnt-security-010.test.ts` pasa 21/21: loopback/RFC1918/metadata/IPv6/mapped/NAT64, mezcla pública+privada, segunda resolución pública→privada, doce rechazos concurrentes, transporte real que devuelve `UNSAFE_ADDRESS` antes del socket y respuesta 302 sin acceso al destino de metadata. Las 110 pruebas focalizadas de proveedores y las 700 de integración confirman idempotencia, replays y fixtures `LOCAL`.
+
+**Riesgo residual:** la allowlist no sustituye la protección de red de salida ni valida la identidad de proveedores personalizados más allá de TLS. Deben vigilarse cambios de endpoints oficiales y conservar origen/control de egreso. La protección cubre el transporte `fetchWithLimit`; otro cliente HTTP nuevo debe adoptar la misma primitiva.
+
 ### MNT-SEC-011 — Baja: nuevas mutaciones logísticas no revalidan actor dentro de transacción
 
-**Estado:** Abierto · **Clase:** TOCTOU de autorización / regresión del invariante.
+**Estado:** Resuelto · `[R]` en auditoría independiente · **Clase:** TOCTOU de autorización / regresión del invariante.
 
 **Evidencia**
 
@@ -360,9 +376,16 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 
 **Corrección requerida:** revalidar actor y permiso con lock dentro de cada transacción antes de escribir, idealmente mediante un servicio de dominio compartido. Añadir pruebas de suspensión, borrado y downgrade entre preflight y commit.
 
+**Remediación implementada**
+
+- `apps/web/lib/actions/admin-logistics.ts` invoca `assertAdminActorInTransaction` al inicio de las tres transacciones señaladas: actualización manual de origen, sincronización Aveonline y configuración de transportadoras. La primitiva consulta `AdminUser FOR SHARE`, exige `ACTIVE`, `deletedAt IS NULL` y `fulfillment:write`; la configuración además vuelve a exigir `canManageDeliveryZones`, cerrando el downgrade a `FULFILLMENT` aunque conserve ese permiso. Los rechazos se mapean al mismo error neutro y ocurren antes de escrituras o `AdminActionLog`.
+- Las tres reproducciones iniciales demostraron que ninguna mutación consultaba `AdminUser` y que la operación se aceptaba. Después, `tests/vitest/mnt-security-011-cases.ts`, registrada por `a2-admin-action-persistence.test.ts` para compartir una sola fixture PG17, pasa 4/4: suspensión, borrado lógico, downgrade y seis intentos concurrentes tras suspensión. La operación que sincroniza la suspensión se rechaza sin auditoría; otras solo pueden terminar antes de ese commit. La suite completa pasa 17/17 sin colisión de puertos.
+
+**Riesgo residual:** si la suspensión se confirma después de la revalidación bloqueada, la mutación se linealiza antes de la suspensión; si ya ganó la carrera, se rechaza. El MFA se valida en el preflight como antes y no se retiene una transacción durante HTTP de Aveonline.
+
 ### MNT-SEC-012 — Baja: huecos de higiene de entrada y cadena de suministro
 
-**Estado:** Abierto.
+**Estado:** Resuelto · `[R]` en auditoría independiente.
 
 - `apps/web/lib/actions/b2b-public.ts:230` y `:307` usan `Object.fromEntries(formData)` y esquemas no estrictos, en vez de `closedFormObject`; duplicados/campos desconocidos no se rechazan de forma homogénea. `verifyWompiPaymentAction` (`apps/web/lib/actions/payments.ts:330-338`) tampoco cierra el formulario. No se demostró escalación por esta vía, pero contradice el invariante de entrada y debe unificarse.
 - `.gitleaks.toml` existe, pero `.github/workflows/ci.yml` no ejecuta Gitleaks ni otra herramienta de secretos. No se certificó el historial completo.
@@ -370,6 +393,15 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 - Las acciones GitHub están fijadas por SHA, pero las imágenes de contenedor usan tags (`postgres:17.12-alpine`, `grafana/k6:1.3.0`) sin digest.
 
 **Corrección requerida:** cerrar formularios, añadir escaneo de secretos en PR y periódico con allowlist revisada, actualizar la dependencia y fijar imágenes por digest. No borrar fixtures de prueba para simular que el escaneo pasa.
+
+**Remediación implementada**
+
+- `b2b-public.ts` aplica `closedFormObject` y esquemas `.strict()` en captura/aceptación antes de Turnstile, cuotas o checkout; el honeypot también queda dentro del contrato. `verifyWompiPaymentAction` cierra `token/externalId` antes de IP, BD o proveedor. Los siete fallos iniciales (tres formularios + cuatro controles supply-chain) quedan bloqueados; se añadió además un replay B2B válido que reutiliza `keyHash`, `subjectHash` y `requestHash` sin duplicar la oportunidad, mientras los recorridos Wompi/B2B y las 700 pruebas de integración conservan sus replays.
+- CI añade `secret-scan` con `gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e` (v3.0.0), Gitleaks `8.30.1`, `fetch-depth: 0`, historial completo en PR y ejecución semanal. La acción queda dentro de `verify`; el evento periódico no dispara suites pesadas. `.gitleaks.toml` ya no excluye archivos de prueba completos: combina rutas de fixtures y marcadores concretos.
+- `minimatch` quedó en `11.0.12` mediante override (`>=11.0.10`), sin `11.0.9`; `pnpm audit --audit-level=low` devuelve cero vulnerabilidades. PostgreSQL `17.12-alpine` y k6 `1.3.0` conservan tag y añaden digest SHA-256 en CI, integración, recuperación y k6.
+- Escaneo local real: 155 commits/21,86 MB de historial y 15,35 MB del árbol Git relevante, sin hallazgos. Las 21–22 detecciones iniciales eran fixtures deterministas y motivaron la allowlist acotada, no su borrado. Las pruebas `mnt-security-012-supply-chain` pasan 4/4 y `foundation.test.mjs` 21/21.
+
+**Riesgo residual:** repositorios de una organización necesitan `GITLEAKS_LICENSE`; el job real de GitHub Actions aún debe observarse en CI. El escaneo local no reemplaza rotación si un secreto se descubre después. Un escaneo físico inicial incluyó artefactos ignorados y encontró también `apps/web/.env.local` local no versionado; sus valores no se imprimieron ni se modificaron. El resultado limpio corresponde al árbol Git e historial, no a artefactos generados/locales.
 
 ### MNT-QA-001 — Baja: aislamiento deficiente de la compuerta E2E
 
@@ -397,11 +429,11 @@ La ejecución completa reveló tres fallos con solo dos causas, cuyas trazas des
 
 | Área | Evaluación | Resultado |
 | --- | --- | --- |
-| **A. Infraestructura/red** | Parcial y pendiente de evidencia | HSTS, nosniff, frame deny, COOP/CORP/OAC, referrer y permisos están en `proxy.ts`; OWASP pasó. CSP tiene `unsafe-inline`; no hay evidencia de WAF/DDoS, redirección HTTP real, certificado PRD ni restricción de acceso directo al origen. No se halló ACAO `*`, Swagger ni debug. Wompi quedó fuera de scripts/conexiones/frames y usa checkout alojado. |
-| **B. Secretos** | Parcial | `.env*` ignorados, cliente admin `server-only`, bóveda AES-GCM y separación de claves verificadas en código. Falta escaneo CI/historial y evidencia de bóvedas PRD/rotación operativa. |
+| **A. Infraestructura/red** | Parcial y pendiente de evidencia | HSTS, nosniff, frame deny, COOP/CORP/OAC, referrer y permisos están en `proxy.ts`; OWASP pasó con nonce en rutas dinámicas y excepción PPR explícita. No hay evidencia de WAF/DDoS, redirección HTTP real, certificado PRD ni restricción de acceso directo al origen. No se halló ACAO `*`, Swagger ni debug. Wompi quedó fuera de scripts/conexiones/frames y usa checkout alojado. |
+| **B. Secretos** | Parcial | `.env*` ignorados, cliente admin `server-only`, bóveda AES-GCM y separación de claves verificadas en código. Gitleaks cubre PR/historial periódico y el escaneo local no halló secretos; falta CI real y evidencia de bóvedas PRD/rotación operativa. |
 | **C. Auth/sesiones/acceso** | Fuerte en código, configuración PRD pendiente | MFA `aal2`, step-up, RBAC, cookies, timeout, recuperación, HIBP y ownership revisados. Hashing delegado a Supabase; su configuración PRD debe comprobarse. No se confirmó IDOR directo. |
 | **D. Datos/RLS/backups** | Parcial | 137 tablas y 2.377 denegaciones reales pasaron. El rol runtime de mínimo privilegio y su gate vivo ya existen; falta evidencia PRD de red/cifrado gestionado/Object Lock y del rol desplegado. Backups GPG AES-256 y DR real pasaron en pruebas. No se almacenan tarjetas; Wompi delega captura. |
-| **E. Entradas/lógica** | Controles altos y acotados remediados; otros pendientes | SQL parametrizado, React/JSON-LD seguros, uploads robustos y redirects allowlist. Envío obligatorio, anti-automatización, consistencia B2B y telemetría unitaria deduplicada ya corregidos en esta rama; SSRF DNS y formularios ajenos permanecen en sus hallazgos abiertos. |
+| **E. Entradas/lógica** | Controles altos y acotados `[R]` | SQL parametrizado, React/JSON-LD seguros, uploads robustos y redirects allowlist. Envío, anti-automatización, B2B y telemetría certificados; SSRF DNS pinning, formularios cerrados y TOCTOU logístico quedan implementados `[R]` con pruebas negativas/concurrencia. |
 | **F. Pagos/webhooks/APIs** | Parcial por infraestructura externa | Wompi valida firma, ambiente, referencia, moneda y monto exacto, con replay/estado protegido y checkout alojado sin script/PII. Integridad Aveonline/COD y cuotas distribuidas tempranas en webhooks/APIs fueron corregidas; WAF/origen protegido siguen pendientes de evidencia. Svix/Mercado Libre tienen firma y replay revisados. |
 | **G. Errores/logs/monitoreo** | Implementado localmente; PRD pendiente | Errores públicos genéricos, traza de firmas/cuotas/500, exportación idempotente y canal local real verificados. Falta evidencia del destino on-call STG/PRD. |
 
@@ -435,19 +467,20 @@ Estos puntos no se marcan como vulnerabilidades confirmadas; se marcan como **ev
 | --- | --- |
 | Reproducción previa `MNT-SEC-003/004/005` | 12 pruebas rojas por las causas documentadas: widget + seis `customer-data:*`, cero cuotas distribuidas, petición webhook 21 admitida, lote de 2.000 aceptado y evento unitario rechazado. `MNT-QA-001` reprodujo además dos esperas Gemini y la colisión `MAIN`/`MAIN-*` en la E2E completa original. |
 | Reproducción y bloqueo `MNT-SEC-007/008` | 6 pruebas rojas iniciales + 8 brechas adicionales detectadas en auditoría independiente (grant por columna en `_prisma_migrations`, esquemas `vault`/`net`, vista pública, ownership de función, ML/Wompi/`/api/jobs/*` `401` sin evento, caída del worker ante URL inválida, `169.254.169.254` en release y vista `/admin/auditoria?tab=eventos`). Todo bloqueado y verificado: 16 mutantes de rol, Supabase local sin `pg_net`, 2.377 denegaciones, concurrencia 12→1 y 6→1, workers 2→1, replay sin efecto, receptor HTTP HMAC real y drenaje de 101 dead-letters (`remaining=0`) en verde. |
+| Reproducción y bloqueo `MNT-SEC-009`..`012` | 26 fallos iniciales en CSP/SSRF/formularios/supply-chain y 3 carreras TOCTOU separadas. Después: CSP/nonce en standalone, 21 pruebas DNS/redirects, 4 TOCTOU con seis concurrentes, 4 supply-chain, formularios y replay B2B en verde; Gitleaks sin hallazgos en árbol e historial. |
 | `make check` | Guardas, ESLint, Prettier y typecheck en verde. |
 | `pnpm audit:dependencies` | Sin vulnerabilidades productivas altas/críticas conocidas. |
-| `pnpm audit --audit-level=low` | Una baja de desarrollo: `minimatch@11.0.9`, GHSA-3924-r96c-gp9w. |
-| `pnpm test` | 118 archivos/1.970 pruebas Vitest + 7 archivos/142 rutas públicas, y 700 pruebas Node de integración PostgreSQL, todas en verde (`0` fallos). Incluye los exploits `007`/`008`, 16 mutantes de rol, firmas/cuotas/401/500, aislamiento del worker, concurrencia de alertas, replay, `auth`/DDL/esquemas no públicos/ownership denegados y toda la cobertura previa. |
+| `pnpm audit --audit-level=low` | Sin vulnerabilidades conocidas; `minimatch@11.0.12` corrige GHSA-3924-r96c-gp9w. |
+| `pnpm test` | 120 archivos/2.004 pruebas Vitest + 7 archivos/142 rutas públicas, y 700 pruebas Node de integración PostgreSQL, todas en verde (`0` fallos). Incluye `009`..`012`, DNS/rebinding, TOCTOU concurrente, formularios, replays, 16 mutantes de rol y toda la cobertura previa. |
 | `pnpm build` | Build productivo y standalone en verde (`8/8` tareas), incluidas las migraciones `60`–`62` en Supabase local. |
 | `verify-security-posture` en PostgreSQL limpio al HEAD | 137 tablas protegidas, 62 migraciones, rol runtime/membresías/ACL/ownership y manifiesto exacto en verde dentro de `tests/database-security.test.mjs` sobre base desechable y sin acceso no público en Supabase local. |
 | `pnpm test:rls` | 2.377 denegaciones reales en verde (`137` tablas: `685` SQL-grant + `1.692` Data API). |
-| `pnpm test:owasp` | CSP (incluyendo ausencia explícita de `wompi.co`), aislamiento, HSTS, authn, CSRF/CORS y límites de entrada en verde sobre standalone conectado como `app_runtime`. |
+| `pnpm test:owasp` | CSP con nonce en respuestas dinámicas y coincidencia exacta en scripts ejecutables del HTML, excepción estática documentada, ausencia de `wompi.co`, aislamiento, HSTS, authn, CSRF/CORS y límites de entrada en verde sobre standalone conectado como `app_runtime`. |
 | `pnpm test:k6` | 100 % checks, 76 invariantes, cero deadlocks y cero resultados inesperados sobre el build final conectado como `app_runtime`. |
 | Reproducción adversaria en vivo (standalone + PG17) | `MNT-SEC-003`..`005` bloqueados + `MNT-SEC-007`/`008`: Supabase local sin `pg_net`/`net.*`, 10× ML `401` y 15× `/api/jobs/health` `401` registrados en `SecurityEvent`, entrega HMAC real end-to-end, aislamiento del worker ante URL inválida (`health=500`, `domain-events=200`) y rechazo de `169.254.169.254` en `release:verify`. |
-| `pnpm test:e2e` y shards | Matriz completa sobre `app_runtime`: **181/181**; suite focalizada tras remediación final (`u4-governance-poka-yoke` incluyendo `/admin/auditoria?tab=eventos` WCAG 2.1 AA en `375`/`1440 px`, `payment-providers`, `channel-accounts`, `release-hardening`): **18/18**; validada además en los 4 shards de CI antes del merge. |
+| `pnpm test:e2e` y shards | La matriz previa certificó **181/181**. En esta rama la matriz completa terminó **178** pasados, **1** fallo por 404 de fotogramas R2 y **2** omitidos por dependencia serial, sin errores CSP; los 10 escenarios afectados/pendientes pasaron **10/10** en una ejecución aislada. Se conserva como fallo de fixture ajeno a estos IDs; la certificación global sigue abierta. |
 
-Las suites originales no ejercitaban los exploits `001`..`008` ni las colisiones de fixtures. Esta rama conserva la certificación `001`..`006`/`MNT-QA-001` y certifica `007`/`008`; `MNT-SEC-009`..`012` permanecen sin cambios funcionales y la auditoría global sigue abierta.
+Las suites originales no ejercitaban los exploits `001`..`008` ni las colisiones de fixtures. La certificación `001`..`008`/`MNT-QA-001` se conserva. Esta rama reproduce y remedia `009`..`012`, que quedan `[R]` con pruebas de nonce, DNS/rebinding, TOCTOU concurrente, formularios, idempotencia y supply-chain; la auditoría global sigue abierta.
 
 ## 8. Prompt para el agente de VS Code
 

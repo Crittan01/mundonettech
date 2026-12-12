@@ -25,6 +25,12 @@ Configura `INTEGRATION_CREDENTIAL_KEYS_<AMBIENTE>` como JSON `{ "1": "base64-de-
 
 `INTEGRATION_ENVIRONMENT` selecciona `LOCAL`, `STG` o `PRD` (con inferencia segura de Vercel). Wompi exige llaves `test` fuera de PRD y `prod` en PRD. Los proveedores HTTP no reintentan automáticamente resultados inciertos y validan tamaño, esquema, importe y referencias de cada respuesta.
 
+## Transporte saliente y defensa SSRF
+
+`fetchWithLimit` usa `undici` con un dispatcher por petición. Su `lookup` resuelve y valida todas las direcciones en el momento de conectar, bloquea loopback, RFC1918, link-local, metadata, redes especiales, IPv4-mapeado, NAT64, 6to4/Teredo y documentación, y rechaza cualquier respuesta mixta pública/privada antes de abrir el socket. La IP queda fijada para esa conexión; no hay una segunda resolución que permita rebinding, TLS/SNI conserva el hostname original y toda respuesta redirect se rechaza con `redirect: "error"`. Los errores `UNSAFE_ADDRESS` son deterministas y no describen host, IP ni secretos.
+
+Loopback solo se habilita explícitamente en clientes `LOCAL`; nunca se habilita para un hostname que simplemente resuelva a una red privada. Resend exige `api.resend.com` y Aveonline `app.aveonline.co` fuera de `LOCAL`. DIAN y alertas admiten hosts personalizados sujetos al mismo pinning y a HTTPS público. La idempotencia de cada proveedor y los límites de respuesta se conservan.
+
 ## Logística asíncrona y Flex
 
 `ShippingService` crea fulfillments solo tras pago o con COD abierto y evaluación `codRiskStatus=APPROVED`, valida alistamiento y empaqueta cada unidad exactamente una vez con valor declarado `BigInt`. `PENDING_REVIEW`/`REJECTED` bloquea fulfillment, picking, empaquetado y claims de guía antes de consumir stock o llamar al proveedor. `AveonlineShippingProvider` autentica y genera una guía por bulto con `dsreferencia` determinista; el claim persistente impide dobles emisiones concurrentes y un timeout pasa a `RECONCILING`, donde `findLabel` debe confirmar existencia o ausencia antes de cualquier reintento. `FlexShippingProvider` emite referencias locales deterministas y el conductor queda sellado al despachar.

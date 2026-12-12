@@ -382,7 +382,11 @@ export class GuestOrderAccessService {
   }): Promise<boolean> {
     try {
       const { values } = await this.credentials();
-      const provider = this.options.providerFactory?.(values) ?? new ResendEmailProvider(values);
+      const provider =
+        this.options.providerFactory?.(values) ??
+        new ResendEmailProvider(values, {
+          allowLoopback: this.options.environment === "LOCAL",
+        });
       const orderNumber = escapeHtml(input.orderNumber);
       const storeName = escapeHtml(this.options.storeName);
       const result = await provider.send({

@@ -29,6 +29,7 @@
 - **Recepción y respuesta a \$0:** Cloudflare Email Routing reenvía correos entrantes pero no es SMTP saliente. Para recibir y responder desde `@mundonettech.co` sin costo inicial: **Zoho Mail Free** (buzones en `@mundonettech.co`) + **Resend** en un subdominio de envío (ej. `mail.mundonettech.co`) para no colisionar registros MX, o bien Cloudflare Email Routing + SMTP de Resend en Gmail.
 - **Webhook y bajas:** configura `POST {SITE_URL}/api/webhooks/resend` con el secreto Svix en bóveda. El sistema genera enlaces `List-Unsubscribe` RFC 8058 en `GET|POST /email/baja/[token]`.
 - **Guarda de seguridad en pruebas:** `EMAIL_SEND_DISABLED=1` bloquea cualquier envío externo durante pruebas automatizadas (solo Mailpit `:54424`). Para probar envíos reales en `LOCAL` con `make dev`, esa variable debe estar ausente.
+- **Endpoint y DNS:** fuera de `LOCAL`, `apiUrl` solo acepta `https://api.resend.com/...`. Cada conexión valida y fija todas las IP resueltas, bloquea DNS rebinding, redes privadas/especiales, IPv4-mapeado y NAT64, y conserva TLS/SNI. Los fixtures loopback requieren `allowLoopback` explícito en el cliente `LOCAL`.
 
 ### 2.3 Wompi (Pagos electrónicos) + COD y Crédito de tienda
 - **Ambientes:** credencial `wompi` en `/admin/integraciones` con `mode: "sandbox"` (`https://sandbox.wompi.co`) en `LOCAL`/`STG` y `mode: "prod"` (`https://production.wompi.co`) en `PRD`.
@@ -37,7 +38,7 @@
 
 ### 2.4 Aveonline y Entrega Propia en Bogotá
 - **Entrega propia en Bogotá:** administrada en `/admin/logistica` (`LocalDeliveryZone`) con localidades/municipios DANE, tarifa en `$ COP`, umbral de envío gratis, hora de corte `HH:MM` y promesa de entrega; se habilita/deshabilita en `/admin/configuracion`.
-- **Aveonline (envíos nacionales):** tráfico 100 % saliente (no requiere túnel en `LOCAL`). Carga credenciales de pruebas en `/admin/integraciones` (`provider: "aveonline"`) para cotizar y generar guías multi-bulto reales desde `/admin/logistica` o vía `/api/jobs/domain-events`. La cotización conserva valor declarado, modo/recaudo y transportadora en la clave de fallback. COD solo se habilita con respuesta estricta y recaudo exacto `mercancía + envío`; caché estimada o campos ambiguos lo inhabilitan. Antes de usar COD con una cuenta/transportadora nueva, valida en sandbox que devuelve la evidencia exigida (`contraentrega`, `valoracion`, `valorTotal`, `valorOtrosRecaudos`, `valorrecaudo` exacto y cuadre) sin crear guías ni cobros reales; si no la confirma o omite `valorrecaudo`, el sistema permanece no elegible por diseño.
+- **Aveonline (envíos nacionales):** tráfico 100 % saliente (no requiere túnel en `LOCAL`). Carga credenciales de pruebas en `/admin/integraciones` (`provider: "aveonline"`) para cotizar y generar guías multi-bulto reales desde `/admin/logistica` o vía `/api/jobs/domain-events`. Fuera de `LOCAL`, autenticación, guías y consulta solo aceptan `app.aveonline.co` y el transporte aplica DNS pinning antes del socket. La cotización conserva valor declarado, modo/recaudo y transportadora en la clave de fallback. COD solo se habilita con respuesta estricta y recaudo exacto `mercancía + envío`; caché estimada o campos ambiguos lo inhabilitan. Antes de usar COD con una cuenta/transportadora nueva, valida en sandbox que devuelve la evidencia exigida (`contraentrega`, `valoracion`, `valorTotal`, `valorOtrosRecaudos`, `valorrecaudo` exacto y cuadre) sin crear guías ni cobros reales; si no la confirma o omite `valorrecaudo`, el sistema permanece no elegible por diseño.
 
 ### 2.5 Mercado Libre (`MCO`)
 - **OAuth 2.0 PKCE:** registra en la aplicación de Mercado Libre Colombia el callback `{SITE_URL}/api/channels/mercado-libre/oauth/callback`.
@@ -51,7 +52,7 @@
 - **Meta CAPI:** despacho 100 % server-to-server desde `/api/jobs/domain-events` únicamente cuando existe consentimiento `ADVERTISING` previo al pago y vigente al despacho, con deduplicación por `event_id` y reconciliación MFA ante incertidumbre. Puede probarse directo en `LOCAL` usando *Test Event Code* de Events Manager.
 
 ### 2.7 Canal on-call de seguridad
-- **Receptor HTTPS firmado:** configura `SECURITY_ALERT_WEBHOOK_URL` + `SECURITY_ALERT_WEBHOOK_SECRET` (32 bytes independientes). El contrato `security-alert.v1`, HMAC y deduplicación están en `docs/OBSERVABILITY.md`; no se envían PII, payloads ni secretos.
+- **Receptor HTTPS firmado:** configura `SECURITY_ALERT_WEBHOOK_URL` + `SECURITY_ALERT_WEBHOOK_SECRET` (32 bytes independientes). El contrato `security-alert.v1`, HMAC y deduplicación están en `docs/OBSERVABILITY.md`; no se envían PII, payloads ni secretos. El hostname personalizado queda sujeto a validación de todas sus IP en la conexión, sin redirects ni acceso a redes privadas fuera de `LOCAL`.
 - **Simulacro:** `release:verify` envía `CHANNEL_PROBE` por el dispatcher real y exige 2xx. Confirma también su visibilidad al responsable antes de marcar `RELEASE_ALERT_CHANNEL_VERIFIED=YES`; un fixture local no acredita el canal STG/PRD.
 
 ### 2.8 DIAN UBL 2.1 y Gemini Copiloto B2B (0-PII)

@@ -14,6 +14,8 @@ import {
   type ShippingOperationalConfig,
 } from "@mundonettech/core";
 import {
+  AdminActorAuthorizationError,
+  assertAdminActorInTransaction,
   consumeOperationRateLimit,
   IntegrationEnvironment,
   LocalDeliveryConflictError,
@@ -103,7 +105,11 @@ function failure(error: unknown, values: Record<string, string>): ActionState {
       ...actionError("Confirma tu autenticador antes de cambiar la operación logística.", values),
       mfaStale: true,
     };
-  if (error instanceof AdminAuthorizationError || error instanceof ShippingAuthorizationError)
+  if (
+    error instanceof AdminAuthorizationError ||
+    error instanceof AdminActorAuthorizationError ||
+    error instanceof ShippingAuthorizationError
+  )
     return actionError("Tu sesión no está autorizada para esta operación logística.", values);
   if (error instanceof LocalDeliveryConflictError)
     return actionError(
@@ -598,6 +604,7 @@ export async function updateOriginLocationAction(
       return actionError("La bodega seleccionada no está disponible.");
     }
     await db.$transaction(async (tx) => {
+      await assertAdminActorInTransaction(tx, audit.actorAdminUserId, "fulfillment:write");
       await tx.stockLocation.update({
         where: { id: existing.id },
         data: {
@@ -723,6 +730,7 @@ export async function syncOriginFromAveonlineAction(
       );
     }
     await db.$transaction(async (tx) => {
+      await assertAdminActorInTransaction(tx, audit.actorAdminUserId, "fulfillment:write");
       await tx.stockLocation.update({
         where: { id: existing.id },
         data: {
@@ -792,6 +800,12 @@ async function mutateShippingConfig(
   const db = getDatabase();
   const defaultOwnLabel = `Envío propio ${storeConfig.name}`;
   const outcome = await db.$transaction(async (tx) => {
+    const actor = await assertAdminActorInTransaction(
+      tx,
+      audit.actorAdminUserId,
+      "fulfillment:write",
+    );
+    if (!canManageDeliveryZones(actor.role)) throw new AdminActorAuthorizationError();
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('store-settings-default'))`;
     const existing = await tx.storeSettings.findUnique({
       where: { key: "default" },
