@@ -205,7 +205,7 @@ describe("F0.3 — PostgreSQL 17 migration and security posture", () => {
     const migrations = await admin.query(
       "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL",
     );
-    assert.equal(migrations.rows.length, 62);
+    assert.equal(migrations.rows.length, 63);
   });
 
   it("forces RLS on every application table and denies rows even with SQL grants", async () => {
@@ -304,7 +304,7 @@ describe("F0.3 — PostgreSQL 17 migration and security posture", () => {
     try {
       await admin.query(
         `CREATE FUNCTION "future_revoked_probe"() RETURNS integer
-         LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public
+         LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
          AS 'SELECT 1'`,
       );
       const privileges = await admin.query(
@@ -536,8 +536,17 @@ describe("F0.3 — PostgreSQL 17 migration and security posture", () => {
       {
         statements: ['ALTER FUNCTION "set_updated_at"() RESET search_path'],
         expected: [
-          "Public function set_updated_at() must have a fixed search_path of pg_catalog,public.",
+          "Public function set_updated_at() must have a fixed search_path of pg_catalog,public,pg_temp.",
           "public function set_updated_at() differs",
+        ],
+      },
+      {
+        statements: [
+          'ALTER FUNCTION "refresh_product_search_vector"(uuid) SET search_path = pg_catalog, public',
+        ],
+        expected: [
+          "Public function refresh_product_search_vector(uuid) must have a fixed search_path of pg_catalog,public,pg_temp.",
+          "public function refresh_product_search_vector(uuid) differs",
         ],
       },
       {
@@ -598,7 +607,7 @@ describe("F0.3 — PostgreSQL 17 migration and security posture", () => {
       },
       {
         statements: ['ALTER FUNCTION "enforce_blocked_identity_state"() RESET search_path'],
-        expected: "must have a fixed search_path of pg_catalog,public",
+        expected: "must have a fixed search_path of pg_catalog,public,pg_temp",
       },
       {
         statements: [
@@ -678,6 +687,37 @@ describe("F0.3 — PostgreSQL 17 migration and security posture", () => {
            $runtime$;`,
         ],
         expected: "Runtime role must not have CREATE on the current database.",
+      },
+      {
+        statements: [
+          `DO $runtime$
+           BEGIN
+             EXECUTE format(
+               'GRANT TEMP ON DATABASE %I TO app_runtime_grants', current_database()
+             );
+           END
+           $runtime$;`,
+        ],
+        expected: "Runtime role must not have TEMP on the current database.",
+      },
+      {
+        statements: [
+          `DO $runtime$
+           BEGIN
+             EXECUTE format(
+               'GRANT TEMP ON DATABASE %I TO PUBLIC', current_database()
+             );
+           END
+           $runtime$;`,
+        ],
+        expected: [
+          "PUBLIC retains CREATE or TEMP privileges on the current database.",
+          "Runtime role must not have TEMP on the current database.",
+        ],
+      },
+      {
+        statements: ['GRANT REFERENCES ("id") ON public."Customer" TO app_runtime_grants'],
+        expected: "Runtime role retains administrative privileges on Customer.",
       },
       {
         statements: ["GRANT USAGE ON SCHEMA extensions TO app_runtime_grants"],

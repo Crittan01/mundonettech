@@ -4,10 +4,10 @@
 
 ## Fotografía ejecutiva
 
-- **Estado:** Fases 0–6, `A1`–`A10`, `M1`–`V3`, `P1`–`P7`, `U1`–`U6`, UX/UI 10/10 y Cortes 1–5 ✅ · `MNT-SEC-001`..`008` + `MNT-QA-001` certificados · `MNT-SEC-009`..`012` `[R]` · siguiente: auditoría independiente + Sandbox/`M2`–`M4` · `Fase 7` congelada.
+- **Estado:** Fases 0–6, `A1`–`A10`, `M1`–`V3`, `P1`–`P7`, `U1`–`U6`, UX/UI 10/10, Cortes 1–5 y `MNT-SEC-001`..`012` + `MNT-QA-001` ✅ · siguiente: Sandbox local + `M2`–`M4` · `Fase 7` congelada.
 - **Operación:** `mundonettech.co` · `MNT-YYYY-NNNN` · Retail/mayorista tech CO · **`NO_RESPONSABLE_IVA`** (`3.500 UVT`, `ADR-009`).
-- **Inventario real:** `1.082` fuentes AST (`498` UI *Poka-Yoke*), `31` págs. Cliente, `39` módulos planos `/admin/<recurso>` (`63` págs. protegidas), `34` rutas API (`238` handlers, `196` Server Actions), `137` tablas PG 17 (`62` mig., `2.377` RLS/Data API) y `ADR-001`..`082`.
-- **Seguridad:** `MNT-SEC-001`..`008` + `MNT-QA-001` `[x]`; `MNT-SEC-009`..`012` `[R]` (CSP/nonce, SSRF DNS pinning, locks logísticos y supply-chain). La certificación global sigue abierta.
+- **Inventario real:** `1.082` fuentes AST (`498` UI *Poka-Yoke*), `31` págs. Cliente, `39` módulos planos `/admin/<recurso>` (`63` págs. protegidas), `34` rutas API (`238` handlers, `196` Server Actions), `137` tablas PG 17 (`63` mig., `2.377` RLS/Data API) y `ADR-001`..`082`.
+- **Seguridad:** `MNT-SEC-001`..`012` + `MNT-QA-001` `[x]` (migración `63` anti-`pg_temp`, telemetría webhook/schedulers, CSP nonce, SSRF pinning IPv6/LOCAL, locks logísticos, formularios cerrados y Gitleaks CI); pendientes bloqueos de infraestructura externa STG/PRD.
 
 ## Topología de ambientes
 

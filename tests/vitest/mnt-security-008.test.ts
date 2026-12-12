@@ -6,6 +6,7 @@ import {
   ChannelOrderError,
   EmailConflictError,
   EmailProviderError,
+  EmailService,
   EmailValidationError,
   MercadoLibreCatalogError,
   PaymentConflictError,
@@ -15,6 +16,7 @@ import {
   SecurityAlertDispatcher,
   validateSecurityAlertChannelUrl,
   verifyWompiWebhook,
+  WompiWebhookService,
 } from "../../packages/integrations/dist/index.js";
 import { describe, expect, it, vi } from "vitest";
 
@@ -187,6 +189,32 @@ describe("MNT-SEC-008 rejected webhook signature evidence", () => {
     expect(response.status).toBe(401);
   });
 
+  it("persists a redacted Mercado Libre event on 401 INVALID_INPUT as well as INVALID_SIGNATURE", async () => {
+    const security = securityMocks();
+    const route = loadRoute("webhooks/mercado-libre", {
+      ...security.mocks,
+      "@mundonettech/integrations": { ChannelOrderError, MercadoLibreCatalogError },
+      "@/lib/integrations": {
+        channelOrderService: () => ({
+          enqueueNotification: vi.fn(async () => {
+            throw new MercadoLibreCatalogError(
+              "INVALID_INPUT",
+              "Unsupported Mercado Libre notification topic.",
+            );
+          }),
+        }),
+      },
+    });
+    const response = await route.POST(requestWithJson(`${endpoint}/mercado-libre`, "{}"));
+
+    expect(response.status).toBe(401);
+    expect(security.recordSecurityEvent).toHaveBeenCalledWith(expect.anything(), {
+      context,
+      eventType: "WEBHOOK_MERCADO_LIBRE_SIGNATURE_REJECTED",
+      metadata: { provider: "mercado-libre", reason: "INVALID_SIGNATURE" },
+    });
+  });
+
   it("does not mistake an authenticated domain conflict for a signature rejection", async () => {
     const security = securityMocks();
     const route = loadRoute("webhooks/mercado-libre", {
@@ -226,6 +254,47 @@ describe("MNT-SEC-008 rejected webhook signature evidence", () => {
       context,
       eventType: "WEBHOOK_MERCADO_LIBRE_SIGNATURE_REJECTED",
       metadata: { provider: "mercado-libre", reason: "INVALID_SIGNATURE" },
+    });
+  });
+
+  it("classifies unknown Wompi webhook credentialId and missing active Resend credentials as INVALID_SIGNATURE", async () => {
+    const wompi = new WompiWebhookService(
+      {
+        integrationCredential: { findMany: vi.fn(async () => []) },
+        paymentAttempt: { findUnique: vi.fn(async () => null) },
+      } as never,
+      { vault: { reveal: vi.fn() } as never },
+    );
+    await expect(
+      wompi.process({
+        body: "{}",
+        environment: IntegrationEnvironment.LOCAL,
+        credentialId: "8a089e6d-5691-4d34-9d52-2f12e36b12aa",
+        headerChecksum: "a".repeat(64),
+      }),
+    ).rejects.toMatchObject({
+      name: "PaymentValidationError",
+      code: "INVALID_SIGNATURE",
+    });
+
+    const email = new EmailService({} as never, {
+      environment: IntegrationEnvironment.LOCAL,
+      publicSiteUrl: "http://127.0.0.1:4010",
+      vault: {
+        list: vi.fn(async () => ({ items: [] })),
+        reveal: vi.fn(),
+      } as never,
+    });
+    await expect(
+      email.processWebhook({
+        body: "{}",
+        id: "msg_123456",
+        timestamp: String(Math.floor(Date.now() / 1000)),
+        signature: "v1,forged",
+      }),
+    ).rejects.toMatchObject({
+      name: "EmailValidationError",
+      code: "INVALID_SIGNATURE",
     });
   });
 

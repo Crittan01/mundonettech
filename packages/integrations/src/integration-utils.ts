@@ -199,12 +199,21 @@ export function isNonPublicIpAddress(address: string): boolean {
   if (zeroThrough(16) || isLoopbackIpAddress(address)) return true;
   if (zeroThrough(12)) return true;
   if (zeroThrough(10) && bytes[10] === 0xff && bytes[11] === 0xff) return true;
+  if (
+    zeroThrough(8) &&
+    bytes[8] === 0xff &&
+    bytes[9] === 0xff &&
+    bytes[10] === 0 &&
+    bytes[11] === 0
+  ) {
+    return true;
+  }
   if (matchesPrefix(bytes, 0, 0x00, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0)) {
     return true;
   }
   if (matchesPrefix(bytes, 0, 0x00, 0x64, 0xff, 0x9b, 0, 1)) return true;
   if (matchesPrefix(bytes, 0, 0x01, 0x00, 0, 0, 0, 0, 0, 0)) return true;
-  if ((first & 0xfe) === 0xfc || (first === 0xfe && (second & 0xc0) === 0x80) || first === 0xff) {
+  if ((first & 0xfe) === 0xfc || (first === 0xfe && (second & 0x80) === 0x80) || first === 0xff) {
     return true;
   }
   if (first === 0x20 && second === 0x01) {
@@ -212,6 +221,7 @@ export function isNonPublicIpAddress(address: string): boolean {
   }
   if (first === 0x20 && second === 0x02) return true;
   if (first === 0x3f && second === 0xff && (third & 0xf0) === 0) return true;
+  if (first === 0x5f && second === 0x00) return true;
   return false;
 }
 
@@ -247,6 +257,7 @@ export function publicHttpsUrl(
         readonly maximumPathLength?: number;
         readonly allowLoopback?: boolean;
         readonly allowedHostnames?: readonly string[];
+        readonly allowQuery?: boolean;
       } = 2048,
 ): string {
   const maximumPathLength =
@@ -257,6 +268,7 @@ export function publicHttpsUrl(
       ? null
       : (options.allowedHostnames?.map((hostname) => hostname.toLowerCase().replace(/\.+$/, "")) ??
         null);
+  const allowQuery = typeof options === "number" ? true : (options.allowQuery ?? true);
   if (typeof value !== "string" || value.length > maximumPathLength)
     throw new TypeError(`${field} must be a valid URL.`);
   let url: URL;
@@ -272,7 +284,18 @@ export function publicHttpsUrl(
   const hostBlocked = isPrivateOrLocalHostname(url.hostname) && !(allowLoopback && loopback);
   const hostNotAllowed =
     allowedHostnames !== null && !allowedHostnames.includes(normalizedHostname);
-  if (!protocolOk || hostBlocked || hostNotAllowed || url.username || url.password || url.hash) {
+  const portBlocked = allowedHostnames !== null && url.port !== "";
+  const queryBlocked = !allowQuery && url.search !== "";
+  if (
+    !protocolOk ||
+    hostBlocked ||
+    hostNotAllowed ||
+    portBlocked ||
+    queryBlocked ||
+    url.username ||
+    url.password ||
+    url.hash
+  ) {
     throw new TypeError(
       `${field} requires a public HTTPS URL${allowLoopback ? " (or loopback in LOCAL)" : ""} with no credentials or fragment.`,
     );

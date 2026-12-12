@@ -152,6 +152,10 @@ describe("release configuration gate", () => {
     for (const privateAlertUrl of [
       "https://169.254.169.254/latest/meta-data",
       "https://10.0.0.1/alerts",
+      "https://192.88.99.1/alerts",
+      "https://[2001:db8::1]/alerts",
+      "https://[fec0::1]/alerts",
+      "https://[::ffff:0:127.0.0.1]/alerts",
       "https://alerts.internal/hook",
     ]) {
       const privateChecks = validateReleaseConfiguration(

@@ -131,7 +131,7 @@ export async function POST(request: Request): Promise<Response> {
     if (
       context &&
       error instanceof MercadoLibreCatalogError &&
-      error.code === "INVALID_SIGNATURE"
+      (error.code === "INVALID_INPUT" || error.code === "INVALID_SIGNATURE")
     ) {
       await recordWebhookSignatureRejection(getDatabase(), context, "mercado-libre");
     }

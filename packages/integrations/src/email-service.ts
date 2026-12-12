@@ -1345,7 +1345,10 @@ export class EmailService {
       (item) => item.provider === "resend" && !item.revokedAt,
     );
     if (active.length === 0 || credentials.items.length === 100)
-      throw new EmailValidationError("An unambiguous active Resend credential is required.");
+      throw new EmailValidationError(
+        "An unambiguous active Resend credential is required.",
+        "INVALID_SIGNATURE",
+      );
     let lastError: unknown;
     let verified: { credentialId: string; event: import("./svix.js").VerifiedSvixEvent } | null =
       null;
@@ -1368,7 +1371,7 @@ export class EmailService {
     if (verified) return this.persistWebhook(verified.credentialId, verified.event);
     throw lastError instanceof Error
       ? lastError
-      : new EmailValidationError("No Resend credential accepted the webhook.");
+      : new EmailValidationError("No Resend credential accepted the webhook.", "INVALID_SIGNATURE");
   }
 
   private async webhookReplay(

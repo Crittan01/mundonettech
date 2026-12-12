@@ -1,18 +1,36 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-function read(path: string): string {
-  return readFileSync(path, "utf8");
+function read(filePath: string): string {
+  return readFileSync(filePath, "utf8");
 }
 
 describe("MNT-SEC-012 supply-chain controls", () => {
-  it("runs a pinned full-history secret scan in PR and on a schedule", () => {
+  it("runs a pinned full-history secret scan in PR and on a schedule with required pull-request read permission", () => {
     const workflow = read(".github/workflows/ci.yml");
     expect(workflow).toMatch(/schedule:\s*\n\s*-\s*cron:/);
     expect(workflow).toMatch(/gitleaks\/gitleaks-action@[0-9a-f]{40}/);
     expect(workflow).toMatch(/fetch-depth:\s*0/);
     expect(workflow).toMatch(/GITLEAKS_VERSION:\s*["']?8\.30\.1/);
+    const secretScanJob = workflow.slice(
+      workflow.indexOf("secret-scan:"),
+      workflow.indexOf("checks-and-domain:"),
+    );
+    expect(secretScanJob).toMatch(
+      /permissions:\s*\n\s*contents:\s*read\s*\n\s*pull-requests:\s*read/,
+    );
+  });
+
+  it("forbids unclosed Object.fromEntries(formData) parsing across every Server Action", () => {
+    const actionsDir = "apps/web/lib/actions";
+    for (const file of readdirSync(actionsDir).filter((entry) => entry.endsWith(".ts"))) {
+      const content = read(path.join(actionsDir, file));
+      expect(content, `${file} uses Object.fromEntries(formData)`).not.toMatch(
+        /Object\.fromEntries\(\s*formData\b/,
+      );
+    }
   });
 
   it("does not exclude complete test files from secret scanning", () => {

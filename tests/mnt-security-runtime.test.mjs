@@ -6,6 +6,7 @@ import pg from "pg";
 
 import {
   createDatabaseClient,
+  OperationsService,
   verifyRuntimeDatabasePrivileges,
 } from "../packages/db/dist/index.js";
 import { verifySecurityPosture } from "../packages/db/dist/verify-security-posture.js";
@@ -56,15 +57,74 @@ describe("MNT-SEC-007 runtime privilege exploit", () => {
     assert.equal(identity.rows[0].rolcreaterole, false);
   });
 
-  it("cannot create application tables, read auth.users, or alter roles", async () => {
+  it("cannot create application tables, temp objects, read auth.users, or escalate via pg_temp shadowing", async () => {
     await assert.rejects(runtime.query('CREATE TABLE public."RuntimeDdlExploit" (id integer)'), {
+      code: "42501",
+    });
+    await assert.rejects(runtime.query('CREATE TEMP TABLE "Product" (id uuid)'), {
+      code: "42501",
+    });
+    await assert.rejects(runtime.query('CREATE TEMP VIEW "Category" AS SELECT 1 AS id'), {
       code: "42501",
     });
     await assert.rejects(runtime.query("SELECT * FROM auth.users"), { code: "42501" });
     await assert.rejects(runtime.query("ALTER ROLE anon NOLOGIN"), { code: "42501" });
+
+    // Even if TEMP were temporarily granted, SECURITY DEFINER routines fix pg_temp last and cannot be shadowed.
+    await administrator.query(
+      `DO $$ BEGIN EXECUTE format('GRANT TEMP ON DATABASE %I TO app_runtime_grants', current_database()); END $$`,
+    );
+    try {
+      assert.ok(
+        (await verifyRuntimeDatabasePrivileges(runtimeDatabaseUrl)).some((message) =>
+          message.includes("must not have TEMP"),
+        ),
+      );
+      await runtime.query('CREATE TEMP TABLE "Product" ("id" uuid PRIMARY KEY)');
+      await runtime.query(`
+        CREATE FUNCTION pg_temp.escalate() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          EXECUTE 'ALTER ROLE app_runtime SUPERUSER';
+          RETURN NEW;
+        END;
+        $$
+      `);
+      await runtime.query(
+        'CREATE TRIGGER pwn BEFORE UPDATE ON pg_temp."Product" FOR EACH ROW EXECUTE FUNCTION pg_temp.escalate()',
+      );
+      await runtime.query(
+        'INSERT INTO pg_temp."Product" ("id") VALUES (\'00000000-0000-4000-8000-000000000001\'::uuid)',
+      );
+      await runtime.query(
+        "SELECT public.refresh_product_search_vector('00000000-0000-4000-8000-000000000001'::uuid)",
+      );
+      const afterCall = await runtime.query(
+        "SELECT rolsuper FROM pg_roles WHERE rolname = current_user",
+      );
+      assert.equal(afterCall.rows[0].rolsuper, false);
+      await runtime.query('DROP TABLE pg_temp."Product"');
+      await runtime.query("DROP FUNCTION pg_temp.escalate()");
+    } finally {
+      await administrator.query(
+        `DO $$ BEGIN EXECUTE format('REVOKE TEMP ON DATABASE %I FROM app_runtime_grants', current_database()); END $$`,
+      );
+    }
   });
 
   it("passes live runtime verification and the complete security posture", async () => {
+    await administrator.query('GRANT REFERENCES ("id") ON public."Customer" TO app_runtime_grants');
+    try {
+      assert.ok(
+        (await verifyRuntimeDatabasePrivileges(runtimeDatabaseUrl)).some((message) =>
+          message.includes("administrative privileges on Customer"),
+        ),
+      );
+    } finally {
+      await administrator.query(
+        'REVOKE REFERENCES ("id") ON public."Customer" FROM app_runtime_grants',
+      );
+    }
+
     assert.deepEqual(await verifyRuntimeDatabasePrivileges(runtimeDatabaseUrl), []);
     assert.deepEqual(await verifySecurityPosture(databaseUrl), []);
   });
@@ -96,7 +156,9 @@ describe("MNT-SEC-007 runtime privilege exploit", () => {
       `SELECT count(*)::int AS count FROM "_prisma_migrations"
        WHERE "finished_at" IS NOT NULL AND "rolled_back_at" IS NULL`,
     );
-    assert.equal(readiness.rows[0].count, 62);
+    assert.equal(readiness.rows[0].count, 63);
+    // OperationsService.synchronizeNotifications must succeed as app_runtime without TEMP privilege.
+    await new OperationsService(prisma).synchronizeNotifications();
     const functions = await runtime.query(
       `SELECT available_stock(10, 2, 1) AS stock,
               immutable_unaccent('Añadír') AS normalized,
@@ -164,6 +226,19 @@ describe("MNT-SEC-007 runtime privilege exploit", () => {
     } finally {
       await administrator.query(
         "ALTER FUNCTION public.available_stock(integer, integer, integer) OWNER TO postgres",
+      );
+    }
+
+    await administrator.query('GRANT REFERENCES ("id") ON public."Customer" TO app_runtime_grants');
+    try {
+      assert.ok(
+        (await verifyRuntimeDatabasePrivileges(runtimeDatabaseUrl)).some((message) =>
+          message.includes("administrative privileges on Customer"),
+        ),
+      );
+    } finally {
+      await administrator.query(
+        'REVOKE REFERENCES ("id") ON public."Customer" FROM app_runtime_grants',
       );
     }
 

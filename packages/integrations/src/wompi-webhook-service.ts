@@ -138,7 +138,18 @@ export class WompiWebhookService {
         }
       }
     }
-    const resolution = await this.resolve(options.environment, credentialId);
+    let resolution: WompiResolution;
+    try {
+      resolution = await this.resolve(options.environment, credentialId);
+    } catch (error) {
+      if (error instanceof PaymentNotFoundError || error instanceof PaymentConflictError) {
+        throw new PaymentValidationError(
+          "Wompi webhook credential could not be resolved for signature verification.",
+          "INVALID_SIGNATURE",
+        );
+      }
+      throw error;
+    }
     const event = resolution.provider.verifyWebhook({
       body: options.body,
       ...(options.headerChecksum !== undefined ? { headerChecksum: options.headerChecksum } : {}),

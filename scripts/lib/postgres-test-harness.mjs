@@ -167,6 +167,9 @@ export async function acquireIsolatedTestDatabase(options = {}) {
     await adminClient.connect();
     try {
       await adminClient.query(`CREATE DATABASE "${isolatedDbName}" TEMPLATE "${templateDbName}"`);
+      await adminClient.query(
+        `REVOKE TEMP, CREATE ON DATABASE "${isolatedDbName}" FROM PUBLIC, "app_runtime", "app_runtime_grants"`,
+      );
     } finally {
       await adminClient.end();
     }

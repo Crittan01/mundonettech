@@ -93,6 +93,7 @@ export function parseEmailCredentials(
       unsubscribeSecret,
       apiUrl: publicHttpsUrl(text(record, "apiUrl", 2048), "apiUrl", {
         allowLoopback,
+        allowQuery: false,
         ...(!allowLoopback ? { allowedHostnames: ["api.resend.com"] } : {}),
       }),
     };

@@ -32,9 +32,12 @@ async function lookupFactory(): Promise<LookupFactory> {
   return createPinnedLookup as LookupFactory;
 }
 
-function resolve(lookup: Lookup): Promise<readonly ResolvedAddress[]> {
+function resolve(
+  lookup: Lookup,
+  hostname = "rebind.example.test",
+): Promise<readonly ResolvedAddress[]> {
   return new Promise((accept, reject) => {
-    lookup("rebind.example.test", { all: true }, (error, addresses) =>
+    lookup(hostname, { all: true }, (error, addresses) =>
       error ? reject(error) : accept(addresses ?? []),
     );
   });
@@ -86,13 +89,18 @@ describe("MNT-SEC-010 DNS/rebinding exploit", () => {
   it.each([
     "10.0.0.8",
     "169.254.169.254",
+    "192.88.99.1",
     "192.168.1.4",
     "::1",
     "fd00::1",
     "fe80::1",
+    "fec0::1",
     "::ffff:127.0.0.1",
+    "::ffff:0:127.0.0.1",
+    "::ffff:0:169.254.169.254",
     "64:ff9b::7f00:1",
     "2001:db8::1",
+    "5f00::1",
   ])("rejects private, special, mapped and NAT64 address %s", async (address) => {
     const createPinnedLookup = await lookupFactory();
     const lookup = createPinnedLookup({
@@ -163,7 +171,7 @@ describe("MNT-SEC-010 DNS/rebinding exploit", () => {
     expect(requestInit?.dispatcher, "fetch has no DNS-pinning dispatcher").toBeDefined();
   });
 
-  it("allows loopback only when it is explicitly enabled for LOCAL fixtures", async () => {
+  it("allows loopback only for explicit loopback hosts when enabled for LOCAL fixtures", async () => {
     const createPinnedLookup = await lookupFactory();
     const addresses = [
       { address: "::1", family: 6 },
@@ -173,10 +181,13 @@ describe("MNT-SEC-010 DNS/rebinding exploit", () => {
       allowLoopback: true,
       lookupImpl: async () => addresses,
     });
-    await expect(resolve(allowed)).resolves.toEqual(addresses);
+    await expect(resolve(allowed, "localhost")).resolves.toEqual(addresses);
+    await expect(resolve(allowed, "rebind.example.test")).rejects.toMatchObject({
+      code: "UNSAFE_ADDRESS",
+    });
 
     const denied = createPinnedLookup({ lookupImpl: async () => addresses });
-    await expect(resolve(denied)).rejects.toMatchObject({ code: "UNSAFE_ADDRESS" });
+    await expect(resolve(denied, "localhost")).rejects.toMatchObject({ code: "UNSAFE_ADDRESS" });
   });
 
   it("rejects a real redirect response without accessing its metadata destination", async () => {
@@ -226,20 +237,32 @@ describe("MNT-SEC-010 DNS/rebinding exploit", () => {
 
 describe("MNT-SEC-010 official endpoint allowlists", () => {
   it.each([IntegrationEnvironment.STG, IntegrationEnvironment.PRD])(
-    "rejects a custom Resend host in %s",
+    "rejects a custom Resend host, non-standard port, or query string in %s",
     (environment) => {
-      expect(() =>
-        parseEmailCredentials(resend("https://attacker.example.test/emails"), environment),
-      ).toThrow(expect.objectContaining({ code: "INVALID_CREDENTIAL" }));
+      for (const apiUrl of [
+        "https://attacker.example.test/emails",
+        "https://api.resend.com:8443/emails",
+        "https://api.resend.com/emails?redirect=1",
+      ]) {
+        expect(() => parseEmailCredentials(resend(apiUrl), environment)).toThrow(
+          expect.objectContaining({ code: "INVALID_CREDENTIAL" }),
+        );
+      }
     },
   );
 
   it.each([IntegrationEnvironment.STG, IntegrationEnvironment.PRD])(
-    "rejects a custom Aveonline host in %s",
+    "rejects a custom Aveonline host, non-standard port, or auth/label query string in %s",
     (environment) => {
-      expect(() =>
-        parseAveonlineCredentials(aveonline("https://attacker.example.test/api"), environment),
-      ).toThrow(expect.objectContaining({ code: "INVALID_CREDENTIAL" }));
+      for (const apiUrl of [
+        "https://attacker.example.test/api",
+        "https://app.aveonline.co:8443/api",
+        "https://app.aveonline.co/api?debug=1",
+      ]) {
+        expect(() => parseAveonlineCredentials(aveonline(apiUrl), environment)).toThrow(
+          expect.objectContaining({ code: "INVALID_CREDENTIAL" }),
+        );
+      }
     },
   );
 });

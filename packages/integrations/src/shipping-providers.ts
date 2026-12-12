@@ -411,11 +411,10 @@ function credentialUrl(
   allowLoopback: boolean,
 ): string {
   try {
-    return publicHttpsUrl(
-      credentialText(record, key, 2048),
-      key,
-      aveonlineUrlOptions(allowLoopback),
-    );
+    return publicHttpsUrl(credentialText(record, key, 2048), key, {
+      ...aveonlineUrlOptions(allowLoopback),
+      allowQuery: false,
+    });
   } catch {
     throw new ShippingProviderError(
       `Aveonline credential ${key} is invalid.`,

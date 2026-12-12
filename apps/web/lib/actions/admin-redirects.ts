@@ -14,8 +14,8 @@ import { z } from "zod";
 import {
   actionError,
   actionSuccess,
+  closedFormObject,
   formSnapshot,
-  formString,
   type ActionState,
 } from "@/lib/action-state";
 import { getDatabase } from "@/lib/db";
@@ -77,12 +77,12 @@ const redirectInputSchema = z
   })
   .strict();
 
-function input(formData: FormData) {
+function input(raw: Record<string, string>) {
   return redirectInputSchema.parse({
-    fromPath: formString(formData, "fromPath"),
-    toPath: formString(formData, "toPath"),
-    statusCode: formString(formData, "statusCode"),
-    active: formString(formData, "active"),
+    fromPath: raw.fromPath ?? "",
+    toPath: raw.toPath ?? "",
+    statusCode: raw.statusCode ?? "",
+    active: raw.active ?? "",
   });
 }
 
@@ -124,7 +124,11 @@ export async function createUrlRedirectAction(
   const values = redirectSnapshot(formData);
   try {
     const { session, request } = await authorize();
-    const created = await service().create(input(formData), audit(session, request));
+    const raw = closedFormObject(formData, ["fromPath", "toPath", "statusCode", "active"]);
+    if (!raw) {
+      return actionError("La solicitud contiene campos desconocidos o duplicados.", values);
+    }
+    const created = await service().create(input(raw), audit(session, request));
     invalidate();
     return actionSuccess(`Redirección ${created.fromPath} creada y auditada.`);
   } catch (error) {
@@ -139,8 +143,18 @@ export async function updateUrlRedirectAction(
   const values = redirectSnapshot(formData);
   try {
     const { session, request } = await authorize();
-    const id = z.uuid().parse(formString(formData, "redirectId"));
-    await service().update(id, input(formData), audit(session, request));
+    const raw = closedFormObject(formData, [
+      "redirectId",
+      "fromPath",
+      "toPath",
+      "statusCode",
+      "active",
+    ]);
+    if (!raw) {
+      return actionError("La solicitud contiene campos desconocidos o duplicados.", values);
+    }
+    const id = z.uuid().parse(raw.redirectId ?? "");
+    await service().update(id, input(raw), audit(session, request));
     invalidate();
     return actionSuccess("Redirección actualizada y caché pública invalidada.");
   } catch (error) {
@@ -155,8 +169,12 @@ export async function setUrlRedirectActiveAction(
   const values = redirectSnapshot(formData);
   try {
     const { session, request } = await authorize();
-    const id = z.uuid().parse(formString(formData, "redirectId"));
-    const active = z.enum(["true", "false"]).parse(formString(formData, "active")) === "true";
+    const raw = closedFormObject(formData, ["redirectId", "active"]);
+    if (!raw) {
+      return actionError("La solicitud contiene campos desconocidos o duplicados.", values);
+    }
+    const id = z.uuid().parse(raw.redirectId ?? "");
+    const active = z.enum(["true", "false"]).parse(raw.active ?? "") === "true";
     await service().setActive(id, active, audit(session, request));
     invalidate();
     return actionSuccess(active ? "Redirección activada." : "Redirección desactivada.");
@@ -172,7 +190,11 @@ export async function archiveUrlRedirectAction(
   const values = redirectSnapshot(formData);
   try {
     const { session, request } = await authorize();
-    const id = z.uuid().parse(formString(formData, "redirectId"));
+    const raw = closedFormObject(formData, ["redirectId"]);
+    if (!raw) {
+      return actionError("La solicitud contiene campos desconocidos o duplicados.", values);
+    }
+    const id = z.uuid().parse(raw.redirectId ?? "");
     await service().archive(id, audit(session, request));
     invalidate();
     return actionSuccess("Redirección archivada sin perder su auditoría.");

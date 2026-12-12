@@ -7,7 +7,7 @@ import { securityPostureManifest } from "./security-posture-manifest.js";
 
 const dataApiRoles = ["anon", "authenticated", "service_role"] as const;
 const postgrestRoles = [...dataApiRoles, "authenticator"] as const;
-const requiredSearchPath = ["search_path=pg_catalog,public"] as const;
+const requiredSearchPath = ["search_path=pg_catalog,public,pg_temp"] as const;
 const monetaryColumnPattern =
   /(?:Cents$|^(?:price|cost|subtotal|total|discount|tax|fee|amount|balance|credit|revenue|proceeds|charge)$|(?:^|[a-z0-9])(?:Price|Cost|Subtotal|Total|Discount|Tax|Fee|Amount|Balance|Credit|Revenue|Proceeds|Charge)$)/;
 const guardedNumericColumnPattern = /^.+$/u;
@@ -677,7 +677,7 @@ export async function verifySecurityPosture(
         row.searchPath.some((value, index) => value !== requiredSearchPath[index])
       ) {
         errors.push(
-          `Public function ${row.identity} must have a fixed search_path of pg_catalog,public.`,
+          `Public function ${row.identity} must have a fixed search_path of pg_catalog,public,pg_temp.`,
         );
       }
     }
@@ -700,13 +700,20 @@ export async function verifySecurityPosture(
     const publicSchemaPrivileges = await client.query<{
       has_usage: boolean;
       has_create: boolean;
+      database_create: boolean;
+      database_temp: boolean;
     }>(
       `SELECT has_schema_privilege('public', 'public', 'USAGE') AS has_usage,
-              has_schema_privilege('public', 'public', 'CREATE') AS has_create`,
+              has_schema_privilege('public', 'public', 'CREATE') AS has_create,
+              has_database_privilege('public', current_database(), 'CREATE') AS database_create,
+              has_database_privilege('public', current_database(), 'TEMP') AS database_temp`,
     );
     const publicSchemaRow = publicSchemaPrivileges.rows[0];
     if (publicSchemaRow && (publicSchemaRow.has_usage || publicSchemaRow.has_create)) {
       errors.push("PUBLIC retains schema privileges on public.");
+    }
+    if (publicSchemaRow && (publicSchemaRow.database_create || publicSchemaRow.database_temp)) {
+      errors.push("PUBLIC retains CREATE or TEMP privileges on the current database.");
     }
 
     const publicRelationPrivileges = await client.query<{

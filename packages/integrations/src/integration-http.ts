@@ -38,10 +38,24 @@ function unsafeAddress(): IntegrationTransportError {
   );
 }
 
-function assertSafeAddress(address: string, allowLoopback: boolean): 4 | 6 {
+function isExplicitLoopbackHostname(hostname: string): boolean {
+  const bare = hostname
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/, "");
+  if (bare === "localhost") return true;
+  return isLoopbackIpAddress(bare);
+}
+
+function assertSafeAddress(
+  address: string,
+  allowLoopback: boolean,
+  explicitLoopbackHost: boolean,
+): 4 | 6 {
   const family = isIP(address);
   if (family !== 4 && family !== 6) throw unsafeAddress();
-  if (allowLoopback && isLoopbackIpAddress(address)) return family;
+  if (allowLoopback && explicitLoopbackHost && isLoopbackIpAddress(address)) return family;
   if (isNonPublicIpAddress(address)) throw unsafeAddress();
   return family;
 }
@@ -49,10 +63,11 @@ function assertSafeAddress(address: string, allowLoopback: boolean): 4 | 6 {
 function normalizedAddresses(
   addresses: readonly IntegrationLookupAddress[],
   allowLoopback: boolean,
+  explicitLoopbackHost: boolean,
 ): IntegrationLookupAddress[] {
   if (addresses.length < 1 || addresses.length > 32) throw unsafeAddress();
   return addresses.map((entry) => {
-    const family = assertSafeAddress(entry.address, allowLoopback);
+    const family = assertSafeAddress(entry.address, allowLoopback, explicitLoopbackHost);
     return { address: entry.address, family };
   });
 }
@@ -68,8 +83,9 @@ export function createPinnedLookup(
     options.lookupImpl ??
     (async (hostname: string) => await dns.lookup(hostname, { all: true, verbatim: true }));
   return (hostname, lookupOptions, callback) => {
+    const explicitLoopbackHost = isExplicitLoopbackHostname(hostname);
     void lookupImpl(hostname)
-      .then((addresses) => normalizedAddresses(addresses, allowLoopback))
+      .then((addresses) => normalizedAddresses(addresses, allowLoopback, explicitLoopbackHost))
       .then((addresses) => {
         if (lookupOptions.all) {
           callback(null, addresses);
@@ -107,7 +123,11 @@ export async function fetchWithLimit(options: {
   const url = new URL(options.url);
   const literalHostname = url.hostname.replace(/^\[|\]$/g, "");
   if (isIP(literalHostname) !== 0) {
-    assertSafeAddress(literalHostname, options.allowLoopback === true);
+    assertSafeAddress(
+      literalHostname,
+      options.allowLoopback === true,
+      isExplicitLoopbackHostname(literalHostname),
+    );
   }
   const dispatcher = new Agent({
     connect: {
