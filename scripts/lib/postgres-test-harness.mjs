@@ -167,6 +167,9 @@ export async function acquireIsolatedTestDatabase(options = {}) {
     await adminClient.connect();
     try {
       await adminClient.query(`CREATE DATABASE "${isolatedDbName}" TEMPLATE "${templateDbName}"`);
+      await adminClient.query(
+        `REVOKE TEMP, CREATE ON DATABASE "${isolatedDbName}" FROM PUBLIC, "app_runtime", "app_runtime_grants"`,
+      );
     } finally {
       await adminClient.end();
     }
@@ -211,7 +214,7 @@ export async function acquireIsolatedTestDatabase(options = {}) {
     "POSTGRES_DB=security_test",
     "--publish",
     `127.0.0.1:${hostPort}:5432`,
-    "docker.io/library/postgres:17.12-alpine",
+    "docker.io/library/postgres:17.12-alpine@sha256:e80acae3f1109e8e4533618b594918936f2858c63afc7204c4773148a673add8",
     ...ephemeralPostgresFlags,
   ]);
   if (started.status !== 0) {

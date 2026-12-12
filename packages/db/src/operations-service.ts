@@ -295,21 +295,9 @@ export class OperationsService {
     await inInventoryTransaction(this.db, async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"operations-notifications"}, 0))`;
       await tx.$executeRaw`
-        CREATE LOCAL TEMP TABLE "OperationNotificationSync" (
-          "deduplicationKey" VARCHAR(160) PRIMARY KEY,
-          "category" VARCHAR(60) NOT NULL,
-          "severity" TEXT NOT NULL,
-          "title" VARCHAR(160) NOT NULL,
-          "message" VARCHAR(500) NOT NULL,
-          "href" VARCHAR(255) NOT NULL,
-          "entityType" VARCHAR(80),
-          "entityId" VARCHAR(128)
-        ) ON COMMIT DROP
-      `;
-      await tx.$executeRaw`
-        INSERT INTO "OperationNotificationSync" (
+        WITH desired (
           "deduplicationKey", "category", "severity", "title", "message", "href", "entityType", "entityId"
-        )
+        ) AS MATERIALIZED (
         SELECT 'order-unfulfilled:' || orders."id", 'orders.fulfillment', 'WARNING',
           'Pedido por alistar ' || orders."orderNumber",
           'El pago está registrado y el pedido requiere alistamiento o despacho.',
@@ -572,45 +560,44 @@ export class OperationsService {
           '/admin/hoy', 'DomainOutbox', outbox."id"::text
         FROM "DomainOutbox" outbox
         WHERE outbox."failedAt" IS NOT NULL
-      `;
-      await tx.$executeRaw`
-        INSERT INTO "Notification" (
-          "deduplicationKey", "category", "severity", "title", "message", "href", "entityType", "entityId"
-        )
-        SELECT "deduplicationKey", "category", "severity"::"NotificationSeverity",
-          "title", "message", "href", "entityType", "entityId"
-        FROM "OperationNotificationSync"
-        ON CONFLICT ("deduplicationKey") DO NOTHING
-      `;
-      await tx.$executeRaw`
-        UPDATE "Notification" notification SET
-          "category" = current."category",
-          "severity" = current."severity"::"NotificationSeverity",
-          "title" = current."title",
-          "message" = current."message",
-          "href" = current."href",
-          "entityType" = current."entityType",
-          "entityId" = current."entityId",
-          "resolvedAt" = NULL
-        FROM "OperationNotificationSync" current
-        WHERE notification."deduplicationKey" = current."deduplicationKey"
-          AND (
-            notification."resolvedAt" IS NOT NULL
-            OR (
-              notification."category", notification."severity", notification."title",
-              notification."message", notification."href", notification."entityType", notification."entityId"
-            ) IS DISTINCT FROM (
-              current."category", current."severity"::"NotificationSeverity", current."title",
-              current."message", current."href", current."entityType", current."entityId"
-            )
+        ),
+        inserted AS (
+          INSERT INTO "Notification" (
+            "deduplicationKey", "category", "severity", "title", "message", "href", "entityType", "entityId"
           )
-      `;
-      await tx.$executeRaw`
+          SELECT "deduplicationKey", "category", "severity"::"NotificationSeverity",
+            "title", "message", "href", "entityType", "entityId"
+          FROM desired
+          ON CONFLICT ("deduplicationKey") DO NOTHING
+        ),
+        updated AS (
+          UPDATE "Notification" notification SET
+            "category" = current."category",
+            "severity" = current."severity"::"NotificationSeverity",
+            "title" = current."title",
+            "message" = current."message",
+            "href" = current."href",
+            "entityType" = current."entityType",
+            "entityId" = current."entityId",
+            "resolvedAt" = NULL
+          FROM desired current
+          WHERE notification."deduplicationKey" = current."deduplicationKey"
+            AND (
+              notification."resolvedAt" IS NOT NULL
+              OR (
+                notification."category", notification."severity", notification."title",
+                notification."message", notification."href", notification."entityType", notification."entityId"
+              ) IS DISTINCT FROM (
+                current."category", current."severity"::"NotificationSeverity", current."title",
+                current."message", current."href", current."entityType", current."entityId"
+              )
+            )
+        )
         UPDATE "Notification" notification SET "resolvedAt" = CURRENT_TIMESTAMP
         WHERE notification."resolvedAt" IS NULL
           AND notification."category" = ANY(${[...managedCategories]}::text[])
           AND NOT EXISTS (
-            SELECT 1 FROM "OperationNotificationSync" current
+            SELECT 1 FROM desired current
             WHERE current."deduplicationKey" = notification."deduplicationKey"
           )
       `;

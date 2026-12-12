@@ -99,6 +99,7 @@ async function createRestoredDatabase(client) {
   }
   const databaseName = `mnt_dr_${randomBytes(10).toString("hex")}`;
   await client.query(`CREATE DATABASE "${databaseName}"`);
+  await client.query(`REVOKE TEMP, CREATE ON DATABASE "${databaseName}" FROM PUBLIC`);
   return databaseName;
 }
 

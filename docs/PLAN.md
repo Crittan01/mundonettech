@@ -25,8 +25,7 @@
 - `[x]` ✅ **Compuerta Producto (`P1`–`P7`, `#57`–`#64`) + Legal CO (`#65`):** Storefront + `/admin` + cableado vivo + identidad legal en BD sin PII en Git (`112` E2E WCAG AA, OWASP, `k6`, Lighthouse `98–100`).
 - `[x]` ✅ **Compuerta UX (`U1`–`U6`, `#70`–`#77`, `ADR-066`..`071`):** 16 controles `components/forms/`, 100 % Admin/Cliente *Poka-Yoke*, migración `53` y guarda AST `guard:ux-poka-yoke`.
 - `[x]` ✅ **Certificación vertical en vivo (Cortes 1–5, `#96`–`#105` + Corte 5, `ADR-074`–`077`):** PDP/360°/3D/AR, Home/PLP/comparador, carrito/checkout/pagos, cuenta/posventa/B2B/legal y seguridad/gobierno/salud/DR/canales/RFM/`release:verify`.
-- `[x]` ✅ **Seguridad acotada (`MNT-SEC-001`..`008` + `MNT-QA-001`, `ADR-079`–`081`):** envío sellado, Turnstile/cuotas, COD/Aveonline, Wompi alojado, cuotas PG17, telemetría unitaria, aislamiento E2E, rol runtime `app_runtime` sin `pg_net`/esquemas ajenos/ownership, alertas HMAC + `/api/jobs/*` `401`/`500` y `/admin/auditoria?tab=eventos` certificados.
-- `[ ]` **Seguridad acotada (`MNT-SEC-009`..`012`):** CSP/nonce, SSRF DNS pinning, revalidación transaccional en logística y formularios cerrados + Gitleaks/minimatch/digests.
+- `[x]` ✅ **Auditoría de seguridad (`MNT-SEC-001`..`012` + `MNT-QA-001`, `ADR-079`–`082`):** envío sellado, Turnstile/cuotas PG17, COD/Aveonline, Wompi alojado, telemetría/alertas HMAC, `app_runtime` sin `TEMP`/`pg_temp`/esquemas ajenos (`63` mig.), CSP nonce dinámico, SSRF DNS pinning IPv6/LOCAL, locks logísticos, formularios cerrados, Gitleaks CI, `minimatch@11.0.12` y digests `@sha256:`.
 - `[ ]` **Sandbox local (`LOCAL` `:4010`):** pruebas reales R2/Turnstile, Resend/Svix, Wompi, Aveonline y Mercado Libre `MCO` sandbox vía bóveda `/admin/integraciones`.
 - `[ ]` **`M2` — Legal definitivo y ambiente `STG`:** identidad empresarial real en BD, despliegue `STG` aislado (`develop`) y `release:verify`.
 - `[ ]` **`M3`–`M4` — Go-Live `mundonettech.co` y Canales PRD:** promoción humana `develop → production`, Meta/Mercado Libre PRD y habilitación de `Fase 7`.
@@ -35,6 +34,6 @@
 
 ## 3. Handoff
 
-- **Siguiente:** **Implementador** para `MNT-SEC-009`..`012` desde `develop` limpio en rama dedicada (`fix/security-audit-009-012`).
-- **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/SECURITY_AUDIT.md`, `docs/INTEGRATIONS.md`, `docs/OPERATIONS.md` y `docs/SECURITY.md`.
-- **Base certificada:** `137` tablas PG 17 (`62` mig.), `2.377` RLS/Data API, `196` Server Actions / `238` handlers. `MNT-SEC-001`..`008` y `MNT-QA-001` certificados `[x]`; `MNT-SEC-009`..`012` y la certificación global siguen abiertos.
+- **Siguiente:** **Implementador** para **Sandbox local (`LOCAL` `:4010`)** y preparación de **`M2` (Legal definitivo + `STG`)** sobre `develop` limpio.
+- **Leer:** `AGENTS.md`, `docs/STATE.md`, `docs/PLAN.md`, `docs/INTEGRATIONS.md`, `docs/OPERATIONS.md`, `docs/COMPLIANCE.md` y `docs/SECURITY_AUDIT.md` (§6 bloqueos STG/PRD).
+- **Base:** `137` tablas PG 17 (`63` mig.), `2.377` RLS/Data API, `196` Server Actions / `238` handlers; `MNT-SEC-001`..`012` + `MNT-QA-001` `[x]`.

@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 import { isLoopbackHostname } from "./test-environment.mjs";
 
 const productionMarkerPattern = /(?:^|[._-])(?:prd|prod|production|live)(?:$|[._-])/i;
@@ -89,6 +91,121 @@ function validBase64Key(value) {
   return new Set(decoded).size >= 8;
 }
 
+function ipv4Octets(address) {
+  if (isIP(address) !== 4) return null;
+  const parts = address.split(".").map((part) => Number(part));
+  return parts.length === 4 &&
+    parts.every((part) => Number.isInteger(part) && part >= 0 && part <= 255)
+    ? parts
+    : null;
+}
+
+function ipv6Bytes(address) {
+  const withoutZone = address.split("%", 1)[0] ?? "";
+  if (isIP(withoutZone) !== 6) return null;
+  const lower = withoutZone.toLowerCase();
+  const [leftRaw, rightRaw, extra] = lower.split("::");
+  if (extra !== undefined) return null;
+  const parseSide = (raw) => {
+    if (!raw) return [];
+    const groups = [];
+    for (const part of raw.split(":")) {
+      if (part.includes(".")) {
+        const ipv4 = ipv4Octets(part);
+        if (!ipv4) return null;
+        groups.push((ipv4[0] << 8) | ipv4[1], (ipv4[2] << 8) | ipv4[3]);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
+        groups.push(Number.parseInt(part, 16));
+      }
+    }
+    return groups;
+  };
+  const left = parseSide(leftRaw ?? "");
+  const right = rightRaw !== undefined ? parseSide(rightRaw) : [];
+  if (!left || !right) return null;
+  const missing = 8 - (left.length + right.length);
+  if (rightRaw === undefined ? missing !== 0 : missing < 1) return null;
+  const groups = [...left, ...Array.from({ length: missing }, () => 0), ...right];
+  const bytes = new Uint8Array(16);
+  for (let index = 0; index < 8; index += 1) {
+    const group = groups[index];
+    bytes[index * 2] = (group >> 8) & 0xff;
+    bytes[index * 2 + 1] = group & 0xff;
+  }
+  return bytes;
+}
+
+function isNonPublicIpAddress(address) {
+  const ipv4 = ipv4Octets(address);
+  if (ipv4) {
+    const [a, b, c] = ipv4;
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+      (a === 192 && b === 88 && c === 99) ||
+      (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+      (a === 203 && b === 0 && c === 113)
+    );
+  }
+  const bytes = ipv6Bytes(address);
+  if (!bytes) return true;
+  const first = bytes[0];
+  const second = bytes[1];
+  const third = bytes[2];
+  const fourth = bytes[3];
+  const zeroThrough = (end) => bytes.slice(0, end).every((value) => value === 0);
+  if (zeroThrough(16) || (zeroThrough(15) && bytes[15] === 1)) return true;
+  if (zeroThrough(12)) return true;
+  if (zeroThrough(10) && bytes[10] === 0xff && bytes[11] === 0xff) return true;
+  if (
+    zeroThrough(8) &&
+    bytes[8] === 0xff &&
+    bytes[9] === 0xff &&
+    bytes[10] === 0 &&
+    bytes[11] === 0
+  ) {
+    return true;
+  }
+  if (
+    bytes[0] === 0x00 &&
+    bytes[1] === 0x64 &&
+    bytes[2] === 0xff &&
+    bytes[3] === 0x9b &&
+    bytes.slice(4, 12).every((value) => value === 0)
+  ) {
+    return true;
+  }
+  if (
+    bytes[0] === 0x00 &&
+    bytes[1] === 0x64 &&
+    bytes[2] === 0xff &&
+    bytes[3] === 0x9b &&
+    bytes[4] === 0 &&
+    bytes[5] === 1
+  ) {
+    return true;
+  }
+  if (bytes[0] === 0x01 && bytes.slice(1, 8).every((value) => value === 0)) return true;
+  if ((first & 0xfe) === 0xfc || (first === 0xfe && (second & 0x80) === 0x80) || first === 0xff) {
+    return true;
+  }
+  if (first === 0x20 && second === 0x01) {
+    if ((third & 0xfe) === 0 || (third === 0x0d && fourth === 0xb8)) return true;
+  }
+  if (first === 0x20 && second === 0x02) return true;
+  if (first === 0x3f && second === 0xff && (third & 0xf0) === 0) return true;
+  if (first === 0x5f && second === 0x00) return true;
+  return false;
+}
+
 function isPrivateOrLocalHostname(hostname) {
   const lower = hostname.toLowerCase();
   const unwrapped = lower.startsWith("[") && lower.endsWith("]") ? lower.slice(1, -1) : lower;
@@ -107,46 +224,7 @@ function isPrivateOrLocalHostname(hostname) {
   ) {
     return true;
   }
-  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(bare);
-  if (ipv4) {
-    const a = Number(ipv4[1]);
-    const b = Number(ipv4[2]);
-    const c = Number(ipv4[3]);
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
-    if (a === 198 && (b === 18 || b === 19)) return true;
-    if (a === 198 && b === 51 && c === 100) return true;
-    if (a === 203 && b === 0 && c === 113) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-    if (a >= 224) return true;
-    return false;
-  }
-  if (bare.includes(":")) {
-    return (
-      bare.startsWith("fc") ||
-      bare.startsWith("fd") ||
-      bare.startsWith("fe8") ||
-      bare.startsWith("fe9") ||
-      bare.startsWith("fea") ||
-      bare.startsWith("feb") ||
-      bare.startsWith("fec") ||
-      bare.startsWith("fed") ||
-      bare.startsWith("fee") ||
-      bare.startsWith("fef") ||
-      bare.startsWith("ff") ||
-      bare.startsWith("100::") ||
-      bare.startsWith("64:ff9b:") ||
-      bare.startsWith("2002:") ||
-      bare.startsWith("2001:0:") ||
-      bare.startsWith("2001:0000:") ||
-      bare.startsWith("::ffff:") ||
-      /^::[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(bare) ||
-      /^0+:/.test(bare)
-    );
-  }
+  if (isIP(bare) !== 0) return isNonPublicIpAddress(bare);
   return !bare.includes(".");
 }
 

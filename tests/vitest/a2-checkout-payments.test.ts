@@ -1209,6 +1209,26 @@ describe("A2 — pagos desde comprobante y titularidad", () => {
     );
   });
 
+  it("MNT-SEC-012 cierra la verificación Wompi ante campos ajenos o duplicados", async () => {
+    for (const mutate of [
+      (form: FormData) => form.set("credentialId", credentialId),
+      (form: FormData) => form.append("externalId", "wompi_external_other"),
+    ]) {
+      const verify = new FormData();
+      verify.set("token", token);
+      verify.set("externalId", "wompi_external_123");
+      mutate(verify);
+
+      const result = await verifyWompiPaymentAction(idle, verify);
+
+      expect(result.status).toBe("error");
+      expect(mocks.getRequestSecurityContext).not.toHaveBeenCalled();
+      expect(mocks.consumeRateLimit).not.toHaveBeenCalled();
+      expect(mocks.getReceiptByToken).not.toHaveBeenCalled();
+      expect(mocks.synchronize).not.toHaveBeenCalled();
+    }
+  });
+
   it("devuelve Retry-After y nunca consulta Wompi después de agotar la cuota", async () => {
     mocks.attemptFindFirst.mockResolvedValueOnce({ credentialId });
     mocks.consumeRateLimit.mockResolvedValueOnce({
@@ -1309,7 +1329,7 @@ describe("A5 — normalized B2B phone capture", () => {
       },
       "next/cache": { revalidatePath: mocks.revalidatePath, updateTag: mocks.updateTag },
       "next/navigation": { redirect: mocks.redirect },
-      "@/lib/action-state": { actionError, actionSuccess, formString },
+      "@/lib/action-state": { actionError, actionSuccess, closedFormObject, formString },
       "@mundonettech/config/store": { storeConfig: { modules: { wholesale: true } } },
       "@mundonettech/core": await import("../../packages/core/dist/index.js"),
       "@/lib/db": { getDatabase: () => ({}) },

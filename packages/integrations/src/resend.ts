@@ -91,7 +91,11 @@ export function parseEmailCredentials(
       replyTo: replyToValue === null ? null : email(replyToValue),
       svixSecret,
       unsubscribeSecret,
-      apiUrl: publicHttpsUrl(text(record, "apiUrl", 2048), "apiUrl", { allowLoopback }),
+      apiUrl: publicHttpsUrl(text(record, "apiUrl", 2048), "apiUrl", {
+        allowLoopback,
+        allowQuery: false,
+        ...(!allowLoopback ? { allowedHostnames: ["api.resend.com"] } : {}),
+      }),
     };
   } catch (error) {
     if (error instanceof EmailProviderError) throw error;
@@ -108,6 +112,7 @@ export class ResendEmailProvider implements EmailProvider {
     private readonly options: {
       readonly fetchImpl?: typeof fetch;
       readonly timeoutMs?: number;
+      readonly allowLoopback?: boolean;
     } = {},
   ) {}
 
@@ -145,6 +150,7 @@ export class ResendEmailProvider implements EmailProvider {
         },
         fetchImpl: this.options.fetchImpl ?? fetch,
         timeoutMs: this.options.timeoutMs ?? 15_000,
+        allowLoopback: this.options.allowLoopback === true,
       });
       if (
         response.status === 408 ||

@@ -51,14 +51,36 @@ function hasProtectedPathPrefix(pathname: string, prefix: string): boolean {
   return hasPathPrefix(pathname, prefix) || pathname.startsWith(`${prefix}.`);
 }
 
+function requiresDynamicCspNonce(pathname: string): boolean {
+  return (
+    hasPathPrefix(pathname, "/admin") ||
+    hasPathPrefix(pathname, "/mi-cuenta") ||
+    hasPathPrefix(pathname, "/carrito") ||
+    hasPathPrefix(pathname, "/checkout") ||
+    hasPathPrefix(pathname, "/pagar") ||
+    hasPathPrefix(pathname, "/pedido") ||
+    hasPathPrefix(pathname, "/recibo") ||
+    hasPathPrefix(pathname, "/propuesta") ||
+    hasPathPrefix(pathname, "/rastrear") ||
+    hasPathPrefix(pathname, "/ingresar") ||
+    hasPathPrefix(pathname, "/registro") ||
+    hasPathPrefix(pathname, "/recuperar") ||
+    hasPathPrefix(pathname, "/verificar-correo") ||
+    pathname === "/empresas" ||
+    pathname === "/empresas/"
+  );
+}
+
 function securityPolicy(
   supabaseUrl: string,
   mediaOrigin: string | null,
   isDevelopment: boolean,
+  requestNonce: string | null,
 ): string {
+  const scriptNonce = requestNonce ? `'nonce-${requestNonce}'` : "'unsafe-inline'";
   const directives = [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com${isDevelopment ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' ${scriptNonce} https://challenges.cloudflare.com${isDevelopment ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob:${mediaOrigin ? ` ${mediaOrigin}` : ""}`,
     "font-src 'self' data:",
@@ -184,10 +206,16 @@ function requiresNoReferrer(pathname: string, searchParams: URLSearchParams): bo
 export async function proxy(request: NextRequest) {
   const isDevelopment = process.env.NODE_ENV === "development";
   const isProduction = process.env.NODE_ENV === "production";
-  const requestNonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const requestNonce = requiresDynamicCspNonce(request.nextUrl.pathname)
+    ? Buffer.from(crypto.randomUUID()).toString("base64")
+    : null;
   const config = getSupabasePublicConfig();
   const mediaOrigin = getPublicMediaOrigin();
-  const csp = securityPolicy(config.url, mediaOrigin, isDevelopment);
+  const csp = securityPolicy(config.url, mediaOrigin, isDevelopment, requestNonce);
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.delete("x-nonce");
+  if (requestNonce) requestHeaders.set("x-nonce", requestNonce);
+  requestHeaders.set("Content-Security-Policy", csp);
   const serverActionPost = isServerActionPost(request);
   if (
     serverActionPost &&
@@ -218,7 +246,10 @@ export async function proxy(request: NextRequest) {
     const notFoundUrl = request.nextUrl.clone();
     notFoundUrl.pathname = "/_not-found";
     notFoundUrl.search = "";
-    const notFound = NextResponse.rewrite(notFoundUrl, { status: 404 });
+    const notFound = NextResponse.rewrite(notFoundUrl, {
+      status: 404,
+      request: { headers: requestHeaders },
+    });
     notFound.headers.set("Cache-Control", "no-store");
     notFound.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
     applyHeaders(notFound, csp, isDevelopment);
@@ -240,11 +271,10 @@ export async function proxy(request: NextRequest) {
     const notFoundUrl = request.nextUrl.clone();
     notFoundUrl.pathname = "/_not-found";
     notFoundUrl.search = "";
-    const reqHeaders = new Headers(request.headers);
-    reqHeaders.set("x-mnt-no-referrer", "1");
+    requestHeaders.set("x-mnt-no-referrer", "1");
     const notFound = NextResponse.rewrite(notFoundUrl, {
       status: 404,
-      request: { headers: reqHeaders },
+      request: { headers: requestHeaders },
     });
     notFound.headers.set("Cache-Control", "private, no-store, max-age=0");
     notFound.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
@@ -280,9 +310,6 @@ export async function proxy(request: NextRequest) {
       return redirect;
     }
   }
-  const requestHeaders = new Headers(request.headers);
-  requestHeaders.set("x-nonce", requestNonce);
-  requestHeaders.set("Content-Security-Policy", csp);
   let response = NextResponse.next({ request: { headers: requestHeaders } });
 
   const supabase = createServerClient(config.url, config.key, {
@@ -520,7 +547,10 @@ export async function proxy(request: NextRequest) {
       const notFoundUrl = request.nextUrl.clone();
       notFoundUrl.pathname = "/_not-found";
       notFoundUrl.search = "";
-      const notFound = NextResponse.rewrite(notFoundUrl, { status: 404 });
+      const notFound = NextResponse.rewrite(notFoundUrl, {
+        status: 404,
+        request: { headers: requestHeaders },
+      });
       for (const cookie of response.cookies.getAll()) notFound.cookies.set(cookie);
       notFound.headers.set("Cache-Control", "private, no-store, max-age=0");
       notFound.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");

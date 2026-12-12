@@ -17,7 +17,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { actionError, closedFormObject, formString, type ActionState } from "@/lib/action-state";
+import { actionError, closedFormObject, type ActionState } from "@/lib/action-state";
 import { optionalCustomerId } from "@/lib/cart";
 import { hashCartToken } from "@/lib/cart-token";
 import { orderService } from "@/lib/checkout";
@@ -327,14 +327,17 @@ export async function verifyWompiPaymentAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState & { retryAfterSeconds?: number }> {
+  const raw = closedFormObject(formData, ["token", "externalId"]);
+  if (!raw) return actionError("La solicitud contiene campos no permitidos o duplicados.");
   const parsed = z
     .object({
       token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
       externalId: z.string().regex(/^[A-Za-z0-9_-]{3,128}$/),
     })
+    .strict()
     .safeParse({
-      token: formString(formData, "token"),
-      externalId: formString(formData, "externalId"),
+      token: raw.token ?? "",
+      externalId: raw.externalId ?? "",
     });
   if (!parsed.success) return actionError("El identificador de transacción Wompi no es válido.");
   const { token, externalId } = parsed.data;

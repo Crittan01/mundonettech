@@ -29,6 +29,16 @@ export async function provisionRuntimeRole(administratorUrl, suppliedPassword) {
     }
     const quoted = await client.query("SELECT quote_literal($1) AS value", [password]);
     await client.query(`ALTER ROLE "app_runtime" WITH LOGIN PASSWORD ${quoted.rows[0].value}`);
+    await client.query(
+      `DO $$
+       BEGIN
+         EXECUTE format(
+           'REVOKE TEMP, CREATE ON DATABASE %I FROM PUBLIC, "app_runtime", "app_runtime_grants"',
+           current_database()
+         );
+       END
+       $$`,
+    );
     const runtimeUrl = new URL(administratorUrl);
     runtimeUrl.username = "app_runtime";
     runtimeUrl.password = password;

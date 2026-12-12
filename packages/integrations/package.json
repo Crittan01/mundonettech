@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@mundonettech/core": "workspace:*",
-    "@mundonettech/db": "workspace:*"
+    "@mundonettech/db": "workspace:*",
+    "undici": "7.30.5"
   }
 }

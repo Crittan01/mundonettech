@@ -485,6 +485,7 @@ export class MercadoLibreOAuthClient {
         },
         fetchImpl: this.fetchImpl,
         timeoutMs: this.timeoutMs,
+        allowLoopback: this.allowLoopback,
         maximumBytes: 65_536,
       });
     } catch (error) {
@@ -590,6 +591,7 @@ export class MercadoLibreOAuthClient {
         },
         fetchImpl: this.fetchImpl,
         timeoutMs: this.timeoutMs,
+        allowLoopback: this.allowLoopback,
         maximumBytes: 65_536,
       });
       return (response.status >= 200 && response.status < 300) || response.status === 404;

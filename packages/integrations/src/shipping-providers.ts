@@ -398,13 +398,23 @@ function credentialText(
   }
 }
 
+function aveonlineUrlOptions(allowLoopback: boolean) {
+  return {
+    allowLoopback,
+    ...(!allowLoopback ? { allowedHostnames: ["app.aveonline.co"] } : {}),
+  };
+}
+
 function credentialUrl(
   record: Record<string, unknown>,
   key: string,
   allowLoopback: boolean,
 ): string {
   try {
-    return publicHttpsUrl(credentialText(record, key, 2048), key, { allowLoopback });
+    return publicHttpsUrl(credentialText(record, key, 2048), key, {
+      ...aveonlineUrlOptions(allowLoopback),
+      allowQuery: false,
+    });
   } catch {
     throw new ShippingProviderError(
       `Aveonline credential ${key} is invalid.`,
@@ -431,7 +441,7 @@ export function parseAveonlineCredentials(
     const normalizedLookup = publicHttpsUrl(
       rawLookupUrl.replaceAll("{requestKey}", placeholder),
       "lookupUrl",
-      { allowLoopback },
+      aveonlineUrlOptions(allowLoopback),
     );
     const lookupUrl = normalizedLookup.replaceAll(placeholder, "{requestKey}");
     if (!lookupUrl.includes("{requestKey}")) {
@@ -559,7 +569,11 @@ function parseGuide(
         "INVALID_RESPONSE",
       );
     try {
-      labelUrl = publicHttpsUrl(rawUrl.replaceAll("&amp;", "&"), "labelUrl", { allowLoopback });
+      labelUrl = publicHttpsUrl(
+        rawUrl.replaceAll("&amp;", "&"),
+        "labelUrl",
+        aveonlineUrlOptions(allowLoopback),
+      );
     } catch {
       throw new ShippingProviderError(
         "Aveonline returned an unsafe label URL.",
@@ -622,6 +636,7 @@ export class AveonlineShippingProvider implements ShippingProvider {
           body: JSON.stringify(payload),
         },
         fetchImpl: this.options.fetchImpl ?? fetch,
+        allowLoopback: this.allowLoopback,
         timeoutMs: timeoutMsOverride ?? this.options.timeoutMs ?? 15_000,
       });
       if (response.status === 429 || response.status >= 500) {
@@ -1093,6 +1108,7 @@ export class AveonlineShippingProvider implements ShippingProvider {
           body: JSON.stringify({ tipo: "consultarGuia", token, dsreferencia: requestKey }),
         },
         fetchImpl: this.options.fetchImpl ?? fetch,
+        allowLoopback: this.allowLoopback,
         timeoutMs: this.options.timeoutMs ?? 15_000,
       });
       if (response.status === 404) {

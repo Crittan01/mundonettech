@@ -25,6 +25,7 @@ import { seedCheckoutFixture } from "../../scripts/lib/checkout-test-fixture.mjs
 import { seedInventoryFixture } from "../../scripts/lib/inventory-test-fixture.mjs";
 import { seedPricingFixture } from "../../scripts/lib/pricing-test-fixture.mjs";
 import { loadActionModule } from "./a2-action-loader.js";
+import { registerMntSecurity011Cases } from "./mnt-security-011-cases";
 
 interface TestHarness {
   readonly databaseUrl: string;
@@ -726,3 +727,5 @@ describe("A2 — regresiones de acciones administrativas con persistencia real",
     expect(saved.items[0]?.quantity).toBe(2);
   });
 });
+
+registerMntSecurity011Cases({ database: () => database, sql: () => sql });

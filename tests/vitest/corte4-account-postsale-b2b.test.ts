@@ -181,6 +181,38 @@ function fakeRequest(
 }
 
 describe("Corte 4 — proxy.ts 404 rewrites, CSP & Referrer-Policy", () => {
+  it("MNT-SEC-009 blocks unnonced inline-script injection on dynamic sensitive routes", async () => {
+    const proxy = loadProxyForTest();
+    for (const path of ["/admin/login", "/ingresar", "/checkout"]) {
+      const response = await proxy(fakeRequest(`https://mundonettech.co${path}`));
+      const csp = response.headers.get("content-security-policy") ?? "";
+      const script = csp
+        .split(";")
+        .map((directive) => directive.trim())
+        .find((directive) => directive.startsWith("script-src "));
+      expect(script, path).toMatch(/'nonce-[A-Za-z0-9+/=]+'/);
+      expect(script, path).not.toContain("'unsafe-inline'");
+    }
+  });
+
+  it("MNT-SEC-009 rotates nonces and keeps the PPR exception explicit", async () => {
+    const proxy = loadProxyForTest();
+    const cspFor = async (path: string) =>
+      (await proxy(fakeRequest(`https://mundonettech.co${path}`))).headers.get(
+        "content-security-policy",
+      ) ?? "";
+    const first = cspFor("/admin/login");
+    const second = cspFor("/admin/login");
+    const nonce = (csp: string) => /'nonce-([A-Za-z0-9+/=]+)'/.exec(csp)?.[1];
+    expect(nonce(await first)).toBeTruthy();
+    expect(nonce(await second)).not.toBe(nonce(await first));
+
+    const publicPpr = await cspFor("/productos");
+    expect(publicPpr).toContain("script-src 'self' 'unsafe-inline'");
+    expect(publicPpr).not.toContain("'nonce-");
+    expect(publicPpr).not.toContain("'strict-dynamic'");
+  });
+
   it("returns real HTTP 404 with no-store/noindex/no-referrer for malformed /propuesta/* tokens", async () => {
     const proxy = loadProxyForTest();
     const res = await proxy(fakeRequest("https://mundonettech.co/propuesta/bad-token"));

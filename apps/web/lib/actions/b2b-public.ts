@@ -13,7 +13,13 @@ import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { actionError, actionSuccess, formString, type ActionState } from "@/lib/action-state";
+import {
+  actionError,
+  actionSuccess,
+  closedFormObject,
+  formString,
+  type ActionState,
+} from "@/lib/action-state";
 import { b2bService, hashProposalToken, receiptTokenForProposal, sha256 } from "@/lib/b2b";
 import { orderService } from "@/lib/checkout";
 import { checkoutMutationMessage } from "@/lib/checkout-errors";
@@ -27,53 +33,55 @@ import { getConfiguredLegalDocument as legalDocument } from "@/lib/legal";
 import { getRequestSecurityContext } from "@/lib/security/request-context";
 import { verifyTurnstileToken } from "@/lib/security/turnstile";
 
-const leadSchema = z.object({
-  submissionId: z.string().uuid(),
-  legalName: z.string().trim().min(2).max(200),
-  commercialName: optionalText(200),
-  taxId: z
-    .string()
-    .trim()
-    .transform((value) => value.replace(/[.\s]/g, ""))
-    .superRefine((value, ctx) => {
-      const match = /^(\d{6,10})-(\d)$/.exec(value);
-      if (!match?.[1] || !match[2]) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Ingresa un NIT de 6 a 10 dígitos y su dígito de verificación.",
-        });
-        return;
-      }
-      const expectedDigit = calculateColombianNitVerificationDigit(match[1]);
-      if (expectedDigit !== match[2]) {
-        ctx.addIssue({
-          code: "custom",
-          message: `El dígito de verificación esperado es ${expectedDigit}.`,
-        });
-      }
-    }),
-  givenName: z.string().trim().min(2).max(100),
-  familyName: z.string().trim().min(2).max(100),
-  email: z.string().trim().email().max(320),
-  phoneE164: z
-    .string()
-    .trim()
-    .min(8)
-    .max(24)
-    .regex(phoneInputPattern)
-    .transform((value, ctx) => {
-      try {
-        return normalizePhoneE164(value);
-      } catch {
-        ctx.addIssue({ code: "custom", message: "Teléfono inválido." });
-        return z.NEVER;
-      }
-    }),
-  requirements: z.string().trim().min(10).max(5000),
-  dataProcessingAccepted: z.literal("true"),
-  turnstileToken: z.string().max(2048),
-  website: z.string().max(0),
-});
+const leadSchema = z
+  .object({
+    submissionId: z.string().uuid(),
+    legalName: z.string().trim().min(2).max(200),
+    commercialName: optionalText(200),
+    taxId: z
+      .string()
+      .trim()
+      .transform((value) => value.replace(/[.\s]/g, ""))
+      .superRefine((value, ctx) => {
+        const match = /^(\d{6,10})-(\d)$/.exec(value);
+        if (!match?.[1] || !match[2]) {
+          ctx.addIssue({
+            code: "custom",
+            message: "Ingresa un NIT de 6 a 10 dígitos y su dígito de verificación.",
+          });
+          return;
+        }
+        const expectedDigit = calculateColombianNitVerificationDigit(match[1]);
+        if (expectedDigit !== match[2]) {
+          ctx.addIssue({
+            code: "custom",
+            message: `El dígito de verificación esperado es ${expectedDigit}.`,
+          });
+        }
+      }),
+    givenName: z.string().trim().min(2).max(100),
+    familyName: z.string().trim().min(2).max(100),
+    email: z.string().trim().email().max(320),
+    phoneE164: z
+      .string()
+      .trim()
+      .min(8)
+      .max(24)
+      .regex(phoneInputPattern)
+      .transform((value, ctx) => {
+        try {
+          return normalizePhoneE164(value);
+        } catch {
+          ctx.addIssue({ code: "custom", message: "Teléfono inválido." });
+          return z.NEVER;
+        }
+      }),
+    requirements: z.string().trim().min(10).max(5000),
+    dataProcessingAccepted: z.literal("true"),
+    turnstileToken: z.string().max(2048),
+    website: z.string().max(0),
+  })
+  .strict();
 
 const acceptanceSchema = z
   .object({
@@ -111,6 +119,7 @@ const acceptanceSchema = z
     dataProcessingAccepted: z.literal("true"),
     signatureAccepted: z.literal("true"),
   })
+  .strict()
   .superRefine((value, ctx) => {
     const compact = value.signerDocumentNumber.trim();
     if (value.signerDocumentType === "12" || value.signerDocumentType === "13") {
@@ -221,13 +230,17 @@ export async function captureB2bOpportunityAction(
     return actionError("El canal empresarial no está habilitado en este momento.");
   }
   const values = publicValues(formData);
-  const honeypot = formString(formData, "website");
+  const raw = closedFormObject(formData, Object.keys(leadSchema.shape));
+  if (!raw) {
+    return actionError("La solicitud contiene campos desconocidos o duplicados.", values);
+  }
+  const honeypot = raw.website ?? "";
   if (honeypot.trim().length > 0) {
     return actionSuccess(
       "Recibimos tu solicitud. Un asesor revisará tu necesidad y preparará una propuesta comercial.",
     );
   }
-  const parsed = leadSchema.safeParse(Object.fromEntries(formData));
+  const parsed = leadSchema.safeParse(raw);
   if (!parsed.success) {
     return validationFailure(
       "Revisa la empresa, el contacto, tu necesidad, el desafío y la autorización de datos.",
@@ -304,7 +317,11 @@ export async function acceptB2bProposalAction(
   formData: FormData,
 ): Promise<ActionState> {
   const values = publicValues(formData);
-  const parsed = acceptanceSchema.safeParse(Object.fromEntries(formData));
+  const raw = closedFormObject(formData, Object.keys(acceptanceSchema.shape));
+  if (!raw) {
+    return actionError("La solicitud contiene campos desconocidos o duplicados.", values);
+  }
+  const parsed = acceptanceSchema.safeParse(raw);
   if (!parsed.success) {
     return validationFailure(
       "Revisa la firma, el documento, el régimen fiscal, la dirección y las tres aceptaciones.",

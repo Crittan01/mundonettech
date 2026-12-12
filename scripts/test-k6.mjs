@@ -13,7 +13,8 @@ import { provisionRuntimeRole } from "./lib/runtime-role.mjs";
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 const loadDirectory = path.join(repositoryRoot, "scripts", "load");
 const outputDirectory = path.join(repositoryRoot, "tmp", "k6");
-const k6Image = "docker.io/grafana/k6:1.3.0";
+const k6Image =
+  "docker.io/grafana/k6:1.3.0@sha256:a90b459a3768c46ad1013da53af24189f735d7112273c6ac3212ca8ed0e18656";
 
 function commandForK6() {
   if (process.env.K6_BINARY) {

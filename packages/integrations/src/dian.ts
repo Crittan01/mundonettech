@@ -228,6 +228,7 @@ export function parseDianCredentials(
       bearerToken: text(record, "bearerToken", 4096, 20),
       providerUrl: publicHttpsUrl(text(record, "providerUrl", 2048), "providerUrl", {
         allowLoopback,
+        allowQuery: false,
       }).replace(/\/$/, ""),
       issuerNit,
       issuerDv,

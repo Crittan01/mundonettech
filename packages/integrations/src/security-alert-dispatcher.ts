@@ -38,6 +38,7 @@ export class SecurityAlertDispatcher {
   private readonly secret: Uint8Array;
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number;
+  private readonly allowLoopback: boolean;
 
   constructor(options: SecurityAlertDispatcherOptions) {
     this.url = validateSecurityAlertChannelUrl(options.url, {
@@ -49,6 +50,7 @@ export class SecurityAlertDispatcher {
     this.secret = Uint8Array.from(options.secret);
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.timeoutMs = options.timeoutMs ?? 5_000;
+    this.allowLoopback = options.allowLoopback === true;
   }
 
   async send(input: unknown): Promise<void> {
@@ -80,6 +82,7 @@ export class SecurityAlertDispatcher {
         fetchImpl: this.fetchImpl,
         timeoutMs: this.timeoutMs,
         maximumBytes: 1_024,
+        allowLoopback: this.allowLoopback,
       });
       if (response.status < 200 || response.status >= 300) {
         throw new SecurityAlertDispatchError("REJECTED");

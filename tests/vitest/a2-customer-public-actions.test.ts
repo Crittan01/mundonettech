@@ -854,10 +854,9 @@ describe("A2 — canal público B2B", () => {
     expect(JSON.stringify(result)).not.toContain("raw internal");
   });
 
-  it("aplica allowlist y errores por campo sin reflejar PII ni campos inyectados", async () => {
+  it("aplica errores por campo sin reflejar PII", async () => {
     const form = leadForm();
     form.set("email", "correo-invalido");
-    form.set("internalNote", "secreto-interno-no-serializar");
     const result = await captureB2bOpportunityAction(idle, form);
     const serialized = JSON.stringify(result);
 
@@ -879,7 +878,45 @@ describe("A2 — canal público B2B", () => {
     expect(mocks.captureOpportunity).not.toHaveBeenCalled();
   });
 
-  it("toma contacto, documento y carrito desde la propuesta del servidor", async () => {
+  it("MNT-SEC-012 rechaza duplicados antes de Turnstile, cuotas o idempotencia", async () => {
+    const form = leadForm();
+    form.append("email", "suplantado@example.co");
+    const result = await captureB2bOpportunityAction(idle, form);
+
+    expect(result.status).toBe("error");
+    expect(mocks.consumeRateLimit).not.toHaveBeenCalled();
+    expect(mocks.verifyTurnstileToken).not.toHaveBeenCalled();
+    expect(mocks.captureOpportunity).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain("suplantado@example.co");
+  });
+
+  it("MNT-SEC-012 conserva el replay idempotente de un formulario cerrado válido", async () => {
+    mocks.captureOpportunity
+      .mockResolvedValueOnce({ opportunityId, replayed: false })
+      .mockResolvedValueOnce({ opportunityId, replayed: true });
+    const form = leadForm();
+
+    const first = await captureB2bOpportunityAction(idle, form);
+    const replay = await captureB2bOpportunityAction(idle, form);
+
+    expect(first.status).toBe("success");
+    expect(replay.status).toBe("success");
+    expect(replay.message).toContain("ya estaba registrada");
+    expect(mocks.captureOpportunity).toHaveBeenCalledTimes(2);
+    const firstInput = mocks.captureOpportunity.mock.calls[0]?.[0] as {
+      idempotency: { keyHash: unknown; subjectHash: unknown; requestHash: unknown };
+    };
+    const replayInput = mocks.captureOpportunity.mock.calls[1]?.[0] as {
+      idempotency: { keyHash: unknown; subjectHash: unknown; requestHash: unknown };
+    };
+    expect(replayInput.idempotency).toMatchObject({
+      keyHash: firstInput.idempotency.keyHash,
+      subjectHash: firstInput.idempotency.subjectHash,
+      requestHash: firstInput.idempotency.requestHash,
+    });
+  });
+
+  it("toma contacto desde el servidor y rechaza campos ajenos antes del checkout", async () => {
     const form = new FormData();
     form.set("submissionId", submissionId);
     form.set("proposalId", proposalId);
@@ -901,9 +938,6 @@ describe("A2 — canal público B2B", () => {
     form.set("termsAccepted", "true");
     form.set("dataProcessingAccepted", "true");
     form.set("signatureAccepted", "true");
-    form.set("email", "atacante@example.co");
-    form.set("phoneE164", "+573099999999");
-    form.set("cartId", otherCustomerId);
 
     await expect(acceptB2bProposalAction(idle, form)).rejects.toMatchObject({
       digest: expect.stringContaining("NEXT_REDIRECT"),
@@ -925,6 +959,14 @@ describe("A2 — canal público B2B", () => {
         },
       }),
     );
+
+    form.set("email", "atacante@example.co");
+    form.set("phoneE164", "+573099999999");
+    form.set("cartId", otherCustomerId);
+    const rejected = await acceptB2bProposalAction(idle, form);
+    expect(rejected.status).toBe("error");
+    expect(mocks.checkout).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(rejected)).not.toContain("atacante@example.co");
   });
 
   it("no refleja el token de propuesta cuando el enlace deja de estar disponible", async () => {

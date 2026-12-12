@@ -5,6 +5,7 @@ packages:
 overrides:
   "@prisma/config>effect": "3.22.1"
   "cross-spawn": ">=7.1.0"
+  minimatch: ">=11.0.10"
 allowBuilds:
   "@prisma/client": true
   "@prisma/engines": true

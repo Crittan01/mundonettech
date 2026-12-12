@@ -154,7 +154,12 @@ export class InvoiceService {
   }
 
   private provider(credentials: DianCredentials): InvoiceProvider {
-    return this.options.providerFactory?.(credentials) ?? new DianInvoiceProvider(credentials);
+    return (
+      this.options.providerFactory?.(credentials) ??
+      new DianInvoiceProvider(credentials, {
+        allowLoopback: this.options.environment === "LOCAL",
+      })
+    );
   }
 
   private async assertActor(

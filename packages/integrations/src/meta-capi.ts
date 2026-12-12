@@ -215,15 +215,18 @@ export function buildMetaCapiPurchaseRequest(options: {
 export interface MetaConversionsApiClientOptions {
   readonly fetchImpl?: typeof fetch;
   readonly timeoutMs?: number;
+  readonly allowLoopback?: boolean;
 }
 
 export class MetaConversionsApiClient {
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number;
+  private readonly allowLoopback: boolean;
 
   constructor(options: MetaConversionsApiClientOptions = {}) {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.timeoutMs = options.timeoutMs ?? 10_000;
+    this.allowLoopback = options.allowLoopback === true;
   }
 
   async send(request: MetaCapiRequest, accessToken: string): Promise<MetaCapiSendResult> {
@@ -243,6 +246,7 @@ export class MetaConversionsApiClient {
         fetchImpl: this.fetchImpl,
         timeoutMs: this.timeoutMs,
         maximumBytes: 65_536,
+        allowLoopback: this.allowLoopback,
       });
       if (response.status === 429) {
         const header = response.headers.get("retry-after");

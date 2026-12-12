@@ -221,7 +221,7 @@ beforeEach(async () => {
     vault,
     apiUrl: fixture.origin,
     allowLoopback: true,
-    client: new MetaConversionsApiClient({ timeoutMs: 300 }),
+    client: new MetaConversionsApiClient({ timeoutMs: 300, allowLoopback: true }),
     maximumAttempts: 3,
     claimMilliseconds: 1_000,
   });

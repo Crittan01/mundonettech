@@ -47,7 +47,11 @@ export function spawnPostgresRecoveryProcess(command, args, options) {
   for (const key of Object.keys(options.env)) {
     if (key.startsWith("PG") || key === "LC_ALL") containerArgs.push("--env", key);
   }
-  containerArgs.push("docker.io/library/postgres:17.12-alpine", command, ...args);
+  containerArgs.push(
+    "docker.io/library/postgres:17.12-alpine@sha256:e80acae3f1109e8e4533618b594918936f2858c63afc7204c4773148a673add8",
+    command,
+    ...args,
+  );
   const child = spawnRecoveryProcess(options.runner, containerArgs, options);
   child.recoveryContainerName = containerName;
   child.recoveryContainerRuntime = options.runner;

@@ -29,7 +29,7 @@
 
 ## 4. Higiene Git, ramas y flujo de cambios
 
-- **Ramas protegidas:** `develop` y `production` tienen rulesets activos; prohibido push directo o force-push. Toda integración entra por PR con `ci/verify` (5/5 jobs en verde) y `gh pr merge --squash --delete-branch`. `develop → production` exige aprobación humana explícita.
+- **Ramas protegidas:** `develop` y `production` tienen rulesets activos; prohibido push directo o force-push. Toda integración entra por PR con `ci/verify` (todos los planos en verde, incluido `secret-scan`) y `gh pr merge --squash --delete-branch`. `develop → production` exige aprobación humana explícita.
 - **Flujo dual (Implementador ↔ Auditor):** cuando se ejecutan bloques grandes, el Implementador entrega `[R]` en rama dedicada (sin abrir PR) y un Auditor independiente verifica el 100 % de los archivos, cierra brechas, marca `[x]` y fusiona en verde.
 - **Temporales y secretos:** `tmp/` está en `.gitignore` (`make clean-tmp`); jamás versionar `.env*` (salvo `.env.example`), dumps, llaves privadas, reportes Playwright ni artefactos generados (`.gitleaks.toml` + `guard:git`).
 - **Host compartido:** prohibido `npm/pnpm -g`, `corepack` global, `sudo`/`dnf` y `pkill`/`killall` genéricos; usar únicamente PIDs propios, puertos reservados (`:4010`, `:4110`, `:54420..54429`) y filtros Podman acotados a `_mundonettech`.

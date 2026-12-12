@@ -35,6 +35,7 @@ const mocks = {
   daneMunicipalityFindMany: vi.fn(),
   stockLocationUpdate: vi.fn(),
   adminActionLogCreate: vi.fn(),
+  queryRaw: vi.fn(),
 };
 
 interface AdminLogisticsActions {
@@ -90,11 +91,13 @@ const { syncOriginFromAveonlineAction } = loadActionModule<AdminLogisticsActions
           fn: (tx: {
             stockLocation: { update: typeof mocks.stockLocationUpdate };
             adminActionLog: { create: typeof mocks.adminActionLogCreate };
+            $queryRaw: typeof mocks.queryRaw;
           }) => Promise<unknown>,
         ) =>
           fn({
             stockLocation: { update: mocks.stockLocationUpdate },
             adminActionLog: { create: mocks.adminActionLogCreate },
+            $queryRaw: mocks.queryRaw,
           }),
       }),
     },
@@ -170,6 +173,14 @@ describe("syncOriginFromAveonlineAction", () => {
     ]);
     mocks.stockLocationUpdate.mockResolvedValue(undefined);
     mocks.adminActionLogCreate.mockResolvedValue(undefined);
+    mocks.queryRaw.mockResolvedValue([
+      {
+        id: actorId,
+        authUserId: randomUUID(),
+        email: "admin@example.test",
+        role: "SUPERADMIN",
+      },
+    ]);
   });
 
   it("returns mfaStale=true when recent step-up MFA expired", async () => {

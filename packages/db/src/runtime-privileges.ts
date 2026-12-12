@@ -132,10 +132,12 @@ export async function verifyRuntimeRolePosture(
     public_usage: boolean;
     public_create: boolean;
     database_create: boolean;
+    database_temp: boolean;
   }>(
     `SELECT has_schema_privilege($1, 'public', 'USAGE') AS public_usage,
             has_schema_privilege($1, 'public', 'CREATE') AS public_create,
-            has_database_privilege($1, current_database(), 'CREATE') AS database_create`,
+            has_database_privilege($1, current_database(), 'CREATE') AS database_create,
+            has_database_privilege($1, current_database(), 'TEMP') AS database_temp`,
     [runtimeDatabaseRole],
   );
   const schemaRow = schema.rows[0];
@@ -144,6 +146,9 @@ export async function verifyRuntimeRolePosture(
   }
   if (schemaRow?.database_create) {
     errors.push("Runtime role must not have CREATE on the current database.");
+  }
+  if (schemaRow?.database_temp) {
+    errors.push("Runtime role must not have TEMP on the current database.");
   }
 
   const nonPublicSchemas = await client.query<NonPublicSchemaRow>(
@@ -177,6 +182,7 @@ export async function verifyRuntimeRolePosture(
     references_allowed: boolean;
     trigger_allowed: boolean;
     maintain_allowed: boolean;
+    column_references_allowed: boolean;
     column_write_allowed: boolean;
   }>(
     `SELECT cls.relname AS table_name,
@@ -188,6 +194,7 @@ export async function verifyRuntimeRolePosture(
             has_table_privilege($1, cls.oid, 'REFERENCES') AS references_allowed,
             has_table_privilege($1, cls.oid, 'TRIGGER') AS trigger_allowed,
             has_table_privilege($1, cls.oid, 'MAINTAIN') AS maintain_allowed,
+            has_any_column_privilege($1, cls.oid, 'REFERENCES') AS column_references_allowed,
             (
               has_any_column_privilege($1, cls.oid, 'INSERT')
               OR has_any_column_privilege($1, cls.oid, 'UPDATE')
@@ -231,6 +238,7 @@ export async function verifyRuntimeRolePosture(
     if (
       table.truncate_allowed ||
       table.references_allowed ||
+      table.column_references_allowed ||
       table.trigger_allowed ||
       table.maintain_allowed
     ) {

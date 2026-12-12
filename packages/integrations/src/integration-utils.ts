@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 
 const maxSignedBigInt = 9_223_372_036_854_775_807n;
 export const uuidPattern =
@@ -121,6 +122,109 @@ export function centsToDecimal(value: bigint): string {
   return `${whole}.${cents}`;
 }
 
+function ipv4Octets(address: string): number[] | null {
+  if (isIP(address) !== 4) return null;
+  return address.split(".").map(Number);
+}
+
+function ipv6Bytes(address: string): Uint8Array | null {
+  if (isIP(address) !== 6 || address.includes("%")) return null;
+  let normalized = address.toLowerCase();
+  const ipv4Suffix = /(\d{1,3}(?:\.\d{1,3}){3})$/.exec(normalized);
+  if (ipv4Suffix?.[1]) {
+    const octets = ipv4Octets(ipv4Suffix[1]);
+    if (!octets) return null;
+    normalized = `${normalized.slice(0, -ipv4Suffix[1].length)}${((octets[0]! << 8) | octets[1]!).toString(16)}:${((octets[2]! << 8) | octets[3]!).toString(16)}`;
+  }
+  const halves = normalized.split("::");
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(":") : [];
+  const tail = halves[1] ? halves[1].split(":") : [];
+  if (
+    head.some((part) => !/^[0-9a-f]{1,4}$/.test(part)) ||
+    tail.some((part) => !/^[0-9a-f]{1,4}$/.test(part))
+  ) {
+    return null;
+  }
+  const missing = 8 - head.length - tail.length;
+  if (missing < 0 || (halves.length === 1 && missing !== 0)) return null;
+  const parts = [...head, ...Array.from({ length: missing }, () => "0"), ...tail];
+  if (parts.length !== 8) return null;
+  const bytes = new Uint8Array(16);
+  for (let index = 0; index < parts.length; index += 1) {
+    const value = Number.parseInt(parts[index]!, 16);
+    bytes[index * 2] = value >>> 8;
+    bytes[index * 2 + 1] = value & 0xff;
+  }
+  return bytes;
+}
+
+function matchesPrefix(bytes: Uint8Array, offset: number, ...expected: number[]): boolean {
+  return expected.every((value, index) => bytes[offset + index] === value);
+}
+
+export function isLoopbackIpAddress(address: string): boolean {
+  const ipv4 = ipv4Octets(address);
+  if (ipv4) return ipv4[0] === 127;
+  const ipv6 = ipv6Bytes(address);
+  return ipv6 !== null && ipv6.slice(0, 15).every((value) => value === 0) && ipv6[15] === 1;
+}
+
+export function isNonPublicIpAddress(address: string): boolean {
+  const ipv4 = ipv4Octets(address);
+  if (ipv4) {
+    const [a = 0, b = 0, c = 0] = ipv4;
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+      (a === 192 && b === 88 && c === 99) ||
+      (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+      (a === 203 && b === 0 && c === 113)
+    );
+  }
+  const bytes = ipv6Bytes(address);
+  if (!bytes) return true;
+  const first = bytes[0]!;
+  const second = bytes[1]!;
+  const third = bytes[2]!;
+  const fourth = bytes[3]!;
+  const zeroThrough = (end: number): boolean => bytes.slice(0, end).every((value) => value === 0);
+  if (zeroThrough(16) || isLoopbackIpAddress(address)) return true;
+  if (zeroThrough(12)) return true;
+  if (zeroThrough(10) && bytes[10] === 0xff && bytes[11] === 0xff) return true;
+  if (
+    zeroThrough(8) &&
+    bytes[8] === 0xff &&
+    bytes[9] === 0xff &&
+    bytes[10] === 0 &&
+    bytes[11] === 0
+  ) {
+    return true;
+  }
+  if (matchesPrefix(bytes, 0, 0x00, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0)) {
+    return true;
+  }
+  if (matchesPrefix(bytes, 0, 0x00, 0x64, 0xff, 0x9b, 0, 1)) return true;
+  if (matchesPrefix(bytes, 0, 0x01, 0x00, 0, 0, 0, 0, 0, 0)) return true;
+  if ((first & 0xfe) === 0xfc || (first === 0xfe && (second & 0x80) === 0x80) || first === 0xff) {
+    return true;
+  }
+  if (first === 0x20 && second === 0x01) {
+    if ((third & 0xfe) === 0 || (third === 0x0d && fourth === 0xb8)) return true;
+  }
+  if (first === 0x20 && second === 0x02) return true;
+  if (first === 0x3f && second === 0xff && (third & 0xf0) === 0) return true;
+  if (first === 0x5f && second === 0x00) return true;
+  return false;
+}
+
 export function isPrivateOrLocalHostname(hostname: string): boolean {
   const lower = hostname.toLowerCase();
   const unwrapped = lower.startsWith("[") && lower.endsWith("]") ? lower.slice(1, -1) : lower;
@@ -139,49 +243,7 @@ export function isPrivateOrLocalHostname(hostname: string): boolean {
   ) {
     return true;
   }
-  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(bare);
-  if (ipv4) {
-    const a = Number(ipv4[1]);
-    const b = Number(ipv4[2]);
-    const c = Number(ipv4[3]);
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
-    if (a === 198 && (b === 18 || b === 19)) return true;
-    if (a === 198 && b === 51 && c === 100) return true;
-    if (a === 203 && b === 0 && c === 113) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-    if (a >= 224) return true;
-    return false;
-  }
-  if (bare.includes(":")) {
-    if (
-      bare.startsWith("fc") ||
-      bare.startsWith("fd") ||
-      bare.startsWith("fe8") ||
-      bare.startsWith("fe9") ||
-      bare.startsWith("fea") ||
-      bare.startsWith("feb") ||
-      bare.startsWith("fec") ||
-      bare.startsWith("fed") ||
-      bare.startsWith("fee") ||
-      bare.startsWith("fef") ||
-      bare.startsWith("ff") ||
-      bare.startsWith("100::") ||
-      bare.startsWith("64:ff9b:") ||
-      bare.startsWith("2002:") ||
-      bare.startsWith("2001:0:") ||
-      bare.startsWith("2001:0000:") ||
-      bare.startsWith("::ffff:") ||
-      /^::[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(bare) ||
-      /^0+:/.test(bare)
-    ) {
-      return true;
-    }
-    return false;
-  }
+  if (isIP(bare) !== 0) return isNonPublicIpAddress(bare);
   if (!bare.includes(".")) return true;
   return false;
 }
@@ -190,11 +252,23 @@ export function publicHttpsUrl(
   value: string,
   field: string,
   options:
-    number | { readonly maximumPathLength?: number; readonly allowLoopback?: boolean } = 2048,
+    | number
+    | {
+        readonly maximumPathLength?: number;
+        readonly allowLoopback?: boolean;
+        readonly allowedHostnames?: readonly string[];
+        readonly allowQuery?: boolean;
+      } = 2048,
 ): string {
   const maximumPathLength =
     typeof options === "number" ? options : (options.maximumPathLength ?? 2048);
   const allowLoopback = typeof options === "number" ? false : (options.allowLoopback ?? false);
+  const allowedHostnames =
+    typeof options === "number"
+      ? null
+      : (options.allowedHostnames?.map((hostname) => hostname.toLowerCase().replace(/\.+$/, "")) ??
+        null);
+  const allowQuery = typeof options === "number" ? true : (options.allowQuery ?? true);
   if (typeof value !== "string" || value.length > maximumPathLength)
     throw new TypeError(`${field} must be a valid URL.`);
   let url: URL;
@@ -206,8 +280,22 @@ export function publicHttpsUrl(
   const loopback = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(url.hostname.toLowerCase());
   const protocolOk =
     url.protocol === "https:" || (allowLoopback && url.protocol === "http:" && loopback);
+  const normalizedHostname = url.hostname.toLowerCase().replace(/\.+$/, "");
   const hostBlocked = isPrivateOrLocalHostname(url.hostname) && !(allowLoopback && loopback);
-  if (!protocolOk || hostBlocked || url.username || url.password || url.hash) {
+  const hostNotAllowed =
+    allowedHostnames !== null && !allowedHostnames.includes(normalizedHostname);
+  const portBlocked = allowedHostnames !== null && url.port !== "";
+  const queryBlocked = !allowQuery && url.search !== "";
+  if (
+    !protocolOk ||
+    hostBlocked ||
+    hostNotAllowed ||
+    portBlocked ||
+    queryBlocked ||
+    url.username ||
+    url.password ||
+    url.hash
+  ) {
     throw new TypeError(
       `${field} requires a public HTTPS URL${allowLoopback ? " (or loopback in LOCAL)" : ""} with no credentials or fragment.`,
     );
