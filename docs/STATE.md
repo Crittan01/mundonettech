@@ -4,10 +4,10 @@
 
 ## Fotografía ejecutiva
 
-- **Estado:** Fases 0–6, `A1`–`A10`, `M1`–`V3`, `P1`–`P7`, `U1`–`U6`, UX/UI 10/10, Cortes 1–5 y `MNT-SEC-001`..`012` + `MNT-QA-001` ✅ · siguiente: Sandbox local + `M2`–`M4` · `Fase 7` congelada.
+- **Estado:** Fases 0–6, `A1`–`A10`, `M1`–`V3`, `P1`–`P7`, `U1`–`U6`, UX/UI 10/10, Cortes 1–5 ✅ · seguimiento de seguridad en `fix/security-audit-followup` (`MNT-SEC-002/004/006/007/008/012` y `MNT-QA-001` en revisión `[R]`, pendiente de re-certificación) · `Fase 7` congelada.
 - **Operación:** `mundonettech.co` · `MNT-YYYY-NNNN` · Retail/mayorista tech CO · **`NO_RESPONSABLE_IVA`** (`3.500 UVT`, `ADR-009`).
-- **Inventario real:** `1.082` fuentes AST (`498` UI *Poka-Yoke*), `31` págs. Cliente, `39` módulos planos `/admin/<recurso>` (`63` págs. protegidas), `34` rutas API (`238` handlers, `196` Server Actions), `137` tablas PG 17 (`63` mig., `2.377` RLS/Data API) y `ADR-001`..`082`.
-- **Seguridad:** `MNT-SEC-001`..`012` + `MNT-QA-001` `[x]` (migración `63` anti-`pg_temp`, telemetría webhook/schedulers, CSP nonce, SSRF pinning IPv6/LOCAL, locks logísticos, formularios cerrados y Gitleaks CI); pendientes bloqueos de infraestructura externa STG/PRD.
+- **Inventario real:** `1.082` fuentes AST (`498` UI *Poka-Yoke*), `31` págs. Cliente, `39` módulos planos `/admin/<recurso>` (`63` págs. protegidas), `34` rutas API (`238` handlers, `196` Server Actions), `137` tablas PG 17 (`65` mig., `2.377` RLS/Data API) y `ADR-001`..`082`.
+- **Seguridad:** `MNT-SEC-001/003/005/009/010/011` `[x]`; seguimiento implementado en `[R]` para `MNT-SEC-002/004/006/007/008/012` y `MNT-QA-001` (migraciones `64`–`65`: enlace origen/credencial Aveonline, guarda `_prisma_migrations` en event trigger y DR operativo `app_runtime`; pendientes re-certificación y bloqueos de infraestructura STG/PRD).
 
 ## Topología de ambientes
 
