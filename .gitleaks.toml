@@ -4,33 +4,49 @@ title = "MundoNetTech Gitleaks Configuration"
 useDefault = true
 
 [[allowlists]]
-description = "Placeholder-only example environment file"
+description = "Explicit placeholder tokens only in .env.example (never whole-file exemption)"
+targetRules = ["generic-api-key"]
+condition = "AND"
 paths = ['''(^|/)\.env\.example$''']
-
-[[allowlists]]
-description = "Cloudflare's documented always-pass Turnstile test credentials"
-regexTarget = "line"
+regexTarget = "secret"
 regexes = [
-  '''1x00000000000000000000AA''',
-  '''1x0000000000000000000000000000000AA''',
+  '''^REPLACE_WITH_[A-Z0-9_]+$''',
 ]
 
 [[allowlists]]
-description = "Deterministic provider fixtures restricted to test code"
-targetRules = ["generic-api-key", "jwt"]
+description = "Cloudflare documented always-pass Turnstile test credentials (exact secret only)"
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = [
+  '''^1x00000000000000000000AA$''',
+  '''^1x0000000000000000000000000000000AA$''',
+]
+
+[[allowlists]]
+description = "Exact documented RFC 7519 example JWT used in auth-security redaction test"
+targetRules = ["jwt"]
+condition = "AND"
+paths = ['''^tests/auth-security\.test\.mjs$''']
+regexTarget = "secret"
+regexes = [
+  '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c$''',
+]
+
+[[allowlists]]
+description = "Exact deterministic provider fixtures restricted to test code (secret-only, never JWT)"
+targetRules = ["generic-api-key"]
 condition = "AND"
 paths = ['''^(?:tests|e2e)/''']
-regexTarget = "line"
+regexTarget = "secret"
 regexes = [
-  '''(?:pub|prv)_test_''',
-  '''test_(?:integrity|events)_''',
-  '''re_(?:test_1234567890(?:abcdef|1234567890)|e2e_1234567890abcdef)''',
-  '''whsec_(?:c2VjcmV0LWV2ZW50b3Mtd2l0aC0zMi1ieXRlcw|c2VjcmV0LXdpdGgtMzItYnl0ZXM|test_12345678901234567890|12345678901234567890123456789012)''',
-  '''test-secret-with-24-byte''',
-  '''publishable-test-key-1234567890''',
-  '''123e4567-e89b-42d3-a456-426614174000''',
-  '''12345678-1234-4123-8123-123456789abc\.signature_1234567890123456789012345678901234''',
-  '''(?:prv_prod|prod_integrity)_1234567890abcdef''',
-  '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c''',
+  '''^prv_test_(?:e2e1234567890abcdef|1234567890abcdef|12345678901234567890|A2PRIVATEKEYVALID1234567890|A2PRIVATEKEYMUSTNOTLEAK123456)$''',
+  '''^test_integrity_(?:e2e1234567890abcdef|1234567890abcdef|12345678901234567890|A2INTEGRITYVALID1234567890|A2INTEGRITYMUSTNOTLEAK123456)$''',
+  '''^(?:prv_prod|prod_integrity)_1234567890abcdef$''',
+  '''^re_(?:test_1234567890(?:abcdef|1234567890)|e2e_1234567890abcdef)$''',
+  '''^whsec_(?:c2VjcmV0LWV2ZW50b3Mtd2l0aC0zMi1ieXRlcw|c2VjcmV0LXdpdGgtMzItYnl0ZXM|test_12345678901234567890|12345678901234567890123456789012)$''',
+  '''^publishable-test-key-1234567890$''',
+  '''^123e4567-e89b-42d3-a456-426614174000$''',
+  '''^12345678-1234-4123-8123-123456789abc\.signature_1234567890123456789012345678901234$''',
+  '''^scheduler-secret-with-32-characters-ok$''',
 ]
 
