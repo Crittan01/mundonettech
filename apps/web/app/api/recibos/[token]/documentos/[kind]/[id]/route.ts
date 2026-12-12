@@ -35,8 +35,9 @@ export async function GET(
   ) {
     return new Response(null, { status: 404, headers: baseHeaders });
   }
-  const db = getDatabase();
+  let db: ReturnType<typeof getDatabase>;
   try {
+    db = getDatabase();
     const { ipHash } = await getRequestSecurityContext();
     await consumeOperationRateLimit(db, {
       operation: "receipt.document.download.ip",

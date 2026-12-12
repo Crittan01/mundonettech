@@ -149,23 +149,30 @@ async function orderActor(
   return { actor: access.actor, orderId: access.orderId, token };
 }
 
-async function consumeSupportRateLimit(
-  actor: PostSaleActor,
+async function consumeSupportIpRateLimit(
   operation: "support.ticket.create" | "support.ticket.reply",
   limit: number,
-): Promise<void> {
+): Promise<Awaited<ReturnType<typeof getRequestSecurityContext>>> {
   const security = await getRequestSecurityContext();
-  const subject = actor.kind === "CUSTOMER" ? actor.customerId : actor.guestSessionId;
-  const subjectHash = createHash("sha256").update(`${actor.kind}:${subject}`, "utf8").digest();
-  const db = getDatabase();
-  await consumeOperationRateLimit(db, {
+  await consumeOperationRateLimit(getDatabase(), {
     operation: `${operation}.ip`,
     subject: { type: "IP" },
     ipHash: security.ipHash,
     limit,
     windowSeconds: 900,
   });
-  await consumeOperationRateLimit(db, {
+  return security;
+}
+
+async function consumeSupportRateLimit(
+  actor: PostSaleActor,
+  security: Awaited<ReturnType<typeof getRequestSecurityContext>>,
+  operation: "support.ticket.create" | "support.ticket.reply",
+  limit: number,
+): Promise<void> {
+  const subject = actor.kind === "CUSTOMER" ? actor.customerId : actor.guestSessionId;
+  const subjectHash = createHash("sha256").update(`${actor.kind}:${subject}`, "utf8").digest();
+  await consumeOperationRateLimit(getDatabase(), {
     operation: `${operation}.subject`,
     subject: { type: "SUBJECT", subjectHash },
     ipHash: security.ipHash,
@@ -500,8 +507,9 @@ export async function createSupportTicketAction(
       "message",
       "idempotencyKey",
     ]);
+    const security = await consumeSupportIpRateLimit("support.ticket.create", 10);
     const { actor, orderId: resolvedOrderId, token } = await orderActor(raw, true);
-    await consumeSupportRateLimit(actor, "support.ticket.create", 10);
+    await consumeSupportRateLimit(actor, security, "support.ticket.create", 10);
     const orderId = resolvedOrderId || null;
     const result = await postSaleService().createSupportTicket(actor, {
       orderId,
@@ -535,8 +543,9 @@ export async function replySupportTicketAction(
       "idempotencyKey",
       "expectedVersion",
     ]);
+    const security = await consumeSupportIpRateLimit("support.ticket.reply", 30);
     const { actor, orderId, token } = await orderActor(raw, true);
-    await consumeSupportRateLimit(actor, "support.ticket.reply", 30);
+    await consumeSupportRateLimit(actor, security, "support.ticket.reply", 30);
     const result = await postSaleService().replySupportTicket(actor, {
       ticketId: z.string().uuid().parse(raw.ticketId),
       body: z.string().trim().min(2).max(5000).parse(raw.body),

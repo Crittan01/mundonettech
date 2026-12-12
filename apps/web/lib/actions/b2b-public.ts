@@ -236,6 +236,18 @@ export async function captureB2bOpportunityAction(
   }
   const honeypot = raw.website ?? "";
   if (honeypot.trim().length > 0) {
+    try {
+      const security = await getRequestSecurityContext();
+      await consumeOperationRateLimit(getDatabase(), {
+        operation: "b2b.opportunity.capture",
+        subject: { type: "IP" },
+        ipHash: security.ipHash,
+        limit: 10,
+        windowSeconds: 900,
+      });
+    } catch (error) {
+      return b2bFailure(error, values);
+    }
     return actionSuccess(
       "Recibimos tu solicitud. Un asesor revisará tu necesidad y preparará una propuesta comercial.",
     );

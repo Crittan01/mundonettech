@@ -105,8 +105,9 @@ export async function POST(request: Request) {
     return Response.json({ error: "Invalid event size." }, { status: 413, headers });
   }
 
-  const db = getDatabase();
+  let db: ReturnType<typeof getDatabase>;
   try {
+    db = getDatabase();
     const { ipHash } = await getRequestSecurityContext();
     await consumeOperationRateLimit(db, {
       operation: "metrics.funnel.ip",

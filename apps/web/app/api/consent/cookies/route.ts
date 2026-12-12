@@ -135,8 +135,9 @@ export async function POST(request: Request) {
     return Response.json({ error: "Consent audit is unavailable." }, { status: 503, headers });
   }
 
-  const db = getDatabase();
+  let db: ReturnType<typeof getDatabase>;
   try {
+    db = getDatabase();
     await consumeOperationRateLimit(db, {
       operation: "cookie.consent.record",
       subject: { type: "IP" },

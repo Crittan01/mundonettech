@@ -413,7 +413,7 @@ describe("newsletter subscribe route (POST /api/newsletter/subscribe)", () => {
     }
   });
 
-  it("silently accepts honeypot submissions without touching rate limit or DB", async () => {
+  it("MNT-SEC-004: consumes rate limit on honeypot submissions and returns 429 when exhausted without subscribing", async () => {
     const response = await newsletterPost(
       JSON.stringify({
         email: "bot@example.test",
@@ -423,7 +423,23 @@ describe("newsletter subscribe route (POST /api/newsletter/subscribe)", () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true, status: "SUBSCRIBED" });
-    expect(mocks.consumeOperationRateLimit).not.toHaveBeenCalled();
+    expect(mocks.consumeOperationRateLimit).toHaveBeenCalledTimes(1);
+    expect(mocks.consumeOperationRateLimit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ operation: "newsletter.subscribe" }),
+    );
+    expect(mocks.subscribeNewsletter).not.toHaveBeenCalled();
+
+    mocks.consumeOperationRateLimit.mockRejectedValueOnce(new OperationRateLimitError(52, 0));
+    const throttled = await newsletterPost(
+      JSON.stringify({
+        email: "bot@example.test",
+        consentAccepted: true,
+        website: "https://spam.example",
+      }),
+    );
+    expect(throttled.status).toBe(429);
+    expect(throttled.headers.get("retry-after")).toBe("52");
     expect(mocks.subscribeNewsletter).not.toHaveBeenCalled();
   });
 
