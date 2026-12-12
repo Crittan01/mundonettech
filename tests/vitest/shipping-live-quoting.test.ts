@@ -1027,16 +1027,27 @@ describe("PR2 — Sello HMAC offersToken (anti-manipulación de tarifa y transpo
     );
     expect(verifyShippingOffersToken(mismatchedCodQuoteId, target, secret)).toBeNull();
 
+    const unboundAveonlineOffer: SerializedShippingOffer = {
+      quoteId: sampleOffers[0]!.quoteId,
+      carrierCode: sampleOffers[0]!.carrierCode,
+      carrierName: sampleOffers[0]!.carrierName,
+      carrierId: sampleOffers[0]!.carrierId,
+      shippingCents: sampleOffers[0]!.shippingCents,
+      totalCents: sampleOffers[0]!.totalCents,
+      deliveryDays: sampleOffers[0]!.deliveryDays,
+      deliveryPromiseAt: sampleOffers[0]!.deliveryPromiseAt,
+      codEligible: sampleOffers[0]!.codEligible,
+      ...(sampleOffers[0]!.codTerms ? { codTerms: sampleOffers[0]!.codTerms } : {}),
+      isOwnCarrier: sampleOffers[0]!.isOwnCarrier,
+      estimated: sampleOffers[0]!.estimated,
+      cutoffHour: sampleOffers[0]!.cutoffHour,
+      note: sampleOffers[0]!.note,
+      reviewFingerprint: sampleOffers[0]!.reviewFingerprint,
+    };
     const unboundAveonline = signShippingOffersToken(
       {
         ...target,
-        offers: [
-          {
-            ...sampleOffers[0]!,
-            originLocationId: undefined,
-            credentialId: undefined,
-          },
-        ],
+        offers: [unboundAveonlineOffer],
       },
       secret,
     );

@@ -1229,9 +1229,7 @@ export class OrderService {
             shippingCarrierCode: offer.carrierCode,
             shippingCarrierId: offer.carrierId,
             shippingQuoteId: offer.quoteId,
-            ...(offer.originLocationId
-              ? { shippingOriginLocationId: offer.originLocationId }
-              : {}),
+            ...(offer.originLocationId ? { shippingOriginLocationId: offer.originLocationId } : {}),
             ...(offer.credentialId ? { shippingCredentialId: offer.credentialId } : {}),
             deliveryPromiseDays: settings.deliveryPromiseDays,
             reservationMinutes: settings.reservationMinutes,

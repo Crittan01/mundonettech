@@ -384,7 +384,9 @@ describe("Corte 4 — B2B public actions, NIT Modulo 11, honeypot & replay", () 
     expect(ctx.verifyTurnstileToken).not.toHaveBeenCalled();
     expect(ctx.captureOpportunity).not.toHaveBeenCalled();
 
-    ctx.consumeOperationRateLimit.mockRejectedValueOnce(new dbModule.OperationRateLimitError(63, 0));
+    ctx.consumeOperationRateLimit.mockRejectedValueOnce(
+      new dbModule.OperationRateLimitError(63, 0),
+    );
     const limited = await ctx.actions.captureB2bOpportunityAction!(
       actionState.initialActionState,
       form,

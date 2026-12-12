@@ -1287,10 +1287,7 @@ export class FlexShippingProvider implements ShippingProvider {
     };
   }
 
-  async findLabel(
-    requestKey: string,
-    _expectation?: ShippingLabelExpectation,
-  ): Promise<ShippingLabelResult | null> {
+  async findLabel(requestKey: string): Promise<ShippingLabelResult | null> {
     assertIntegrationKey(requestKey, "requestKey");
     return {
       providerReference: requestKey,

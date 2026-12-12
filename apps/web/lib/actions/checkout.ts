@@ -1294,8 +1294,7 @@ export async function quoteCheckoutShippingAction(
                 attempt < MAX_AVEONLINE_COD_ITERATIONS && remainingCodCalls > 0;
                 attempt += 1
               ) {
-                const cashOnDeliveryCents =
-                  context.merchandiseTotalCents + candidateShippingCents;
+                const cashOnDeliveryCents = context.merchandiseTotalCents + candidateShippingCents;
                 if (cashOnDeliveryCents % 100n !== 0n) break;
                 remainingCodCalls -= 1;
                 try {

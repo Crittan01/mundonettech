@@ -987,9 +987,9 @@ describe("A5 Aveonline credential environment isolation", () => {
     assert.equal(quoteCtx.originLocation?.id, medLocation.id);
     assert.equal(quoteCtx.originLocation?.municipalityCode, "05001");
 
-    const activeCreds = (await scopedVault.list({ includeRevoked: false, limit: 100 })).items.filter(
-      (item) => !item.revokedAt,
-    );
+    const activeCreds = (
+      await scopedVault.list({ includeRevoked: false, limit: 100 })
+    ).items.filter((item) => !item.revokedAt);
     assert.equal(activeCreds.length, 1);
     const quotedCredentialId = activeCreds[0].id;
     const boundQuote = {
