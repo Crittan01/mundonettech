@@ -100,7 +100,7 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof OperationRateLimitError) {
       if (context) {
-        await recordWebhookRateLimit(getDatabase(), context, "resend", error.retryAfterSeconds);
+        await recordWebhookRateLimit(getDatabase, context, "resend", error.retryAfterSeconds);
       }
       return Response.json(
         { error: "Rate limit exceeded." },
@@ -123,7 +123,7 @@ export async function POST(request: Request) {
     return Response.json(result, { headers });
   } catch (error) {
     if (context && error instanceof EmailValidationError && error.code === "INVALID_SIGNATURE") {
-      await recordWebhookSignatureRejection(getDatabase(), context, "resend");
+      await recordWebhookSignatureRejection(getDatabase, context, "resend");
     }
     if (error instanceof RangeError) {
       return Response.json({ error: "Payload too large." }, { status: 413, headers });
@@ -143,7 +143,7 @@ export async function POST(request: Request) {
     if (error instanceof EmailValidationError || error instanceof SyntaxError) {
       return Response.json({ error: "Invalid webhook." }, { status: 401, headers });
     }
-    if (context) await recordWebhookServerError(getDatabase(), context, "resend");
+    if (context) await recordWebhookServerError(getDatabase, context, "resend");
     return Response.json({ error: "Webhook processing failed." }, { status: 500, headers });
   }
 }

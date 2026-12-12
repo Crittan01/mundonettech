@@ -46,13 +46,13 @@ export async function POST(request: Request) {
   if (auth === "UNCONFIGURED") {
     console.error("Domain worker secret is not configured.");
     if (!authorization) {
-      await recordSchedulerAuthFailure(getDatabase(), "domain-events");
+      await recordSchedulerAuthFailure(getDatabase, "domain-events");
       return Response.json({ error: "Unauthorized." }, { status: 401, headers });
     }
     return Response.json({ error: "Domain worker is not configured." }, { status: 503, headers });
   }
   if (auth === "UNAUTHORIZED") {
-    await recordSchedulerAuthFailure(getDatabase(), "domain-events");
+    await recordSchedulerAuthFailure(getDatabase, "domain-events");
     return Response.json({ error: "Unauthorized." }, { status: 401, headers });
   }
   const total = { claimed: 0, completed: 0, retries: 0, failed: 0 };
@@ -75,18 +75,18 @@ export async function POST(request: Request) {
       "Domain worker execution failed.",
       error instanceof Error ? error.name : "UnknownError",
     );
-    await recordSchedulerServerError(getDatabase(), "domain-events");
+    await recordSchedulerServerError(getDatabase, "domain-events");
     return Response.json({ error: "Domain worker execution failed." }, { status: 500, headers });
   } finally {
     if (total.failed > 0) {
-      await new OperationsService(getDatabase())
-        .synchronizeNotifications()
-        .catch((error: unknown) => {
-          console.error(
-            "Domain worker notification synchronization failed.",
-            error instanceof Error ? error.name : "UnknownError",
-          );
-        });
+      try {
+        await new OperationsService(getDatabase()).synchronizeNotifications();
+      } catch (error: unknown) {
+        console.error(
+          "Domain worker notification synchronization failed.",
+          error instanceof Error ? error.name : "UnknownError",
+        );
+      }
     }
   }
 }

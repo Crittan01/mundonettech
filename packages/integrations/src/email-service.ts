@@ -1350,11 +1350,18 @@ export class EmailService {
         "INVALID_SIGNATURE",
       );
     let lastError: unknown;
+    let signatureFailure: EmailValidationError | null = null;
     let verified: { credentialId: string; event: import("./svix.js").VerifiedSvixEvent } | null =
       null;
     for (const descriptor of active) {
+      let secret: EmailCredentials;
       try {
-        const secret = await this.credentials(descriptor.id);
+        secret = await this.credentials(descriptor.id);
+      } catch (error) {
+        lastError = error;
+        continue;
+      }
+      try {
         const event = verifySvixWebhook({
           body: options.body,
           secret: secret.svixSecret,
@@ -1365,12 +1372,23 @@ export class EmailService {
         verified = { credentialId: descriptor.id, event };
         break;
       } catch (error) {
+        if (error instanceof EmailValidationError && error.code === "INVALID_INPUT") {
+          throw error;
+        }
+        if (
+          !signatureFailure &&
+          error instanceof EmailValidationError &&
+          error.code === "INVALID_SIGNATURE"
+        ) {
+          signatureFailure = error;
+        }
         lastError = error;
       }
     }
     if (verified) return this.persistWebhook(verified.credentialId, verified.event);
-    throw lastError instanceof Error
-      ? lastError
+    const failure = signatureFailure ?? lastError;
+    throw failure instanceof Error
+      ? failure
       : new EmailValidationError("No Resend credential accepted the webhook.", "INVALID_SIGNATURE");
   }
 

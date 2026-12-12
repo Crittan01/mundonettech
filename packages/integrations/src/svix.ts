@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-import { EmailValidationError } from "./email-types.js";
+import { EmailProviderError, EmailValidationError } from "./email-types.js";
 import { recordValue } from "./integration-utils.js";
 
 export interface VerifiedSvixEvent {
@@ -44,10 +44,13 @@ export function verifySvixWebhook(options: {
   try {
     key = Buffer.from(encodedSecret, "base64");
   } catch {
-    throw new EmailValidationError("Svix secret is invalid.");
+    throw new EmailProviderError("Svix secret is invalid.", "INVALID_CREDENTIAL");
   }
   if (key.length < 16 || key.length > 128)
-    throw new EmailValidationError("Svix secret must decode to between 16 and 128 bytes.");
+    throw new EmailProviderError(
+      "Svix secret must decode to between 16 and 128 bytes.",
+      "INVALID_CREDENTIAL",
+    );
   const expected = createHmac("sha256", key)
     .update(`${options.id}.${options.timestamp}.${options.body}`, "utf8")
     .digest();

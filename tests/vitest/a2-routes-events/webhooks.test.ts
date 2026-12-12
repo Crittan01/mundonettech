@@ -211,7 +211,7 @@ describe("A2 Mercado Libre webhook HTTP boundary", () => {
       new ChannelOrderError("NOT_FOUND", "unknown seller oracle"),
       new ChannelOrderError("FORBIDDEN", "foreign environment oracle"),
       new ChannelOrderError("REAUTH_REQUIRED", "revoked credential oracle"),
-      new MercadoLibreCatalogError("INVALID_INPUT", "bad HMAC oracle"),
+      new MercadoLibreCatalogError("INVALID_SIGNATURE", "bad HMAC oracle"),
     ];
     for (const error of errors) {
       current.enqueueNotification.mockRejectedValueOnce(error);
@@ -227,6 +227,7 @@ describe("A2 Mercado Libre webhook HTTP boundary", () => {
   it("classifies other input errors and hides unexpected provider or database responses", async () => {
     const current = createMercadoLibreRoute();
     for (const error of [
+      new MercadoLibreCatalogError("INVALID_INPUT", "malformed webhook json"),
       new MercadoLibreCatalogError("INVALID_RESPONSE", "raw provider body"),
       new ChannelOrderError("CONFLICT", "reused id"),
     ]) {

@@ -45,7 +45,7 @@ export async function POST(request: Request) {
   if (auth === "UNCONFIGURED") {
     console.error("Health scheduler secret is not configured.");
     if (!authorization) {
-      await recordSchedulerAuthFailure(getDatabase(), "health");
+      await recordSchedulerAuthFailure(getDatabase, "health");
       return Response.json({ error: "Unauthorized." }, { status: 401, headers });
     }
     return Response.json(
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
     );
   }
   if (auth === "UNAUTHORIZED") {
-    await recordSchedulerAuthFailure(getDatabase(), "health");
+    await recordSchedulerAuthFailure(getDatabase, "health");
     return Response.json({ error: "Unauthorized." }, { status: 401, headers });
   }
   try {
@@ -78,7 +78,7 @@ export async function POST(request: Request) {
       "Health scheduler execution failed.",
       error instanceof Error ? error.name : "UnknownError",
     );
-    await recordSchedulerServerError(getDatabase(), "health");
+    await recordSchedulerServerError(getDatabase, "health");
     return Response.json({ error: "Health scheduler execution failed." }, { status: 500, headers });
   }
 }
