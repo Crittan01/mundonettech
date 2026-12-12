@@ -252,6 +252,12 @@ function validShippingOffersToken(
           carrierCode: standard ? core.STANDARD_CARRIER_CODE : "coordinadora-mercantil",
           carrierName: standard ? "Envío estándar nacional" : "Coordinadora Mercantil",
           carrierId: standard ? core.STANDARD_CARRIER_CODE : "1009",
+          ...(standard
+            ? {}
+            : {
+                originLocationId: operationId,
+                credentialId,
+              }),
           shippingCents: "1450000",
           totalCents: "1590000",
           deliveryDays: 2,
@@ -627,6 +633,8 @@ describe("MNT-SEC-001/002 — exploits de confirmación pública", () => {
             carrierCode: "coordinadora-mercantil",
             carrierName: "Coordinadora Mercantil",
             carrierId: "1009",
+            originLocationId: operationId,
+            credentialId,
             shippingCents: "1300000",
             totalCents: "6300000",
             deliveryDays: 2,
@@ -966,6 +974,9 @@ describe("MNT-SEC-006 — elegibilidad COD en la acción de cotización", () => 
         carrierId?: string;
       }) => ({
         configured: true,
+        credentialId,
+        originLocationId: operationId,
+        originMunicipalityCode: "11001",
         result: {
           estimated: false,
           packed: computePackedPackage([
@@ -1079,6 +1090,105 @@ describe("MNT-SEC-006 — elegibilidad COD en la acción de cotización", () => 
       codEligible: false,
       estimated: true,
     });
+  });
+
+  it("MNT-SEC-006: limita el fan-out de cotizaciones COD aunque Aveonline devuelva 25 transportadoras", async () => {
+    mocks.prepareShippingQuoteContext.mockResolvedValue({
+      cartId: "cart-fanout",
+      kind: "STOREFRONT",
+      merchandiseTotalCents: 10_000_000n,
+      standardShippingCents: 0n,
+      deliveryPromiseDays: 2,
+      timeZone: "America/Bogota",
+      codEnabled: true,
+      shippingConfigRaw: {},
+      now: new Date("2026-12-12T06:00:00.000Z"),
+      originLocation: {
+        id: operationId,
+        code: "MAIN",
+        municipalityCode: "11001",
+        municipalityName: "Bogotá, D.C.",
+        departmentName: "Bogotá, D.C.",
+      },
+      items: [
+        {
+          sku: "SKU-FANOUT",
+          title: "Producto fanout",
+          quantity: 1,
+          weightGrams: 500,
+          lengthMillimeters: 200,
+          widthMillimeters: 150,
+          heightMillimeters: 100,
+          unitDeclaredValueCents: 10_000_000n,
+        },
+      ],
+      standardOfferFingerprint: "f".repeat(64),
+      fingerprintForOffer: () => "f".repeat(64),
+    });
+    const twentyFiveQuotes = Array.from({ length: 25 }, (_, index) => ({
+      quoteId: `aveonline:${2000 + index}`,
+      carrierCode: `carrier-${index}`,
+      carrierName: `Transportadora ${index}`,
+      carrierId: String(2000 + index),
+      shippingCents: BigInt(1_000_000 + index * 100_000),
+      deliveryDays: 2,
+      codEligible: false,
+      estimated: false,
+      note: null,
+    }));
+    let iteration = 0;
+    mocks.quoteAveonlineRates.mockImplementation(
+      async (request: { cashOnDelivery: boolean; carrierId?: string }) => {
+        if (!request.cashOnDelivery) {
+          return {
+            configured: true,
+            credentialId,
+            originLocationId: operationId,
+            originMunicipalityCode: "11001",
+            result: {
+              estimated: false,
+              quotes: twentyFiveQuotes,
+              packed: {
+                weightKg: 0.5,
+                lengthCm: 20,
+                widthCm: 15,
+                heightCm: 10,
+                declaredValuePesos: 100_000,
+              },
+            },
+          };
+        }
+        iteration += 1;
+        return {
+          configured: true,
+          credentialId,
+          originLocationId: operationId,
+          originMunicipalityCode: "11001",
+          result: {
+            estimated: false,
+            quotes: [
+              {
+                quoteId: `aveonline:${request.carrierId}:cod:${10_000_000 + iteration * 10_000}`,
+                carrierCode: `carrier-${request.carrierId}`,
+                carrierName: `Transportadora ${request.carrierId}`,
+                carrierId: request.carrierId ?? "2000",
+                shippingCents: BigInt(1_000_000 + iteration * 10_000),
+                deliveryDays: 2,
+                codEligible: true,
+                estimated: false,
+                note: null,
+              },
+            ],
+          },
+        };
+      },
+    );
+
+    const response = await quoteCheckoutShippingAction(idle, quoteForm());
+
+    expect(response.status).toBe("success");
+    expect(mocks.quoteAveonlineRates.mock.calls.length).toBeLessThanOrEqual(15);
+    expect(response.offers.length).toBeLessThanOrEqual(10);
   });
 });
 

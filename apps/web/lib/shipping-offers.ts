@@ -6,12 +6,15 @@ import { getSessionHmacSecret } from "./env";
 
 const SHIPPING_OFFERS_TOKEN_VERSION = 2;
 const SHIPPING_OFFERS_TTL_MS = 15 * 60_000;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export interface SerializedShippingOffer {
   readonly quoteId: string;
   readonly carrierCode: string;
   readonly carrierName: string;
   readonly carrierId: string;
+  readonly originLocationId?: string;
+  readonly credentialId?: string;
   readonly shippingCents: string;
   readonly totalCents: string;
   readonly deliveryDays: number;
@@ -142,6 +145,13 @@ export function verifyShippingOffersToken(
         (offer.codEligible && offer.estimated) ||
         (offer.carrierCode === STANDARD_CARRIER_CODE && offer.codEligible) ||
         BigInt(offer.totalCents) < BigInt(offer.shippingCents) ||
+        (offer.originLocationId !== undefined &&
+          (typeof offer.originLocationId !== "string" ||
+            !UUID_PATTERN.test(offer.originLocationId))) ||
+        (offer.credentialId !== undefined &&
+          (typeof offer.credentialId !== "string" || !UUID_PATTERN.test(offer.credentialId))) ||
+        (offer.quoteId.startsWith("aveonline:") &&
+          (!offer.originLocationId || !offer.credentialId)) ||
         typeof offer.reviewFingerprint !== "string" ||
         !/^[0-9a-f]{64}$/.test(offer.reviewFingerprint)
       ) {

@@ -783,6 +783,12 @@ export async function confirmCheckoutAction(
                         input.paymentMethod === "COD"
                           ? (verifiedQuotedOffer.codTerms?.quoteId ?? verifiedQuotedOffer.quoteId)
                           : verifiedQuotedOffer.quoteId,
+                      ...(verifiedQuotedOffer.originLocationId
+                        ? { originLocationId: verifiedQuotedOffer.originLocationId }
+                        : {}),
+                      ...(verifiedQuotedOffer.credentialId
+                        ? { credentialId: verifiedQuotedOffer.credentialId }
+                        : {}),
                       codEligible:
                         input.paymentMethod === "COD" &&
                         verifiedQuotedOffer.codEligible &&
@@ -1240,9 +1246,15 @@ export async function quoteCheckoutShippingAction(
           },
           items: context.items,
           cashOnDelivery: false,
+          ...(context.originLocation !== undefined
+            ? { originLocationId: context.originLocation?.id ?? null }
+            : {}),
         });
         aveonlineConfigured = aveonlineResponse.configured;
-        if (aveonlineResponse.result) {
+        const sealedCredentialId = aveonlineResponse.credentialId ?? undefined;
+        const sealedOriginLocationId =
+          aveonlineResponse.originLocationId ?? context.originLocation?.id ?? undefined;
+        if (aveonlineResponse.result && sealedCredentialId && sealedOriginLocationId) {
           anyEstimated = aveonlineResponse.result.estimated;
           const packed = aveonlineResponse.result.packed ?? computePackedPackage(context.items);
           const filtered = filterCarrierQuotesByConfig(
@@ -1250,103 +1262,127 @@ export async function quoteCheckoutShippingAction(
             shippingConfig,
             packed.weightKg,
           );
-          const sorted = [...filtered].sort((left, right) => {
-            if (left.shippingCents !== right.shippingCents) {
-              return left.shippingCents < right.shippingCents ? -1 : 1;
-            }
-            return left.deliveryDays - right.deliveryDays;
-          });
-          const aveOffers = await Promise.all(
-            sorted.map(async (quote): Promise<SerializedShippingOffer> => {
-              const displayName = formatCarrierDisplayName(quote.carrierName);
-              const promiseAt = new Date(
-                context.now.getTime() + Math.max(1, quote.deliveryDays) * 86_400_000,
-              );
-              let codTerms: SerializedShippingOffer["codTerms"];
-              if (context.codEnabled && !quote.estimated) {
-                let candidateShippingCents = quote.shippingCents;
-                for (let attempt = 0; attempt < 4; attempt += 1) {
-                  const cashOnDeliveryCents =
-                    context.merchandiseTotalCents + candidateShippingCents;
-                  if (cashOnDeliveryCents % 100n !== 0n) break;
-                  try {
-                    const codResponse = await shippingService().quoteAveonlineRates({
-                      destination: {
-                        municipalityCode: municipality.code,
-                        municipalityName: municipality.name,
-                        departmentName: municipality.department.name,
-                      },
-                      items: context.items,
-                      cashOnDelivery: true,
-                      cashOnDeliveryCents,
-                      merchandiseTotalCents: context.merchandiseTotalCents,
-                      carrierId: quote.carrierId,
-                    });
-                    const codQuote = codResponse.result?.quotes.find(
-                      (candidate) => candidate.carrierId === quote.carrierId,
-                    );
-                    if (
-                      !codResponse.result ||
-                      codResponse.result.estimated ||
-                      !codQuote ||
-                      codQuote.estimated
-                    ) {
-                      break;
-                    }
-                    if (
-                      codQuote.codEligible &&
-                      cashOnDeliveryCents === context.merchandiseTotalCents + codQuote.shippingCents
-                    ) {
-                      const codPromiseAt = new Date(
-                        context.now.getTime() + Math.max(1, codQuote.deliveryDays) * 86_400_000,
-                      );
-                      codTerms = {
-                        quoteId: codQuote.quoteId,
-                        shippingCents: codQuote.shippingCents.toString(),
-                        totalCents: (
-                          context.merchandiseTotalCents + codQuote.shippingCents
-                        ).toString(),
-                        deliveryPromiseAt: codPromiseAt.toISOString(),
-                        reviewFingerprint: context.fingerprintForOffer({
-                          shippingCents: codQuote.shippingCents,
-                          carrierCode: codQuote.carrierCode,
-                          carrierId: codQuote.carrierId,
-                          quoteId: codQuote.quoteId,
-                        }),
-                      };
-                      break;
-                    }
-                    if (codQuote.shippingCents === candidateShippingCents) break;
-                    candidateShippingCents = codQuote.shippingCents;
-                  } catch {
+          const MAX_AVEONLINE_OFFERS = 8;
+          const MAX_AVEONLINE_COD_CARRIERS = 6;
+          const MAX_AVEONLINE_COD_ITERATIONS = 3;
+          const MAX_AVEONLINE_COD_CALLS = 12;
+          const sorted = [...filtered]
+            .sort((left, right) => {
+              if (left.shippingCents !== right.shippingCents) {
+                return left.shippingCents < right.shippingCents ? -1 : 1;
+              }
+              return left.deliveryDays - right.deliveryDays;
+            })
+            .slice(0, MAX_AVEONLINE_OFFERS);
+          let remainingCodCalls = MAX_AVEONLINE_COD_CALLS;
+          const aveOffers: SerializedShippingOffer[] = [];
+          for (const [index, quote] of sorted.entries()) {
+            const displayName = formatCarrierDisplayName(quote.carrierName);
+            const promiseAt = new Date(
+              context.now.getTime() + Math.max(1, quote.deliveryDays) * 86_400_000,
+            );
+            let codTerms: SerializedShippingOffer["codTerms"];
+            if (
+              context.codEnabled &&
+              !quote.estimated &&
+              index < MAX_AVEONLINE_COD_CARRIERS &&
+              remainingCodCalls > 0
+            ) {
+              let candidateShippingCents = quote.shippingCents;
+              for (
+                let attempt = 0;
+                attempt < MAX_AVEONLINE_COD_ITERATIONS && remainingCodCalls > 0;
+                attempt += 1
+              ) {
+                const cashOnDeliveryCents =
+                  context.merchandiseTotalCents + candidateShippingCents;
+                if (cashOnDeliveryCents % 100n !== 0n) break;
+                remainingCodCalls -= 1;
+                try {
+                  const codResponse = await shippingService().quoteAveonlineRates({
+                    destination: {
+                      municipalityCode: municipality.code,
+                      municipalityName: municipality.name,
+                      departmentName: municipality.department.name,
+                    },
+                    items: context.items,
+                    cashOnDelivery: true,
+                    cashOnDeliveryCents,
+                    merchandiseTotalCents: context.merchandiseTotalCents,
+                    carrierId: quote.carrierId,
+                    originLocationId: sealedOriginLocationId,
+                    credentialId: sealedCredentialId,
+                  });
+                  const codQuote = codResponse.result?.quotes.find(
+                    (candidate) => candidate.carrierId === quote.carrierId,
+                  );
+                  if (
+                    !codResponse.result ||
+                    codResponse.result.estimated ||
+                    !codQuote ||
+                    codQuote.estimated
+                  ) {
                     break;
                   }
+                  if (
+                    codQuote.codEligible &&
+                    cashOnDeliveryCents === context.merchandiseTotalCents + codQuote.shippingCents
+                  ) {
+                    const codPromiseAt = new Date(
+                      context.now.getTime() + Math.max(1, codQuote.deliveryDays) * 86_400_000,
+                    );
+                    codTerms = {
+                      quoteId: codQuote.quoteId,
+                      shippingCents: codQuote.shippingCents.toString(),
+                      totalCents: (
+                        context.merchandiseTotalCents + codQuote.shippingCents
+                      ).toString(),
+                      deliveryPromiseAt: codPromiseAt.toISOString(),
+                      reviewFingerprint: context.fingerprintForOffer({
+                        shippingCents: codQuote.shippingCents,
+                        carrierCode: codQuote.carrierCode,
+                        carrierId: codQuote.carrierId,
+                        quoteId: codQuote.quoteId,
+                        originLocationId: sealedOriginLocationId,
+                        credentialId: sealedCredentialId,
+                      }),
+                    };
+                    break;
+                  }
+                  if (codQuote.shippingCents === candidateShippingCents) break;
+                  candidateShippingCents = codQuote.shippingCents;
+                } catch {
+                  break;
                 }
               }
-              return {
-                quoteId: quote.quoteId,
+            }
+            aveOffers.push({
+              quoteId: quote.quoteId,
+              carrierCode: quote.carrierCode,
+              carrierName: displayName,
+              carrierId: quote.carrierId,
+              originLocationId: sealedOriginLocationId,
+              credentialId: sealedCredentialId,
+              shippingCents: quote.shippingCents.toString(),
+              totalCents: (context.merchandiseTotalCents + quote.shippingCents).toString(),
+              deliveryDays: quote.deliveryDays,
+              deliveryPromiseAt: promiseAt.toISOString(),
+              codEligible: codTerms !== undefined,
+              ...(codTerms ? { codTerms } : {}),
+              isOwnCarrier: false,
+              estimated: quote.estimated,
+              cutoffHour: null,
+              note: quote.note,
+              reviewFingerprint: context.fingerprintForOffer({
+                shippingCents: quote.shippingCents,
                 carrierCode: quote.carrierCode,
-                carrierName: displayName,
                 carrierId: quote.carrierId,
-                shippingCents: quote.shippingCents.toString(),
-                totalCents: (context.merchandiseTotalCents + quote.shippingCents).toString(),
-                deliveryDays: quote.deliveryDays,
-                deliveryPromiseAt: promiseAt.toISOString(),
-                codEligible: codTerms !== undefined,
-                ...(codTerms ? { codTerms } : {}),
-                isOwnCarrier: false,
-                estimated: quote.estimated,
-                cutoffHour: null,
-                note: quote.note,
-                reviewFingerprint: context.fingerprintForOffer({
-                  shippingCents: quote.shippingCents,
-                  carrierCode: quote.carrierCode,
-                  carrierId: quote.carrierId,
-                  quoteId: quote.quoteId,
-                }),
-              };
-            }),
-          );
+                quoteId: quote.quoteId,
+                originLocationId: sealedOriginLocationId,
+                credentialId: sealedCredentialId,
+              }),
+            });
+          }
           offers.push(...aveOffers);
         }
       } catch (error) {

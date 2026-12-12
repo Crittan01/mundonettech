@@ -6850,6 +6850,18 @@ export const securityPostureManifest = {
     },
     {
       table: "Order",
+      name: "Order_shippingCredentialId_fkey",
+      kind: "f",
+      columns: ["shippingCredentialId"],
+      referencedTable: "IntegrationCredential",
+      referencedColumns: ["id"],
+      deleteAction: "RESTRICT",
+      validated: true,
+      definition:
+        'FOREIGN KEY ("shippingCredentialId") REFERENCES "IntegrationCredential"(id) ON UPDATE CASCADE ON DELETE RESTRICT',
+    },
+    {
+      table: "Order",
       name: "Order_shippingEstimatedDays_range",
       kind: "c",
       columns: ["shippingEstimatedDays"],
@@ -6859,6 +6871,18 @@ export const securityPostureManifest = {
       validated: true,
       definition:
         'CHECK ("shippingEstimatedDays" IS NULL OR "shippingEstimatedDays" >= 0 AND "shippingEstimatedDays" <= 60)',
+    },
+    {
+      table: "Order",
+      name: "Order_shippingOriginLocationId_fkey",
+      kind: "f",
+      columns: ["shippingOriginLocationId"],
+      referencedTable: "StockLocation",
+      referencedColumns: ["id"],
+      deleteAction: "RESTRICT",
+      validated: true,
+      definition:
+        'FOREIGN KEY ("shippingOriginLocationId") REFERENCES "StockLocation"(id) ON UPDATE CASCADE ON DELETE RESTRICT',
     },
     {
       table: "Order",
@@ -16973,6 +16997,30 @@ export const securityPostureManifest = {
         'CREATE UNIQUE INDEX "Order_reservationKey_key" ON public."Order" USING btree ("reservationKey") WHERE ("reservationKey" IS NOT NULL)',
     },
     {
+      name: "Order_shippingCredentialId_idx",
+      table: "Order",
+      method: "btree",
+      unique: false,
+      valid: true,
+      ready: true,
+      columns: ['"shippingCredentialId"'],
+      predicate: null,
+      definition:
+        'CREATE INDEX "Order_shippingCredentialId_idx" ON public."Order" USING btree ("shippingCredentialId")',
+    },
+    {
+      name: "Order_shippingOriginLocationId_idx",
+      table: "Order",
+      method: "btree",
+      unique: false,
+      valid: true,
+      ready: true,
+      columns: ['"shippingOriginLocationId"'],
+      predicate: null,
+      definition:
+        'CREATE INDEX "Order_shippingOriginLocationId_idx" ON public."Order" USING btree ("shippingOriginLocationId")',
+    },
+    {
       name: "Organization_deletedAt_idx",
       table: "Organization",
       method: "btree",
@@ -23199,6 +23247,7 @@ export const securityPostureManifest = {
     "20261211020000_security_alert_reliability",
     "20261211030000_runtime_posture_hardening",
     "20261212010000_runtime_pg_temp_hardening",
+    "20261212020000_shipping_quote_origin_credential_binding",
   ],
   signedColumns: [
     {

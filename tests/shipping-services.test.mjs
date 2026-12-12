@@ -13,10 +13,12 @@ import {
   createDatabaseClient,
 } from "../packages/db/dist/index.js";
 import {
+  IntegrationCredentialVault,
   PaymentService,
   ShippingConflictError,
   ShippingProviderError,
   ShippingService,
+  createCredentialKeyRing,
 } from "../packages/integrations/dist/index.js";
 import { acquireIsolatedTestDatabase } from "../scripts/lib/postgres-test-harness.mjs";
 import { seedCatalogFixture } from "../scripts/lib/catalog-test-fixture.mjs";
@@ -424,7 +426,7 @@ describe("F3.4 Flex quote and checkout conversion", () => {
       orderNumberPadding: 4,
       uvtValueCents: 5_237_400n,
       uvtYear: 2026,
-      standardShippingCents: 1n,
+      standardShippingCents: 100n,
       deliveryPromiseDays: 30,
       reservationMinutes: 120,
       clickAndCollectEnabled: false,
@@ -553,7 +555,10 @@ describe("F3.4 Flex quote and checkout conversion", () => {
       orderBy: { packageNumber: "asc" },
     });
     const firstCollectionBase = sealedPackages[0].declaredValueCents + multiShipment.shippingCents;
-    const expectedFirstCash = (openCash * firstCollectionBase + orderTotal / 2n) / orderTotal;
+    const expectedFirstCash =
+      (((openCash / 100n) * firstCollectionBase + orderTotal / 2n) / orderTotal) * 100n;
+    assert.equal(expectedFirstCash % 100n, 0n);
+    assert.equal((openCash - expectedFirstCash) % 100n, 0n);
     assert.deepEqual(
       packed.packageIds.map((packageId) => cashByPackage.get(packageId)),
       [expectedFirstCash, openCash - expectedFirstCash],
@@ -647,7 +652,7 @@ describe("A5 Aveonline credential environment isolation", () => {
       orderNumberPadding: 4,
       uvtValueCents: 5_237_400n,
       uvtYear: 2026,
-      standardShippingCents: 1n,
+      standardShippingCents: 100n,
       deliveryPromiseDays: 30,
       reservationMinutes: 120,
       clickAndCollectEnabled: false,
@@ -719,5 +724,340 @@ describe("A5 Aveonline credential environment isolation", () => {
       }),
       1,
     );
+  });
+
+  it("MNT-SEC-006: splits COD in whole pesos across 3 packages without drift and binds quote origin and credential end-to-end", async () => {
+    const orders = new OrderService(db, {
+      taxRegime: "NO_RESPONSABLE_IVA",
+      currency: "COP",
+      timeZone: "America/Bogota",
+      orderNumberPrefix: "MNT",
+      orderNumberPadding: 4,
+      uvtValueCents: 5_237_400n,
+      uvtYear: 2026,
+      standardShippingCents: 0n,
+      deliveryPromiseDays: 5,
+      reservationMinutes: 120,
+      clickAndCollectEnabled: false,
+      localDeliveryEnabled: false,
+    });
+    const carts = new CartService(db);
+    const payments = new PaymentService(db, {
+      vault: {
+        async list() {
+          return { items: [] };
+        },
+        async reveal() {
+          throw new Error("Unused");
+        },
+      },
+      environment: "LOCAL",
+    });
+
+    const threePackVariant = await db.productVariant.create({
+      data: {
+        productId: catalog.productId,
+        sku: `COD-3PACK-${randomUUID().slice(0, 8)}`,
+        priceCents: 100_000n,
+        costCents: 50_000n,
+        weightGrams: 500,
+        lengthMillimeters: 200,
+        widthMillimeters: 150,
+        heightMillimeters: 100,
+        status: "ACTIVE",
+      },
+    });
+    await db.stockLevel.create({
+      data: {
+        locationId: inventory.locationId,
+        variantId: threePackVariant.id,
+        onHand: 10,
+        committed: 0,
+        safetyStock: 0,
+        weightedAvgCostCents: 50_000n,
+      },
+    });
+    await db.serializedUnit.createMany({
+      data: Array.from({ length: 10 }, (_, idx) => ({
+        variantId: threePackVariant.id,
+        locationId: inventory.locationId,
+        serial: `SN-3PACK-${idx}-${randomUUID().slice(0, 8)}`,
+        status: "IN_STOCK",
+      })),
+    });
+    const threePackCart = await carts.createStorefrontCart({
+      accessTokenHash: hash(),
+      expiresAt: future(24),
+    });
+    await carts.addVariant({ cartId: threePackCart.id }, threePackVariant.id, 3);
+    const threePackPreview = await orders.preview({ cartId: threePackCart.id });
+    const threePackOrder = await orders.checkout({
+      cart: { cartId: threePackCart.id },
+      contact: contact(`cod-3pack-${randomUUID()}@example.test`),
+      fulfillment: {
+        method: "HOME_DELIVERY",
+        useConfiguredStandardShipping: true,
+        configuredStandardCodEligible: true,
+        departmentCode: "11",
+        municipalityCode: "11001",
+        addressLine1: "Carrera 7 # 71-21",
+      },
+      idempotency: {
+        keyHash: hash(),
+        subjectHash: hash(),
+        requestHash: hash(),
+        expiresAt: future(1),
+      },
+      receiptAccessTokenHash: hash(),
+      receiptDeliveryReference: randomUUID(),
+      expectedReviewFingerprint: threePackPreview.homeDelivery.reviewFingerprint,
+    });
+    const totalThree = BigInt(threePackOrder.totalCents);
+    const bankPart = totalThree - 100_000n;
+    const bankAttempt = await payments.start({
+      orderId: threePackOrder.orderId,
+      provider: PaymentProvider.BANK_TRANSFER,
+      environment: "LOCAL",
+      idempotencyKey: `bank-3pack-${randomUUID()}`,
+      amountCents: bankPart,
+    });
+    const financeAdminId = randomUUID();
+    await db.adminUser.create({
+      data: {
+        id: financeAdminId,
+        authUserId: randomUUID(),
+        email: `finance-sec006-${randomUUID()}@example.test`,
+        displayName: "Operador financiero SEC006",
+        role: "SUPERADMIN",
+        status: "ACTIVE",
+      },
+    });
+    const financeAudit = { ...audit, actorAdminUserId: financeAdminId, requestId: randomUUID() };
+    await payments.confirmBankTransfer({
+      paymentAttemptId: bankAttempt.id,
+      externalReference: `BANK-3PACK-${randomUUID()}`,
+      audit: financeAudit,
+    });
+    await payments.start({
+      orderId: threePackOrder.orderId,
+      provider: PaymentProvider.COD,
+      environment: "LOCAL",
+      idempotencyKey: `cod-3pack-${randomUUID()}`,
+      amountCents: 100_000n,
+      identityHashes: { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() },
+    });
+    const threeShipment = await db.shipment.findFirstOrThrow({
+      where: { orderId: threePackOrder.orderId },
+      include: { items: true },
+    });
+    await shipping.startPicking(threeShipment.id, audit);
+    const threePacked = await shipping.pack(
+      threeShipment.id,
+      [0, 1, 2].map(() => ({
+        weightGrams: 500,
+        lengthMillimeters: 200,
+        widthMillimeters: 150,
+        heightMillimeters: 100,
+        items: [{ shipmentItemId: threeShipment.items[0].id, quantity: 1 }],
+      })),
+      audit,
+    );
+    for (const pkgId of threePacked.packageIds) {
+      const processed = await shipping.processLabel(pkgId, `worker:3pack:${pkgId}`);
+      assert.equal(processed.status, "LABELLED");
+    }
+    const allocatedThree = threePacked.packageIds.map(
+      (pkgId) => createRequests.find((req) => req.packageId === pkgId)?.cashOnDeliveryCents,
+    );
+    assert.deepEqual(allocatedThree, [33_300n, 33_400n, 33_300n]);
+    assert.equal(
+      allocatedThree.reduce((sum, val) => sum + val, 0n),
+      100_000n,
+    );
+    assert.ok(allocatedThree.every((val) => val % 100n === 0n));
+
+    const vault = new IntegrationCredentialVault(
+      db,
+      createCredentialKeyRing({
+        environment: "LOCAL",
+        activeVersion: 1,
+        serializedKeys: JSON.stringify({ 1: randomBytes(32).toString("base64") }),
+      }),
+    );
+    const duplicateCred = await vault.create({
+      provider: "aveonline",
+      accountName: `aveonline-dup-${randomUUID()}`,
+      plaintext: new TextEncoder().encode(
+        JSON.stringify({
+          username: "dup-user",
+          password: "dup-password",
+          companyId: "999",
+          companyCode: "DUP",
+          companyDocument: "900999999",
+          originLegalName: "Origen Dup",
+          originEmail: "dup@example.test",
+          agentId: "9",
+          carrierId: "29",
+          authUrl: "http://127.0.0.1:54427/auth",
+          labelsUrl: "http://127.0.0.1:54427/labels",
+          lookupUrl: "http://127.0.0.1:54427/labels?dsreferencia={requestKey}",
+        }),
+      ),
+      actorAdminUserId: financeAdminId,
+    });
+    const scopedVault = vault.forSystemProvider("aveonline");
+    const dualShipping = new ShippingService(db, {
+      vault: scopedVault,
+      environment: "LOCAL",
+    });
+    await assert.rejects(
+      dualShipping.quoteAveonlineRates({
+        destination: {
+          municipalityCode: "05001",
+          municipalityName: "Medellín",
+          departmentName: "Antioquia",
+        },
+        items: [
+          {
+            sku: "SKU-1",
+            title: "Item",
+            quantity: 1,
+            weightGrams: 500,
+            lengthMillimeters: 200,
+            widthMillimeters: 150,
+            heightMillimeters: 100,
+            unitDeclaredValueCents: 100_000n,
+          },
+        ],
+        cashOnDelivery: false,
+      }),
+      (error) => error instanceof ShippingConflictError,
+    );
+    await vault.revoke(duplicateCred.id, financeAdminId);
+
+    const medLocation = await db.stockLocation.create({
+      data: {
+        code: `MED-${randomUUID().slice(0, 6).toUpperCase()}`,
+        name: "Bodega Medellín",
+        type: "LOCAL_MAIN",
+        addressLine1: "Calle 10 # 40-20",
+        departmentCode: "05",
+        municipalityCode: "05001",
+        phoneE164: "+573001112233",
+      },
+    });
+    const medOnlyVariant = await db.productVariant.create({
+      data: {
+        productId: catalog.productId,
+        sku: `MED-ONLY-${randomUUID().slice(0, 8)}`,
+        priceCents: 100_000n,
+        costCents: 50_000n,
+        weightGrams: 500,
+        lengthMillimeters: 200,
+        widthMillimeters: 150,
+        heightMillimeters: 100,
+        status: "ACTIVE",
+      },
+    });
+    await db.stockLevel.create({
+      data: {
+        locationId: medLocation.id,
+        variantId: medOnlyVariant.id,
+        onHand: 5,
+        committed: 0,
+        safetyStock: 0,
+        weightedAvgCostCents: 50_000n,
+      },
+    });
+    await db.serializedUnit.createMany({
+      data: Array.from({ length: 5 }, (_, idx) => ({
+        variantId: medOnlyVariant.id,
+        locationId: medLocation.id,
+        serial: `SN-MED-${idx}-${randomUUID().slice(0, 8)}`,
+        status: "IN_STOCK",
+      })),
+    });
+    const boundCart = await carts.createStorefrontCart({
+      accessTokenHash: hash(),
+      expiresAt: future(24),
+    });
+    await carts.addVariant({ cartId: boundCart.id }, medOnlyVariant.id, 1);
+    const quoteCtx = await orders.prepareShippingQuoteContext({ cartId: boundCart.id });
+    assert.ok(quoteCtx);
+    assert.equal(quoteCtx.originLocation?.id, medLocation.id);
+    assert.equal(quoteCtx.originLocation?.municipalityCode, "05001");
+
+    const activeCreds = (await scopedVault.list({ includeRevoked: false, limit: 100 })).items.filter(
+      (item) => !item.revokedAt,
+    );
+    assert.equal(activeCreds.length, 1);
+    const quotedCredentialId = activeCreds[0].id;
+    const boundQuote = {
+      shippingCents: 1_500_000n,
+      carrierCode: "envia",
+      carrierName: "ENVIA",
+      carrierId: "29",
+      deliveryDays: 2,
+      quoteId: "aveonline:29",
+      originLocationId: medLocation.id,
+      credentialId: quotedCredentialId,
+      codEligible: false,
+    };
+    const boundOrder = await orders.checkout({
+      cart: { cartId: boundCart.id },
+      contact: contact(`bound-origin-${randomUUID()}@example.test`),
+      fulfillment: {
+        method: "HOME_DELIVERY",
+        departmentCode: "11",
+        municipalityCode: "11001",
+        addressLine1: "Carrera 7 # 71-21",
+        quotedShipping: boundQuote,
+      },
+      idempotency: {
+        keyHash: hash(),
+        subjectHash: hash(),
+        requestHash: hash(),
+        expiresAt: future(1),
+      },
+      receiptAccessTokenHash: hash(),
+      receiptDeliveryReference: randomUUID(),
+      expectedReviewFingerprint: quoteCtx.fingerprintForOffer(boundQuote),
+    });
+    const persistedBoundOrder = await db.order.findUniqueOrThrow({
+      where: { id: boundOrder.orderId },
+      include: { shipments: true },
+    });
+    assert.equal(persistedBoundOrder.shippingOriginLocationId, medLocation.id);
+    assert.equal(persistedBoundOrder.shippingCredentialId, quotedCredentialId);
+    assert.equal(persistedBoundOrder.shipments.length, 1);
+    assert.equal(persistedBoundOrder.shipments[0].originLocationId, medLocation.id);
+
+    await assert.rejects(
+      db.order.update({
+        where: { id: boundOrder.orderId },
+        data: { shippingOriginLocationId: inventory.locationId },
+      }),
+      /Order fiscal and delivery coordinates are immutable/,
+    );
+
+    const boundBank = await payments.start({
+      orderId: boundOrder.orderId,
+      provider: PaymentProvider.BANK_TRANSFER,
+      environment: "LOCAL",
+      idempotencyKey: `bank-bound-${randomUUID()}`,
+    });
+    await payments.confirmBankTransfer({
+      paymentAttemptId: boundBank.id,
+      externalReference: `BANK-BOUND-${randomUUID()}`,
+      audit: { ...financeAudit, requestId: randomUUID() },
+    });
+    await assert.rejects(
+      shipping.ensureFulfillments(boundOrder.orderId, duplicateCred.id, audit),
+      (error) =>
+        error instanceof ShippingConflictError &&
+        /does not match the sealed Aveonline quote credential/.test(error.message),
+    );
+    const fulfillments = await shipping.ensureFulfillments(boundOrder.orderId, undefined, audit);
+    assert.equal(fulfillments.length, 1);
   });
 });

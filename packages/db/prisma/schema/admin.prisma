@@ -166,6 +166,7 @@ model IntegrationCredential {
   createdBy                AdminUser              @relation("CredentialCreator", fields: [createdByAdminUserId], references: [id], onDelete: Restrict)
   lastRotatedBy            AdminUser?             @relation("CredentialRotator", fields: [lastRotatedByAdminUserId], references: [id], onDelete: Restrict)
   paymentAttempts          PaymentAttempt[]
+  shippingOrders           Order[]
   fulfillments             OrderFulfillment[]
   shipmentPackages         ShipmentPackage[]
   emailEvents              EmailEvent[]

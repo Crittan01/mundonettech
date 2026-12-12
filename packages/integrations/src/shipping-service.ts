@@ -210,22 +210,43 @@ export class ShippingService {
     let aveonlineCredentialId: string | null = null;
     const isOwnCarrierOrder =
       order.fulfillmentMethod === "HOME_DELIVERY" && order.shippingCarrierCode === OWN_CARRIER_CODE;
-    if (needsNewFulfillment && order.fulfillmentMethod === "HOME_DELIVERY" && !isOwnCarrierOrder) {
-      const credentials = await this.options.vault.list({ includeRevoked: false, limit: 100 });
-      const active = credentials.items.filter(
-        (item) => item.provider === "aveonline" && !item.revokedAt,
+    if (order.shippingOriginLocationId) {
+      const divergent = order.shipments.some(
+        (shipment) =>
+          shipment.status !== "CANCELLED" &&
+          shipment.originLocationId !== order.shippingOriginLocationId,
       );
-      const selected = credentialId
-        ? active.find((item) => item.id === credentialId)
-        : active.length === 1
-          ? active[0]
-          : null;
-      if (!selected || (credentials.items.length === 100 && credentialId === undefined)) {
+      if (divergent) {
         throw new ShippingConflictError(
-          "An explicit active Aveonline credential is required before fulfillment.",
+          "Shipment origin warehouse does not match the sealed shipping quote origin.",
         );
       }
-      aveonlineCredentialId = selected.id;
+    }
+    if (needsNewFulfillment && order.fulfillmentMethod === "HOME_DELIVERY" && !isOwnCarrierOrder) {
+      if (order.shippingCredentialId) {
+        if (credentialId !== undefined && credentialId !== order.shippingCredentialId) {
+          throw new ShippingConflictError(
+            "Fulfillment credential does not match the sealed Aveonline quote credential.",
+          );
+        }
+        aveonlineCredentialId = order.shippingCredentialId;
+      } else {
+        const credentials = await this.options.vault.list({ includeRevoked: false, limit: 100 });
+        const active = credentials.items.filter(
+          (item) => item.provider === "aveonline" && !item.revokedAt,
+        );
+        const selected = credentialId
+          ? active.find((item) => item.id === credentialId)
+          : active.length === 1
+            ? active[0]
+            : null;
+        if (!selected || (credentials.items.length === 100 && credentialId === undefined)) {
+          throw new ShippingConflictError(
+            "An explicit active Aveonline credential is required before fulfillment.",
+          );
+        }
+        aveonlineCredentialId = selected.id;
+      }
     }
     return inInventoryTransaction(this.db, async (tx) => {
       const actor = await this.assertHumanActor(tx, audit, true);
@@ -254,6 +275,14 @@ export class ShippingService {
           continue;
         }
         if (shipment.status === "CANCELLED") continue;
+        if (
+          locked.shippingOriginLocationId &&
+          shipment.originLocationId !== locked.shippingOriginLocationId
+        ) {
+          throw new ShippingConflictError(
+            "Shipment origin warehouse does not match the sealed shipping quote origin.",
+          );
+        }
         if (locked.fulfillmentMethod === null) {
           throw new ShippingConflictError(
             "Legacy orders without a fulfillment method cannot enter automated fulfillment.",
@@ -621,6 +650,12 @@ export class ShippingService {
     if (openCash < 0n || order.totalCents <= 0n || openCash > order.totalCents) {
       throw new ShippingValidationError("Open cash on delivery exceeds the sealed order balance.");
     }
+    if (openCash % 100n !== 0n) {
+      throw new ShippingValidationError(
+        "Aveonline cash-on-delivery balance must be an exact whole-peso amount.",
+      );
+    }
+    const openCashPesos = openCash / 100n;
     const shipments = await this.db.shipment.findMany({
       where: { orderId, status: { not: "CANCELLED" } },
       include: {
@@ -636,7 +671,7 @@ export class ShippingService {
     const shipmentTotals = new Map<string, bigint>();
     const shipmentCollections = new Map<string, bigint>();
     let expectedOrderTotal = 0n;
-    let allocatedShipmentCash = 0n;
+    let allocatedShipmentPesos = 0n;
     for (const shipment of shipments) {
       let merchandiseCents = 0n;
       for (const item of shipment.items) {
@@ -655,10 +690,11 @@ export class ShippingService {
       const shipmentTotal = merchandiseCents + shipment.shippingCents;
       expectedOrderTotal += shipmentTotal;
       shipmentTotals.set(shipment.id, shipmentTotal);
-      const cumulativeCash = roundDiv(openCash * expectedOrderTotal, order.totalCents);
-      shipmentCollections.set(shipment.id, cumulativeCash - allocatedShipmentCash);
-      allocatedShipmentCash = cumulativeCash;
+      const cumulativePesos = roundDiv(openCashPesos * expectedOrderTotal, order.totalCents);
+      shipmentCollections.set(shipment.id, (cumulativePesos - allocatedShipmentPesos) * 100n);
+      allocatedShipmentPesos = cumulativePesos;
     }
+    const allocatedShipmentCash = allocatedShipmentPesos * 100n;
     const current = shipments.find((shipment) =>
       shipment.packages.some((record) => record.id === packageId),
     );
@@ -686,18 +722,20 @@ export class ShippingService {
         "Package values do not cover the shipment cash-on-delivery balance.",
       );
     }
+    const currentCashPesos = currentCash / 100n;
     let cumulativePackageBase = 0n;
-    let allocatedPackageCash = 0n;
+    let allocatedPackagePesos = 0n;
     let packageCash: bigint | undefined;
     for (const [index, record] of packages.entries()) {
       cumulativePackageBase +=
         record.declaredValueCents + (index === 0 ? current.shippingCents : 0n);
-      const cumulativeCash =
-        currentTotal === 0n ? 0n : roundDiv(currentCash * cumulativePackageBase, currentTotal);
-      const allocated = cumulativeCash - allocatedPackageCash;
-      allocatedPackageCash = cumulativeCash;
+      const cumulativePesos =
+        currentTotal === 0n ? 0n : roundDiv(currentCashPesos * cumulativePackageBase, currentTotal);
+      const allocated = (cumulativePesos - allocatedPackagePesos) * 100n;
+      allocatedPackagePesos = cumulativePesos;
       if (record.id === packageId) packageCash = allocated;
     }
+    const allocatedPackageCash = allocatedPackagePesos * 100n;
     if (packageCash === undefined || allocatedPackageCash !== currentCash) {
       throw new ShippingValidationError("Package cash-on-delivery allocation is incomplete.");
     }
@@ -729,6 +767,19 @@ export class ShippingService {
       throw new ShippingNotFoundError("Aveonline package or credential not found.");
     const order = record.shipment.order;
     const origin = record.shipment.originLocation;
+    if (order.shippingCredentialId && record.credentialId !== order.shippingCredentialId) {
+      throw new ShippingConflictError(
+        "Shipment package credential does not match the sealed Aveonline quote credential.",
+      );
+    }
+    if (
+      order.shippingOriginLocationId &&
+      record.shipment.originLocationId !== order.shippingOriginLocationId
+    ) {
+      throw new ShippingConflictError(
+        "Shipment origin warehouse does not match the sealed shipping quote origin.",
+      );
+    }
     if (
       !origin.addressLine1 ||
       !origin.departmentCode ||
@@ -1351,8 +1402,11 @@ export class ShippingService {
       requestStartedAt: current.record.requestStartedAt,
       requestHash: current.record.requestHash,
     };
-    const provider = this.provider(await this.credentials(current.record.credentialId));
-    const result = await provider.findLabel(current.record.requestKey);
+    const prepared = await this.labelRequest(packageId);
+    const result = await prepared.provider.findLabel(current.record.requestKey, {
+      ...(prepared.request.carrierId ? { carrierId: prepared.request.carrierId } : {}),
+      cashOnDeliveryCents: prepared.request.cashOnDeliveryCents,
+    });
     if (result) return this.persistLabel(packageId, result, workerId, fence, audit);
     return inInventoryTransaction(this.db, async (tx) => {
       const actor = audit ? await assertFulfillmentActor(tx, audit.actorAdminUserId) : null;
@@ -1771,8 +1825,14 @@ export class ShippingService {
 
   private async activeAveonlineCredentialId(): Promise<string | null> {
     const listed = await this.options.vault.list({ includeRevoked: false, limit: 100 });
-    const active = listed.items.find((item) => item.provider === "aveonline" && !item.revokedAt);
-    return active?.id ?? null;
+    const active = listed.items.filter((item) => item.provider === "aveonline" && !item.revokedAt);
+    if (active.length === 0) return null;
+    if (active.length > 1 || listed.items.length === 100) {
+      throw new ShippingConflictError(
+        "Multiple active Aveonline credentials exist; revoke duplicate credentials before quoting.",
+      );
+    }
+    return active[0]!.id;
   }
 
   async listAveonlineCarriers(): Promise<{
@@ -1799,32 +1859,89 @@ export class ShippingService {
     readonly cashOnDeliveryCents?: bigint;
     readonly merchandiseTotalCents?: bigint;
     readonly carrierId?: string;
+    readonly originLocationId?: string | null;
+    readonly credentialId?: string;
   }): Promise<{
     readonly configured: boolean;
+    readonly credentialId: string | null;
+    readonly originLocationId: string | null;
+    readonly originMunicipalityCode: string | null;
     readonly result: AveonlineQuoteResult | null;
   }> {
-    const credentialId = await this.activeAveonlineCredentialId();
-    if (!credentialId) {
-      return { configured: false, result: null };
+    const activeCredentialId = await this.activeAveonlineCredentialId();
+    if (!activeCredentialId) {
+      return {
+        configured: false,
+        credentialId: null,
+        originLocationId: null,
+        originMunicipalityCode: null,
+        result: null,
+      };
     }
-    const locations = await this.db.stockLocation.findMany({
-      where: {
-        deletedAt: null,
-        type: { in: ["LOCAL_MAIN", "CLICK_COLLECT"] },
-        municipalityCode: { not: null },
-      },
-      include: {
-        municipality: { include: { department: true } },
-      },
-      orderBy: [{ type: "asc" }, { code: "asc" }],
-      take: 20,
-    });
-    const originLocation =
-      locations.find((entry) => entry.code === "MAIN" && entry.municipality) ??
-      locations.find((entry) => entry.type === "LOCAL_MAIN" && entry.municipality) ??
-      locations.find((entry) => entry.municipality);
+    if (input.credentialId && input.credentialId !== activeCredentialId) {
+      throw new ShippingConflictError(
+        "Active Aveonline credential changed during shipping quote evaluation.",
+      );
+    }
+    if (input.originLocationId === null) {
+      return {
+        configured: true,
+        credentialId: activeCredentialId,
+        originLocationId: null,
+        originMunicipalityCode: null,
+        result: null,
+      };
+    }
+    const credentialId = input.credentialId ?? activeCredentialId;
+    let originLocation:
+      | {
+          id: string;
+          code: string;
+          type: string;
+          municipalityCode: string | null;
+          municipality: { name: string; department: { name: string } } | null;
+        }
+      | null
+      | undefined;
+    if (input.originLocationId) {
+      assertIntegrationUuid(input.originLocationId, "originLocationId");
+      originLocation = await this.db.stockLocation.findFirst({
+        where: {
+          id: input.originLocationId,
+          deletedAt: null,
+          type: { notIn: ["QUARANTINE", "MELI_FULL"] },
+          municipalityCode: { not: null },
+        },
+        include: {
+          municipality: { include: { department: true } },
+        },
+      });
+    } else {
+      const locations = await this.db.stockLocation.findMany({
+        where: {
+          deletedAt: null,
+          type: { in: ["LOCAL_MAIN", "CLICK_COLLECT"] },
+          municipalityCode: { not: null },
+        },
+        include: {
+          municipality: { include: { department: true } },
+        },
+        orderBy: [{ type: "asc" }, { code: "asc" }],
+        take: 20,
+      });
+      originLocation =
+        locations.find((entry) => entry.code === "MAIN" && entry.municipality) ??
+        locations.find((entry) => entry.type === "LOCAL_MAIN" && entry.municipality) ??
+        locations.find((entry) => entry.municipality);
+    }
     if (!originLocation?.municipality || !originLocation.municipalityCode) {
-      return { configured: false, result: null };
+      return {
+        configured: false,
+        credentialId: null,
+        originLocationId: null,
+        originMunicipalityCode: null,
+        result: null,
+      };
     }
     const credentials = await this.credentials(credentialId);
     const provider = new AveonlineShippingProvider(credentials, {
@@ -1848,6 +1965,12 @@ export class ShippingService {
         : { merchandiseTotalCents: input.merchandiseTotalCents }),
       ...(input.carrierId === undefined ? {} : { carrierId: input.carrierId }),
     });
-    return { configured: true, result };
+    return {
+      configured: true,
+      credentialId,
+      originLocationId: originLocation.id,
+      originMunicipalityCode: originLocation.municipalityCode,
+      result,
+    };
   }
 }

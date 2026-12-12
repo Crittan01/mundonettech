@@ -233,9 +233,18 @@ export interface AveonlineConnectionProbeResult {
   readonly latencyMs: number;
 }
 
+export interface ShippingLabelExpectation {
+  readonly carrierId?: string;
+  readonly carrierName?: string;
+  readonly cashOnDeliveryCents?: bigint;
+}
+
 export interface ShippingProvider {
   createLabel(input: ShippingLabelRequest): Promise<ShippingLabelResult>;
-  findLabel(requestKey: string): Promise<ShippingLabelResult | null>;
+  findLabel(
+    requestKey: string,
+    expectation?: ShippingLabelExpectation,
+  ): Promise<ShippingLabelResult | null>;
 }
 
 export interface AveonlineCredentials {

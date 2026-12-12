@@ -190,7 +190,9 @@ export function parseAveonlineQuoteResponse(
   }
   const quotes: ShippingRateQuote[] = [];
   const seenIds = new Set<string>();
+  const MAX_PARSED_QUOTES = 50;
   for (const entry of data.cotizaciones) {
+    if (quotes.length >= MAX_PARSED_QUOTES) break;
     const row = recordValue(entry);
     if (!row) continue;
     if (String(row.numbererror ?? "").trim() !== "-0-") continue;

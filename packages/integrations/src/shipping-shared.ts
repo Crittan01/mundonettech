@@ -199,9 +199,10 @@ export async function assertPaidOrder(
         openCodCents += attempt.amountCents;
       }
     }
-    const codCoversOrder = options.requireFullCodCoverage
+    const requireFullCodCoverage = options.requireFullCodCoverage !== false;
+    const codCoversOrder = requireFullCodCoverage
       ? capturedNetCents + openCodCents === order.totalCents
-      : capturedNetCents + openCodCents <= order.totalCents;
+      : capturedNetCents + openCodCents === order.totalCents;
     if (capturedNetCents >= 0n && openCodCents > 0n && codCoversOrder) {
       if (order.codRiskStatus === "PENDING_REVIEW") {
         throw new ShippingConflictError(

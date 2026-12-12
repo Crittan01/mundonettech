@@ -48,6 +48,8 @@ export interface QuotedHomeDeliveryShipping {
   readonly carrierId: string;
   readonly deliveryDays: number;
   readonly quoteId: string;
+  readonly originLocationId?: string;
+  readonly credentialId?: string;
   readonly deliveryPromiseAt?: Date;
   readonly codEligible?: boolean;
   readonly codCollectionCents?: bigint;
@@ -270,6 +272,14 @@ export interface ShippingQuoteCartItemSnapshot {
   readonly unitDeclaredValueCents: bigint;
 }
 
+export interface ShippingQuoteOriginLocationSnapshot {
+  readonly id: string;
+  readonly code: string;
+  readonly municipalityCode: string;
+  readonly municipalityName: string;
+  readonly departmentName: string;
+}
+
 export interface ShippingQuoteCartContext {
   readonly cartId: string;
   readonly kind: CartSnapshot["kind"];
@@ -280,6 +290,7 @@ export interface ShippingQuoteCartContext {
   readonly codEnabled: boolean;
   readonly shippingConfigRaw: unknown;
   readonly now: Date;
+  readonly originLocation: ShippingQuoteOriginLocationSnapshot | null;
   readonly items: readonly ShippingQuoteCartItemSnapshot[];
   readonly standardOfferFingerprint: string;
   readonly fingerprintForOffer: (offer: {
@@ -287,6 +298,8 @@ export interface ShippingQuoteCartContext {
     readonly carrierCode: string;
     readonly carrierId: string;
     readonly quoteId: string;
+    readonly originLocationId?: string;
+    readonly credentialId?: string;
   }) => string;
 }
 

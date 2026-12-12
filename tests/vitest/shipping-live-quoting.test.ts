@@ -821,12 +821,16 @@ describe("PR2 — Envío propio por localidades y reglas de transportadoras (@mu
 
 describe("PR2 — Sello HMAC offersToken (anti-manipulación de tarifa y transportadora)", () => {
   const secret = randomBytes(32);
+  const sampleOriginId = "11111111-1111-4111-8111-111111111111";
+  const sampleCredentialId = "22222222-2222-4222-8222-222222222222";
   const sampleOffers: SerializedShippingOffer[] = [
     {
       quoteId: "aveonline:1009",
       carrierCode: "coordinadora-mercantil",
       carrierName: "Coordinadora Mercantil",
       carrierId: "1009",
+      originLocationId: sampleOriginId,
+      credentialId: sampleCredentialId,
       shippingCents: "1450000",
       totalCents: "36450000",
       deliveryDays: 2,
@@ -938,6 +942,8 @@ describe("PR2 — Sello HMAC offersToken (anti-manipulación de tarifa y transpo
       carrierCode: sampleOffers[0]!.carrierCode,
       carrierName: sampleOffers[0]!.carrierName,
       carrierId: sampleOffers[0]!.carrierId,
+      originLocationId: sampleOriginId,
+      credentialId: sampleCredentialId,
       shippingCents: sampleOffers[0]!.shippingCents,
       totalCents: sampleOffers[0]!.totalCents,
       deliveryDays: sampleOffers[0]!.deliveryDays,
@@ -1020,5 +1026,20 @@ describe("PR2 — Sello HMAC offersToken (anti-manipulación de tarifa y transpo
       secret,
     );
     expect(verifyShippingOffersToken(mismatchedCodQuoteId, target, secret)).toBeNull();
+
+    const unboundAveonline = signShippingOffersToken(
+      {
+        ...target,
+        offers: [
+          {
+            ...sampleOffers[0]!,
+            originLocationId: undefined,
+            credentialId: undefined,
+          },
+        ],
+      },
+      secret,
+    );
+    expect(verifyShippingOffersToken(unboundAveonline, target, secret)).toBeNull();
   });
 });

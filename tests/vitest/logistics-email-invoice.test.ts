@@ -279,8 +279,9 @@ describe("F3.4 provider HTTP contracts", () => {
                 guia: {
                   codigo: "0",
                   numguia: 21027846356,
-                  idtransportador: "1009",
-                  codeTransportador: "1009",
+                  idtransportador: "29",
+                  codeTransportador: "29",
+                  valorrecaudo: "123456",
                   rutaguia: "https://app.aveonline.co/guia/21027846356",
                 },
               },
@@ -306,7 +307,7 @@ describe("F3.4 provider HTTP contracts", () => {
     };
     const label = await provider.createLabel(request);
     expect(label.trackingCode).toBe("21027846356");
-    expect(label.carrier).toBe("COORDINADORA MERCANTIL");
+    expect(label.carrier).toBe("ENVIA");
     const generated = JSON.parse(requests[1]!.body);
     expect(generated.productos[0].valorDeclarado).toBe("10000");
     expect(generated.dsvalor_pedido).toBe("10000");
@@ -322,6 +323,114 @@ describe("F3.4 provider HTTP contracts", () => {
     expect(generated.dsreferencia).toBe(request.requestKey);
     expect(generated.enviarcorreos).toBe("0");
     expect(requests[1]!.body).not.toContain(aveonline.password);
+  });
+
+  it("MNT-SEC-006: rejects fractional/negative COD rounding and contrasts carrier and valorrecaudo in guide responses", async () => {
+    const expiration = Math.floor(Date.now() / 1000) + 3600;
+    const token = `${Buffer.from("{}").toString("base64url")}.${Buffer.from(JSON.stringify({ exp: expiration })).toString("base64url")}.signature-with-enough-length`;
+    const baseRequest: ShippingLabelRequest = {
+      packageId: randomUUID(),
+      requestKey: `shipment:${randomUUID()}:package:1:v1`,
+      orderNumber: "MNT-2026-0099",
+      carrierId: "29",
+      origin: { ...party, name: "Bodega MundoNetTech" },
+      destination: { ...party, name: "Laura Cliente", municipalityCode: "05001" },
+      declaredValueCents: 1_500_000n,
+      weightGrams: 1000,
+      lengthMillimeters: 200,
+      widthMillimeters: 150,
+      heightMillimeters: 100,
+      cashOnDeliveryCents: 12_345_600n,
+      contents: [{ sku: "SKU-1", title: "Producto", quantity: 1, declaredValueCents: 1_500_000n }],
+    };
+    const makeProvider = (guideOverride: Record<string, unknown>) =>
+      new AveonlineShippingProvider(parseAveonlineCredentials(encodedCredentials(aveonline)), {
+        fetchImpl: async (_input, init) => {
+          const body = String(init?.body ?? "");
+          if (body.includes('"tipo":"auth"')) {
+            return new Response(JSON.stringify({ status: "ok", token }), { status: 200 });
+          }
+          return new Response(
+            JSON.stringify({
+              status: "ok",
+              resultado: {
+                guia: {
+                  codigo: "0",
+                  numguia: 21027846999,
+                  idtransportador: "29",
+                  valorrecaudo: "123456",
+                  rutaguia: "https://app.aveonline.co/guia/21027846999",
+                  ...guideOverride,
+                },
+              },
+            }),
+            { status: 200 },
+          );
+        },
+      });
+
+    // Fractional COD cents must be rejected instead of rounded half-up or down to 0
+    await expect(
+      makeProvider({}).createLabel({ ...baseRequest, cashOnDeliveryCents: 12_345_650n }),
+    ).rejects.toMatchObject({ code: "REJECTED" });
+    await expect(
+      makeProvider({}).createLabel({ ...baseRequest, cashOnDeliveryCents: 49n }),
+    ).rejects.toMatchObject({ code: "REJECTED" });
+    await expect(
+      makeProvider({}).createLabel({ ...baseRequest, cashOnDeliveryCents: -100n }),
+    ).rejects.toMatchObject({ code: "REJECTED" });
+
+    // Carrier mismatch in response must be rejected
+    await expect(
+      makeProvider({ idtransportador: "1009", codeTransportador: "1009" }).createLabel(baseRequest),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+
+    // Missing or mismatched valorrecaudo on COD guide must be rejected
+    await expect(
+      makeProvider({ valorrecaudo: undefined }).createLabel(baseRequest),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    await expect(
+      makeProvider({ valorrecaudo: "100000" }).createLabel(baseRequest),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+
+    // Unexpected non-zero valorrecaudo on prepaid guide must be rejected
+    await expect(
+      makeProvider({ valorrecaudo: "50000" }).createLabel({
+        ...baseRequest,
+        cashOnDeliveryCents: 0n,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+
+    // Reconciliation findLabel must also contrast expected carrier and COD collection
+    await expect(
+      makeProvider({
+        dsreferencia: baseRequest.requestKey,
+        idtransportador: "1009",
+        valorrecaudo: "123456",
+      }).findLabel(baseRequest.requestKey, {
+        carrierId: "29",
+        cashOnDeliveryCents: 12_345_600n,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    await expect(
+      makeProvider({
+        dsreferencia: baseRequest.requestKey,
+        idtransportador: "29",
+        valorrecaudo: "99999",
+      }).findLabel(baseRequest.requestKey, {
+        carrierId: "29",
+        cashOnDeliveryCents: 12_345_600n,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    const reconciledMatch = await makeProvider({
+      dsreferencia: baseRequest.requestKey,
+      idtransportador: "29",
+      valorrecaudo: "123456",
+    }).findLabel(baseRequest.requestKey, {
+      carrierId: "29",
+      cashOnDeliveryCents: 12_345_600n,
+    });
+    expect(reconciledMatch?.carrier).toBe("ENVIA");
   });
 
   it("rejects Aveonline auth when status is ok but cuentas is empty and verifies connection and tracking", async () => {

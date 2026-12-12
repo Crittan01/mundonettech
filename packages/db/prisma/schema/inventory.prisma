@@ -50,7 +50,8 @@ model StockLocation {
   ledgerEntries      InventoryLedger[]
   purchaseOrders     PurchaseOrder[]
   orderReservations  OrderItemReservation[]
-  clickCollectOrders Order[]
+  clickCollectOrders   Order[]                @relation("OrderClickCollectLocation")
+  shippingOriginOrders Order[]                @relation("OrderShippingOriginLocation")
   shipments          Shipment[]
   channelOrders      ChannelOrder[]
   municipality       DaneMunicipality?      @relation(fields: [municipalityCode], references: [code], onDelete: Restrict)

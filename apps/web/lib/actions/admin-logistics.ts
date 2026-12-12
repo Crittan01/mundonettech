@@ -667,15 +667,21 @@ export async function syncOriginFromAveonlineAction(
     }
     const environment = getIntegrationEnvironment();
     const vault = getIntegrationCredentialVault(db).forSystemProvider("aveonline");
-    const listed = await vault.list({ limit: 20 });
-    const activeCredential = listed.items.find(
+    const listed = await vault.list({ limit: 100 });
+    const activeCredentials = listed.items.filter(
       (item) => item.provider === "aveonline" && !item.revokedAt,
     );
-    if (!activeCredential) {
+    if (activeCredentials.length === 0) {
       return actionError(
         `No hay una credencial activa de Aveonline en ${environment}. Conéctala primero en Integraciones.`,
       );
     }
+    if (activeCredentials.length > 1 || listed.items.length === 100) {
+      return actionError(
+        `Existen múltiples credenciales activas de Aveonline en ${environment}. Revoca las duplicadas antes de sincronizar.`,
+      );
+    }
+    const activeCredential = activeCredentials[0]!;
     revealed = await vault.reveal(activeCredential.id);
     const credentials = parseAveonlineCredentials(revealed, environment);
     const agentDirectory = await new AveonlineShippingProvider(credentials, {

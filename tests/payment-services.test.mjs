@@ -1069,7 +1069,7 @@ describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
     assert.equal(replay.status, "RECONCILED");
   });
 
-  it("allows partial COD before fulfillment but rejects a new attempt after label processing wins the race", async () => {
+  it("blocks under-covered COD before fulfillment, allows fully-covered split COD, and rejects a new attempt after label processing wins the race", async () => {
     const orderId = await makeOrder();
     const firstInput = {
       orderId,
@@ -1084,6 +1084,32 @@ describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
     assert.equal(first.amountCents, "60000");
     const shipping = await makeShippingGateway();
     const shipment = await db.shipment.findFirstOrThrow({ where: { orderId } });
+
+    // MNT-SEC-006: 60.000 open COD on a 100.000 order must NOT pass the default fulfillment guard
+    await assert.rejects(
+      shipping.ensureFulfillments(orderId),
+      /Only paid orders or open cash-on-delivery/,
+    );
+    await assert.rejects(
+      shipping.startPicking(shipment.id, audit),
+      /Only paid orders or open cash-on-delivery/,
+    );
+    assert.equal(await db.orderFulfillment.count({ where: { orderId } }), 0);
+
+    // Cover the remaining 40.000 via bank transfer so captured (40.000) + open COD (60.000) === 100.000
+    const bank = await payments.start({
+      orderId,
+      provider: PaymentProvider.BANK_TRANSFER,
+      environment: "LOCAL",
+      idempotencyKey: `bank-cover-before-picking:${randomUUID()}`,
+      amountCents: 40000n,
+    });
+    await payments.confirmBankTransfer({
+      paymentAttemptId: bank.id,
+      externalReference: `BANK-${randomUUID()}`,
+      audit,
+    });
+
     const blocker = await openAdvisoryBarrier([`order-payment:${orderId}`]);
     let competing;
     let packed;
@@ -1132,7 +1158,7 @@ describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
       await blocker.query("ROLLBACK").catch(() => undefined);
       await blocker.end();
     }
-    assert.equal(await db.paymentAttempt.count({ where: { orderId } }), 1);
+    assert.equal(await db.paymentAttempt.count({ where: { orderId } }), 2);
     assert.equal(
       (await db.orderFulfillment.findUniqueOrThrow({ where: { shipmentId: shipment.id } })).status,
       "LABELLED",
@@ -1155,17 +1181,6 @@ describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
           carrierReference: `GUIA-${randomUUID()}`,
         },
       ],
-      audit,
-    });
-    const bank = await payments.start({
-      orderId,
-      provider: PaymentProvider.BANK_TRANSFER,
-      environment: "LOCAL",
-      idempotencyKey: `bank-after-picking:${randomUUID()}`,
-    });
-    await payments.confirmBankTransfer({
-      paymentAttemptId: bank.id,
-      externalReference: `BANK-${randomUUID()}`,
       audit,
     });
     assert.equal(
@@ -1194,6 +1209,18 @@ describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
       idempotencyKey: `cod-open-before-picking:${randomUUID()}`,
       amountCents: 60000n,
       identityHashes,
+    });
+    const bankCover = await payments.start({
+      orderId,
+      provider: PaymentProvider.BANK_TRANSFER,
+      environment: "LOCAL",
+      idempotencyKey: `bank-cover-void-race:${randomUUID()}`,
+      amountCents: 40000n,
+    });
+    await payments.confirmBankTransfer({
+      paymentAttemptId: bankCover.id,
+      externalReference: `BANK-VOID-${randomUUID()}`,
+      audit,
     });
     const shipping = await makeShippingGateway();
     const shipment = await db.shipment.findFirstOrThrow({ where: { orderId } });
@@ -1256,17 +1283,6 @@ describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
           carrierReference: `GUIA-${randomUUID()}`,
         },
       ],
-      audit,
-    });
-    const bank = await payments.start({
-      orderId,
-      provider: PaymentProvider.BANK_TRANSFER,
-      environment: "LOCAL",
-      idempotencyKey: `bank-after-void-blocked:${randomUUID()}`,
-    });
-    await payments.confirmBankTransfer({
-      paymentAttemptId: bank.id,
-      externalReference: `BANK-${randomUUID()}`,
       audit,
     });
     assert.equal(
