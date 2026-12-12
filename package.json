@@ -49,14 +49,14 @@
     "web:verify": "node scripts/verify-web-security.mjs"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "3.1174.0",
+    "@aws-sdk/client-s3": "3.1187.0",
     "pg": "8.23.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",
     "@eslint/js": "9.39.5",
     "@playwright/test": "^1.65.1",
-    "@supabase/supabase-js": "2.119.2",
+    "@supabase/supabase-js": "2.120.0",
     "@types/node": "^22.0.0",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
