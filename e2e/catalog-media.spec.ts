@@ -24,6 +24,9 @@ let writer: { id: string; authUserId: string; email: string };
 let reader: { id: string; authUserId: string; email: string };
 let runSuffix = "";
 let sharedSpinAlt = "";
+let restoredCanonicalMediaIds: string[] = [];
+const createdCmsMediaSuffixes = new Set<string>();
+const createdCmsMediaIds = new Set<string>();
 
 async function openMediaTab(page: Page): Promise<void> {
   const tab = page.getByRole("tab", { name: /^Medios/ });
@@ -163,20 +166,38 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   if (db && product) {
-    await db.productMedia.updateMany({
-      where: {
-        productId: product.id,
-        altText: { contains: runSuffix },
-        deletedAt: null,
-      },
-      data: { deletedAt: new Date() },
-    });
+    if (runSuffix) {
+      await db.productMedia.updateMany({
+        where: {
+          productId: product.id,
+          altText: { contains: runSuffix },
+          deletedAt: null,
+        },
+        data: { deletedAt: new Date() },
+      });
+    }
+    if (restoredCanonicalMediaIds.length > 0) {
+      await db.productMedia.updateMany({
+        where: { id: { in: restoredCanonicalMediaIds } },
+        data: { deletedAt: null },
+      });
+      restoredCanonicalMediaIds = [];
+    }
   }
   if (db) {
-    await db.cmsMedia.updateMany({
-      where: { altText: { contains: runSuffix }, deletedAt: null },
-      data: { deletedAt: new Date() },
-    });
+    const suffixes = new Set([...createdCmsMediaSuffixes, ...(runSuffix ? [runSuffix] : [])]);
+    for (const suffix of suffixes) {
+      await db.cmsMedia.updateMany({
+        where: { altText: { contains: suffix }, deletedAt: null },
+        data: { deletedAt: new Date() },
+      });
+    }
+    if (createdCmsMediaIds.size > 0) {
+      await db.cmsMedia.updateMany({
+        where: { id: { in: [...createdCmsMediaIds] }, deletedAt: null },
+        data: { deletedAt: new Date() },
+      });
+    }
   }
   await db?.$disconnect();
   if (server) {
@@ -191,10 +212,17 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
   test.beforeAll(async () => {
     runSuffix = randomUUID().slice(0, 8);
     sharedSpinAlt = `Recorrido 360 E2E ${runSuffix}`;
-    await db.productMedia.updateMany({
+    const existingActiveMedia = await db.productMedia.findMany({
       where: { productId: product.id, deletedAt: null },
-      data: { deletedAt: new Date() },
+      select: { id: true },
     });
+    restoredCanonicalMediaIds = existingActiveMedia.map((item) => item.id);
+    if (restoredCanonicalMediaIds.length > 0) {
+      await db.productMedia.updateMany({
+        where: { id: { in: restoredCanonicalMediaIds }, deletedAt: null },
+        data: { deletedAt: new Date() },
+      });
+    }
   });
 
   test("writer publishes all media types, invalidates PDP and archives without deleting R2", async ({
@@ -317,30 +345,39 @@ test.describe.serial("Admin → R2 → ProductMedia → Cliente", () => {
     const storedModel = await db.productMedia.findFirstOrThrow({
       where: { productId: product.id, altText: modelAlt, deletedAt: null },
     });
+    // Leave Admin cleanly before attaching the PDP lazy-load request observer so no Admin refresh activity can race.
+    await page.goto("about:blank");
     const modelRequests: string[] = [];
-    page.on("request", (request) => modelRequests.push(request.url()));
-    await page.goto(`/producto/${product.slug}`);
-    await expect(page.locator("model-viewer")).toHaveCount(0);
-    expect(modelRequests.some((url) => url.includes(storedModel.storageKey))).toBe(false);
-    let releaseModelRequest!: () => void;
-    const modelRequestGate = new Promise<void>((resolve) => {
-      releaseModelRequest = resolve;
-    });
+    const onModelRequest = (request: { url(): string }) => {
+      modelRequests.push(request.url());
+    };
     const modelRoute = `**/${storedModel.storageKey}`;
-    await page.route(modelRoute, async (route) => {
-      await modelRequestGate;
-      await route.continue().catch(() => undefined);
-    });
-    await page.getByTestId("pdp-media-thumb-model_3d").click();
-    const modelViewer = page.locator("model-viewer");
-    await expect(modelViewer).toBeVisible();
-    await expect
-      .poll(() => modelRequests.some((url) => url.includes(storedModel.storageKey)))
-      .toBe(true);
-    await expect(modelViewer).toHaveAttribute("ios-src", new RegExp(storedModel.usdzKey!));
-    await expect(modelViewer).toHaveAttribute("ar-modes", /quick-look/);
-    releaseModelRequest();
-    await page.unroute(modelRoute);
+    const modelGateControl: { release: () => void } = { release: () => undefined };
+    page.on("request", onModelRequest);
+    try {
+      await page.goto(`/producto/${product.slug}`);
+      await expect(page.locator("model-viewer")).toHaveCount(0);
+      expect(modelRequests.some((url) => url.includes(storedModel.storageKey))).toBe(false);
+      const modelRequestGate = new Promise<void>((resolve) => {
+        modelGateControl.release = resolve;
+      });
+      await page.route(modelRoute, async (route) => {
+        await modelRequestGate;
+        await route.continue().catch(() => undefined);
+      });
+      await page.getByTestId("pdp-media-thumb-model_3d").click();
+      const modelViewer = page.locator("model-viewer");
+      await expect(modelViewer).toBeVisible();
+      await expect
+        .poll(() => modelRequests.some((url) => url.includes(storedModel.storageKey)))
+        .toBe(true);
+      await expect(modelViewer).toHaveAttribute("ios-src", new RegExp(storedModel.usdzKey!));
+      await expect(modelViewer).toHaveAttribute("ar-modes", /quick-look/);
+    } finally {
+      modelGateControl.release();
+      await page.unroute(modelRoute).catch(() => undefined);
+      page.off("request", onModelRequest);
+    }
 
     const beforeReorder = await db.productMedia.findMany({
       where: { productId: product.id, deletedAt: null, altText: { contains: runSuffix } },
@@ -549,6 +586,7 @@ test.describe.serial("Admin CMS media Route Handler → R2 → metadata lifecycl
   }) => {
     test.setTimeout(90_000);
     const cmsRunSuffix = randomUUID().slice(0, 8);
+    createdCmsMediaSuffixes.add(cmsRunSuffix);
     const cmsDimOffset = (parseInt(cmsRunSuffix.slice(0, 2), 16) % 32) + 1;
     const alt = `CMS imagen E2E ${cmsRunSuffix}`;
     const updatedAlt = `CMS imagen actualizada E2E ${cmsRunSuffix}`;
@@ -571,6 +609,7 @@ test.describe.serial("Admin CMS media Route Handler → R2 → metadata lifecycl
     const stored = await db.cmsMedia.findFirstOrThrow({
       where: { altText: alt, deletedAt: null },
     });
+    createdCmsMediaIds.add(stored.id);
     expect(objects.has(stored.storageKey)).toBe(true);
     expect(objects.has(stored.storageKey.replace(/\.webp$/, ".avif"))).toBe(true);
     const objectCountBeforeRetry = objects.size;

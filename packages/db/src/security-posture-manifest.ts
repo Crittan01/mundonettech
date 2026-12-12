@@ -4982,6 +4982,17 @@ export const securityPostureManifest = {
       definition: 'CHECK ("revokedAt" IS NULL OR "revokedAt" >= "createdAt")',
     },
     {
+      table: "IntegrationCredential",
+      name: "IntegrationCredential_secretVersion_positive",
+      kind: "c",
+      columns: ["secretVersion"],
+      referencedTable: null,
+      referencedColumns: [],
+      deleteAction: null,
+      validated: true,
+      definition: 'CHECK ("secretVersion" >= 1)',
+    },
+    {
       table: "InventoryLedger",
       name: "InventoryLedger_channelOrderId_fkey",
       kind: "f",
@@ -6862,6 +6873,17 @@ export const securityPostureManifest = {
     },
     {
       table: "Order",
+      name: "Order_shippingCredentialVersion_positive",
+      kind: "c",
+      columns: ["shippingCredentialVersion"],
+      referencedTable: null,
+      referencedColumns: [],
+      deleteAction: null,
+      validated: true,
+      definition: 'CHECK ("shippingCredentialVersion" IS NULL OR "shippingCredentialVersion" >= 1)',
+    },
+    {
+      table: "Order",
       name: "Order_shippingEstimatedDays_range",
       kind: "c",
       columns: ["shippingEstimatedDays"],
@@ -6883,6 +6905,18 @@ export const securityPostureManifest = {
       validated: true,
       definition:
         'FOREIGN KEY ("shippingOriginLocationId") REFERENCES "StockLocation"(id) ON UPDATE CASCADE ON DELETE RESTRICT',
+    },
+    {
+      table: "Order",
+      name: "Order_shippingOriginMunicipalityCode_format",
+      kind: "c",
+      columns: ["shippingOriginMunicipalityCode"],
+      referencedTable: null,
+      referencedColumns: [],
+      deleteAction: null,
+      validated: true,
+      definition:
+        'CHECK ("shippingOriginMunicipalityCode" IS NULL OR "shippingOriginMunicipalityCode"::text ~ \'^[0-9]{5}$\'::text)',
     },
     {
       table: "Order",
@@ -9477,6 +9511,18 @@ export const securityPostureManifest = {
     },
     {
       table: "ShipmentPackage",
+      name: "ShipmentPackage_credentialFingerprint_hex",
+      kind: "c",
+      columns: ["credentialFingerprint"],
+      referencedTable: null,
+      referencedColumns: [],
+      deleteAction: null,
+      validated: true,
+      definition:
+        'CHECK ("credentialFingerprint" IS NULL OR "credentialFingerprint"::text ~ \'^[0-9a-f]{64}$\'::text)',
+    },
+    {
+      table: "ShipmentPackage",
       name: "ShipmentPackage_credentialId_fkey",
       kind: "f",
       columns: ["credentialId"],
@@ -9486,6 +9532,17 @@ export const securityPostureManifest = {
       validated: true,
       definition:
         'FOREIGN KEY ("credentialId") REFERENCES "IntegrationCredential"(id) ON UPDATE CASCADE ON DELETE RESTRICT',
+    },
+    {
+      table: "ShipmentPackage",
+      name: "ShipmentPackage_credentialVersion_positive",
+      kind: "c",
+      columns: ["credentialVersion"],
+      referencedTable: null,
+      referencedColumns: [],
+      deleteAction: null,
+      validated: true,
+      definition: 'CHECK ("credentialVersion" IS NULL OR "credentialVersion" >= 1)',
     },
     {
       table: "ShipmentPackage",
@@ -23249,6 +23306,7 @@ export const securityPostureManifest = {
     "20261212010000_runtime_pg_temp_hardening",
     "20261212020000_shipping_quote_origin_credential_binding",
     "20261212030000_runtime_prisma_migrations_guard",
+    "20261212040000_aveonline_credential_version_origin_binding",
   ],
   signedColumns: [
     {

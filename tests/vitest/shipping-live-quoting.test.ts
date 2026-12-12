@@ -92,6 +92,43 @@ describe("PR2 — computePackedPackage (Aveonline cotizarDoble 1-box packer)", (
   it("rechaza carrito vacío fail-closed", () => {
     expect(() => computePackedPackage([])).toThrow(ShippingProviderError);
   });
+
+  it("MNT-SEC-006 A/B: mantiene paridad exacta de valor declarado con 1.000 unidades con descuento (10.001 pesos vs 10.000 redondeado por unidad)", () => {
+    // 1,000 discounted units with exact gross line total = 1,000,100 cents ($10,001.00 COP)
+    const exactLineGrossCents = 1_000_100n;
+    const roundedUnitCents = (exactLineGrossCents + 500n) / 1_000n; // 1,000 cents/unit (drifts -100 cents when multiplied by 1,000)
+
+    // A-side (legacy unit-rounded input): drifts down to 10,000 pesos
+    const legacyPacked = computePackedPackage([
+      {
+        sku: "DISC-1000",
+        title: "Accesorio promocional",
+        quantity: 1_000,
+        weightGrams: 10,
+        lengthMillimeters: 10,
+        widthMillimeters: 10,
+        heightMillimeters: 10,
+        unitDeclaredValueCents: roundedUnitCents,
+      },
+    ]);
+    expect(legacyPacked.declaredValuePesos).toBe(10_000);
+
+    // B-side (production exact lineDeclaredValueCents): matches packing/createLabel exact 10,001 pesos
+    const exactPacked = computePackedPackage([
+      {
+        sku: "DISC-1000",
+        title: "Accesorio promocional",
+        quantity: 1_000,
+        weightGrams: 10,
+        lengthMillimeters: 10,
+        widthMillimeters: 10,
+        heightMillimeters: 10,
+        unitDeclaredValueCents: roundedUnitCents,
+        lineDeclaredValueCents: exactLineGrossCents,
+      },
+    ]);
+    expect(exactPacked.declaredValuePesos).toBe(10_001);
+  });
 });
 
 describe("PR2 — AveonlineShippingProvider cotizarDoble, fallback 10 min, carriers y carrierId en guía", () => {
@@ -692,6 +729,107 @@ describe("MNT-SEC-006 — cotización COD exacta y fallback fail-closed", () => 
       seenBodies.filter((body) => body.tipo === "cotizarDoble").map((body) => body.valorrecaudo),
     ).toEqual(["365400", "365500", "365500", "365400", "365400"]);
   });
+
+  it("MNT-SEC-006: rechaza cotizaciones duplicadas, contradictorias o prepago con flags COD", async () => {
+    const basePrepaidReq = {
+      origin: {
+        municipalityCode: "11001",
+        municipalityName: "Bogotá, D.C.",
+        departmentName: "Bogotá, D.C.",
+      },
+      destination: {
+        municipalityCode: "05001",
+        municipalityName: "Medellín",
+        departmentName: "Antioquia",
+      },
+      items: [
+        {
+          sku: "SSD-1TB",
+          title: "SSD NVMe 1TB",
+          quantity: 1,
+          weightGrams: 300,
+          lengthMillimeters: 180,
+          widthMillimeters: 120,
+          heightMillimeters: 40,
+          unitDeclaredValueCents: 35_000_000n,
+          lineDeclaredValueCents: 35_000_000n,
+        },
+      ],
+      cashOnDelivery: false,
+    };
+
+    const cases = [
+      {
+        name: "filas duplicadas para la misma transportadora",
+        companyId: "99201",
+        cotizaciones: [
+          {
+            numbererror: "-0-",
+            codTransportadora: "29",
+            nombreTransportadora: "ENVIA",
+            total: 12000,
+            diasentrega: 2,
+          },
+          {
+            numbererror: "-0-",
+            codTransportadora: "29",
+            nombreTransportadora: "ENVIA",
+            total: 18000,
+            diasentrega: 2,
+          },
+        ],
+      },
+      {
+        name: "nombre de transportadora contradictorio con su ID",
+        companyId: "99202",
+        cotizaciones: [
+          {
+            numbererror: "-0-",
+            codTransportadora: "29",
+            nombreTransportadora: "SERVIENTREGA",
+            total: 12000,
+            diasentrega: 2,
+          },
+        ],
+      },
+      {
+        name: "tarifa contraentrega en cotización prepago",
+        companyId: "99203",
+        cotizaciones: [
+          {
+            numbererror: "-0-",
+            codTransportadora: "29",
+            nombreTransportadora: "ENVIA",
+            total: 12000,
+            diasentrega: 2,
+            contraentrega: true,
+          },
+        ],
+      },
+      {
+        name: "valoración declarada divergente en cotización prepago",
+        companyId: "99204",
+        cotizaciones: [
+          {
+            numbererror: "-0-",
+            codTransportadora: "29",
+            nombreTransportadora: "ENVIA",
+            total: 12000,
+            diasentrega: 2,
+            valoracion: 10000,
+          },
+        ],
+      },
+    ];
+    for (const testCase of cases) {
+      const { provider } = makeProviderHarness(testCase.companyId, () =>
+        makeJsonResponse({ status: "ok", cotizaciones: testCase.cotizaciones }),
+      );
+      await expect(provider.quoteRates(basePrepaidReq), testCase.name).rejects.toMatchObject({
+        code: "INVALID_RESPONSE",
+      });
+    }
+  });
 });
 
 describe("PR2 — Envío propio por localidades y reglas de transportadoras (@mundonettech/core)", () => {
@@ -830,7 +968,9 @@ describe("PR2 — Sello HMAC offersToken (anti-manipulación de tarifa y transpo
       carrierName: "Coordinadora Mercantil",
       carrierId: "1009",
       originLocationId: sampleOriginId,
+      originMunicipalityCode: "11001",
       credentialId: sampleCredentialId,
+      credentialVersion: 1,
       shippingCents: "1450000",
       totalCents: "36450000",
       deliveryDays: 2,
@@ -1052,5 +1192,37 @@ describe("PR2 — Sello HMAC offersToken (anti-manipulación de tarifa y transpo
       secret,
     );
     expect(verifyShippingOffersToken(unboundAveonline, target, secret)).toBeNull();
+
+    const missingVersionAveonline = signShippingOffersToken(
+      {
+        ...target,
+        offers: [
+          {
+            ...unboundAveonlineOffer,
+            originLocationId: sampleOriginId,
+            originMunicipalityCode: "11001",
+            credentialId: sampleCredentialId,
+          },
+        ],
+      },
+      secret,
+    );
+    expect(verifyShippingOffersToken(missingVersionAveonline, target, secret)).toBeNull();
+
+    const missingOriginCityAveonline = signShippingOffersToken(
+      {
+        ...target,
+        offers: [
+          {
+            ...unboundAveonlineOffer,
+            originLocationId: sampleOriginId,
+            credentialId: sampleCredentialId,
+            credentialVersion: 1,
+          },
+        ],
+      },
+      secret,
+    );
+    expect(verifyShippingOffersToken(missingOriginCityAveonline, target, secret)).toBeNull();
   });
 });

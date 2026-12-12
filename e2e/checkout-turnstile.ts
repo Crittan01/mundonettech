@@ -2,8 +2,18 @@ import { randomBytes } from "node:crypto";
 
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { createDatabaseClient } from "../packages/db/dist/index.js";
+import {
+  captureCanonicalStockSnapshot,
+  restoreCanonicalStockWithKardex,
+  type CanonicalStockSnapshot,
+} from "./canonical-state";
 
-const patchedBrowsers = new WeakSet<Browser>();
+interface PatchedBrowserState {
+  readonly originalNewContext: Browser["newContext"];
+  refCount: number;
+}
+
+const patchedBrowsers = new WeakMap<Browser, PatchedBrowserState>();
 
 export function createUniqueColombianIdentity(): {
   readonly phone: string;
@@ -42,22 +52,6 @@ export async function clearCheckoutRateLimits(): Promise<void> {
   });
   try {
     await db.operationRateLimit.deleteMany({});
-    const mainSonyLevel = await db.stockLevel.findFirst({
-      where: {
-        location: { code: "MAIN", deletedAt: null },
-        variant: { sku: "SONY-WH1000XM5-BLACK", deletedAt: null },
-      },
-      select: { id: true, onHand: true, committed: true, safetyStock: true },
-    });
-    if (mainSonyLevel) {
-      const available = mainSonyLevel.onHand - mainSonyLevel.committed - mainSonyLevel.safetyStock;
-      if (available < 6) {
-        await db.stockLevel.update({
-          where: { id: mainSonyLevel.id },
-          data: { onHand: mainSonyLevel.committed + mainSonyLevel.safetyStock + 6 },
-        });
-      }
-    }
   } finally {
     await db.$disconnect();
   }
@@ -99,18 +93,79 @@ export async function installCheckoutTurnstileRoute(
   });
 }
 
+function retainTurnstileBrowserPatch(browser: Browser): void {
+  const existing = patchedBrowsers.get(browser);
+  if (existing) {
+    existing.refCount += 1;
+    return;
+  }
+  const originalNewContext = browser.newContext.bind(browser);
+  const rawOriginal = browser.newContext;
+  patchedBrowsers.set(browser, { originalNewContext: rawOriginal, refCount: 1 });
+  browser.newContext = (async (...args: Parameters<Browser["newContext"]>) => {
+    const created = await originalNewContext(...args);
+    await installCheckoutTurnstileRoute(created);
+    return created;
+  }) as Browser["newContext"];
+}
+
+function releaseTurnstileBrowserPatch(browser: Browser): void {
+  const existing = patchedBrowsers.get(browser);
+  if (!existing) return;
+  existing.refCount -= 1;
+  if (existing.refCount <= 0) {
+    browser.newContext = existing.originalNewContext;
+    patchedBrowsers.delete(browser);
+  }
+}
+
 export function registerCheckoutTurnstileHooks(): void {
+  let canonicalSonySnapshot: CanonicalStockSnapshot | null = null;
+  let patchedBrowser: Browser | null = null;
+
+  test.beforeAll(async () => {
+    const db = createDatabaseClient({
+      databaseUrl:
+        process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54422/postgres",
+      maxConnections: 1,
+    });
+    try {
+      canonicalSonySnapshot = await captureCanonicalStockSnapshot(
+        db,
+        "SONY-WH1000XM5-BLACK",
+        "MAIN",
+      );
+    } finally {
+      await db.$disconnect();
+    }
+  });
+
   test.beforeEach(async ({ browser, context }) => {
     await clearCheckoutRateLimits();
     await installCheckoutTurnstileRoute(context);
-    if (!patchedBrowsers.has(browser)) {
-      patchedBrowsers.add(browser);
-      const originalNewContext = browser.newContext.bind(browser);
-      browser.newContext = (async (...args: Parameters<Browser["newContext"]>) => {
-        const created = await originalNewContext(...args);
-        await installCheckoutTurnstileRoute(created);
-        return created;
-      }) as Browser["newContext"];
+    if (!patchedBrowser) {
+      patchedBrowser = browser;
+      retainTurnstileBrowserPatch(browser);
+    }
+  });
+
+  test.afterAll(async () => {
+    if (patchedBrowser) {
+      releaseTurnstileBrowserPatch(patchedBrowser);
+      patchedBrowser = null;
+    }
+    if (canonicalSonySnapshot) {
+      const db = createDatabaseClient({
+        databaseUrl:
+          process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54422/postgres",
+        maxConnections: 1,
+      });
+      try {
+        await restoreCanonicalStockWithKardex(db, canonicalSonySnapshot);
+      } finally {
+        await db.$disconnect();
+      }
+      canonicalSonySnapshot = null;
     }
   });
 }

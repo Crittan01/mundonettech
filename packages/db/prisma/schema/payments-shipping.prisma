@@ -263,9 +263,11 @@ model ShipmentPackage {
   heightMillimeters  Int
   declaredValueCents BigInt
   requestKey         String                 @unique @db.VarChar(128)
-  requestHash        Bytes                  @db.ByteA
-  credentialId       String?                @db.Uuid
-  providerReference  String?                @db.VarChar(128)
+  requestHash           Bytes                  @db.ByteA
+  credentialId          String?                @db.Uuid
+  credentialVersion     Int?
+  credentialFingerprint String?                @db.VarChar(64)
+  providerReference     String?                @db.VarChar(128)
   trackingCode       String?                @unique @db.VarChar(120)
   labelUrl           String?                @db.VarChar(2048)
   claimedBy          String?                @db.VarChar(120)

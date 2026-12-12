@@ -70,6 +70,11 @@ function normalizeSql(value: string | null): string | null {
   return value
     .replace(/\s+/gu, " ")
     .replace(/\s*([(),])\s*/gu, "$1")
+    .replace(
+      /ARRAY\[((?:'[^']*'(?:::character varying)?(?:::text)?,?)+)\]::text\[\]/gu,
+      (_match, inner: string) =>
+        `ARRAY[${inner.replace(/::character varying(?:::text)?/gu, "::character varying::text")}]`,
+    )
     .trim();
 }
 
@@ -580,58 +585,81 @@ export async function verifySecurityPosture(
 
     const defaultAclExposure = await client.query<{
       grantor_name: string;
+      schema_name: string;
       object_type: string;
       grantee_name: string;
       privilege: string;
+      is_grantable: boolean;
     }>(
-      `SELECT grantor.rolname AS grantor_name, default_acl.defaclobjtype AS object_type,
-              COALESCE(grantee.rolname, 'PUBLIC') AS grantee_name, acl.privilege_type AS privilege
+      `SELECT grantor.rolname AS grantor_name,
+              COALESCE(ns.nspname, '<global>') AS schema_name,
+              default_acl.defaclobjtype AS object_type,
+              COALESCE(grantee.rolname, 'PUBLIC') AS grantee_name,
+              acl.privilege_type AS privilege,
+              acl.is_grantable AS is_grantable
        FROM pg_default_acl default_acl
-       JOIN pg_namespace ns ON ns.oid = default_acl.defaclnamespace
+       LEFT JOIN pg_namespace ns ON ns.oid = default_acl.defaclnamespace
        JOIN pg_roles grantor ON grantor.oid = default_acl.defaclrole
        CROSS JOIN LATERAL aclexplode(default_acl.defaclacl) AS acl
        LEFT JOIN pg_roles grantee ON grantee.oid = acl.grantee
-       WHERE ns.nspname = 'public'
+       WHERE (
+           default_acl.defaclnamespace = 0
+           OR (ns.nspname NOT LIKE 'pg_%' AND ns.nspname <> 'information_schema')
+         )
          AND grantor.rolname <> 'supabase_admin'
          AND (acl.grantee = 0 OR grantee.rolname = ANY($1::text[]))
-       ORDER BY grantor.rolname, default_acl.defaclobjtype, grantee_name, acl.privilege_type`,
+       ORDER BY grantor.rolname, schema_name, default_acl.defaclobjtype, grantee_name, acl.privilege_type`,
       [postgrestRoles],
     );
     for (const row of defaultAclExposure.rows) {
+      const grantableNote = row.is_grantable ? " WITH GRANT OPTION" : "";
       errors.push(
-        `Default privilege in public from ${row.grantor_name} exposes ${row.object_type} (${row.privilege}) to ${row.grantee_name}.`,
+        `Default privilege in ${row.schema_name} from ${row.grantor_name} exposes ${row.object_type} (${row.privilege}${grantableNote}) to ${row.grantee_name}.`,
       );
     }
 
     const runtimeDefaultAclExposure = await client.query<{
       grantor_name: string;
+      schema_name: string;
       object_type: string;
       grantee_name: string;
       privilege: string;
+      is_grantable: boolean;
     }>(
-      `SELECT grantor.rolname AS grantor_name, default_acl.defaclobjtype AS object_type,
-              grantee.rolname AS grantee_name, acl.privilege_type AS privilege
+      `SELECT grantor.rolname AS grantor_name,
+              COALESCE(ns.nspname, '<global>') AS schema_name,
+              default_acl.defaclobjtype AS object_type,
+              grantee.rolname AS grantee_name,
+              acl.privilege_type AS privilege,
+              acl.is_grantable AS is_grantable
        FROM pg_default_acl default_acl
-       JOIN pg_namespace ns ON ns.oid = default_acl.defaclnamespace
+       LEFT JOIN pg_namespace ns ON ns.oid = default_acl.defaclnamespace
        JOIN pg_roles grantor ON grantor.oid = default_acl.defaclrole
        CROSS JOIN LATERAL aclexplode(default_acl.defaclacl) AS acl
        JOIN pg_roles grantee ON grantee.oid = acl.grantee
-       WHERE ns.nspname = 'public'
+       WHERE (
+           default_acl.defaclnamespace = 0
+           OR (ns.nspname NOT LIKE 'pg_%' AND ns.nspname <> 'information_schema')
+         )
          AND (
            grantee.rolname = 'app_runtime'
            OR (
              grantee.rolname = 'app_runtime_grants'
              AND (
-               default_acl.defaclobjtype <> 'r'
+               default_acl.defaclnamespace = 0
+               OR ns.nspname IS DISTINCT FROM 'public'
+               OR default_acl.defaclobjtype <> 'r'
                OR acl.privilege_type NOT IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
+               OR acl.is_grantable
              )
            )
          )
-       ORDER BY grantor.rolname, default_acl.defaclobjtype, grantee.rolname, acl.privilege_type`,
+       ORDER BY grantor.rolname, schema_name, default_acl.defaclobjtype, grantee.rolname, acl.privilege_type`,
     );
     for (const row of runtimeDefaultAclExposure.rows) {
+      const grantableNote = row.is_grantable ? " WITH GRANT OPTION" : "";
       errors.push(
-        `Default privilege in public from ${row.grantor_name} exposes ${row.object_type} (${row.privilege}) to runtime role ${row.grantee_name}.`,
+        `Default privilege in ${row.schema_name} from ${row.grantor_name} exposes ${row.object_type} (${row.privilege}${grantableNote}) to runtime role ${row.grantee_name}.`,
       );
     }
 

@@ -1344,12 +1344,18 @@ export class EmailService {
     const active = credentials.items.filter(
       (item) => item.provider === "resend" && !item.revokedAt,
     );
-    if (active.length === 0 || credentials.items.length === 100)
+    if (credentials.items.length === 100) {
+      throw new EmailProviderError(
+        "Active integration credential list reached the lookup limit.",
+        "INVALID_CREDENTIAL",
+      );
+    }
+    if (active.length === 0)
       throw new EmailValidationError(
         "An unambiguous active Resend credential is required.",
         "INVALID_SIGNATURE",
       );
-    let lastError: unknown;
+    let operationalError: unknown = null;
     let signatureFailure: EmailValidationError | null = null;
     let verified: { credentialId: string; event: import("./svix.js").VerifiedSvixEvent } | null =
       null;
@@ -1358,7 +1364,7 @@ export class EmailService {
       try {
         secret = await this.credentials(descriptor.id);
       } catch (error) {
-        lastError = error;
+        operationalError ??= error;
         continue;
       }
       try {
@@ -1375,21 +1381,26 @@ export class EmailService {
         if (error instanceof EmailValidationError && error.code === "INVALID_INPUT") {
           throw error;
         }
-        if (
-          !signatureFailure &&
-          error instanceof EmailValidationError &&
-          error.code === "INVALID_SIGNATURE"
-        ) {
-          signatureFailure = error;
+        if (error instanceof EmailValidationError && error.code === "INVALID_SIGNATURE") {
+          signatureFailure ??= error;
+          continue;
         }
-        lastError = error;
+        operationalError ??= error;
       }
     }
     if (verified) return this.persistWebhook(verified.credentialId, verified.event);
-    const failure = signatureFailure ?? lastError;
-    throw failure instanceof Error
-      ? failure
-      : new EmailValidationError("No Resend credential accepted the webhook.", "INVALID_SIGNATURE");
+    if (operationalError !== null) {
+      throw operationalError instanceof Error
+        ? operationalError
+        : new EmailProviderError(
+            "A configured Resend webhook credential could not be evaluated.",
+            "INVALID_CREDENTIAL",
+          );
+    }
+    throw (
+      signatureFailure ??
+      new EmailValidationError("No Resend credential accepted the webhook.", "INVALID_SIGNATURE")
+    );
   }
 
   private async webhookReplay(

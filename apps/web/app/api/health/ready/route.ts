@@ -13,6 +13,7 @@ interface ReadinessRow {
   readonly serverVersion: number;
   readonly appliedMigrations: number;
   readonly missingRequiredMigrations: number;
+  readonly unexpectedMigrations: number;
   readonly unfinishedMigrations: number;
   readonly rlsTriggerEnabled: boolean;
   readonly runtimeLeastPrivilege?: boolean;
@@ -60,6 +61,13 @@ export async function GET() {
                   AND applied."rolled_back_at" IS NULL
               )
             ) AS "missingRequiredMigrations",
+            (
+              SELECT count(*)::int
+              FROM "_prisma_migrations" AS applied
+              WHERE applied."finished_at" IS NOT NULL
+                AND applied."rolled_back_at" IS NULL
+                AND NOT (applied."migration_name" = ANY(${requiredMigrations}::text[]))
+            ) AS "unexpectedMigrations",
             (
               SELECT count(*)::int
               FROM "_prisma_migrations" AS m
@@ -113,8 +121,9 @@ export async function GET() {
       !readiness ||
       readiness.serverVersion < 170_000 ||
       readiness.serverVersion >= 180_000 ||
-      readiness.appliedMigrations < requiredMigrations.length ||
+      readiness.appliedMigrations !== requiredMigrations.length ||
       readiness.missingRequiredMigrations !== 0 ||
+      readiness.unexpectedMigrations !== 0 ||
       readiness.unfinishedMigrations !== 0 ||
       !readiness.rlsTriggerEnabled ||
       (requiresRuntimeLeastPrivilege() && readiness.runtimeLeastPrivilege !== true)

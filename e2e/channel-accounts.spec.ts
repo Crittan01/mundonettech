@@ -15,6 +15,7 @@ import {
   createSupabaseFixtureSession,
   encodeSupabaseFixtureCookie,
 } from "../scripts/lib/supabase-auth-fixture.mjs";
+import { disconnectChannelAccounts, retireTemporaryStockLocation } from "./canonical-state";
 
 const databaseUrl =
   process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
@@ -23,6 +24,7 @@ const channelCronSecret =
 const clientId = "123456789012";
 const clientSecret = "e2e-client-secret-not-production-123456";
 let accountLabel = "";
+let settlementReference = "";
 let sellerId = 8035443;
 let db: ReturnType<typeof createDatabaseClient>;
 let admin: { id: string; authUserId: string; email: string };
@@ -31,6 +33,10 @@ let accountId: string;
 let catalog: CatalogTestFixture;
 let authorizationState = "";
 let channelOrderExternalId = "";
+const createdLocationIds = new Set<string>();
+const createdProductIds = new Set<string>();
+const createdAccountIds = new Set<string>();
+const createdCredentialIds = new Set<string>();
 
 async function authenticateAdmin(
   page: Page,
@@ -98,7 +104,9 @@ async function seedFreshChannelCatalog() {
   await sql.connect();
   try {
     catalog = await seedCatalogFixture(sql);
-    await seedInventoryFixture(sql, catalog);
+    const inventory = await seedInventoryFixture(sql, catalog);
+    createdProductIds.add(catalog.productId);
+    createdLocationIds.add(inventory.locationId);
   } finally {
     await sql.end();
   }
@@ -160,7 +168,19 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (db) await db.$disconnect();
+  await fetch("http://127.0.0.1:54420/__fixture/reset", { method: "POST" }).catch(() => undefined);
+  if (db) {
+    if (accountId) createdAccountIds.add(accountId);
+    await disconnectChannelAccounts(db, [...createdAccountIds], [...createdCredentialIds]);
+    createdAccountIds.clear();
+    createdCredentialIds.clear();
+    for (const locationId of createdLocationIds) {
+      await retireTemporaryStockLocation(db, locationId).catch(() => undefined);
+    }
+    createdLocationIds.clear();
+    createdProductIds.clear();
+    await db.$disconnect();
+  }
 });
 
 test.describe.serial("Mercado Libre OAuth, sync, ingestion and read-only inspection", () => {
@@ -169,7 +189,9 @@ test.describe.serial("Mercado Libre OAuth, sync, ingestion and read-only inspect
   }) => {
     test.setTimeout(300_000);
     const existingAccounts = await db.channelAccount.count({ where: { environment: "LOCAL" } });
-    accountLabel = `Mercado Libre E2E ${randomUUID().slice(0, 8)}`;
+    const runTag = randomUUID().slice(0, 8).toUpperCase();
+    accountLabel = `Mercado Libre E2E ${runTag}`;
+    settlementReference = `SETTLEMENT-E2E-${runTag}`;
     if (existingAccounts > 0) {
       sellerId = 8_100_000 + (randomBytes(3).readUIntBE(0, 3) % 800_000);
       await seedFreshChannelCatalog();
@@ -703,7 +725,7 @@ test.describe.serial("Mercado Libre OAuth, sync, ingestion and read-only inspect
       beforeAdjustment.version,
     );
     await adjustRegion.getByLabel("Valor (COP)").fill("500");
-    await adjustRegion.getByLabel("Referencia de evidencia").fill("SETTLEMENT-E2E-001");
+    await adjustRegion.getByLabel("Referencia de evidencia").fill(settlementReference);
     await adjustRegion.getByRole("button", { name: "Agregar ajuste auditable" }).click();
     await page
       .getByRole("alertdialog")
@@ -721,7 +743,7 @@ test.describe.serial("Mercado Libre OAuth, sync, ingestion and read-only inspect
       where: { orderId: channelOrder.id, entryType: "MANUAL_ADJUSTMENT" },
     });
     expect(adjustment.amountCents).toBe(50_000n);
-    expect(adjustment.evidenceReference).toBe("SETTLEMENT-E2E-001");
+    expect(adjustment.evidenceReference).toBe(settlementReference);
     expect(adjustment.deduplicationKey).toBe(
       `channel-ledger:${channelOrder.id}:MANUAL:${idempotencyKey}`,
     );
@@ -734,7 +756,7 @@ test.describe.serial("Mercado Libre OAuth, sync, ingestion and read-only inspect
     ).toBeVisible();
 
     await adjustRegion.getByLabel("Valor (COP)").fill("500");
-    await adjustRegion.getByLabel("Referencia de evidencia").fill("SETTLEMENT-E2E-001");
+    await adjustRegion.getByLabel("Referencia de evidencia").fill(settlementReference);
     await adjustRegion.getByRole("button", { name: "Agregar ajuste auditable" }).click();
     await page
       .getByRole("alertdialog")
@@ -918,7 +940,14 @@ test.describe.serial("Mercado Libre OAuth, sync, ingestion and read-only inspect
     await expect(readerOrderCard).toBeVisible();
     await expect(readerOrderCard.getByText(/Descontado por despacho/)).toBeVisible();
     await page.getByText(/Ledger financiero reciente/).click();
-    await expect(page.getByText(/Evidencia SETTLEMENT-E2E-001/).first()).toBeVisible();
+    const scopedLedgerItem = page
+      .locator("details")
+      .filter({ hasText: /Ledger financiero reciente/ })
+      .locator("li")
+      .filter({ hasText: `Pedido ${channelOrderExternalId}` })
+      .filter({ hasText: `Evidencia ${settlementReference}` });
+    await expect(scopedLedgerItem).toHaveCount(1);
+    await expect(scopedLedgerItem).toBeVisible();
     await expect(
       readerOrderCard.getByRole("button", { name: "Sincronizar pedido y envío" }),
     ).toHaveCount(0);
@@ -956,6 +985,8 @@ async function createChannelOfferFixture(mode: "FORMULA" | "MANUAL") {
       createdByAdminUserId: admin.id,
     },
   });
+  createdCredentialIds.add(credential.id);
+  createdAccountIds.add(account.id);
   const listing = await db.channelListing.create({
     data: {
       accountId: account.id,
@@ -987,11 +1018,23 @@ async function createChannelOfferFixture(mode: "FORMULA" | "MANUAL") {
     },
     include: { offers: true },
   });
-  return { familyName, listingId: listing.id, offerId: listing.offers[0]!.id };
+  return {
+    familyName,
+    listingId: listing.id,
+    offerId: listing.offers[0]!.id,
+    accountId: account.id,
+    credentialId: credential.id,
+  };
 }
 
 test("channel offer editor preserves exact cents on an unchanged save", async ({ page }) => {
-  const { familyName, listingId, offerId } = await createChannelOfferFixture("FORMULA");
+  const {
+    familyName,
+    listingId,
+    offerId,
+    accountId: fixtureAccountId,
+    credentialId: fixtureCredentialId,
+  } = await createChannelOfferFixture("FORMULA");
   try {
     await authenticateAdmin(page, admin);
     await page.goto("/admin/canales");
@@ -1037,13 +1080,20 @@ test("channel offer editor preserves exact cents on an unchanged save", async ({
       where: { listingId, status: { in: ["PENDING", "RETRY_SCHEDULED"] } },
       data: { status: "SUPERSEDED", completedAt: new Date(), failureCode: "SUPERSEDED" },
     });
+    await disconnectChannelAccounts(db, [fixtureAccountId], [fixtureCredentialId]);
   }
 });
 
 test("manual channel price accepts whole COP and rejects decimals without mutation", async ({
   page,
 }) => {
-  const { familyName, listingId, offerId } = await createChannelOfferFixture("MANUAL");
+  const {
+    familyName,
+    listingId,
+    offerId,
+    accountId: fixtureAccountId,
+    credentialId: fixtureCredentialId,
+  } = await createChannelOfferFixture("MANUAL");
   try {
     await authenticateAdmin(page, admin);
     await page.goto("/admin/canales");
@@ -1090,5 +1140,6 @@ test("manual channel price accepts whole COP and rejects decimals without mutati
       where: { listingId, status: { in: ["PENDING", "RETRY_SCHEDULED"] } },
       data: { status: "SUPERSEDED", completedAt: new Date(), failureCode: "SUPERSEDED" },
     });
+    await disconnectChannelAccounts(db, [fixtureAccountId], [fixtureCredentialId]);
   }
 });

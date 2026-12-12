@@ -24,6 +24,7 @@ interface HealthRow {
   readonly capturedAt: Date;
   readonly serverVersion: number;
   readonly appliedMigrations: number;
+  readonly unexpectedMigrations: number;
   readonly unfinishedMigrations: number;
   readonly rlsTriggerEnabled: boolean;
   readonly pendingOutbox: number;
@@ -225,6 +226,13 @@ export class OperationalHealthService {
           ) AS "missingRequiredMigrations",
           (
             SELECT count(*)::int
+            FROM "_prisma_migrations" AS applied
+            WHERE applied."finished_at" IS NOT NULL
+              AND applied."rolled_back_at" IS NULL
+              AND NOT (applied."migration_name" = ANY(${requiredMigrations}::text[]))
+          ) AS "unexpectedMigrations",
+          (
+            SELECT count(*)::int
             FROM "_prisma_migrations" AS m
             WHERE (m."finished_at" IS NULL AND m."rolled_back_at" IS NULL)
                OR (m."finished_at" IS NOT NULL AND m."rolled_back_at" IS NOT NULL)
@@ -262,8 +270,9 @@ export class OperationalHealthService {
       const databaseReady =
         health.serverVersion >= 170_000 &&
         health.serverVersion < 180_000 &&
-        health.appliedMigrations >= requiredMigrations.length &&
+        health.appliedMigrations === requiredMigrations.length &&
         health.missingRequiredMigrations === 0 &&
+        health.unexpectedMigrations === 0 &&
         health.unfinishedMigrations === 0 &&
         health.rlsTriggerEnabled;
       const now = health.capturedAt.getTime();

@@ -2,6 +2,7 @@ import { securityPostureManifest } from "./security-posture-manifest.js";
 
 export { createDatabaseClient } from "./client.js";
 export { verifyRuntimeDatabasePrivileges, verifyRuntimeRolePosture } from "./runtime-privileges.js";
+export { verifySecurityPosture } from "./verify-security-posture.js";
 export { securityPostureManifest };
 export const REQUIRED_SCHEMA_MIGRATIONS = securityPostureManifest.migrations;
 export const REQUIRED_RUNTIME_FUNCTIONS = securityPostureManifest.runtimeFunctions;

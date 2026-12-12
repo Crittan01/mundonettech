@@ -18,6 +18,7 @@ import {
   startMetaCapiFixture,
   type MetaCapiFixtureCall,
 } from "../scripts/lib/meta-capi-fixture.mjs";
+import { retireTemporaryStockLocation } from "./canonical-state";
 import { seedPricingFixture } from "../scripts/lib/pricing-test-fixture.mjs";
 import {
   createSupabaseFixtureSession,
@@ -91,11 +92,19 @@ async function authenticateAdmin(
   ]);
 }
 
+const restoredGlobalWholesaleTierIds = new Set<string>();
+const createdCredentialIds = new Set<string>();
+const createdLocationIds = new Set<string>();
+
 async function seedScenario() {
   await sql.query("BEGIN");
   let scenario: Awaited<ReturnType<typeof seedCatalogFixture>>;
   let checkout: Awaited<ReturnType<typeof seedCheckoutFixture>>;
   try {
+    const activeGlobalTiers = await sql.query<{ id: string }>(
+      `SELECT "id" FROM "WholesaleTier" WHERE "scope" = 'GLOBAL' AND "deletedAt" IS NULL`,
+    );
+    for (const row of activeGlobalTiers.rows) restoredGlobalWholesaleTierIds.add(row.id);
     await sql.query(
       `UPDATE "WholesaleTier" SET "deletedAt" = CURRENT_TIMESTAMP WHERE "scope" = 'GLOBAL' AND "deletedAt" IS NULL`,
     );
@@ -104,6 +113,7 @@ async function seedScenario() {
       scenario.customerId,
     ]);
     const inventory = await seedInventoryFixture(sql, scenario);
+    createdLocationIds.add(inventory.locationId);
     const pricing = await seedPricingFixture(sql, scenario);
     checkout = await seedCheckoutFixture(sql, {
       catalog: scenario,
@@ -112,6 +122,7 @@ async function seedScenario() {
       adminId: admin.id,
     });
     const wompiCredentialId = randomUUID();
+    createdCredentialIds.add(wompiCredentialId);
     const wompiAttemptId = randomUUID();
     await sql.query(
       `INSERT INTO "IntegrationCredential" (
@@ -212,36 +223,55 @@ async function ensureCredential() {
     new TextEncoder().encode(JSON.stringify({ pixelId, accessToken, testEventCode: "TESTE2E1" })),
   );
   try {
-    await vault.create({
+    const createdMeta = await vault.create({
       provider: "meta",
       accountName: `Meta E2E ${randomUUID().slice(0, 8)}`,
       plaintext,
       actorAdminUserId: admin.id,
     });
+    createdCredentialIds.add(createdMeta.id);
   } finally {
     plaintext.fill(0);
   }
 }
 
 async function runWorker(page: Page, metaEventId: string, expected: string) {
-  await db.domainOutbox.updateMany({
+  const delayedRows = await db.domainOutbox.findMany({
     where: {
       processedAt: null,
       failedAt: null,
       aggregateId: { not: metaEventId },
     },
-    data: { availableAt: new Date(Date.now() + 3_600_000) },
+    select: { id: true, availableAt: true },
   });
-  const response = await page.request.post("/api/jobs/domain-events", {
-    headers: { authorization: `Bearer ${workerSecret}` },
-  });
-  expect(response.status()).toBe(200);
-  expect(response.headers()["cache-control"]).toContain("no-store");
-  await expect
-    .poll(
-      async () => (await db.metaCapiEvent.findUniqueOrThrow({ where: { id: metaEventId } })).status,
-    )
-    .toBe(expected);
+  if (delayedRows.length > 0) {
+    await db.domainOutbox.updateMany({
+      where: { id: { in: delayedRows.map((row) => row.id) } },
+      data: { availableAt: new Date(Date.now() + 3_600_000) },
+    });
+  }
+  try {
+    const response = await page.request.post("/api/jobs/domain-events", {
+      headers: { authorization: `Bearer ${workerSecret}` },
+    });
+    expect(response.status()).toBe(200);
+    expect(response.headers()["cache-control"]).toContain("no-store");
+    await expect
+      .poll(
+        async () =>
+          (await db.metaCapiEvent.findUniqueOrThrow({ where: { id: metaEventId } })).status,
+      )
+      .toBe(expected);
+  } finally {
+    for (const row of delayedRows) {
+      await db.domainOutbox
+        .updateMany({
+          where: { id: row.id, processedAt: null, failedAt: null },
+          data: { availableAt: row.availableAt },
+        })
+        .catch(() => undefined);
+    }
+  }
 }
 
 test.beforeAll(async () => {
@@ -294,7 +324,34 @@ test.beforeEach(() => {
 });
 
 test.afterAll(async () => {
-  if (db) await db.$disconnect();
+  if (db) {
+    if (restoredGlobalWholesaleTierIds.size > 0) {
+      await db.wholesaleTier
+        .updateMany({
+          where: { id: { in: [...restoredGlobalWholesaleTierIds] } },
+          data: { deletedAt: null },
+        })
+        .catch(() => undefined);
+    }
+    if (createdCredentialIds.size > 0) {
+      await db.integrationCredential
+        .updateMany({
+          where: { id: { in: [...createdCredentialIds] }, revokedAt: null },
+          data: { revokedAt: new Date() },
+        })
+        .catch(() => undefined);
+    }
+    await db.integrationCredential
+      .updateMany({
+        where: { provider: "meta", environment: "LOCAL", revokedAt: null },
+        data: { revokedAt: new Date() },
+      })
+      .catch(() => undefined);
+    for (const locationId of createdLocationIds) {
+      await retireTemporaryStockLocation(db, locationId).catch(() => undefined);
+    }
+    await db.$disconnect();
+  }
   if (sql) await sql.end();
   if (fixture) await fixture.stop();
 });

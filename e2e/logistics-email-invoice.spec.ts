@@ -9,6 +9,11 @@ import {
   passCheckoutTurnstile,
   registerCheckoutTurnstileHooks,
 } from "./checkout-turnstile";
+import {
+  captureStoreSettingsSnapshot,
+  restoreStoreSettingsSnapshot,
+  type StoreSettingsSnapshot,
+} from "./canonical-state";
 
 registerCheckoutTurnstileHooks();
 
@@ -32,6 +37,8 @@ const dianSigner = createXmlDsigSigner("E2E DIAN Signer");
 let db: ReturnType<typeof createDatabaseClient>;
 let admin: { id: string; authUserId: string; email: string };
 const credentialIds = new Set<string>();
+const createdZoneCodes = new Set<string>();
+let storeSettingsSnapshot: StoreSettingsSnapshot | null = null;
 
 async function authenticateAdmin(page: Page, mfaAgeSeconds = 30) {
   const secret = process.env.SESSION_TIMEOUT_SECRET;
@@ -110,6 +117,7 @@ async function openGeminiConnector(page: Page): Promise<void> {
 
 test.beforeAll(async () => {
   db = createDatabaseClient({ databaseUrl, maxConnections: 6 });
+  storeSettingsSnapshot = await captureStoreSettingsSnapshot(db);
   admin = await db.adminUser.create({
     data: {
       authUserId: randomUUID(),
@@ -149,6 +157,15 @@ test.afterAll(async () => {
         data: { revokedAt: new Date() },
       });
     }
+    if (createdZoneCodes.size > 0) {
+      await db.localDeliveryZone
+        .updateMany({
+          where: { code: { in: [...createdZoneCodes] }, deletedAt: null },
+          data: { active: false, deletedAt: new Date() },
+        })
+        .catch(() => undefined);
+    }
+    await restoreStoreSettingsSnapshot(db, storeSettingsSnapshot).catch(() => undefined);
     await db.$disconnect();
   }
 });
@@ -452,6 +469,7 @@ test("DIAN wizard encrypts the trust anchor and accepts only cryptographically v
 
 test("Flex checkout and local fulfillment work end to end", async ({ page }) => {
   const zoneCode = `E2E-${randomUUID().slice(0, 8).toUpperCase()}`;
+  createdZoneCodes.add(zoneCode);
   const flexIdentity = createUniqueColombianIdentity();
   await authenticateAdmin(page);
   await page.goto("/admin/logistica");

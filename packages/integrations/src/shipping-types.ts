@@ -87,6 +87,7 @@ export interface ShippingLabelRequest {
   readonly requestKey: string;
   readonly orderNumber: string;
   readonly carrierId?: string | null;
+  readonly carrierName?: string | null;
   readonly origin: ShippingParty;
   readonly destination: ShippingParty;
   readonly declaredValueCents: bigint;
@@ -112,6 +113,7 @@ export interface ShippingQuoteItem {
   readonly widthMillimeters: number;
   readonly heightMillimeters: number;
   readonly unitDeclaredValueCents: bigint;
+  readonly lineDeclaredValueCents?: bigint;
 }
 
 export interface PackedShippingPackage {
@@ -237,6 +239,7 @@ export interface ShippingLabelExpectation {
   readonly carrierId?: string;
   readonly carrierName?: string;
   readonly cashOnDeliveryCents?: bigint;
+  readonly declaredValueCents?: bigint;
 }
 
 export interface ShippingProvider {
@@ -265,11 +268,17 @@ export interface AveonlineCredentials {
 export interface ShippingServiceOptions {
   readonly vault: {
     list(options: { includeRevoked?: boolean; limit: number }): Promise<{
-      items: readonly { id: string; provider: string; revokedAt: Date | null }[];
+      items: readonly {
+        id: string;
+        provider: string;
+        revokedAt: Date | null;
+        secretVersion?: number;
+      }[];
     }>;
     reveal(id: string): Promise<Uint8Array>;
   };
   readonly environment: IntegrationEnvironment;
   readonly providerFactory?: (credentials: AveonlineCredentials) => ShippingProvider;
+  readonly fetchImpl?: typeof fetch;
   readonly claimSeconds?: number;
 }

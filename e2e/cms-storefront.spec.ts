@@ -12,6 +12,11 @@ import {
   createSupabaseFixtureSession,
   encodeSupabaseFixtureCookie,
 } from "../scripts/lib/supabase-auth-fixture.mjs";
+import {
+  captureAdminUserSnapshot,
+  restoreAdminUserSnapshot,
+  type AdminUserSnapshot,
+} from "./canonical-state";
 import { createPng } from "../tests/helpers/binary-fixtures.mjs";
 
 declare global {
@@ -38,6 +43,9 @@ let fulfillmentEmail: string;
 let pageId: string;
 let publishedSlug: string;
 let draftSlug: string;
+let draftPageId: string;
+let createdMediaId: string;
+let schedulerActorSnapshot: AdminUserSnapshot | null = null;
 let mediaPrefix: string;
 let derivativeBodies: Record<"avif" | "webp", Buffer>;
 
@@ -127,6 +135,7 @@ async function authenticateAdmin(
 
 test.beforeAll(async () => {
   db = createDatabaseClient({ databaseUrl, maxConnections: 6 });
+  schedulerActorSnapshot = await captureAdminUserSnapshot(db, schedulerActorId);
   const actor = await db.adminUser.create({
     data: {
       authUserId: randomUUID(),
@@ -190,6 +199,7 @@ test.beforeAll(async () => {
       createdByAdminUserId: actorId,
     },
   });
+  createdMediaId = media.id;
 
   publishedSlug = `editorial-${randomUUID()}`;
   const created = await cms.createPage(
@@ -266,15 +276,36 @@ test.beforeAll(async () => {
   await cms.publishPage(pageId, audit);
 
   draftSlug = `borrador-${randomUUID()}`;
-  await cms.createPage(
+  const draftPage = await cms.createPage(
     { slug: draftSlug, title: "Página privada" },
     [{ type: "HERO", content: { heading: draftHeading } }],
     audit,
   );
+  draftPageId = draftPage.id;
 });
 
 test.afterAll(async () => {
-  if (db) await db.$disconnect();
+  if (db) {
+    const pageIds = [pageId, draftPageId].filter(Boolean);
+    if (pageIds.length > 0) {
+      await db.cmsPage
+        .updateMany({
+          where: { id: { in: pageIds } },
+          data: { status: "ARCHIVED", scheduledFor: null, deletedAt: new Date() },
+        })
+        .catch(() => undefined);
+    }
+    if (createdMediaId) {
+      await db.cmsMedia
+        .updateMany({
+          where: { id: createdMediaId, deletedAt: null },
+          data: { deletedAt: new Date() },
+        })
+        .catch(() => undefined);
+    }
+    await restoreAdminUserSnapshot(db, schedulerActorSnapshot).catch(() => undefined);
+    await db.$disconnect();
+  }
 });
 
 test("published CMS renders all six blocks, curated and auto grids, responsive media, SEO and WCAG", async ({

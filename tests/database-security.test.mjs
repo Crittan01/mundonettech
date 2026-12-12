@@ -775,6 +775,28 @@ describe("F0.3 — PostgreSQL 17 migration and security posture", () => {
         expected:
           "Runtime role app_runtime must not own routine public.available_stock(integer,integer,integer).",
       },
+      {
+        statements: ['GRANT SELECT ON public."Order" TO app_runtime WITH GRANT OPTION'],
+        expected:
+          "Runtime role app_runtime retains WITH GRANT OPTION (SELECT) on table public.Order.",
+      },
+      {
+        statements: [
+          "ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT ALL ON TABLES TO app_runtime",
+        ],
+        expected: "Default privilege in <global> from postgres exposes r (SELECT) to app_runtime.",
+      },
+      {
+        statements: ["ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT ALL ON TABLES TO anon"],
+        expected: "Default privilege in <global> from postgres exposes r (SELECT) to anon.",
+      },
+      {
+        statements: [
+          "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT ON TABLES TO app_runtime_grants WITH GRANT OPTION",
+        ],
+        expected:
+          "Default privilege in public from postgres exposes r (SELECT WITH GRANT OPTION) to app_runtime_grants.",
+      },
     ];
 
     for (const mutant of mutants) {

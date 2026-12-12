@@ -489,6 +489,240 @@ describe("MNT-SEC-008 rejected webhook signature evidence", () => {
     });
   });
 
+  it("MNT-SEC-008 A/B: separates corrupted Resend credentials from INVALID_SIGNATURE regardless of credential order", async () => {
+    const encoder = new TextEncoder();
+    const healthySecretA = `whsec_${Buffer.alloc(32, 0x11).toString("base64")}`;
+    const healthySecretB = `whsec_${Buffer.alloc(32, 0x22).toString("base64")}`;
+    const validCredJson = (svixSecret: string) =>
+      encoder.encode(
+        JSON.stringify({
+          apiKey: "re_test_1234567890abcdef",
+          fromEmail: "hola@mundonettech.co",
+          fromName: "MundoNetTech",
+          replyTo: null,
+          svixSecret,
+          unsubscribeSecret: Buffer.alloc(32, 0x33).toString("base64"),
+          apiUrl: "http://127.0.0.1:54426",
+        }),
+      );
+    const corruptedJson = encoder.encode("{not-valid-json");
+    const malformedSvixCred = encoder.encode(
+      JSON.stringify({
+        apiKey: "re_test_1234567890abcdef",
+        fromEmail: "hola@mundonettech.co",
+        fromName: "MundoNetTech",
+        replyTo: null,
+        svixSecret: "whsec_not!valid@base64#chars!!",
+        unsubscribeSecret: Buffer.alloc(32, 0x33).toString("base64"),
+        apiUrl: "http://127.0.0.1:54426",
+      }),
+    );
+
+    const nowSec = String(Math.floor(Date.now() / 1000));
+    const body = JSON.stringify({
+      type: "email.delivered",
+      data: { email_id: "em_1234567890", created_at: new Date().toISOString() },
+    });
+    const signWith = (secret: string, id: string) => {
+      const key = Buffer.from(secret.slice(6), "base64");
+      const digest = createHmac("sha256", key)
+        .update(`${id}.${nowSec}.${body}`, "utf8")
+        .digest("base64");
+      return `v1,${digest}`;
+    };
+    const makeService = (
+      entries: Array<{ id: string; plaintext?: Uint8Array; throwError?: Error }>,
+      dbMock: unknown = {
+        emailWebhookEvent: {
+          findUnique: vi.fn(async () => ({
+            payloadHash: createHash("sha256").update(body).digest(),
+            emailEvent: { id: "evt-1", status: "DELIVERED" },
+          })),
+        },
+      },
+    ) =>
+      new EmailService(dbMock as never, {
+        environment: IntegrationEnvironment.LOCAL,
+        publicSiteUrl: "http://127.0.0.1:4010",
+        vault: {
+          list: vi.fn(async () => ({
+            items: entries.map((entry) => ({
+              id: entry.id,
+              provider: "resend",
+              revokedAt: null,
+            })),
+          })),
+          reveal: vi.fn(async (id: string) => {
+            const match = entries.find((entry) => entry.id === id);
+            if (!match) throw new Error("missing");
+            if (match.throwError) throw match.throwError;
+            return new Uint8Array(match.plaintext!);
+          }),
+        } as never,
+      });
+
+    const webhookId = "msg_001";
+    const forgedWebhook = {
+      body,
+      id: webhookId,
+      timestamp: nowSec,
+      signature: signWith(healthySecretB, webhookId),
+    };
+
+    // Order 1: [healthy non-matching, corrupted JSON] MUST throw EmailProviderError:INVALID_CREDENTIAL (never masked as INVALID_SIGNATURE)
+    await expect(
+      makeService([
+        { id: "cred-healthy-a", plaintext: validCredJson(healthySecretA) },
+        { id: "cred-corrupted", plaintext: corruptedJson },
+      ]).processWebhook(forgedWebhook),
+    ).rejects.toMatchObject({
+      name: "EmailProviderError",
+      code: "INVALID_CREDENTIAL",
+    });
+
+    // Order 2: [corrupted JSON, healthy non-matching] MUST also throw EmailProviderError:INVALID_CREDENTIAL
+    await expect(
+      makeService([
+        { id: "cred-corrupted", plaintext: corruptedJson },
+        { id: "cred-healthy-a", plaintext: validCredJson(healthySecretA) },
+      ]).processWebhook(forgedWebhook),
+    ).rejects.toMatchObject({
+      name: "EmailProviderError",
+      code: "INVALID_CREDENTIAL",
+    });
+
+    // Single corrupted credential matches the multi-credential classification
+    await expect(
+      makeService([{ id: "cred-corrupted", plaintext: corruptedJson }]).processWebhook(
+        forgedWebhook,
+      ),
+    ).rejects.toMatchObject({
+      name: "EmailProviderError",
+      code: "INVALID_CREDENTIAL",
+    });
+
+    // Vault decryption error after healthy non-matching credential MUST surface the vault error, not INVALID_SIGNATURE
+    await expect(
+      makeService([
+        { id: "cred-healthy-a", plaintext: validCredJson(healthySecretA) },
+        { id: "cred-decrypt-fail", throwError: new Error("Vault KMS decryption failed") },
+      ]).processWebhook(forgedWebhook),
+    ).rejects.toThrow("Vault KMS decryption failed");
+
+    // Malformed non-base64 svixSecret after healthy non-matching credential MUST throw INVALID_CREDENTIAL
+    await expect(
+      makeService([
+        { id: "cred-healthy-a", plaintext: validCredJson(healthySecretA) },
+        { id: "cred-bad-svix", plaintext: malformedSvixCred },
+      ]).processWebhook(forgedWebhook),
+    ).rejects.toMatchObject({
+      name: "EmailProviderError",
+      code: "INVALID_CREDENTIAL",
+    });
+
+    // Corrupted credential MUST NOT block a subsequent healthy credential that validly signs the webhook
+    const delivered = await makeService([
+      { id: "cred-corrupted", plaintext: corruptedJson },
+      { id: "cred-healthy-b", plaintext: validCredJson(healthySecretB) },
+    ]).processWebhook(forgedWebhook);
+    expect(delivered).toEqual({ eventId: "evt-1", status: "DELIVERED", replayed: true });
+
+    // When ALL active credentials are healthy and NONE match, real cryptographic rejection still emits INVALID_SIGNATURE
+    await expect(
+      makeService([
+        { id: "cred-healthy-a", plaintext: validCredJson(healthySecretA) },
+        {
+          id: "cred-healthy-c",
+          plaintext: validCredJson(`whsec_${Buffer.alloc(32, 0x44).toString("base64")}`),
+        },
+      ]).processWebhook(forgedWebhook),
+    ).rejects.toMatchObject({
+      name: "EmailValidationError",
+      code: "INVALID_SIGNATURE",
+    });
+
+    // Route /api/webhooks/resend: [healthy non-matching, corrupted] returns 500 + APPLICATION_ERROR, NOT 401/SIGNATURE_REJECTED
+    const securityCorrupted = securityMocks();
+    const recordServerErrorCorrupted = securityCorrupted.mocks["@/lib/security/webhook-events"]
+      .recordWebhookServerError as ReturnType<typeof vi.fn>;
+    const resendRouteCorrupted = loadRoute("webhooks/resend", {
+      ...securityCorrupted.mocks,
+      "@mundonettech/integrations": {
+        EmailConflictError,
+        EmailProviderError,
+        EmailValidationError,
+      },
+      "@/lib/integrations": {
+        emailService: () =>
+          makeService([
+            { id: "cred-healthy-a", plaintext: validCredJson(healthySecretA) },
+            { id: "cred-corrupted", plaintext: corruptedJson },
+          ]),
+      },
+    });
+    const corruptedResponse = await resendRouteCorrupted.POST(
+      new Request(`${endpoint}/resend`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "svix-id": forgedWebhook.id,
+          "svix-timestamp": forgedWebhook.timestamp,
+          "svix-signature": forgedWebhook.signature,
+        },
+        body,
+      }),
+    );
+    expect(corruptedResponse.status).toBe(500);
+    expect(recordServerErrorCorrupted).toHaveBeenCalledWith(
+      expect.any(Function),
+      context,
+      "resend",
+    );
+    expect(securityCorrupted.recordSecurityEvent).not.toHaveBeenCalled();
+
+    // Route /api/webhooks/resend: all healthy non-matching returns 401 + WEBHOOK_RESEND_SIGNATURE_REJECTED
+    const securityForged = securityMocks();
+    const recordServerErrorForged = securityForged.mocks["@/lib/security/webhook-events"]
+      .recordWebhookServerError as ReturnType<typeof vi.fn>;
+    const resendRouteForged = loadRoute("webhooks/resend", {
+      ...securityForged.mocks,
+      "@mundonettech/integrations": {
+        EmailConflictError,
+        EmailProviderError,
+        EmailValidationError,
+      },
+      "@/lib/integrations": {
+        emailService: () =>
+          makeService([
+            { id: "cred-healthy-a", plaintext: validCredJson(healthySecretA) },
+            {
+              id: "cred-healthy-c",
+              plaintext: validCredJson(`whsec_${Buffer.alloc(32, 0x44).toString("base64")}`),
+            },
+          ]),
+      },
+    });
+    const forgedResponse = await resendRouteForged.POST(
+      new Request(`${endpoint}/resend`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "svix-id": forgedWebhook.id,
+          "svix-timestamp": forgedWebhook.timestamp,
+          "svix-signature": forgedWebhook.signature,
+        },
+        body,
+      }),
+    );
+    expect(forgedResponse.status).toBe(401);
+    expect(recordServerErrorForged).not.toHaveBeenCalled();
+    expect(securityForged.recordSecurityEvent).toHaveBeenCalledWith(expect.any(Function), {
+      context,
+      eventType: "WEBHOOK_RESEND_SIGNATURE_REJECTED",
+      metadata: { provider: "resend", reason: "INVALID_SIGNATURE" },
+    });
+  });
+
   it("classifies Wompi environment mismatches and unsigned required properties as INVALID_SIGNATURE", () => {
     const ts = Math.floor(Date.now() / 1000);
     const eventsSecret = "wompi_events_secret_unit";

@@ -114,7 +114,9 @@ model Order {
   shippingEstimatedDays               Int?
   shippingQuoteId                     String?                 @db.VarChar(80)
   shippingOriginLocationId            String?                 @db.Uuid
+  shippingOriginMunicipalityCode      String?                 @db.VarChar(5)
   shippingCredentialId                String?                 @db.Uuid
+  shippingCredentialVersion           Int?
   shippingCodEligible                 Boolean                 @default(false)
   codRiskStatus                       CodRiskStatus?
   codRiskReason                       CodRiskReason?

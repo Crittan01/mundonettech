@@ -8,13 +8,77 @@ import {
   type ShippingRateQuote,
 } from "./shipping-types.js";
 
-const AVEONLINE_MIN_DECLARED_PESOS = 10_000n;
+export const AVEONLINE_MIN_DECLARED_PESOS = 10_000n;
 const MAX_LINEAR_STACK_CM = 60;
 const FALLBACK_QUOTE_TTL_MS = 10 * 60_000;
 const CARRIER_LIST_TTL_MS = 24 * 60 * 60_000;
 const QUOTE_BREAKER_THRESHOLD = 4;
 const QUOTE_BREAKER_COOLDOWN_MS = 45_000;
 const MAX_CACHE_ENTRIES = 250;
+
+export const aveonlineCarrierNames: Readonly<Record<string, string>> = {
+  "29": "ENVIA",
+  "33": "SERVIENTREGA",
+  "1009": "COORDINADORA MERCANTIL",
+  "1010": "TCC SA",
+  "1016": "INTERRAPIDISIMO",
+  "1018": "MENSAJEROS URBANOS",
+  "1022": "SAFERBO",
+  "1031": "GO ENVIOS",
+  "1032": "TRANSPRENSA",
+};
+
+const aveonlineCarrierAliases: Readonly<Record<string, readonly string[]>> = {
+  "29": ["ENVIA", "ENVIA COLVANES", "COLVANES"],
+  "33": ["SERVIENTREGA", "SERVIENTREGA SA"],
+  "1009": ["COORDINADORA", "COORDINADORA MERCANTIL", "COORDINADORA MERCANTIL SA"],
+  "1010": ["TCC", "TCC SA", "TRANSPORTADORA COMERCIAL COLOMBIA"],
+  "1016": ["INTERRAPIDISIMO", "INTER RAPIDISIMO", "INTERRAPIDISIMO SA"],
+  "1018": ["MENSAJEROS URBANOS", "MENSAJEROSURBANOS"],
+  "1022": ["SAFERBO", "SAFERBO SA"],
+  "1031": ["GO ENVIOS", "GOENVIOS"],
+  "1032": ["TRANSPRENSA", "TRANSPRENSA LTDA"],
+};
+
+export function normalizeAveonlineCarrierName(value: string): string {
+  return value
+    .normalize("NFD")
+    .replaceAll(/[\u0300-\u036f]/g, "")
+    .replaceAll(/[^A-Za-z0-9]+/g, "")
+    .toUpperCase();
+}
+
+export function aveonlineKnownAliasesForCarrierId(carrierId: string): readonly string[] {
+  if (Object.hasOwn(aveonlineCarrierAliases, carrierId)) {
+    return aveonlineCarrierAliases[carrierId]!.map(normalizeAveonlineCarrierName);
+  }
+  if (Object.hasOwn(aveonlineCarrierNames, carrierId)) {
+    return [normalizeAveonlineCarrierName(aveonlineCarrierNames[carrierId]!)];
+  }
+  return [];
+}
+
+export function aveonlineKnownCarrierIdForName(normalizedName: string): string | null {
+  if (!normalizedName) return null;
+  for (const [id, aliases] of Object.entries(aveonlineCarrierAliases)) {
+    if (aliases.some((alias) => normalizeAveonlineCarrierName(alias) === normalizedName)) {
+      return id;
+    }
+  }
+  return null;
+}
+
+export function declaredValueCentsToAveonlinePesos(
+  amountCents: bigint,
+  minimumPesos = AVEONLINE_MIN_DECLARED_PESOS,
+): bigint {
+  if (typeof amountCents !== "bigint" || amountCents < 0n) {
+    throw new ShippingProviderError("Aveonline declared value cannot be negative.", "REJECTED");
+  }
+  if (amountCents === 0n) return minimumPesos;
+  const roundedPesos = (amountCents + 50n) / 100n;
+  return roundedPesos < minimumPesos ? minimumPesos : roundedPesos;
+}
 
 function roundOneDecimal(value: number): number {
   return Math.round(value * 10) / 10;
@@ -71,8 +135,18 @@ export function computePackedPackage(items: readonly ShippingQuoteItem[]): Packe
     totalVolumeCm3 += thin * medium * major * qty;
     totalWeightGrams += Math.max(1, Math.trunc(item.weightGrams)) * qty;
     totalUnits += qty;
-    totalDeclaredCents +=
-      (item.unitDeclaredValueCents > 0n ? item.unitDeclaredValueCents : 0n) * BigInt(qty);
+    if (item.lineDeclaredValueCents !== undefined) {
+      if (item.lineDeclaredValueCents < 0n) {
+        throw new ShippingProviderError(
+          "Item lineDeclaredValueCents cannot be negative.",
+          "REJECTED",
+        );
+      }
+      totalDeclaredCents += item.lineDeclaredValueCents;
+    } else {
+      totalDeclaredCents +=
+        (item.unitDeclaredValueCents > 0n ? item.unitDeclaredValueCents : 0n) * BigInt(qty);
+    }
   }
 
   let heightCm: number;
@@ -91,9 +165,10 @@ export function computePackedPackage(items: readonly ShippingQuoteItem[]): Packe
   }
 
   const weightKg = Math.max(0.1, roundOneDecimal(totalWeightGrams / 1000));
-  const roundedPesos = (totalDeclaredCents + 50n) / 100n;
-  const declaredPesosBigInt =
-    roundedPesos < AVEONLINE_MIN_DECLARED_PESOS ? AVEONLINE_MIN_DECLARED_PESOS : roundedPesos;
+  const declaredPesosBigInt = declaredValueCentsToAveonlinePesos(
+    totalDeclaredCents,
+    AVEONLINE_MIN_DECLARED_PESOS,
+  );
   const declaredValuePesos = Number(
     declaredPesosBigInt > BigInt(Number.MAX_SAFE_INTEGER)
       ? BigInt(Number.MAX_SAFE_INTEGER)
@@ -178,6 +253,41 @@ function parseAveonlineIntegerPesos(value: unknown): bigint | null {
   }
 }
 
+function isPresentFieldValue(value: unknown): boolean {
+  if (value === undefined || value === null) return false;
+  if (typeof value === "string") return value.trim().length > 0;
+  return true;
+}
+
+function parseConsistentIntegerPesos(
+  row: Record<string, unknown>,
+  keys: readonly string[],
+): { readonly present: boolean; readonly valid: boolean; readonly value: bigint | null } {
+  let first: bigint | null = null;
+  let present = false;
+  for (const key of keys) {
+    const raw = row[key];
+    if (!isPresentFieldValue(raw)) continue;
+    present = true;
+    const parsed = parseAveonlineIntegerPesos(raw);
+    if (parsed === null) return { present: true, valid: false, value: null };
+    if (first !== null && first !== parsed) return { present: true, valid: false, value: null };
+    first = parsed;
+  }
+  return { present, valid: true, value: first };
+}
+
+function isTruthyCodFlag(value: unknown): boolean {
+  if (value === true || value === 1) return true;
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    return (
+      normalized === "1" || normalized === "true" || normalized === "si" || normalized === "sí"
+    );
+  }
+  return false;
+}
+
 export function parseAveonlineQuoteResponse(
   data: Record<string, unknown>,
   context: AveonlineQuoteResponseContext,
@@ -201,6 +311,18 @@ export function parseAveonlineQuoteResponse(
         ? String(row.codTransportadora).trim()
         : "";
     if (!rawCarrierId || !/^[A-Za-z0-9_-]{1,30}$/.test(rawCarrierId)) continue;
+    if (isPresentFieldValue(row.idtransportador)) {
+      const altId =
+        typeof row.idtransportador === "string" || typeof row.idtransportador === "number"
+          ? String(row.idtransportador).trim()
+          : "";
+      if (!altId || altId !== rawCarrierId) {
+        throw new ShippingProviderError(
+          "Aveonline quote returned contradictory carrier identifiers.",
+          "INVALID_RESPONSE",
+        );
+      }
+    }
     if (context.carrierId !== null && rawCarrierId !== context.carrierId) continue;
     const totalPesos = parseAveonlineIntegerPesos(row.total);
     if (totalPesos === null || totalPesos < 0n) continue;
@@ -212,24 +334,50 @@ export function parseAveonlineQuoteResponse(
             .trim()
             .slice(0, 120)
         : "";
+    if (rawName) {
+      const normalizedReturned = normalizeAveonlineCarrierName(rawName);
+      const knownAliases = aveonlineKnownAliasesForCarrierId(rawCarrierId);
+      if (knownAliases.length > 0 && !knownAliases.includes(normalizedReturned)) {
+        throw new ShippingProviderError(
+          "Aveonline quote returned a carrier name that contradicts its carrier identifier.",
+          "INVALID_RESPONSE",
+        );
+      }
+      const mappedCarrierId = aveonlineKnownCarrierIdForName(normalizedReturned);
+      if (mappedCarrierId !== null && mappedCarrierId !== rawCarrierId) {
+        throw new ShippingProviderError(
+          "Aveonline quote returned a carrier name belonging to another carrier identifier.",
+          "INVALID_RESPONSE",
+        );
+      }
+    }
     const carrierName = rawName || `Transportadora #${rawCarrierId}`;
     const carrierCode = normalizeCarrierSlug(carrierName) || `carrier-${rawCarrierId}`;
     const quoteId = context.cashOnDelivery
       ? `aveonline:${rawCarrierId}:cod:${context.cashOnDeliveryCents.toString()}`
       : `aveonline:${rawCarrierId}`;
-    if (seenIds.has(quoteId)) continue;
+    if (seenIds.has(quoteId)) {
+      throw new ShippingProviderError(
+        "Aveonline quote returned duplicate rows for the same carrier.",
+        "INVALID_RESPONSE",
+      );
+    }
     seenIds.add(quoteId);
     const rawDays = Number(row.diasentrega);
     const deliveryDays = Number.isFinite(rawDays)
       ? Math.min(30, Math.max(0, Math.round(rawDays)))
       : 3;
     const shippingCents = totalPesos * 100n;
+    const echoedCollection = parseConsistentIntegerPesos(row, [
+      "valorrecaudo",
+      "valorRecaudo",
+      "recaudo",
+    ]);
     let codEligible = false;
     if (context.cashOnDelivery) {
       const declaredValuePesos = parseAveonlineIntegerPesos(row.valoracion);
       const subtotalPesos = parseAveonlineIntegerPesos(row.valorTotal);
       const collectionFeesPesos = parseAveonlineIntegerPesos(row.valorOtrosRecaudos);
-      const echoedCollectionPesos = parseAveonlineIntegerPesos(row.valorrecaudo);
       codEligible =
         row.contraentrega === true &&
         declaredValuePesos === BigInt(context.declaredValuePesos) &&
@@ -238,9 +386,49 @@ export function parseAveonlineQuoteResponse(
         collectionFeesPesos !== null &&
         collectionFeesPesos >= 0n &&
         totalPesos === subtotalPesos + collectionFeesPesos &&
-        echoedCollectionPesos !== null &&
-        echoedCollectionPesos * 100n === context.cashOnDeliveryCents &&
+        echoedCollection.present &&
+        echoedCollection.valid &&
+        echoedCollection.value !== null &&
+        echoedCollection.value * 100n === context.cashOnDeliveryCents &&
         context.cashOnDeliveryCents === context.merchandiseTotalCents + shippingCents;
+    } else {
+      if (isTruthyCodFlag(row.contraentrega)) {
+        throw new ShippingProviderError(
+          "Aveonline returned a COD tariff in response to a prepaid quote.",
+          "INVALID_RESPONSE",
+        );
+      }
+      if (echoedCollection.present && (!echoedCollection.valid || echoedCollection.value !== 0n)) {
+        throw new ShippingProviderError(
+          "Aveonline returned a non-zero COD collection amount on a prepaid quote.",
+          "INVALID_RESPONSE",
+        );
+      }
+      if (isPresentFieldValue(row.valoracion)) {
+        const declaredValuePesos = parseAveonlineIntegerPesos(row.valoracion);
+        if (declaredValuePesos !== BigInt(context.declaredValuePesos)) {
+          throw new ShippingProviderError(
+            "Aveonline prepaid quote declared valuation did not match the requested value.",
+            "INVALID_RESPONSE",
+          );
+        }
+      }
+      if (isPresentFieldValue(row.valorTotal) && isPresentFieldValue(row.valorOtrosRecaudos)) {
+        const subtotalPesos = parseAveonlineIntegerPesos(row.valorTotal);
+        const otherFeesPesos = parseAveonlineIntegerPesos(row.valorOtrosRecaudos);
+        if (
+          subtotalPesos === null ||
+          subtotalPesos < 0n ||
+          otherFeesPesos === null ||
+          otherFeesPesos < 0n ||
+          totalPesos !== subtotalPesos + otherFeesPesos
+        ) {
+          throw new ShippingProviderError(
+            "Aveonline prepaid quote totals are internally inconsistent.",
+            "INVALID_RESPONSE",
+          );
+        }
+      }
     }
     quotes.push({
       carrierCode,

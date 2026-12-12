@@ -14,7 +14,9 @@ export interface SerializedShippingOffer {
   readonly carrierName: string;
   readonly carrierId: string;
   readonly originLocationId?: string;
+  readonly originMunicipalityCode?: string;
   readonly credentialId?: string;
+  readonly credentialVersion?: number;
   readonly shippingCents: string;
   readonly totalCents: string;
   readonly deliveryDays: number;
@@ -148,10 +150,20 @@ export function verifyShippingOffersToken(
         (offer.originLocationId !== undefined &&
           (typeof offer.originLocationId !== "string" ||
             !UUID_PATTERN.test(offer.originLocationId))) ||
+        (offer.originMunicipalityCode !== undefined &&
+          (typeof offer.originMunicipalityCode !== "string" ||
+            !/^[0-9]{5}$/.test(offer.originMunicipalityCode))) ||
         (offer.credentialId !== undefined &&
           (typeof offer.credentialId !== "string" || !UUID_PATTERN.test(offer.credentialId))) ||
+        (offer.credentialVersion !== undefined &&
+          (typeof offer.credentialVersion !== "number" ||
+            !Number.isSafeInteger(offer.credentialVersion) ||
+            offer.credentialVersion < 1)) ||
         (offer.quoteId.startsWith("aveonline:") &&
-          (!offer.originLocationId || !offer.credentialId)) ||
+          (!offer.originLocationId ||
+            !offer.originMunicipalityCode ||
+            !offer.credentialId ||
+            offer.credentialVersion === undefined)) ||
         typeof offer.reviewFingerprint !== "string" ||
         !/^[0-9a-f]{64}$/.test(offer.reviewFingerprint)
       ) {

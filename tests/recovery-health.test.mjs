@@ -11,7 +11,10 @@ import pg from "pg";
 import { createDatabaseClient, OperationalHealthService } from "../packages/db/dist/index.js";
 import { runBackup } from "../scripts/backup-r2.mjs";
 import { runDisasterRecoveryDrill } from "../scripts/dr-drill.mjs";
-import { acquireIsolatedTestDatabase } from "../scripts/lib/postgres-test-harness.mjs";
+import {
+  acquireIsolatedTestDatabase,
+  startFreshEmptyPostgresContainer,
+} from "../scripts/lib/postgres-test-harness.mjs";
 import { R2RecoveryStorage } from "../scripts/lib/r2-recovery-storage.mjs";
 import { createR2RecoveryFixture } from "./helpers/r2-recovery-fixture.mjs";
 
@@ -701,6 +704,84 @@ describe("F5.3 — streaming encrypted backups, real DR and actionable health", 
       await sql.query(`DROP DATABASE IF EXISTS "${restoreDbName}" WITH (FORCE)`);
     }
   });
+
+  it(
+    "MNT-SEC-007: rejects extra migrations in OperationalHealthService and DR, rejects dropped revoke_postgrest_on_new_function, and restores onto a brand-new PG17 cluster with zero pre-existing roles",
+    async () => {
+      // 1. Extra unknown migration row must mark OperationalHealthService.capture() NOT ready (CRITICAL)
+      const extraMigrationId = randomUUID();
+      await sql.query(
+        `INSERT INTO public."_prisma_migrations" ("id", "checksum", "finished_at", "migration_name", "applied_steps_count")
+         VALUES ($1, '0000000000000000000000000000000000000000000000000000000000000000', CURRENT_TIMESTAMP, '99999999999999_rogue_extra_migration', 1)`,
+        [extraMigrationId],
+      );
+      try {
+        const extraHealth = await health.capture("LOCAL");
+        assert.equal(extraHealth.snapshot.databaseReady, false);
+        assert.equal(extraHealth.snapshot.status, "CRITICAL");
+      } finally {
+        await sql.query('DELETE FROM public."_prisma_migrations" WHERE "id" = $1', [
+          extraMigrationId,
+        ]);
+      }
+
+      // 2. Dropped revoke_postgrest_on_new_function must fail backup sourceSchemaEvidence
+      await sql.query("DROP EVENT TRIGGER revoke_postgrest_on_new_function");
+      try {
+        await assert.rejects(
+          runBackup({ env: environment }),
+          (error) => error.code === "DATABASE_RLS_TRIGGER_MISSING",
+        );
+      } finally {
+        await sql.query(`
+          CREATE EVENT TRIGGER revoke_postgrest_on_new_function
+          ON ddl_command_end
+          WHEN TAG IN ('CREATE FUNCTION', 'CREATE PROCEDURE', 'CREATE AGGREGATE')
+          EXECUTE FUNCTION public.revoke_postgrest_on_new_function()
+        `);
+      }
+
+      // 3. Brand-new empty PostgreSQL 17 cluster with ZERO pre-existing roles (anon, authenticated, service_role, app_runtime, app_runtime_grants absent)
+      const freshCluster = await startFreshEmptyPostgresContainer({
+        containerName: "mnt-sec-007-dr-fresh-cluster_mundonettech",
+        port: 54427,
+        runner: environment.RECOVERY_POSTGRES_RUNNER,
+      });
+      let freshClient;
+      try {
+        freshClient = new pg.Client({ connectionString: freshCluster.databaseUrl });
+        await freshClient.connect();
+        const preExistingRoles = await freshClient.query(
+          `SELECT rolname FROM pg_roles
+           WHERE rolname = ANY(ARRAY['anon', 'authenticated', 'service_role', 'app_runtime', 'app_runtime_grants'])`,
+        );
+        assert.deepEqual(preExistingRoles.rows, []);
+        await freshClient.end();
+        freshClient = undefined;
+
+        // Run a real backup and DR drill targeting the completely independent empty cluster
+        const freshBackup = await runBackup({ env: environment });
+        assert.equal(freshBackup.status, "SUCCEEDED");
+        const freshDrill = await runDisasterRecoveryDrill({
+          env: { ...environment, DR_DATABASE_URL: freshCluster.databaseUrl },
+          force: true,
+        });
+        assert.equal(freshDrill.status, "SUCCEEDED");
+
+        // Verify temporary DR database was cleaned up on the fresh cluster
+        freshClient = new pg.Client({ connectionString: freshCluster.databaseUrl });
+        await freshClient.connect();
+        const remainingTempDbs = await freshClient.query(
+          "SELECT count(*)::int AS count FROM pg_database WHERE datname LIKE 'mnt_dr_%'",
+        );
+        assert.equal(remainingTempDbs.rows[0].count, 0);
+      } finally {
+        await freshClient?.end().catch(() => undefined);
+        await freshCluster.stop();
+      }
+    },
+    { timeout: 240_000 },
+  );
 
   it("refuses to create a backup when the required auth schema is incomplete", async () => {
     await sql.query("DROP TABLE auth.users");

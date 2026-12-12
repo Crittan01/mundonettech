@@ -4,11 +4,17 @@ import { IntegrationEnvironment } from "@mundonettech/db";
 
 import { fetchWithLimit, IntegrationTransportError, parseHttpJson } from "./integration-http.js";
 import {
+  AVEONLINE_MIN_DECLARED_PESOS,
+  aveonlineCarrierNames,
+  aveonlineKnownAliasesForCarrierId,
+  aveonlineKnownCarrierIdForName,
   buildAveonlineCotizarProductos,
   buildQuoteFallbackCacheKey,
   computePackedPackage,
+  declaredValueCentsToAveonlinePesos,
   formatAveonlineQuoteCity,
   isQuoteBreakerOpen,
+  normalizeAveonlineCarrierName,
   parseAveonlineCarriersResponse,
   parseAveonlineQuoteResponse,
   readCachedCarriers,
@@ -46,24 +52,40 @@ import {
 } from "./shipping-types.js";
 
 const AVEONLINE_DEMO_COMPANY_ID = "15289";
-const AVEONLINE_MIN_DECLARED_PESOS = 10_000n;
 
-const aveonlineCarrierNames: Readonly<Record<string, string>> = {
-  "29": "ENVIA",
-  "33": "SERVIENTREGA",
-  "1009": "COORDINADORA MERCANTIL",
-  "1010": "TCC SA",
-  "1016": "INTERRAPIDISIMO",
-  "1018": "MENSAJEROS URBANOS",
-  "1022": "SAFERBO",
-  "1031": "GO ENVIOS",
-  "1032": "TRANSPRENSA",
-};
+export interface AveonlineHttpBudget {
+  readonly limit: number;
+  used: number;
+}
+
+export function createAveonlineHttpBudget(limit: number): AveonlineHttpBudget {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    throw new RangeError("Aveonline HTTP budget limit must be an integer between 1 and 100.");
+  }
+  return { limit, used: 0 };
+}
+
+export function aveonlineCredentialBindingFingerprint(credentials: AveonlineCredentials): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        username: credentials.username,
+        companyId: credentials.companyId,
+        companyCode: credentials.companyCode,
+        companyDocument: credentials.companyDocument,
+        agentId: credentials.agentId,
+        carrierId: credentials.carrierId,
+        authUrl: credentials.authUrl,
+        labelsUrl: credentials.labelsUrl,
+        lookupUrl: credentials.lookupUrl,
+      }),
+      "utf8",
+    )
+    .digest("hex");
+}
 
 function centsToPesosString(amountCents: bigint, minimumPesos = 0n): string {
-  if (amountCents <= 0n) return minimumPesos.toString();
-  const roundedPesos = (amountCents + 50n) / 100n;
-  return (roundedPesos < minimumPesos ? minimumPesos : roundedPesos).toString();
+  return declaredValueCentsToAveonlinePesos(amountCents, minimumPesos).toString();
 }
 
 function codCentsToExactPesos(amountCents: bigint): bigint {
@@ -82,12 +104,92 @@ function codCentsToExactPesos(amountCents: bigint): bigint {
   return amountCents / 100n;
 }
 
-function normalizeCarrierMatchName(value: string): string {
-  return value
-    .normalize("NFD")
-    .replaceAll(/[\u0300-\u036f]/g, "")
-    .replaceAll(/[^A-Za-z0-9]+/g, "")
-    .toUpperCase();
+function isPresentGuideField(value: unknown): boolean {
+  if (value === undefined || value === null) return false;
+  if (typeof value === "string") return value.trim().length > 0;
+  return true;
+}
+
+function hasAsciiControlChars(value: string): boolean {
+  return /[\u0000-\u001f\u007f]/.test(value);
+}
+
+function readConsistentGuideScalar(
+  guide: Record<string, unknown>,
+  keys: readonly string[],
+  label: string,
+  allowNumber = true,
+): string | null {
+  let resolved: string | null = null;
+  for (const key of keys) {
+    const raw = guide[key];
+    if (!isPresentGuideField(raw)) continue;
+    let normalized: string;
+    if (typeof raw === "string") {
+      if (hasAsciiControlChars(raw)) {
+        throw new ShippingProviderError(
+          `Aveonline returned an invalid ${label}.`,
+          "INVALID_RESPONSE",
+        );
+      }
+      normalized = raw.trim();
+    } else if (allowNumber && typeof raw === "number" && Number.isSafeInteger(raw)) {
+      normalized = String(raw);
+    } else {
+      throw new ShippingProviderError(
+        `Aveonline returned an invalid ${label}.`,
+        "INVALID_RESPONSE",
+      );
+    }
+    if (resolved !== null && resolved !== normalized) {
+      throw new ShippingProviderError(
+        `Aveonline returned contradictory ${label} fields.`,
+        "INVALID_RESPONSE",
+      );
+    }
+    resolved = normalized;
+  }
+  return resolved;
+}
+
+function readConsistentGuidePesos(
+  guide: Record<string, unknown>,
+  keys: readonly string[],
+  label: string,
+): { readonly present: boolean; readonly value: bigint | null } {
+  let present = false;
+  let resolved: bigint | null = null;
+  for (const key of keys) {
+    const raw = guide[key];
+    if (!isPresentGuideField(raw)) continue;
+    present = true;
+    const parsed = parseAveonlineGuidePesos(raw);
+    if (parsed === null) {
+      throw new ShippingProviderError(
+        `Aveonline returned an invalid ${label} amount.`,
+        "INVALID_RESPONSE",
+      );
+    }
+    if (resolved !== null && resolved !== parsed) {
+      throw new ShippingProviderError(
+        `Aveonline returned contradictory ${label} amounts.`,
+        "INVALID_RESPONSE",
+      );
+    }
+    resolved = parsed;
+  }
+  return { present, value: resolved };
+}
+
+function isGuideTruthyCodFlag(value: unknown): boolean {
+  if (value === true || value === 1) return true;
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    return (
+      normalized === "1" || normalized === "true" || normalized === "si" || normalized === "sí"
+    );
+  }
+  return false;
 }
 
 function parseAveonlineGuidePesos(value: unknown): bigint | null {
@@ -319,19 +421,58 @@ function canonicalReference(value: string): string {
   return value.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
 }
 
-function resolveGuideCarrier(guide: Record<string, unknown>): string {
-  const explicit = guide.transportadora;
-  if (typeof explicit === "string" && explicit.trim().length >= 2 && explicit.length <= 120) {
-    return explicit.trim();
-  }
-  const rawCarrierId = guide.idtransportador ?? guide.codeTransportador;
-  if (typeof rawCarrierId === "string" || typeof rawCarrierId === "number") {
-    const carrierId = String(rawCarrierId).trim();
-    if (Object.hasOwn(aveonlineCarrierNames, carrierId)) {
-      return aveonlineCarrierNames[carrierId]!;
+function resolveGuideCarrier(
+  guide: Record<string, unknown>,
+  returnedCarrierId: string | null,
+): { readonly carrier: string; readonly explicitCarrierName: string | null } {
+  let explicitCarrierName: string | null = null;
+  if (isPresentGuideField(guide.transportadora)) {
+    const raw = guide.transportadora;
+    if (
+      typeof raw !== "string" ||
+      hasAsciiControlChars(raw) ||
+      raw.trim().length < 2 ||
+      raw.trim().length > 120
+    ) {
+      throw new ShippingProviderError(
+        "Aveonline returned an invalid carrier name.",
+        "INVALID_RESPONSE",
+      );
     }
-    if (/^[A-Za-z0-9_-]{1,30}$/.test(carrierId)) {
-      return `Aveonline #${carrierId}`;
+    explicitCarrierName = raw.trim();
+  }
+  if (returnedCarrierId !== null && explicitCarrierName !== null) {
+    const normalizedExplicit = normalizeAveonlineCarrierName(explicitCarrierName);
+    if (!normalizedExplicit) {
+      throw new ShippingProviderError(
+        "Aveonline returned an invalid carrier name.",
+        "INVALID_RESPONSE",
+      );
+    }
+    const knownAliases = aveonlineKnownAliasesForCarrierId(returnedCarrierId);
+    if (knownAliases.length > 0 && !knownAliases.includes(normalizedExplicit)) {
+      throw new ShippingProviderError(
+        "Aveonline guide carrier name contradicts its carrier identifier.",
+        "INVALID_RESPONSE",
+      );
+    }
+    const mappedCarrierId = aveonlineKnownCarrierIdForName(normalizedExplicit);
+    if (mappedCarrierId !== null && mappedCarrierId !== returnedCarrierId) {
+      throw new ShippingProviderError(
+        "Aveonline guide carrier name belongs to a different carrier identifier.",
+        "INVALID_RESPONSE",
+      );
+    }
+  }
+  if (explicitCarrierName !== null) {
+    return { carrier: explicitCarrierName, explicitCarrierName };
+  }
+  if (returnedCarrierId !== null) {
+    if (Object.hasOwn(aveonlineCarrierNames, returnedCarrierId)) {
+      return { carrier: aveonlineCarrierNames[returnedCarrierId]!, explicitCarrierName: null };
+    }
+    if (/^[A-Za-z0-9_-]{1,30}$/.test(returnedCarrierId)) {
+      return { carrier: `Aveonline #${returnedCarrierId}`, explicitCarrierName: null };
     }
   }
   throw new ShippingProviderError("Aveonline omitted the carrier.", "INVALID_RESPONSE");
@@ -552,6 +693,7 @@ function parseGuide(
     readonly expectedCarrierId?: string;
     readonly expectedCarrierName?: string;
     readonly expectedCashOnDeliveryPesos?: bigint;
+    readonly expectedDeclaredValuePesos?: bigint;
   } = {},
 ): ShippingLabelResult | null {
   const isLookup = options.isLookup === true;
@@ -591,40 +733,67 @@ function parseGuide(
   if (guide.codigo !== undefined && String(guide.codigo) !== "0") {
     throw new ShippingProviderError("Aveonline rejected the shipping guide.", "REJECTED");
   }
-  const reference = guide.numguia ?? guide.guia ?? guide.numero;
-  if (
-    (typeof reference !== "string" && typeof reference !== "number") ||
-    !/^[A-Za-z0-9_-]{3,120}$/.test(String(reference)) ||
-    /^0+$/.test(String(reference))
-  ) {
+  const reference = readConsistentGuideScalar(guide, ["numguia", "guia", "numero"], "guide number");
+  if (reference === null || !/^[A-Za-z0-9_-]{3,120}$/.test(reference) || /^0+$/.test(reference)) {
     throw new ShippingProviderError(
       "Aveonline returned an invalid guide number.",
       "INVALID_RESPONSE",
     );
   }
-  const carrier = resolveGuideCarrier(guide);
-  const rawReturnedCarrierId = guide.idtransportador ?? guide.codeTransportador;
-  const returnedCarrierId =
-    typeof rawReturnedCarrierId === "string" || typeof rawReturnedCarrierId === "number"
-      ? String(rawReturnedCarrierId).trim()
-      : "";
+  const returnedCarrierId = readConsistentGuideScalar(
+    guide,
+    ["idtransportador", "codeTransportador", "codTransportadora"],
+    "carrier identifier",
+  );
+  if (returnedCarrierId !== null && !/^[A-Za-z0-9_-]{1,30}$/.test(returnedCarrierId)) {
+    throw new ShippingProviderError(
+      "Aveonline returned an invalid carrier identifier.",
+      "INVALID_RESPONSE",
+    );
+  }
+  const { carrier, explicitCarrierName } = resolveGuideCarrier(guide, returnedCarrierId);
   if (options.expectedCarrierId) {
-    if (returnedCarrierId !== "") {
+    const expectedNames = new Set<string>(
+      aveonlineKnownAliasesForCarrierId(options.expectedCarrierId),
+    );
+    if (options.expectedCarrierName) {
+      const normalizedExpectedName = normalizeAveonlineCarrierName(options.expectedCarrierName);
+      if (normalizedExpectedName) {
+        expectedNames.add(normalizedExpectedName);
+        const mappedExpectedId = aveonlineKnownCarrierIdForName(normalizedExpectedName);
+        if (mappedExpectedId !== null && mappedExpectedId !== options.expectedCarrierId) {
+          throw new ShippingProviderError(
+            "Requested carrier name contradicts the requested carrier identifier.",
+            "REJECTED",
+          );
+        }
+      }
+    }
+    if (returnedCarrierId !== null) {
       if (returnedCarrierId !== options.expectedCarrierId) {
         throw new ShippingProviderError(
           "Aveonline returned a guide for a different carrier.",
           "INVALID_RESPONSE",
         );
       }
+      if (explicitCarrierName !== null) {
+        const normalizedExplicit = normalizeAveonlineCarrierName(explicitCarrierName);
+        if (expectedNames.size > 0 && !expectedNames.has(normalizedExplicit)) {
+          throw new ShippingProviderError(
+            "Aveonline guide carrier name contradicts the requested carrier.",
+            "INVALID_RESPONSE",
+          );
+        }
+      }
     } else {
-      const expectedNames = [
-        aveonlineCarrierNames[options.expectedCarrierId],
-        options.expectedCarrierName,
-      ]
-        .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
-        .map(normalizeCarrierMatchName);
-      const returnedName = normalizeCarrierMatchName(carrier);
-      if (expectedNames.length > 0 && !expectedNames.includes(returnedName)) {
+      if (expectedNames.size === 0) {
+        throw new ShippingProviderError(
+          "Aveonline guide omitted carrier identifier and could not be verified against a known carrier.",
+          "INVALID_RESPONSE",
+        );
+      }
+      const returnedName = normalizeAveonlineCarrierName(carrier);
+      if (!returnedName || !expectedNames.has(returnedName)) {
         throw new ShippingProviderError(
           "Aveonline returned a guide for a different carrier.",
           "INVALID_RESPONSE",
@@ -632,38 +801,60 @@ function parseGuide(
       }
     }
   } else if (options.expectedCarrierName) {
-    const expectedName = normalizeCarrierMatchName(options.expectedCarrierName);
-    const returnedName = normalizeCarrierMatchName(carrier);
-    if (expectedName && returnedName !== expectedName) {
+    const expectedName = normalizeAveonlineCarrierName(options.expectedCarrierName);
+    const returnedName = normalizeAveonlineCarrierName(carrier);
+    if (!expectedName || !returnedName) {
+      throw new ShippingProviderError(
+        "Aveonline returned an unverifiable carrier name.",
+        "INVALID_RESPONSE",
+      );
+    }
+    const expectedKnownId = aveonlineKnownCarrierIdForName(expectedName);
+    const returnedKnownId = aveonlineKnownCarrierIdForName(returnedName);
+    const sameKnownCarrier = expectedKnownId !== null && expectedKnownId === returnedKnownId;
+    if (returnedName !== expectedName && !sameKnownCarrier) {
       throw new ShippingProviderError(
         "Aveonline returned a guide for a different carrier.",
         "INVALID_RESPONSE",
       );
     }
+    if (returnedCarrierId !== null) {
+      const aliasesForReturnedId = aveonlineKnownAliasesForCarrierId(returnedCarrierId);
+      if (aliasesForReturnedId.length > 0 && !aliasesForReturnedId.includes(expectedName)) {
+        throw new ShippingProviderError(
+          "Aveonline returned a guide for a different carrier.",
+          "INVALID_RESPONSE",
+        );
+      }
+    }
   }
   if (options.expectedCashOnDeliveryPesos !== undefined) {
-    const rawCollection = guide.valorrecaudo ?? guide.valorRecaudo ?? guide.recaudo;
-    const hasCollectionField =
-      rawCollection !== undefined &&
-      rawCollection !== null &&
-      !(typeof rawCollection === "string" && rawCollection.trim() === "");
+    const codField = readConsistentGuidePesos(
+      guide,
+      ["valorrecaudo", "valorRecaudo", "recaudo"],
+      "COD collection",
+    );
     if (options.expectedCashOnDeliveryPesos > 0n) {
-      if (!hasCollectionField) {
+      if (!codField.present || codField.value === null) {
         throw new ShippingProviderError(
           "Aveonline guide response omitted the requested COD collection amount.",
           "INVALID_RESPONSE",
         );
       }
-      const parsedCollection = parseAveonlineGuidePesos(rawCollection);
-      if (parsedCollection === null || parsedCollection !== options.expectedCashOnDeliveryPesos) {
+      if (codField.value !== options.expectedCashOnDeliveryPesos) {
         throw new ShippingProviderError(
           "Aveonline guide response did not match the requested COD collection amount.",
           "INVALID_RESPONSE",
         );
       }
-    } else if (hasCollectionField) {
-      const parsedCollection = parseAveonlineGuidePesos(rawCollection);
-      if (parsedCollection === null || parsedCollection !== 0n) {
+    } else {
+      if (isGuideTruthyCodFlag(guide.contraentrega)) {
+        throw new ShippingProviderError(
+          "Aveonline returned a COD flag on a prepaid guide.",
+          "INVALID_RESPONSE",
+        );
+      }
+      if (codField.present && codField.value !== 0n) {
         throw new ShippingProviderError(
           "Aveonline returned an unexpected COD collection amount on a prepaid guide.",
           "INVALID_RESPONSE",
@@ -671,14 +862,27 @@ function parseGuide(
       }
     }
   }
-  const rawUrl = guide.rutasticker ?? guide.rutaguia ?? guide.rotulo ?? guide.url ?? null;
-  let labelUrl: string | null = null;
-  if (rawUrl !== null) {
-    if (typeof rawUrl !== "string")
+  if (options.expectedDeclaredValuePesos !== undefined) {
+    const declaredField = readConsistentGuidePesos(
+      guide,
+      ["valorDeclarado", "valorDeclaradoTotal", "dsvalor_pedido", "valoracion"],
+      "declared value",
+    );
+    if (declaredField.present && declaredField.value !== options.expectedDeclaredValuePesos) {
       throw new ShippingProviderError(
-        "Aveonline returned an invalid label URL.",
+        "Aveonline guide response declared value did not match the requested value.",
         "INVALID_RESPONSE",
       );
+    }
+  }
+  const rawUrl = readConsistentGuideScalar(
+    guide,
+    ["rutasticker", "rutaguia", "rotulo", "url"],
+    "label URL",
+    false,
+  );
+  let labelUrl: string | null = null;
+  if (rawUrl !== null) {
     try {
       labelUrl = publicHttpsUrl(
         rawUrl.replaceAll("&amp;", "&"),
@@ -693,8 +897,8 @@ function parseGuide(
     }
   }
   return {
-    providerReference: String(reference),
-    trackingCode: String(reference),
+    providerReference: reference,
+    trackingCode: reference,
     carrier,
     labelUrl,
   };
@@ -711,6 +915,7 @@ export class AveonlineShippingProvider implements ShippingProvider {
   private token: AuthenticatedAveonlineSession | null = null;
   private readonly allowLoopback: boolean;
   private readonly allowRealBilling: boolean;
+  private readonly httpBudget: AveonlineHttpBudget | null;
 
   constructor(
     private readonly credentials: AveonlineCredentials,
@@ -720,6 +925,7 @@ export class AveonlineShippingProvider implements ShippingProvider {
       readonly allowLoopback?: boolean;
       readonly allowRealBilling?: boolean;
       readonly now?: () => number;
+      readonly httpBudget?: AveonlineHttpBudget;
     } = {},
   ) {
     numericIdentifier(credentials.companyId, "companyId");
@@ -727,10 +933,22 @@ export class AveonlineShippingProvider implements ShippingProvider {
     numericIdentifier(credentials.carrierId, "carrierId");
     this.allowLoopback = options.allowLoopback === true;
     this.allowRealBilling = options.allowRealBilling === true;
+    this.httpBudget = options.httpBudget ?? null;
   }
 
   private nowMs(): number {
     return this.options.now ? this.options.now() : Date.now();
+  }
+
+  private consumeHttpBudget(): void {
+    if (!this.httpBudget) return;
+    if (this.httpBudget.used >= this.httpBudget.limit) {
+      throw new ShippingProviderError(
+        "Aveonline outbound HTTP request budget exhausted.",
+        "NETWORK_UNCERTAIN",
+      );
+    }
+    this.httpBudget.used += 1;
   }
 
   private async request(
@@ -738,6 +956,7 @@ export class AveonlineShippingProvider implements ShippingProvider {
     payload: Record<string, unknown>,
     timeoutMsOverride?: number,
   ): Promise<Record<string, unknown>> {
+    this.consumeHttpBudget();
     try {
       const response = await fetchWithLimit({
         url,
@@ -777,7 +996,8 @@ export class AveonlineShippingProvider implements ShippingProvider {
   }
 
   private async authenticateSession(): Promise<AuthenticatedAveonlineSession> {
-    if (this.token && this.token.expiresAt > Date.now() + 30_000) return this.token;
+    const now = this.nowMs();
+    if (this.token && this.token.expiresAt > now + 30_000) return this.token;
     const response = await this.request(this.credentials.authUrl, {
       tipo: "auth",
       usuario: this.credentials.username,
@@ -822,7 +1042,7 @@ export class AveonlineShippingProvider implements ShippingProvider {
         "INVALID_RESPONSE",
       );
     }
-    let expiresAt = Date.now() + 3_300_000;
+    let expiresAt = now + 3_300_000;
     const segments = token.split(".");
     if (segments.length === 3) {
       try {
@@ -840,7 +1060,7 @@ export class AveonlineShippingProvider implements ShippingProvider {
         );
       }
     }
-    if (expiresAt <= Date.now() + 30_000) {
+    if (expiresAt <= now + 30_000) {
       throw new ShippingProviderError(
         "Aveonline token expiration is outside the accepted window.",
         "INVALID_RESPONSE",
@@ -848,7 +1068,7 @@ export class AveonlineShippingProvider implements ShippingProvider {
     }
     this.token = {
       value: token,
-      expiresAt: Math.min(expiresAt, Date.now() + 7_200_000),
+      expiresAt: Math.min(expiresAt, now + 7_200_000),
       companyId,
       companyName,
     };
@@ -866,10 +1086,11 @@ export class AveonlineShippingProvider implements ShippingProvider {
       .map((item) => `${item.quantity}×${item.sku}`)
       .join(", ")
       .slice(0, 450);
-    const declaredPesos = centsToPesosString(
+    const declaredPesosBigInt = declaredValueCentsToAveonlinePesos(
       input.declaredValueCents,
       AVEONLINE_MIN_DECLARED_PESOS,
     );
+    const declaredPesos = declaredPesosBigInt.toString();
     const codExactPesos = codCentsToExactPesos(input.cashOnDeliveryCents);
     const codPesos = codExactPesos.toString();
     const originPhone = formatAveonlinePhone(input.origin.phoneE164);
@@ -944,7 +1165,9 @@ export class AveonlineShippingProvider implements ShippingProvider {
       isLookup: false,
       allowLoopback: this.allowLoopback,
       expectedCarrierId: effectiveCarrierId,
+      ...(input.carrierName ? { expectedCarrierName: input.carrierName } : {}),
       expectedCashOnDeliveryPesos: codExactPesos,
+      expectedDeclaredValuePesos: declaredPesosBigInt,
     });
     if (!guide)
       throw new ShippingProviderError(
@@ -1009,7 +1232,10 @@ export class AveonlineShippingProvider implements ShippingProvider {
     return carriers;
   }
 
-  async quoteRates(request: AveonlineQuoteRequest): Promise<AveonlineQuoteResult> {
+  async quoteRates(
+    request: AveonlineQuoteRequest,
+    options?: { readonly maxAttempts?: number },
+  ): Promise<AveonlineQuoteResult> {
     const packed = computePackedPackage(request.items);
     const terms = resolveAveonlineQuoteTerms(request);
     const originCity = formatAveonlineQuoteCity(request.origin);
@@ -1036,8 +1262,17 @@ export class AveonlineShippingProvider implements ShippingProvider {
     }
 
     const productos = buildAveonlineCotizarProductos(packed, request.items);
+    const requestedAttempts = options?.maxAttempts ?? 2;
+    const maxAttempts = Math.min(2, Math.max(1, Math.trunc(requestedAttempts)));
     let lastError: unknown = null;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      if (this.httpBudget && this.httpBudget.used >= this.httpBudget.limit) {
+        lastError = new ShippingProviderError(
+          "Aveonline outbound HTTP request budget exhausted.",
+          "NETWORK_UNCERTAIN",
+        );
+        break;
+      }
       try {
         const session = await this.authenticateSession();
         const resolvedCompanyId = session.companyId ?? this.credentials.companyId;
@@ -1214,12 +1449,23 @@ export class AveonlineShippingProvider implements ShippingProvider {
       expectation?.cashOnDeliveryCents !== undefined
         ? codCentsToExactPesos(expectation.cashOnDeliveryCents)
         : undefined;
+    const expectedDeclaredValuePesos =
+      expectation?.declaredValueCents !== undefined
+        ? declaredValueCentsToAveonlinePesos(
+            expectation.declaredValueCents,
+            AVEONLINE_MIN_DECLARED_PESOS,
+          )
+        : undefined;
+    const expectedCarrierId = expectation
+      ? (expectation.carrierId ?? this.credentials.carrierId)
+      : undefined;
     const token = await this.authenticate();
     const encodedKey = encodeURIComponent(requestKey);
     const baseUrl = this.credentials.lookupUrl
       .replaceAll("{requestKey}", encodedKey)
       .replaceAll("%7BrequestKey%7D", encodedKey)
       .replaceAll("%7brequestKey%7d", encodedKey);
+    this.consumeHttpBudget();
     try {
       const response = await fetchWithLimit({
         url: baseUrl,
@@ -1255,9 +1501,10 @@ export class AveonlineShippingProvider implements ShippingProvider {
       return parseGuide(parseHttpJson(response.body), requestKey, {
         isLookup: true,
         allowLoopback: this.allowLoopback,
-        ...(expectation?.carrierId ? { expectedCarrierId: expectation.carrierId } : {}),
+        ...(expectedCarrierId ? { expectedCarrierId } : {}),
         ...(expectation?.carrierName ? { expectedCarrierName: expectation.carrierName } : {}),
         ...(expectedCashOnDeliveryPesos !== undefined ? { expectedCashOnDeliveryPesos } : {}),
+        ...(expectedDeclaredValuePesos !== undefined ? { expectedDeclaredValuePesos } : {}),
       });
     } catch (error) {
       if (error instanceof ShippingProviderError) throw error;

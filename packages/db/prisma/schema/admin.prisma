@@ -155,6 +155,7 @@ model IntegrationCredential {
   environment              IntegrationEnvironment
   accountName              String                 @db.VarChar(120)
   keyVersion               Int
+  secretVersion            Int                    @default(1)
   nonce                    Bytes                  @db.ByteA
   ciphertext               Bytes                  @db.ByteA
   authTag                  Bytes                  @db.ByteA

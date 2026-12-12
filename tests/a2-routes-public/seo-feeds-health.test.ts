@@ -54,6 +54,7 @@ const readyRow = {
   serverVersion: 170_200,
   appliedMigrations: REQUIRED_SCHEMA_MIGRATIONS.length,
   missingRequiredMigrations: 0,
+  unexpectedMigrations: 0,
   unfinishedMigrations: 0,
   rlsTriggerEnabled: true,
 };
@@ -245,6 +246,8 @@ describe("health probes", () => {
     expect(timeoutSql).toContain("SET LOCAL statement_timeout = '3000'");
     const sql = String(mocks.queryRaw.mock.calls[0]?.[0]?.join("?"));
     expect(sql).toContain("evtenabled IN ('O', 'A')");
+    expect(sql).toContain("revoke_postgrest_on_new_function");
+    expect(sql).toContain('"unexpectedMigrations"');
     expect(sql).not.toContain("evtenabled <> 'D'");
     const headLive = await liveRoute.HEAD();
     expect(headLive.status).toBe(405);
@@ -266,6 +269,33 @@ describe("health probes", () => {
           ...readyRow,
           appliedMigrations: REQUIRED_SCHEMA_MIGRATIONS.length,
           missingRequiredMigrations: 1,
+        },
+      ],
+    },
+    {
+      rows: [
+        {
+          ...readyRow,
+          appliedMigrations: REQUIRED_SCHEMA_MIGRATIONS.length + 1,
+          unexpectedMigrations: 1,
+        },
+      ],
+    },
+    {
+      rows: [
+        {
+          ...readyRow,
+          appliedMigrations: REQUIRED_SCHEMA_MIGRATIONS.length + 1,
+          unexpectedMigrations: 0,
+        },
+      ],
+    },
+    {
+      rows: [
+        {
+          ...readyRow,
+          appliedMigrations: REQUIRED_SCHEMA_MIGRATIONS.length,
+          unexpectedMigrations: 1,
         },
       ],
     },

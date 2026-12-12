@@ -133,10 +133,20 @@ export async function sourceSchemaEvidence(client) {
       current_setting('server_version_num')::int AS "serverVersion",
       EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'auth') AS "authSchema",
       to_regclass('auth.users') IS NOT NULL AS "authUsers",
+      (
+        EXISTS (
+          SELECT 1 FROM pg_event_trigger
+          WHERE evtname = 'enforce_rls_on_new_table' AND evtenabled IN ('O', 'A')
+        )
+        AND EXISTS (
+          SELECT 1 FROM pg_event_trigger
+          WHERE evtname = 'revoke_postgrest_on_new_function' AND evtenabled IN ('O', 'A')
+        )
+      ) AS "rlsTriggerEnabled",
       EXISTS (
         SELECT 1 FROM pg_event_trigger
-        WHERE evtname = 'enforce_rls_on_new_table' AND evtenabled IN ('O', 'A')
-      ) AS "rlsTriggerEnabled",
+        WHERE evtname = 'revoke_postgrest_on_new_function' AND evtenabled IN ('O', 'A')
+      ) AS "postgrestFunctionTriggerEnabled",
       CASE
         WHEN to_regclass('public."_prisma_migrations"') IS NOT NULL THEN (
           SELECT count(*)::int FROM "_prisma_migrations"

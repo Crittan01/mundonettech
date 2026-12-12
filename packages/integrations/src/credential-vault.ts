@@ -71,6 +71,7 @@ type CredentialDescriptorRecord = Pick<
   | "environment"
   | "accountName"
   | "keyVersion"
+  | "secretVersion"
   | "createdByAdminUserId"
   | "lastRotatedByAdminUserId"
   | "createdAt"
@@ -84,6 +85,7 @@ const descriptorSelect = {
   environment: true,
   accountName: true,
   keyVersion: true,
+  secretVersion: true,
   createdByAdminUserId: true,
   lastRotatedByAdminUserId: true,
   createdAt: true,
@@ -104,6 +106,7 @@ function descriptor(record: CredentialDescriptorRecord): CredentialDescriptor {
     environment: record.environment,
     accountName: record.accountName,
     keyVersion: record.keyVersion,
+    secretVersion: record.secretVersion,
     createdByAdminUserId: record.createdByAdminUserId,
     lastRotatedByAdminUserId: record.lastRotatedByAdminUserId,
     createdAt: record.createdAt,
@@ -193,6 +196,7 @@ async function writeAudit(
         provider: record.provider,
         environment: record.environment,
         keyVersion: record.keyVersion,
+        secretVersion: record.secretVersion,
       },
     },
   });
@@ -258,6 +262,26 @@ async function assertDianCredentialAvailable(
     Array<{ id: string }>
   >`SELECT "id" FROM "CreditNote" WHERE "credentialId" = ${credentialId}::uuid AND "status"::text = ANY(${activeStatuses}::text[]) ORDER BY "id" FOR UPDATE`;
   if (creditNotes.length > 0) throw new CredentialConflictError();
+}
+
+async function assertAveonlineCredentialAvailable(
+  tx: Prisma.TransactionClient,
+  credentialId: string,
+): Promise<void> {
+  const inflightPackages = await tx.$queryRaw<
+    Array<{ id: string }>
+  >`SELECT "id" FROM "ShipmentPackage" WHERE "credentialId" = ${credentialId}::uuid AND "status" IN ('CLAIMED', 'RECONCILING') ORDER BY "id" FOR UPDATE`;
+  if (inflightPackages.length > 0) throw new CredentialConflictError();
+}
+
+async function recheckAveonlinePackagesUnlocked(
+  tx: Prisma.TransactionClient,
+  credentialId: string,
+): Promise<void> {
+  const inflightPackages = await tx.$queryRaw<
+    Array<{ id: string }>
+  >`SELECT "id" FROM "ShipmentPackage" WHERE "credentialId" = ${credentialId}::uuid AND "status" IN ('CLAIMED', 'RECONCILING') LIMIT 1`;
+  if (inflightPackages.length > 0) throw new CredentialConflictError();
 }
 
 export class IntegrationCredentialVault {
@@ -376,6 +400,7 @@ export class IntegrationCredentialVault {
         select: { provider: true, environment: true, revokedAt: true },
       });
       let channelLock: { readonly recheckAccounts: boolean } | null = null;
+      let aveonlineChecked = false;
       if (
         peek &&
         peek.environment === this.ring.environment &&
@@ -384,6 +409,15 @@ export class IntegrationCredentialVault {
         (options.expectedProvider === undefined || peek.provider === options.expectedProvider)
       ) {
         channelLock = await assertChannelCredentialAvailable(tx, options.credentialId, "ACCOUNT");
+      } else if (
+        peek &&
+        peek.environment === this.ring.environment &&
+        !peek.revokedAt &&
+        peek.provider === "aveonline" &&
+        (options.expectedProvider === undefined || peek.provider === options.expectedProvider)
+      ) {
+        await assertAveonlineCredentialAvailable(tx, options.credentialId);
+        aveonlineChecked = true;
       }
       await tx.$executeRaw`SELECT "id" FROM "IntegrationCredential" WHERE "id" = ${options.credentialId}::uuid FOR UPDATE`;
       const existing = await tx.integrationCredential.findUnique({
@@ -404,6 +438,10 @@ export class IntegrationCredentialVault {
         if (channelLock.recheckAccounts) {
           await recheckChannelAccountsUnlocked(tx, existing.id, "ACCOUNT");
         }
+      }
+      if (existing.provider === "aveonline") {
+        if (!aveonlineChecked) throw new CredentialConflictError();
+        await recheckAveonlinePackagesUnlocked(tx, existing.id);
       }
       if (existing.provider === "dian") {
         await assertDianCredentialAvailable(tx, existing.id, false);
@@ -445,9 +483,15 @@ export class IntegrationCredentialVault {
         ring: this.ring,
       });
       const result = await tx.integrationCredential.updateMany({
-        where: { id: existing.id, nonce: existing.nonce, revokedAt: null },
+        where: {
+          id: existing.id,
+          nonce: existing.nonce,
+          secretVersion: existing.secretVersion,
+          revokedAt: null,
+        },
         data: {
           keyVersion: sealed.keyVersion,
+          secretVersion: existing.secretVersion + 1,
           nonce: sealed.nonce,
           ciphertext: sealed.ciphertext,
           authTag: sealed.authTag,
@@ -550,6 +594,7 @@ export class IntegrationCredentialVault {
         select: { provider: true, environment: true, revokedAt: true },
       });
       let channelLock: { readonly recheckAccounts: boolean } | null = null;
+      let aveonlineChecked = false;
       if (
         peek &&
         peek.environment === this.ring.environment &&
@@ -557,6 +602,14 @@ export class IntegrationCredentialVault {
         peek.provider === "mercado-libre"
       ) {
         channelLock = await assertChannelCredentialAvailable(tx, credentialId, "ACCOUNT");
+      } else if (
+        peek &&
+        peek.environment === this.ring.environment &&
+        !peek.revokedAt &&
+        peek.provider === "aveonline"
+      ) {
+        await assertAveonlineCredentialAvailable(tx, credentialId);
+        aveonlineChecked = true;
       }
       await tx.$executeRaw`SELECT "id" FROM "IntegrationCredential" WHERE "id" = ${credentialId}::uuid FOR UPDATE`;
       const existing = await tx.integrationCredential.findUnique({ where: { id: credentialId } });
@@ -569,6 +622,10 @@ export class IntegrationCredentialVault {
         if (channelLock.recheckAccounts) {
           await recheckChannelAccountsUnlocked(tx, existing.id, "ACCOUNT");
         }
+      }
+      if (existing.provider === "aveonline") {
+        if (!aveonlineChecked) throw new CredentialConflictError();
+        await recheckAveonlinePackagesUnlocked(tx, existing.id);
       }
       if (existing.provider === "dian") {
         await assertDianCredentialAvailable(tx, existing.id, true);

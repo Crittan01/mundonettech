@@ -27,6 +27,7 @@ import {
 import {
   computePackedPackage,
   PaymentValidationError,
+  ShippingConflictError,
   ShippingProviderError,
 } from "@mundonettech/integrations";
 import { revalidatePath, updateTag } from "next/cache";
@@ -786,8 +787,14 @@ export async function confirmCheckoutAction(
                       ...(verifiedQuotedOffer.originLocationId
                         ? { originLocationId: verifiedQuotedOffer.originLocationId }
                         : {}),
+                      ...(verifiedQuotedOffer.originMunicipalityCode
+                        ? { originMunicipalityCode: verifiedQuotedOffer.originMunicipalityCode }
+                        : {}),
                       ...(verifiedQuotedOffer.credentialId
                         ? { credentialId: verifiedQuotedOffer.credentialId }
+                        : {}),
+                      ...(verifiedQuotedOffer.credentialVersion !== undefined
+                        ? { credentialVersion: verifiedQuotedOffer.credentialVersion }
                         : {}),
                       codEligible:
                         input.paymentMethod === "COD" &&
@@ -1238,7 +1245,22 @@ export async function quoteCheckoutShippingAction(
     let aveonlineFailed = false;
     if (context.items.length > 0) {
       try {
-        const aveonlineResponse = await shippingService().quoteAveonlineRates({
+        const MAX_AVEONLINE_OFFERS = 8;
+        const MAX_AVEONLINE_COD_CARRIERS = 6;
+        const MAX_AVEONLINE_COD_ITERATIONS = 3;
+        const MAX_AVEONLINE_HTTP_CALLS = 13;
+        const MAX_AVEONLINE_COD_CALLS = 11;
+        const service = shippingService();
+        const quoteSession =
+          typeof service.openAveonlineQuoteSession === "function"
+            ? await service.openAveonlineQuoteSession({
+                ...(context.originLocation !== undefined
+                  ? { originLocationId: context.originLocation?.id ?? null }
+                  : {}),
+                maxHttpRequests: MAX_AVEONLINE_HTTP_CALLS,
+              })
+            : undefined;
+        const aveonlineResponse = await service.quoteAveonlineRates({
           destination: {
             municipalityCode: municipality.code,
             municipalityName: municipality.name,
@@ -1249,12 +1271,25 @@ export async function quoteCheckoutShippingAction(
           ...(context.originLocation !== undefined
             ? { originLocationId: context.originLocation?.id ?? null }
             : {}),
+          ...(quoteSession ? { session: quoteSession } : {}),
         });
         aveonlineConfigured = aveonlineResponse.configured;
         const sealedCredentialId = aveonlineResponse.credentialId ?? undefined;
+        const sealedCredentialVersion =
+          aveonlineResponse.credentialVersion ?? quoteSession?.credentialVersion ?? undefined;
         const sealedOriginLocationId =
           aveonlineResponse.originLocationId ?? context.originLocation?.id ?? undefined;
-        if (aveonlineResponse.result && sealedCredentialId && sealedOriginLocationId) {
+        const sealedOriginMunicipalityCode =
+          aveonlineResponse.originMunicipalityCode ??
+          context.originLocation?.municipalityCode ??
+          undefined;
+        if (
+          aveonlineResponse.result &&
+          sealedCredentialId &&
+          sealedCredentialVersion !== undefined &&
+          sealedOriginLocationId &&
+          sealedOriginMunicipalityCode
+        ) {
           anyEstimated = aveonlineResponse.result.estimated;
           const packed = aveonlineResponse.result.packed ?? computePackedPackage(context.items);
           const filtered = filterCarrierQuotesByConfig(
@@ -1262,10 +1297,6 @@ export async function quoteCheckoutShippingAction(
             shippingConfig,
             packed.weightKg,
           );
-          const MAX_AVEONLINE_OFFERS = 8;
-          const MAX_AVEONLINE_COD_CARRIERS = 6;
-          const MAX_AVEONLINE_COD_ITERATIONS = 3;
-          const MAX_AVEONLINE_COD_CALLS = 12;
           const sorted = [...filtered]
             .sort((left, right) => {
               if (left.shippingCents !== right.shippingCents) {
@@ -1286,19 +1317,22 @@ export async function quoteCheckoutShippingAction(
               context.codEnabled &&
               !quote.estimated &&
               index < MAX_AVEONLINE_COD_CARRIERS &&
-              remainingCodCalls > 0
+              remainingCodCalls > 0 &&
+              (!quoteSession || quoteSession.remainingHttpRequests() > 0)
             ) {
               let candidateShippingCents = quote.shippingCents;
               for (
                 let attempt = 0;
-                attempt < MAX_AVEONLINE_COD_ITERATIONS && remainingCodCalls > 0;
+                attempt < MAX_AVEONLINE_COD_ITERATIONS &&
+                remainingCodCalls > 0 &&
+                (!quoteSession || quoteSession.remainingHttpRequests() > 0);
                 attempt += 1
               ) {
                 const cashOnDeliveryCents = context.merchandiseTotalCents + candidateShippingCents;
                 if (cashOnDeliveryCents % 100n !== 0n) break;
                 remainingCodCalls -= 1;
                 try {
-                  const codResponse = await shippingService().quoteAveonlineRates({
+                  const codResponse = await service.quoteAveonlineRates({
                     destination: {
                       municipalityCode: municipality.code,
                       municipalityName: municipality.name,
@@ -1310,7 +1344,10 @@ export async function quoteCheckoutShippingAction(
                     merchandiseTotalCents: context.merchandiseTotalCents,
                     carrierId: quote.carrierId,
                     originLocationId: sealedOriginLocationId,
+                    originMunicipalityCode: sealedOriginMunicipalityCode,
                     credentialId: sealedCredentialId,
+                    credentialVersion: sealedCredentialVersion,
+                    ...(quoteSession ? { session: quoteSession } : {}),
                   });
                   const codQuote = codResponse.result?.quotes.find(
                     (candidate) => candidate.carrierId === quote.carrierId,
@@ -1343,14 +1380,17 @@ export async function quoteCheckoutShippingAction(
                         carrierId: codQuote.carrierId,
                         quoteId: codQuote.quoteId,
                         originLocationId: sealedOriginLocationId,
+                        originMunicipalityCode: sealedOriginMunicipalityCode,
                         credentialId: sealedCredentialId,
+                        credentialVersion: sealedCredentialVersion,
                       }),
                     };
                     break;
                   }
                   if (codQuote.shippingCents === candidateShippingCents) break;
                   candidateShippingCents = codQuote.shippingCents;
-                } catch {
+                } catch (codError) {
+                  if (codError instanceof ShippingConflictError) throw codError;
                   break;
                 }
               }
@@ -1361,7 +1401,9 @@ export async function quoteCheckoutShippingAction(
               carrierName: displayName,
               carrierId: quote.carrierId,
               originLocationId: sealedOriginLocationId,
+              originMunicipalityCode: sealedOriginMunicipalityCode,
               credentialId: sealedCredentialId,
+              credentialVersion: sealedCredentialVersion,
               shippingCents: quote.shippingCents.toString(),
               totalCents: (context.merchandiseTotalCents + quote.shippingCents).toString(),
               deliveryDays: quote.deliveryDays,
@@ -1378,10 +1420,13 @@ export async function quoteCheckoutShippingAction(
                 carrierId: quote.carrierId,
                 quoteId: quote.quoteId,
                 originLocationId: sealedOriginLocationId,
+                originMunicipalityCode: sealedOriginMunicipalityCode,
                 credentialId: sealedCredentialId,
+                credentialVersion: sealedCredentialVersion,
               }),
             });
           }
+          await quoteSession?.assertUnchanged();
           offers.push(...aveOffers);
         }
       } catch (error) {

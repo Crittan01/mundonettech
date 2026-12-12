@@ -14,7 +14,17 @@ export async function reconcileRuntimeDatabasePosture(
 ) {
   await client.query(`
     DO $$
+    DECLARE
+      baseline_role text;
     BEGIN
+      FOREACH baseline_role IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = baseline_role) THEN
+          EXECUTE format(
+            'CREATE ROLE %I NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS NOREPLICATION',
+            baseline_role
+          );
+        END IF;
+      END LOOP;
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_runtime_grants') THEN
         CREATE ROLE "app_runtime_grants"
           NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS NOREPLICATION;
@@ -30,6 +40,7 @@ export async function reconcileRuntimeDatabasePosture(
           LOGIN INHERIT BYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
       END IF;
       GRANT "app_runtime_grants" TO "app_runtime";
+      REVOKE ADMIN OPTION FOR "app_runtime_grants" FROM "app_runtime";
     END
     $$;
   `);
@@ -40,9 +51,18 @@ export async function reconcileRuntimeDatabasePosture(
       postgrest_role text;
       schema_rec record;
       rel_rec record;
+      default_rec record;
     BEGIN
       EXECUTE format(
-        'REVOKE TEMP, CREATE ON DATABASE %I FROM PUBLIC, "app_runtime", "app_runtime_grants"',
+        'REVOKE ALL ON DATABASE %I FROM "app_runtime", "app_runtime_grants" CASCADE',
+        current_database()
+      );
+      EXECUTE format(
+        'REVOKE TEMP, CREATE ON DATABASE %I FROM PUBLIC CASCADE',
+        current_database()
+      );
+      EXECUTE format(
+        'REVOKE GRANT OPTION FOR ALL ON DATABASE %I FROM PUBLIC CASCADE',
         current_database()
       );
       EXECUTE format(
@@ -50,18 +70,24 @@ export async function reconcileRuntimeDatabasePosture(
         current_database()
       );
 
-      REVOKE ALL ON SCHEMA public FROM PUBLIC, "app_runtime", "app_runtime_grants";
+      REVOKE ALL ON SCHEMA public FROM PUBLIC, "app_runtime", "app_runtime_grants" CASCADE;
       GRANT USAGE ON SCHEMA public TO "app_runtime_grants";
 
       FOREACH postgrest_role IN ARRAY ARRAY['anon', 'authenticated', 'service_role', 'authenticator'] LOOP
         IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = postgrest_role) THEN
-          EXECUTE format('REVOKE ALL ON SCHEMA public FROM %I', postgrest_role);
-          EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA public FROM %I', postgrest_role);
-          EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', postgrest_role);
-          EXECUTE format('REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM %I', postgrest_role);
+          EXECUTE format('REVOKE ALL ON SCHEMA public FROM %I CASCADE', postgrest_role);
+          EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA public FROM %I CASCADE', postgrest_role);
+          EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I CASCADE', postgrest_role);
+          EXECUTE format('REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM %I CASCADE', postgrest_role);
+          EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE ALL ON TABLES FROM %I', current_user, postgrest_role);
+          EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE ALL ON SEQUENCES FROM %I', current_user, postgrest_role);
+          EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE ALL ON FUNCTIONS FROM %I', current_user, postgrest_role);
+          EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE ALL ON TYPES FROM %I', current_user, postgrest_role);
+          EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE ALL ON SCHEMAS FROM %I', current_user, postgrest_role);
           EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON TABLES FROM %I', current_user, postgrest_role);
           EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON SEQUENCES FROM %I', current_user, postgrest_role);
           EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM %I', current_user, postgrest_role);
+          EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON TYPES FROM %I', current_user, postgrest_role);
         END IF;
       END LOOP;
 
@@ -88,11 +114,11 @@ export async function reconcileRuntimeDatabasePosture(
         WHERE ns.nspname = 'public' AND cls.relkind IN ('r', 'p', 'v', 'm', 'f')
       LOOP
         EXECUTE format(
-          'REVOKE ALL ON TABLE public.%I FROM PUBLIC, "app_runtime", "app_runtime_grants"',
+          'REVOKE ALL ON TABLE public.%I FROM PUBLIC, "app_runtime", "app_runtime_grants" CASCADE',
           rel_rec.relname
         );
         EXECUTE format(
-          'REVOKE MAINTAIN ON TABLE public.%I FROM PUBLIC, "app_runtime", "app_runtime_grants"',
+          'REVOKE MAINTAIN ON TABLE public.%I FROM PUBLIC, "app_runtime", "app_runtime_grants" CASCADE',
           rel_rec.relname
         );
         IF rel_rec.relkind IN ('r', 'p') THEN
@@ -112,12 +138,43 @@ export async function reconcileRuntimeDatabasePosture(
         END IF;
       END LOOP;
 
-      REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, "app_runtime", "app_runtime_grants";
-      REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, "app_runtime", "app_runtime_grants";
+      REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, "app_runtime", "app_runtime_grants" CASCADE;
+      REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, "app_runtime", "app_runtime_grants" CASCADE;
 
+      FOR default_rec IN
+        SELECT DISTINCT grantor.rolname AS grantor_name, ns.nspname AS schema_name
+        FROM pg_default_acl default_acl
+        JOIN pg_roles grantor ON grantor.oid = default_acl.defaclrole
+        LEFT JOIN pg_namespace ns ON ns.oid = default_acl.defaclnamespace
+        WHERE grantor.rolname <> 'supabase_admin'
+          AND (
+            default_acl.defaclnamespace = 0
+            OR (ns.nspname NOT LIKE 'pg_%' AND ns.nspname <> 'information_schema')
+          )
+      LOOP
+        IF default_rec.schema_name IS NULL THEN
+          EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE ALL ON TABLES FROM PUBLIC, "app_runtime", "app_runtime_grants"', default_rec.grantor_name);
+          EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE ALL ON SEQUENCES FROM PUBLIC, "app_runtime", "app_runtime_grants"', default_rec.grantor_name);
+          EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE ALL ON FUNCTIONS FROM PUBLIC, "app_runtime", "app_runtime_grants"', default_rec.grantor_name);
+          EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE ALL ON TYPES FROM PUBLIC, "app_runtime", "app_runtime_grants"', default_rec.grantor_name);
+          EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE ALL ON SCHEMAS FROM PUBLIC, "app_runtime", "app_runtime_grants"', default_rec.grantor_name);
+        ELSE
+          EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I REVOKE ALL ON TABLES FROM PUBLIC, "app_runtime", "app_runtime_grants"', default_rec.grantor_name, default_rec.schema_name);
+          EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I REVOKE ALL ON SEQUENCES FROM PUBLIC, "app_runtime", "app_runtime_grants"', default_rec.grantor_name, default_rec.schema_name);
+          EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I REVOKE ALL ON FUNCTIONS FROM PUBLIC, "app_runtime", "app_runtime_grants"', default_rec.grantor_name, default_rec.schema_name);
+          EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I REVOKE ALL ON TYPES FROM PUBLIC, "app_runtime", "app_runtime_grants"', default_rec.grantor_name, default_rec.schema_name);
+        END IF;
+      END LOOP;
+
+      EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE ALL ON TABLES FROM PUBLIC, "app_runtime", "app_runtime_grants"', current_user);
+      EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE ALL ON SEQUENCES FROM PUBLIC, "app_runtime", "app_runtime_grants"', current_user);
+      EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE ALL ON FUNCTIONS FROM PUBLIC, "app_runtime", "app_runtime_grants"', current_user);
+      EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE ALL ON TYPES FROM PUBLIC, "app_runtime", "app_runtime_grants"', current_user);
+      EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE ALL ON SCHEMAS FROM PUBLIC, "app_runtime", "app_runtime_grants"', current_user);
       EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON TABLES FROM PUBLIC, "app_runtime", "app_runtime_grants"', current_user);
       EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON SEQUENCES FROM PUBLIC, "app_runtime", "app_runtime_grants"', current_user);
       EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM PUBLIC, "app_runtime", "app_runtime_grants"', current_user);
+      EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON TYPES FROM PUBLIC, "app_runtime", "app_runtime_grants"', current_user);
       EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "app_runtime_grants"', current_user);
     END
     $$;

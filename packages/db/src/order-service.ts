@@ -343,7 +343,9 @@ function fingerprint(input: {
   readonly shippingCarrierId?: string | null;
   readonly shippingQuoteId?: string | null;
   readonly shippingOriginLocationId?: string | null;
+  readonly shippingOriginMunicipalityCode?: string | null;
   readonly shippingCredentialId?: string | null;
+  readonly shippingCredentialVersion?: number | null;
   readonly deliveryPromiseDays: number;
   readonly reservationMinutes: number;
   readonly taxRegime: StoreTaxRegimeValue;
@@ -402,8 +404,15 @@ function fingerprint(input: {
           ...(input.shippingOriginLocationId
             ? { shippingOriginLocationId: input.shippingOriginLocationId }
             : {}),
+          ...(input.shippingOriginMunicipalityCode
+            ? { shippingOriginMunicipalityCode: input.shippingOriginMunicipalityCode }
+            : {}),
           ...(input.shippingCredentialId
             ? { shippingCredentialId: input.shippingCredentialId }
+            : {}),
+          ...(input.shippingCredentialVersion !== undefined &&
+          input.shippingCredentialVersion !== null
+            ? { shippingCredentialVersion: input.shippingCredentialVersion }
             : {}),
         }
       : {}),
@@ -1138,6 +1147,7 @@ export class OrderService {
           widthMillimeters: item.variant.widthMillimeters,
           heightMillimeters: item.variant.heightMillimeters,
           unitDeclaredValueCents,
+          lineDeclaredValueCents: lineGross,
         };
       });
       const requiredByVariant = new Map<string, number>();
@@ -1230,7 +1240,13 @@ export class OrderService {
             shippingCarrierId: offer.carrierId,
             shippingQuoteId: offer.quoteId,
             ...(offer.originLocationId ? { shippingOriginLocationId: offer.originLocationId } : {}),
+            ...(offer.originMunicipalityCode
+              ? { shippingOriginMunicipalityCode: offer.originMunicipalityCode }
+              : {}),
             ...(offer.credentialId ? { shippingCredentialId: offer.credentialId } : {}),
+            ...(offer.credentialVersion !== undefined
+              ? { shippingCredentialVersion: offer.credentialVersion }
+              : {}),
             deliveryPromiseDays: settings.deliveryPromiseDays,
             reservationMinutes: settings.reservationMinutes,
             taxRegime: settings.taxRegime,
@@ -1592,6 +1608,20 @@ export class OrderService {
             );
           }
           const originLocationId = rawQuote.originLocationId?.trim() || undefined;
+          const rawOriginMunicipalityCode = rawQuote.originMunicipalityCode?.trim() || undefined;
+          if (
+            rawOriginMunicipalityCode !== undefined &&
+            !/^[0-9]{5}$/.test(rawOriginMunicipalityCode)
+          ) {
+            throw new OrderValidationError(
+              "Quoted shipping originMunicipalityCode must be a 5-digit DANE code.",
+            );
+          }
+          if (originLocationId !== undefined && rawOriginMunicipalityCode === undefined) {
+            throw new OrderValidationError(
+              "Quoted shipping originLocationId requires a sealed originMunicipalityCode.",
+            );
+          }
           if (originLocationId !== undefined) {
             assertUuid(originLocationId, "quotedShipping.originLocationId");
             const originRecord = await tx.stockLocation.findFirst({
@@ -1601,23 +1631,43 @@ export class OrderService {
                 type: { notIn: ["QUARANTINE", "MELI_FULL"] },
                 municipalityCode: { not: null },
               },
-              select: { id: true },
+              select: { id: true, municipalityCode: true },
             });
-            if (!originRecord) {
+            if (!originRecord?.municipalityCode) {
+              throw new CheckoutReviewRequiredError();
+            }
+            if (originRecord.municipalityCode !== rawOriginMunicipalityCode) {
               throw new CheckoutReviewRequiredError();
             }
           }
           const credentialId = rawQuote.credentialId?.trim() || undefined;
+          const rawCredentialVersion = rawQuote.credentialVersion;
+          if (
+            rawCredentialVersion !== undefined &&
+            (!Number.isSafeInteger(rawCredentialVersion) || rawCredentialVersion < 1)
+          ) {
+            throw new OrderValidationError(
+              "Quoted shipping credentialVersion must be a positive integer.",
+            );
+          }
+          if (credentialId !== undefined && rawCredentialVersion === undefined) {
+            throw new OrderValidationError(
+              "Quoted shipping credentialId requires a sealed credentialVersion.",
+            );
+          }
           if (credentialId !== undefined) {
             assertUuid(credentialId, "quotedShipping.credentialId");
-            const lockedCredential = await tx.$queryRaw<Array<{ id: string }>>`
-              SELECT "id" FROM "IntegrationCredential"
+            const lockedCredential = await tx.$queryRaw<
+              Array<{ id: string; secretVersion: number }>
+            >`
+              SELECT "id", "secretVersion" FROM "IntegrationCredential"
               WHERE "id" = ${credentialId}::uuid
                 AND "provider" = 'aveonline'
                 AND "revokedAt" IS NULL
               FOR SHARE
             `;
-            if (!lockedCredential[0]) {
+            const activeCredential = lockedCredential[0];
+            if (!activeCredential || activeCredential.secretVersion !== rawCredentialVersion) {
               throw new CheckoutReviewRequiredError();
             }
           }
@@ -1629,7 +1679,13 @@ export class OrderService {
             deliveryDays: rawQuote.deliveryDays,
             quoteId,
             ...(originLocationId ? { originLocationId } : {}),
+            ...(rawOriginMunicipalityCode
+              ? { originMunicipalityCode: rawOriginMunicipalityCode }
+              : {}),
             ...(credentialId ? { credentialId } : {}),
+            ...(rawCredentialVersion !== undefined
+              ? { credentialVersion: rawCredentialVersion }
+              : {}),
             codEligible: rawQuote.codEligible === true,
             ...(codCollectionCents !== undefined ? { codCollectionCents } : {}),
             ...(promiseAt ? { deliveryPromiseAt: promiseAt } : {}),
@@ -1695,8 +1751,14 @@ export class OrderService {
                 ...(quotedShipping.originLocationId
                   ? { shippingOriginLocationId: quotedShipping.originLocationId }
                   : {}),
+                ...(quotedShipping.originMunicipalityCode
+                  ? { shippingOriginMunicipalityCode: quotedShipping.originMunicipalityCode }
+                  : {}),
                 ...(quotedShipping.credentialId
                   ? { shippingCredentialId: quotedShipping.credentialId }
+                  : {}),
+                ...(quotedShipping.credentialVersion !== undefined
+                  ? { shippingCredentialVersion: quotedShipping.credentialVersion }
                   : {}),
               }
             : {}),
@@ -1996,7 +2058,9 @@ export class OrderService {
             shippingEstimatedDays: quotedShipping?.deliveryDays ?? null,
             shippingQuoteId: quotedShipping?.quoteId ?? null,
             shippingOriginLocationId: quotedShipping?.originLocationId ?? null,
+            shippingOriginMunicipalityCode: quotedShipping?.originMunicipalityCode ?? null,
             shippingCredentialId: quotedShipping?.credentialId ?? null,
+            shippingCredentialVersion: quotedShipping?.credentialVersion ?? null,
             shippingCodEligible,
             ...(codRisk
               ? {

@@ -8,6 +8,11 @@ import {
   createUniqueColombianIdentity,
   installCheckoutTurnstileRoute,
 } from "./checkout-turnstile";
+import {
+  captureCanonicalStockSnapshot,
+  restoreCanonicalStockWithKardex,
+  type CanonicalStockSnapshot,
+} from "./canonical-state";
 
 import {
   calculateColombianNitVerificationDigit,
@@ -153,6 +158,7 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
   const listCode = `B2B-E2E-${runSuffix}`;
   const identity = createUniqueColombianIdentity();
   let createdGeminiCredentialId: string | null = null;
+  let canonicalVariantSnapshot: CanonicalStockSnapshot | null = null;
   try {
     await page.goto("/empresas");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
@@ -282,6 +288,7 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
     expect(variant).toBeDefined();
     if (!variant)
       throw new Error("No sellable variant with effective stock is available for B2B E2E.");
+    canonicalVariantSnapshot = await captureCanonicalStockSnapshot(db, variant.sku, "MAIN");
     const discountedUnitPriceCents = ((variant.priceCents * 90n) / 10_000n) * 100n;
     const unitPriceCents = discountedUnitPriceCents > 0n ? discountedUnitPriceCents : 100n;
     await page.locator('input[id^="item-sku-"]').fill(variant.sku);
@@ -389,6 +396,7 @@ test("B2B capture, MFA administration, proposal signature and receipt work end t
     await page.getByRole("link", { name: "Abrir recibo del pedido" }).click();
     await page.waitForURL(/\/recibo\//);
   } finally {
+    await restoreCanonicalStockWithKardex(db, canonicalVariantSnapshot).catch(() => undefined);
     if (createdGeminiCredentialId) {
       await db.integrationCredential.updateMany({
         where: {

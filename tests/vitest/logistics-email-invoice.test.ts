@@ -431,6 +431,76 @@ describe("F3.4 provider HTTP contracts", () => {
       cashOnDeliveryCents: 12_345_600n,
     });
     expect(reconciledMatch?.carrier).toBe("ENVIA");
+
+    // MNT-SEC-006 follow-up: reject contradictory carrier ID + carrier name (29 + SERVIENTREGA)
+    await expect(
+      makeProvider({
+        idtransportador: "29",
+        transportadora: "SERVIENTREGA",
+        valorrecaudo: "123456",
+      }).createLabel(baseRequest),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+
+    // Reject unknown carrier ID (999999) when response omits ID and returns only unverified name (OTRA)
+    await expect(
+      makeProvider({
+        idtransportador: undefined,
+        codeTransportador: undefined,
+        transportadora: "OTRA",
+        valorrecaudo: "123456",
+      }).createLabel({ ...baseRequest, carrierId: "999999" }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+
+    // Reject unknown carrier ID (999999) with a known name belonging to another carrier (SERVIENTREGA -> 33)
+    await expect(
+      makeProvider({
+        idtransportador: "999999",
+        transportadora: "SERVIENTREGA",
+        valorrecaudo: "123456",
+      }).createLabel({ ...baseRequest, carrierId: "999999" }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+
+    // Accept unknown carrier ID when explicit carrierName matches the requested carrierName
+    const customCarrierLabel = await makeProvider({
+      idtransportador: undefined,
+      transportadora: "Mi Transportadora Regional",
+      valorrecaudo: "123456",
+    }).createLabel({
+      ...baseRequest,
+      carrierId: "999999",
+      carrierName: "Mi Transportadora Regional",
+    });
+    expect(customCarrierLabel.carrier).toBe("Mi Transportadora Regional");
+
+    // Reject contradictory carrier ID aliases, empty-string-masked COD, prepaid contraentrega, and wrong declared value
+    await expect(
+      makeProvider({
+        idtransportador: "29",
+        codeTransportador: "1009",
+        valorrecaudo: "123456",
+      }).createLabel(baseRequest),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    await expect(
+      makeProvider({
+        idtransportador: "29",
+        valorrecaudo: "",
+        valorRecaudo: "50000",
+      }).createLabel({ ...baseRequest, cashOnDeliveryCents: 0n }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    await expect(
+      makeProvider({
+        idtransportador: "29",
+        valorrecaudo: "0",
+        contraentrega: true,
+      }).createLabel({ ...baseRequest, cashOnDeliveryCents: 0n }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    await expect(
+      makeProvider({
+        idtransportador: "29",
+        valorrecaudo: "123456",
+        valorDeclarado: "10000",
+      }).createLabel({ ...baseRequest, declaredValueCents: 1_500_000n }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
   });
 
   it("rejects Aveonline auth when status is ok but cuentas is empty and verifies connection and tracking", async () => {

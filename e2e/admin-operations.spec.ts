@@ -8,6 +8,12 @@ import {
   passCheckoutTurnstile,
   registerCheckoutTurnstileHooks,
 } from "./checkout-turnstile";
+import {
+  captureStoreSettingsSnapshot,
+  restoreStoreSettingsSnapshot,
+  retireTemporaryStockLocation,
+  type StoreSettingsSnapshot,
+} from "./canonical-state";
 
 registerCheckoutTurnstileHooks();
 
@@ -105,8 +111,12 @@ async function expectAccessible(page: Page) {
   expect(report.violations).toEqual([]);
 }
 
+let storeSettingsSnapshot: StoreSettingsSnapshot | null = null;
+const createdTempLocationIds = new Set<string>();
+
 test.beforeAll(async () => {
   db = createDatabaseClient({ databaseUrl, maxConnections: 8 });
+  storeSettingsSnapshot = await captureStoreSettingsSnapshot(db);
   admin = await db.adminUser.create({
     data: {
       authUserId: randomUUID(),
@@ -148,7 +158,13 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (db) await db.$disconnect();
+  if (db) {
+    for (const locationId of createdTempLocationIds) {
+      await retireTemporaryStockLocation(db, locationId).catch(() => undefined);
+    }
+    await restoreStoreSettingsSnapshot(db, storeSettingsSnapshot).catch(() => undefined);
+    await db.$disconnect();
+  }
 });
 
 test("operations, serialized dispatch, completed refund and finance work end to end", async ({
@@ -176,6 +192,7 @@ test("operations, serialized dispatch, completed refund and finance work end to 
       pickupInstructions: "Presenta tu documento y el número de pedido.",
     },
   });
+  createdTempLocationIds.add(location.id);
   await db.stockLevel.create({
     data: {
       locationId: location.id,

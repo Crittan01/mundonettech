@@ -9,6 +9,7 @@ import {
   createSupabaseFixtureSession,
   encodeSupabaseFixtureCookie,
 } from "../scripts/lib/supabase-auth-fixture.mjs";
+import { disconnectChannelAccounts } from "./canonical-state";
 
 const databaseUrl =
   process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
@@ -428,6 +429,8 @@ test("U2 channel formula validates commission, previews exact COP and persists a
       height: 1200,
     },
   });
+  let createdCredentialId: string | null = null;
+  let createdAccountId: string | null = null;
   try {
     const credential = await db.integrationCredential.create({
       data: {
@@ -441,6 +444,7 @@ test("U2 channel formula validates commission, previews exact COP and persists a
         createdByAdminUserId: adminProfile.id,
       },
     });
+    createdCredentialId = credential.id;
     const account = await db.channelAccount.create({
       data: {
         provider: "MERCADO_LIBRE",
@@ -455,6 +459,7 @@ test("U2 channel formula validates commission, previews exact COP and persists a
         createdByAdminUserId: adminProfile.id,
       },
     });
+    createdAccountId = account.id;
     await authenticateAdmin(page);
     await page.goto("/admin/canales", { waitUntil: "domcontentloaded" });
 
@@ -512,6 +517,11 @@ test("U2 channel formula validates commission, previews exact COP and persists a
       priceCents: 166700n,
     });
   } finally {
+    await disconnectChannelAccounts(
+      db,
+      createdAccountId ? [createdAccountId] : [],
+      createdCredentialId ? [createdCredentialId] : [],
+    ).catch(() => undefined);
     await db.productMedia.delete({ where: { id: createdMedia.id } }).catch(() => undefined);
   }
 });

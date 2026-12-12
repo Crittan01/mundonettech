@@ -1,9 +1,13 @@
-import { basename } from "node:path";
-import { pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { repositoryFiles } from "./lib/file-utils.mjs";
 
+const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
+
 const requiredFiles = [".gitignore", ".gitleaks.toml"];
+const inlineSecretSuppressionPattern = new RegExp(`\\b${"gitleaks"}\\s*:\\s*${"allow"}\\b`, "i");
 const forbiddenPaths = [
   {
     pattern:
@@ -14,6 +18,10 @@ const forbiddenPaths = [
     pattern:
       /(?:\.log|\.tsbuildinfo|\.sql\.gz|\.dump|\.gpg|\.tar\.gz|\.zip|\.pem|\.key|\.p12|\.pfx)$/i,
     reason: "logs, build caches, dumps, archives, and private keys are not versioned",
+  },
+  {
+    pattern: /(^|\/)\.gitleaksignore$/,
+    reason: "file-based gitleaks ignore overrides are forbidden",
   },
 ];
 
@@ -39,9 +47,31 @@ export function findGitHygieneViolations(files) {
   return errors;
 }
 
+export function findInlineSecretSuppressionViolations(files, root = repositoryRoot) {
+  const errors = [];
+  for (const file of files) {
+    if (file.startsWith("docs/")) continue;
+    let buffer;
+    try {
+      buffer = readFileSync(join(root, file));
+    } catch {
+      continue;
+    }
+    if (buffer.includes(0)) continue;
+    const content = buffer.toString("utf8");
+    if (inlineSecretSuppressionPattern.test(content)) {
+      errors.push(`${file}: inline gitleaks allowlist bypass directive is forbidden.`);
+    }
+  }
+  return errors;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const files = repositoryFiles();
-  const errors = findGitHygieneViolations(files);
+  const errors = [
+    ...findGitHygieneViolations(files),
+    ...findInlineSecretSuppressionViolations(files),
+  ];
 
   if (errors.length > 0) {
     for (const error of errors) console.error(error);

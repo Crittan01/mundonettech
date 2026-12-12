@@ -48,9 +48,10 @@ jobs:
           GITLEAKS_CONFIG: ".gitleaks.toml"
           GITLEAKS_ENABLE_COMMENTS: "false"
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
-      - name: Scan complete Git history in pull requests
-        if: github.event_name == 'pull_request'
-        run: gitleaks git --config .gitleaks.toml --redact --verbose .
+      - name: Scan complete Git history without inline allowlist bypasses
+        run: |
+          test ! -e .gitleaksignore
+          gitleaks git --config .gitleaks.toml --ignore-gitleaks-allow --redact --verbose .
 
   checks-and-domain:
     if: github.event_name != 'schedule'

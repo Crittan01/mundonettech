@@ -1,7 +1,13 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+
+import {
+  findGitHygieneViolations,
+  findInlineSecretSuppressionViolations,
+} from "../../scripts/check-git-hygiene.mjs";
 
 function read(filePath: string): string {
   return readFileSync(filePath, "utf8");
@@ -21,6 +27,42 @@ describe("MNT-SEC-012 supply-chain controls", () => {
     expect(secretScanJob).toMatch(
       /permissions:\s*\n\s*contents:\s*read\s*\n\s*pull-requests:\s*read/,
     );
+    // MNT-SEC-012: full-history scan with --ignore-gitleaks-allow MUST run unconditionally on all CI events (PR, push, schedule).
+    expect(secretScanJob).toMatch(/test ! -e \.gitleaksignore/);
+    expect(secretScanJob).toMatch(
+      /gitleaks git --config \.gitleaks\.toml --ignore-gitleaks-allow --redact --verbose \./,
+    );
+    expect(secretScanJob).not.toMatch(/if:\s*github\.event_name\s*==\s*'pull_request'/);
+    expect(existsSync(".gitleaksignore")).toBe(false);
+  });
+
+  it("MNT-SEC-012: blocks .gitleaksignore files and inline allowlist suppression comments in git hygiene guards", () => {
+    const fileViolations = findGitHygieneViolations([
+      ".gitignore",
+      ".gitleaks.toml",
+      ".gitleaksignore",
+    ]);
+    expect(fileViolations.some((entry) => entry.includes(".gitleaksignore"))).toBe(true);
+
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), "mnt-sec-012-hygiene-"));
+    try {
+      const directive = ["gitleaks", "allow"].join(":");
+      writeFileSync(
+        path.join(tmpDir, "leaked.ts"),
+        `export const token = "synthetic"; // ${directive}\n`,
+        "utf8",
+      );
+      writeFileSync(path.join(tmpDir, "clean.ts"), `export const safe = "ok";\n`, "utf8");
+      const inlineViolations = findInlineSecretSuppressionViolations(
+        ["leaked.ts", "clean.ts"],
+        tmpDir,
+      );
+      expect(inlineViolations).toEqual([
+        "leaked.ts: inline gitleaks allowlist bypass directive is forbidden.",
+      ]);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it("forbids unclosed Object.fromEntries(formData) parsing across every Server Action", () => {

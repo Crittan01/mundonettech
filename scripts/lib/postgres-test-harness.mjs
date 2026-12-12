@@ -170,6 +170,12 @@ export async function acquireIsolatedTestDatabase(options = {}) {
       await adminClient.query(
         `REVOKE TEMP, CREATE ON DATABASE "${isolatedDbName}" FROM PUBLIC, "app_runtime", "app_runtime_grants"`,
       );
+      await adminClient.query(
+        `REVOKE GRANT OPTION FOR ALL ON DATABASE "${isolatedDbName}" FROM PUBLIC, "app_runtime", "app_runtime_grants"`,
+      );
+      await adminClient.query(
+        `GRANT CONNECT ON DATABASE "${isolatedDbName}" TO "app_runtime_grants"`,
+      );
     } finally {
       await adminClient.end();
     }
@@ -241,6 +247,59 @@ export async function acquireIsolatedTestDatabase(options = {}) {
       const stopped = run("podman", ["stop", "--time", "5", containerId]);
       if (stopped.status !== 0) {
         throw new Error(`Unable to stop test container: ${stopped.stderr}`);
+      }
+    },
+  };
+}
+
+export async function startFreshEmptyPostgresContainer(options = {}) {
+  const containerName = options.containerName ?? "mnt-fresh-pg17-test_mundonettech";
+  const hostPort = String(options.port ?? 54427);
+  const runner = options.runner ?? (process.env.CI === "true" ? "docker" : "podman");
+  if (!containerName.endsWith("_mundonettech")) {
+    throw new Error("Container names must end with _mundonettech.");
+  }
+  const existing = run(runner, ["container", "exists", containerName]);
+  if (existing.status === 0) {
+    throw new Error(`Refusing to replace existing test container ${containerName}.`);
+  }
+  const password = randomBytes(32).toString("hex");
+  const databaseUrl = `postgresql://postgres:${encodeURIComponent(password)}@127.0.0.1:${hostPort}/postgres`;
+  assertSafeTestDatabase(databaseUrl);
+  assertSafeTestEnvironment(process.env, databaseUrl);
+  const pullArgs = runner === "podman" ? ["--pull=missing"] : [];
+  const started = run(runner, [
+    "run",
+    "--detach",
+    "--rm",
+    ...pullArgs,
+    "--name",
+    containerName,
+    "--env",
+    `POSTGRES_PASSWORD=${password}`,
+    "--env",
+    "POSTGRES_DB=postgres",
+    "--publish",
+    `127.0.0.1:${hostPort}:5432`,
+    "docker.io/library/postgres:17.12-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32",
+    ...ephemeralPostgresFlags,
+  ]);
+  if (started.status !== 0) {
+    throw new Error(`Unable to start fresh PostgreSQL 17 container: ${started.stderr}`);
+  }
+  const containerId = started.stdout.trim();
+  try {
+    await waitForPostgresReady(databaseUrl);
+  } catch (error) {
+    run(runner, ["stop", "--time", "5", containerId]);
+    throw error;
+  }
+  return {
+    databaseUrl,
+    async stop() {
+      const stopped = run(runner, ["stop", "--time", "5", containerId]);
+      if (stopped.status !== 0) {
+        throw new Error(`Unable to stop fresh test container: ${stopped.stderr}`);
       }
     },
   };

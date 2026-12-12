@@ -12,7 +12,11 @@ import {
 } from "../packages/db/dist/index.js";
 import { verifySecurityPosture } from "../packages/db/dist/verify-security-posture.js";
 import { acquireIsolatedTestDatabase } from "../scripts/lib/postgres-test-harness.mjs";
-import { provisionRuntimeRole } from "../scripts/lib/runtime-role.mjs";
+import { sourceSchemaEvidence } from "../scripts/lib/recovery-evidence.mjs";
+import {
+  provisionRuntimeRole,
+  reconcileRuntimeDatabasePosture,
+} from "../scripts/lib/runtime-role.mjs";
 
 let harness;
 let databaseUrl;
@@ -369,5 +373,150 @@ describe("MNT-SEC-007 runtime privilege exploit", () => {
       );
     }
     assert.deepEqual(await verifyRuntimeDatabasePrivileges(runtimeDatabaseUrl), []);
+  });
+
+  it("MNT-SEC-007: detects WITH GRANT OPTION, global default ACLs, and dropped PostgREST event trigger with A/B redelegation proof", async () => {
+    // 1. A/B WITH GRANT OPTION + live redelegation proof
+    await administrator.query('GRANT SELECT ON public."Order" TO app_runtime WITH GRANT OPTION');
+    try {
+      const runtimeGrantErrors = await verifyRuntimeDatabasePrivileges(runtimeDatabaseUrl);
+      const postureGrantErrors = await verifySecurityPosture(databaseUrl);
+      assert.ok(
+        runtimeGrantErrors.some(
+          (msg) => msg.includes("WITH GRANT OPTION") && msg.includes("Order"),
+        ),
+        `expected runtime WITH GRANT OPTION error on Order; got ${JSON.stringify(runtimeGrantErrors)}`,
+      );
+      assert.ok(
+        postureGrantErrors.some(
+          (msg) => msg.includes("WITH GRANT OPTION") && msg.includes("Order"),
+        ),
+        `expected posture WITH GRANT OPTION error on Order; got ${JSON.stringify(postureGrantErrors)}`,
+      );
+      // A-side: while WITH GRANT OPTION is present, app_runtime can redelegate SELECT on Order to anon
+      await runtime.query('GRANT SELECT ON public."Order" TO anon');
+      const delegated = await administrator.query(
+        `SELECT has_table_privilege('anon', 'public."Order"', 'SELECT') AS allowed`,
+      );
+      assert.equal(delegated.rows[0].allowed, true);
+    } finally {
+      await administrator.query('REVOKE ALL ON public."Order" FROM app_runtime CASCADE');
+      await administrator.query('REVOKE ALL ON public."Order" FROM anon CASCADE');
+      await reconcileRuntimeDatabasePosture(administrator);
+    }
+    // B-side: after reconciliation, PostgreSQL emits a warning and grants NOTHING when app_runtime attempts redelegation
+    await runtime.query('GRANT SELECT ON public."Order" TO anon');
+    assert.equal(
+      (
+        await administrator.query(
+          `SELECT has_table_privilege('anon', 'public."Order"', 'SELECT') AS allowed,
+                  has_table_privilege('app_runtime', 'public."Order"', 'SELECT WITH GRANT OPTION') AS grantable`,
+        )
+      ).rows[0].allowed,
+      false,
+    );
+    assert.equal(
+      (
+        await administrator.query(
+          `SELECT has_table_privilege('app_runtime', 'public."Order"', 'SELECT WITH GRANT OPTION') AS grantable`,
+        )
+      ).rows[0].grantable,
+      false,
+    );
+
+    // Also verify WITH GRANT OPTION on column, schema, database, and function via app_runtime_grants
+    await administrator.query(
+      'GRANT SELECT ("id") ON public."Customer" TO app_runtime_grants WITH GRANT OPTION',
+    );
+    await administrator.query(
+      "GRANT USAGE ON SCHEMA public TO app_runtime_grants WITH GRANT OPTION",
+    );
+    await administrator.query(
+      `DO $$ BEGIN EXECUTE format('GRANT CONNECT ON DATABASE %I TO app_runtime_grants WITH GRANT OPTION', current_database()); END $$`,
+    );
+    await administrator.query(
+      "GRANT EXECUTE ON FUNCTION public.available_stock(integer, integer, integer) TO app_runtime_grants WITH GRANT OPTION",
+    );
+    try {
+      const errors = await verifyRuntimeDatabasePrivileges(runtimeDatabaseUrl);
+      assert.ok(
+        errors.some((msg) => msg.includes("WITH GRANT OPTION") && msg.includes("Customer")),
+      );
+      assert.ok(errors.some((msg) => msg.includes("WITH GRANT OPTION") && msg.includes("public")));
+      assert.ok(
+        errors.some((msg) => msg.includes("WITH GRANT OPTION") && msg.includes("database")),
+      );
+      assert.ok(
+        errors.some((msg) => msg.includes("WITH GRANT OPTION") && msg.includes("available_stock")),
+      );
+    } finally {
+      await reconcileRuntimeDatabasePosture(administrator);
+    }
+    assert.deepEqual(await verifyRuntimeDatabasePrivileges(runtimeDatabaseUrl), []);
+
+    // 2. Global ALTER DEFAULT PRIVILEGES (defaclnamespace = 0) and is_grantable default ACLs
+    await administrator.query(
+      "ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT ALL ON TABLES TO app_runtime",
+    );
+    await administrator.query(
+      "ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT ALL ON TABLES TO PUBLIC",
+    );
+    await administrator.query(
+      "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT ON TABLES TO app_runtime_grants WITH GRANT OPTION",
+    );
+    try {
+      const runtimeDefaultErrors = await verifyRuntimeDatabasePrivileges(runtimeDatabaseUrl);
+      const postureDefaultErrors = await verifySecurityPosture(databaseUrl);
+      assert.ok(
+        runtimeDefaultErrors.some((msg) => msg.includes("<global>") && msg.includes("app_runtime")),
+        `expected global default ACL error for app_runtime; got ${JSON.stringify(runtimeDefaultErrors)}`,
+      );
+      assert.ok(
+        runtimeDefaultErrors.some((msg) => msg.includes("<global>") && msg.includes("PUBLIC")),
+        `expected global default ACL error for PUBLIC; got ${JSON.stringify(runtimeDefaultErrors)}`,
+      );
+      assert.ok(
+        runtimeDefaultErrors.some(
+          (msg) => msg.includes("WITH GRANT OPTION") && msg.includes("app_runtime_grants"),
+        ),
+        `expected grantable default ACL error; got ${JSON.stringify(runtimeDefaultErrors)}`,
+      );
+      assert.ok(
+        postureDefaultErrors.some((msg) => msg.includes("<global>") && msg.includes("app_runtime")),
+      );
+      assert.ok(
+        postureDefaultErrors.some((msg) => msg.includes("<global>") && msg.includes("PUBLIC")),
+      );
+    } finally {
+      await reconcileRuntimeDatabasePosture(administrator);
+    }
+    assert.deepEqual(await verifyRuntimeDatabasePrivileges(runtimeDatabaseUrl), []);
+    assert.deepEqual(await verifySecurityPosture(databaseUrl), []);
+
+    // 3. Dropped revoke_postgrest_on_new_function event trigger must fail runtime posture, full posture, and DR schema evidence
+    await administrator.query("DROP EVENT TRIGGER revoke_postgrest_on_new_function");
+    try {
+      const runtimeErrorsAfterDrop = await verifyRuntimeDatabasePrivileges(runtimeDatabaseUrl);
+      const postureErrorsAfterDrop = await verifySecurityPosture(databaseUrl);
+      const schemaEvidenceAfterDrop = await sourceSchemaEvidence(administrator);
+      assert.ok(
+        runtimeErrorsAfterDrop.some((msg) => msg.includes("revoke_postgrest_on_new_function")),
+        `expected runtime trigger error; got ${JSON.stringify(runtimeErrorsAfterDrop)}`,
+      );
+      assert.ok(
+        postureErrorsAfterDrop.some((msg) => msg.includes("revoke_postgrest_on_new_function")),
+      );
+      assert.equal(schemaEvidenceAfterDrop.rlsTriggerEnabled, false);
+      assert.equal(schemaEvidenceAfterDrop.postgrestFunctionTriggerEnabled, false);
+    } finally {
+      await administrator.query(`
+        CREATE EVENT TRIGGER revoke_postgrest_on_new_function
+        ON ddl_command_end
+        WHEN TAG IN ('CREATE FUNCTION', 'CREATE PROCEDURE', 'CREATE AGGREGATE')
+        EXECUTE FUNCTION public.revoke_postgrest_on_new_function()
+      `);
+    }
+    assert.deepEqual(await verifyRuntimeDatabasePrivileges(runtimeDatabaseUrl), []);
+    assert.deepEqual(await verifySecurityPosture(databaseUrl), []);
   });
 });

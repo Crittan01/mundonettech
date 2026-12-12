@@ -29,7 +29,11 @@ import {
   terminateRecoveryProcesses,
   waitForSuccessfulExit,
 } from "./lib/recovery-process.mjs";
-import { REQUIRED_SCHEMA_MIGRATIONS, verifyRuntimeRolePosture } from "../packages/db/dist/index.js";
+import {
+  REQUIRED_SCHEMA_MIGRATIONS,
+  verifyRuntimeRolePosture,
+  verifySecurityPosture,
+} from "../packages/db/dist/index.js";
 import { R2RecoveryStorage } from "./lib/r2-recovery-storage.mjs";
 import { reconcileRuntimeDatabasePosture } from "./lib/runtime-role.mjs";
 
@@ -310,11 +314,12 @@ export async function runDisasterRecoveryDrill(options = {}) {
       const restoredSchema = await sourceSchemaEvidence(restoredClient);
       if (
         JSON.stringify(restoredSchema.relations) !== JSON.stringify(manifest.relations) ||
-        !restoredSchema.rlsTriggerEnabled
+        !restoredSchema.rlsTriggerEnabled ||
+        !restoredSchema.postgrestFunctionTriggerEnabled
       ) {
         throw new RecoveryError(
           "DR_SCHEMA_MISMATCH",
-          "The restored public/auth relations or RLS event trigger differ from the backup manifest.",
+          "The restored public/auth relations or security event triggers differ from the backup manifest.",
         );
       }
       const requiredMigrations = [...REQUIRED_SCHEMA_MIGRATIONS];
@@ -338,6 +343,13 @@ export async function runDisasterRecoveryDrill(options = {}) {
           ) AS missing,
           (
             SELECT count(*)::int
+            FROM "_prisma_migrations" AS applied_row
+            WHERE applied_row."finished_at" IS NOT NULL
+              AND applied_row."rolled_back_at" IS NULL
+              AND NOT (applied_row."migration_name" = ANY($1::text[]))
+          ) AS unexpected,
+          (
+            SELECT count(*)::int
             FROM "_prisma_migrations" AS m
             WHERE (m."finished_at" IS NULL AND m."rolled_back_at" IS NULL)
                OR (m."finished_at" IS NOT NULL AND m."rolled_back_at" IS NOT NULL)
@@ -357,16 +369,18 @@ export async function runDisasterRecoveryDrill(options = {}) {
       );
       const applied = migrations.rows[0]?.applied ?? 0;
       const missing = migrations.rows[0]?.missing ?? requiredMigrations.length;
+      const unexpected = migrations.rows[0]?.unexpected ?? 0;
       const unfinished = migrations.rows[0]?.unfinished ?? 0;
       if (
-        applied < requiredMigrations.length ||
+        applied !== requiredMigrations.length ||
         missing !== 0 ||
+        unexpected !== 0 ||
         unfinished !== 0 ||
         (manifest.appliedMigrations !== undefined && applied !== manifest.appliedMigrations)
       ) {
         throw new RecoveryError(
           "DR_MIGRATIONS_INVALID",
-          "The restored migration ledger is incomplete.",
+          "The restored migration ledger does not match the required migration set.",
         );
       }
 
@@ -375,6 +389,17 @@ export async function runDisasterRecoveryDrill(options = {}) {
         throw new RecoveryError(
           "DR_RUNTIME_POSTURE_INVALID",
           `Restored database failed runtime privilege posture: ${postureErrors[0]}`,
+        );
+      }
+
+      const securityPostureErrors = await verifySecurityPosture(
+        restoredUrl.toString(),
+        restoredClient,
+      );
+      if (securityPostureErrors.length > 0) {
+        throw new RecoveryError(
+          "DR_SECURITY_POSTURE_INVALID",
+          `Restored database failed complete security posture verification: ${securityPostureErrors[0]}`,
         );
       }
 
@@ -430,6 +455,22 @@ export async function runDisasterRecoveryDrill(options = {}) {
               `app_runtime was not denied forbidden statement #${index + 1} on the restored database.`,
             );
           }
+        }
+        // Prove app_runtime cannot redelegate SELECT on Order to anon (PG emits a warning and grants nothing).
+        await restoredClient.query("SAVEPOINT dr_probe_redelegate");
+        try {
+          await restoredClient.query('GRANT SELECT ON public."Order" TO anon');
+          const delegated = await restoredClient.query(
+            `SELECT has_table_privilege('anon', 'public."Order"', 'SELECT') AS delegated_select`,
+          );
+          if (delegated.rows[0]?.delegated_select !== false) {
+            throw new RecoveryError(
+              "DR_RUNTIME_POSTURE_INVALID",
+              'app_runtime was able to redelegate SELECT on public."Order" to anon on the restored database.',
+            );
+          }
+        } finally {
+          await restoredClient.query("ROLLBACK TO SAVEPOINT dr_probe_redelegate");
         }
       } finally {
         await restoredClient.query("ROLLBACK").catch(() => undefined);

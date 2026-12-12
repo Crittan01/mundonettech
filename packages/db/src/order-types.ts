@@ -49,7 +49,9 @@ export interface QuotedHomeDeliveryShipping {
   readonly deliveryDays: number;
   readonly quoteId: string;
   readonly originLocationId?: string;
+  readonly originMunicipalityCode?: string;
   readonly credentialId?: string;
+  readonly credentialVersion?: number;
   readonly deliveryPromiseAt?: Date;
   readonly codEligible?: boolean;
   readonly codCollectionCents?: bigint;
@@ -270,6 +272,7 @@ export interface ShippingQuoteCartItemSnapshot {
   readonly widthMillimeters: number;
   readonly heightMillimeters: number;
   readonly unitDeclaredValueCents: bigint;
+  readonly lineDeclaredValueCents: bigint;
 }
 
 export interface ShippingQuoteOriginLocationSnapshot {
@@ -299,7 +302,9 @@ export interface ShippingQuoteCartContext {
     readonly carrierId: string;
     readonly quoteId: string;
     readonly originLocationId?: string;
+    readonly originMunicipalityCode?: string;
     readonly credentialId?: string;
+    readonly credentialVersion?: number;
   }) => string;
 }
 
