@@ -1277,7 +1277,8 @@ export function CheckoutForm({
                 id="saved-address-selector"
                 value={selectedAddressId}
                 onChange={(event) => handleSelectSavedAddress(event.target.value)}
-                disabled={pending}
+                disabled={!hydrated || pending}
+                data-hydrated={hydrated ? "true" : "false"}
               >
                 <option value="">Ingresar otra dirección manualmente</option>
                 {savedAddresses.map((addr) => (

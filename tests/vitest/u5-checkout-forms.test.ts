@@ -37,7 +37,8 @@ vi.mock("@/lib/actions/payments", () => ({
 vi.mock("@/lib/action-state", () => ({
   initialActionState: { status: "idle", message: "" },
 }));
-vi.mock("@/lib/use-hydrated", () => ({ useHydrated: () => true }));
+const useHydratedMock = vi.fn(() => true);
+vi.mock("@/lib/use-hydrated", () => ({ useHydrated: () => useHydratedMock() }));
 
 import {
   CheckoutForm,
@@ -279,7 +280,20 @@ describe("U5 checkout: render e integración de controles", () => {
     expect(html).toContain('value="Carrera 11 # 82-01"');
     expect(html).toContain('readOnly=""');
     expect(html).toContain('aria-readonly="true"');
+    expect(html).toContain('id="saved-address-selector"');
+    expect(html).toContain('data-hydrated="true"');
     expect(html).toContain("Compra vinculada a tu cuenta activa");
+
+    useHydratedMock.mockReturnValueOnce(false);
+    const ssrHtml = renderToStaticMarkup(
+      createElement(CheckoutForm, {
+        preview: authenticatedPreview,
+        submissionId,
+        turnstileSiteKey: "test-site-key",
+        turnstileNonce: "test-nonce",
+      }),
+    );
+    expect(ssrHtml).toContain('id="saved-address-selector" disabled="" data-hydrated="false"');
   });
 
   it("expone ayudas y relaciones accesibles sin errores ansiosos en el render inicial", () => {
