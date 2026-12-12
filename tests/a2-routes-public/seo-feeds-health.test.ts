@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { OperationRateLimitError } from "../../packages/db/dist/index.js";
+import {
+  OperationRateLimitError,
+  REQUIRED_SCHEMA_MIGRATIONS,
+} from "../../packages/db/dist/index.js";
 import { connection } from "./next-server-stub";
 import { expectMethodAllowlist, expectNoStoreNoIndex } from "./test-helpers";
 
@@ -49,7 +52,8 @@ connection.mockImplementation(mocks.connection);
 
 const readyRow = {
   serverVersion: 170_200,
-  appliedMigrations: 20,
+  appliedMigrations: REQUIRED_SCHEMA_MIGRATIONS.length,
+  missingRequiredMigrations: 0,
   unfinishedMigrations: 0,
   rlsTriggerEnabled: true,
 };
@@ -255,6 +259,16 @@ describe("health probes", () => {
     { rows: [{ ...readyRow, serverVersion: 160_006 }] },
     { rows: [{ ...readyRow, serverVersion: 180_000 }] },
     { rows: [{ ...readyRow, appliedMigrations: 0 }] },
+    { rows: [{ ...readyRow, appliedMigrations: 62, missingRequiredMigrations: 0 }] },
+    {
+      rows: [
+        {
+          ...readyRow,
+          appliedMigrations: REQUIRED_SCHEMA_MIGRATIONS.length,
+          missingRequiredMigrations: 1,
+        },
+      ],
+    },
     { rows: [{ ...readyRow, unfinishedMigrations: 1 }] },
     { rows: [{ ...readyRow, rlsTriggerEnabled: false }] },
   ])("fails closed without exposing readiness internals", async ({ rows }) => {

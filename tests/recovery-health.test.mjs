@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { chmod, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -595,6 +595,111 @@ describe("F5.3 — streaming encrypted backups, real DR and actionable health", 
       settleStreamingTasks([cleanupMaskedTask, rootCauseTask], [fakeProc]),
       (error) => error.code === "R2_MULTIPART_UPLOAD_FAILED",
     );
+  });
+
+  it("MNT-SEC-007: proves --no-owner --no-privileges restore breaks app_runtime until reconcileRuntimeDatabasePosture restores operational access and least privilege", async () => {
+    const { reconcileRuntimeDatabasePosture, provisionRuntimeRole } =
+      await import("../scripts/lib/runtime-role.mjs");
+    const { verifyRuntimeDatabasePrivileges } = await import("../packages/db/dist/index.js");
+    const { spawnPostgresRecoveryProcess, waitForSuccessfulExit } =
+      await import("../scripts/lib/recovery-process.mjs");
+    const { postgresProcessEnvironment } = await import("../scripts/lib/recovery-config.mjs");
+    const restoreDbName = `mnt_dr_rt_${randomBytes(6).toString("hex")}`;
+    await sql.query(`CREATE DATABASE "${restoreDbName}"`);
+    const restoredUrl = new URL(harness.databaseUrl);
+    restoredUrl.pathname = `/${restoreDbName}`;
+    let restoredAdmin;
+    let runtimeBefore;
+    let runtimeAfter;
+    try {
+      const dumpProc = spawnPostgresRecoveryProcess(
+        "pg_dump",
+        ["--format=custom", "--compress=1", "--no-owner", "--no-privileges"],
+        {
+          runner: environment.RECOVERY_POSTGRES_RUNNER,
+          ci: process.env.CI === "true",
+          env: {
+            ...process.env,
+            ...postgresProcessEnvironment(harness.databaseUrl, "mnt-test-dump"),
+          },
+        },
+      );
+      const restoreProc = spawnPostgresRecoveryProcess(
+        "pg_restore",
+        [
+          "--format=custom",
+          "--exit-on-error",
+          "--single-transaction",
+          "--no-owner",
+          "--no-privileges",
+          "--dbname",
+          restoreDbName,
+        ],
+        {
+          runner: environment.RECOVERY_POSTGRES_RUNNER,
+          ci: process.env.CI === "true",
+          env: {
+            ...process.env,
+            ...postgresProcessEnvironment(restoredUrl.toString(), "mnt-test-restore"),
+          },
+        },
+      );
+      dumpProc.stdout.pipe(restoreProc.stdin);
+      await Promise.all([
+        waitForSuccessfulExit(dumpProc, "PG_DUMP_FAILED"),
+        waitForSuccessfulExit(restoreProc, "PG_RESTORE_FAILED"),
+      ]);
+
+      // Before reconciliation, a raw --no-owner --no-privileges restore leaves app_runtime denied (42501) on Order
+      const runtimePassword = `DrRuntime-${randomBytes(24).toString("base64url")}`;
+      const quotedPassword = (
+        await sql.query("SELECT quote_literal($1) AS value", [runtimePassword])
+      ).rows[0].value;
+      await sql.query(`ALTER ROLE "app_runtime" WITH LOGIN PASSWORD ${quotedPassword}`);
+      const rawRuntimeUrl = new URL(restoredUrl.toString());
+      rawRuntimeUrl.username = "app_runtime";
+      rawRuntimeUrl.password = runtimePassword;
+      runtimeBefore = new pg.Client({ connectionString: rawRuntimeUrl.toString() });
+      await runtimeBefore.connect();
+      await assert.rejects(runtimeBefore.query('SELECT count(*)::int FROM public."Order"'), {
+        code: "42501",
+      });
+      await runtimeBefore.end();
+      runtimeBefore = undefined;
+
+      // Reconcile runtime posture (the exact same path executed by scripts/dr-drill.mjs and db:provision-runtime)
+      restoredAdmin = new pg.Client({ connectionString: restoredUrl.toString() });
+      await restoredAdmin.connect();
+      await reconcileRuntimeDatabasePosture(restoredAdmin);
+      await restoredAdmin.end();
+      restoredAdmin = undefined;
+
+      const provisionedUrl = await provisionRuntimeRole(restoredUrl.toString(), runtimePassword);
+      assert.deepEqual(await verifyRuntimeDatabasePrivileges(provisionedUrl), []);
+
+      runtimeAfter = new pg.Client({ connectionString: provisionedUrl });
+      await runtimeAfter.connect();
+      const orderCount = await runtimeAfter.query(
+        'SELECT count(*)::int AS count FROM public."Order"',
+      );
+      assert.equal(typeof orderCount.rows[0].count, "number");
+      await assert.rejects(runtimeAfter.query("SELECT * FROM auth.users"), { code: "42501" });
+      await assert.rejects(runtimeAfter.query('CREATE TEMP TABLE "DrExploit" (id int)'), {
+        code: "42501",
+      });
+      await assert.rejects(
+        runtimeAfter.query(
+          `INSERT INTO public."_prisma_migrations" ("id", "checksum", "migration_name", "applied_steps_count")
+           VALUES ('dr-exploit', '0', 'dr-exploit', 0)`,
+        ),
+        { code: "42501" },
+      );
+    } finally {
+      await runtimeBefore?.end().catch(() => undefined);
+      await runtimeAfter?.end().catch(() => undefined);
+      await restoredAdmin?.end().catch(() => undefined);
+      await sql.query(`DROP DATABASE IF EXISTS "${restoreDbName}" WITH (FORCE)`);
+    }
   });
 
   it("refuses to create a backup when the required auth schema is incomplete", async () => {

@@ -603,6 +603,38 @@ export async function verifySecurityPosture(
       );
     }
 
+    const runtimeDefaultAclExposure = await client.query<{
+      grantor_name: string;
+      object_type: string;
+      grantee_name: string;
+      privilege: string;
+    }>(
+      `SELECT grantor.rolname AS grantor_name, default_acl.defaclobjtype AS object_type,
+              grantee.rolname AS grantee_name, acl.privilege_type AS privilege
+       FROM pg_default_acl default_acl
+       JOIN pg_namespace ns ON ns.oid = default_acl.defaclnamespace
+       JOIN pg_roles grantor ON grantor.oid = default_acl.defaclrole
+       CROSS JOIN LATERAL aclexplode(default_acl.defaclacl) AS acl
+       JOIN pg_roles grantee ON grantee.oid = acl.grantee
+       WHERE ns.nspname = 'public'
+         AND (
+           grantee.rolname = 'app_runtime'
+           OR (
+             grantee.rolname = 'app_runtime_grants'
+             AND (
+               default_acl.defaclobjtype <> 'r'
+               OR acl.privilege_type NOT IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
+             )
+           )
+         )
+       ORDER BY grantor.rolname, default_acl.defaclobjtype, grantee.rolname, acl.privilege_type`,
+    );
+    for (const row of runtimeDefaultAclExposure.rows) {
+      errors.push(
+        `Default privilege in public from ${row.grantor_name} exposes ${row.object_type} (${row.privilege}) to runtime role ${row.grantee_name}.`,
+      );
+    }
+
     const allowedExtensionNames = securityPostureManifest.requiredExtensions.map(
       (extension) => extension.name,
     );

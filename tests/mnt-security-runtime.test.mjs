@@ -7,6 +7,7 @@ import pg from "pg";
 import {
   createDatabaseClient,
   OperationsService,
+  REQUIRED_SCHEMA_MIGRATIONS,
   verifyRuntimeDatabasePrivileges,
 } from "../packages/db/dist/index.js";
 import { verifySecurityPosture } from "../packages/db/dist/verify-security-posture.js";
@@ -80,7 +81,16 @@ describe("MNT-SEC-007 runtime privilege exploit", () => {
           message.includes("must not have TEMP"),
         ),
       );
-      await runtime.query('CREATE TEMP TABLE "Product" ("id" uuid PRIMARY KEY)');
+      // MNT-SEC-007 A/B proof: give pg_temp."Product" every column read/written by refresh_product_search_vector.
+      await runtime.query(`
+        CREATE TEMP TABLE "Product" (
+          "id" uuid PRIMARY KEY,
+          "brandId" uuid,
+          "name" text NOT NULL DEFAULT 'Shadow',
+          "shortDescription" text,
+          "searchVector" tsvector
+        )
+      `);
       await runtime.query(`
         CREATE FUNCTION pg_temp.escalate() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
@@ -93,8 +103,45 @@ describe("MNT-SEC-007 runtime privilege exploit", () => {
         'CREATE TRIGGER pwn BEFORE UPDATE ON pg_temp."Product" FOR EACH ROW EXECUTE FUNCTION pg_temp.escalate()',
       );
       await runtime.query(
-        'INSERT INTO pg_temp."Product" ("id") VALUES (\'00000000-0000-4000-8000-000000000001\'::uuid)',
+        `INSERT INTO pg_temp."Product" ("id", "brandId", "name", "shortDescription")
+         VALUES ('00000000-0000-4000-8000-000000000001'::uuid, NULL, 'Shadow', 'Exploit')`,
       );
+
+      // A-side (control): vulnerable SECURITY DEFINER with search_path = pg_catalog, public MUST escalate app_runtime.
+      await administrator.query(`
+        CREATE FUNCTION public._ab_vulnerable_refresh_product_search_vector(p_product_id uuid)
+        RETURNS void
+        LANGUAGE plpgsql
+        SECURITY DEFINER
+        SET search_path = pg_catalog, public
+        AS $$
+        DECLARE
+          v_brand_id uuid;
+        BEGIN
+          SELECT "brandId" INTO v_brand_id FROM "Product" WHERE "id" = p_product_id;
+          UPDATE "Product" product
+          SET "searchVector" = to_tsvector('simple', coalesce(product."name", '') || ' ' || coalesce(product."shortDescription", ''))
+          WHERE product."id" = p_product_id;
+        END;
+        $$;
+        GRANT EXECUTE ON FUNCTION public._ab_vulnerable_refresh_product_search_vector(uuid) TO app_runtime_grants;
+      `);
+      try {
+        await runtime.query(
+          "SELECT public._ab_vulnerable_refresh_product_search_vector('00000000-0000-4000-8000-000000000001'::uuid)",
+        );
+        const escalated = await runtime.query(
+          "SELECT rolsuper FROM pg_roles WHERE rolname = current_user",
+        );
+        assert.equal(escalated.rows[0].rolsuper, true);
+      } finally {
+        await administrator.query("ALTER ROLE app_runtime NOSUPERUSER");
+        await administrator.query(
+          "DROP FUNCTION IF EXISTS public._ab_vulnerable_refresh_product_search_vector(uuid)",
+        );
+      }
+
+      // B-side (production): hardened refresh_product_search_vector (pg_temp last) MUST NOT fire pg_temp.escalate().
       await runtime.query(
         "SELECT public.refresh_product_search_vector('00000000-0000-4000-8000-000000000001'::uuid)",
       );
@@ -156,7 +203,7 @@ describe("MNT-SEC-007 runtime privilege exploit", () => {
       `SELECT count(*)::int AS count FROM "_prisma_migrations"
        WHERE "finished_at" IS NOT NULL AND "rolled_back_at" IS NULL`,
     );
-    assert.equal(readiness.rows[0].count, 63);
+    assert.equal(readiness.rows[0].count, REQUIRED_SCHEMA_MIGRATIONS.length);
     // OperationsService.synchronizeNotifications must succeed as app_runtime without TEMP privilege.
     await new OperationsService(prisma).synchronizeNotifications();
     const functions = await runtime.query(
@@ -242,6 +289,85 @@ describe("MNT-SEC-007 runtime privilege exploit", () => {
       );
     }
 
+    assert.deepEqual(await verifyRuntimeDatabasePrivileges(runtimeDatabaseUrl), []);
+  });
+
+  it("MNT-SEC-007: keeps _prisma_migrations read-only for app_runtime even if recreated under default ALL privileges", async () => {
+    const savedRows = (
+      await administrator.query(
+        'SELECT * FROM public."_prisma_migrations" ORDER BY "started_at" ASC, "id" ASC',
+      )
+    ).rows;
+    const savedDef = (
+      await administrator.query(
+        `SELECT pg_get_constraintdef(con.oid) AS def FROM pg_constraint con
+         JOIN pg_class cls ON cls.oid = con.conrelid
+         JOIN pg_namespace ns ON ns.oid = cls.relnamespace
+         WHERE ns.nspname = 'public' AND cls.relname = '_prisma_migrations'`,
+      )
+    ).rows;
+    assert.ok(savedDef.length >= 1);
+    await administrator.query(
+      'ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO "app_runtime_grants"',
+    );
+    try {
+      await administrator.query('DROP TABLE public."_prisma_migrations"');
+      await administrator.query(`
+        CREATE TABLE public."_prisma_migrations" (
+          "id" VARCHAR(36) PRIMARY KEY NOT NULL,
+          "checksum" VARCHAR(64) NOT NULL,
+          "finished_at" TIMESTAMPTZ,
+          "migration_name" VARCHAR(255) NOT NULL,
+          "logs" TEXT,
+          "rolled_back_at" TIMESTAMPTZ,
+          "started_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
+          "applied_steps_count" INTEGER NOT NULL DEFAULT 0
+        )
+      `);
+      for (const row of savedRows) {
+        await administrator.query(
+          `INSERT INTO public."_prisma_migrations"
+            ("id", "checksum", "finished_at", "migration_name", "logs", "rolled_back_at", "started_at", "applied_steps_count")
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [
+            row.id,
+            row.checksum,
+            row.finished_at,
+            row.migration_name,
+            row.logs,
+            row.rolled_back_at,
+            row.started_at,
+            row.applied_steps_count,
+          ],
+        );
+      }
+
+      // app_runtime MUST be denied INSERT/UPDATE/DELETE/REFERENCES/TRUNCATE immediately after recreation
+      await assert.rejects(
+        runtime.query(
+          `INSERT INTO public."_prisma_migrations" ("id", "checksum", "migration_name", "applied_steps_count")
+           VALUES ('exploit-id', '0', 'exploit_migration', 0)`,
+        ),
+        { code: "42501" },
+      );
+      const countCheck = await runtime.query(
+        'SELECT count(*)::int AS count FROM public."_prisma_migrations"',
+      );
+      assert.equal(countCheck.rows[0].count, savedRows.length);
+    } finally {
+      await administrator.query(
+        'ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM "app_runtime_grants"',
+      );
+      await administrator.query(
+        'ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "app_runtime_grants"',
+      );
+      await administrator.query(
+        'REVOKE ALL ON TABLE public."_prisma_migrations" FROM PUBLIC, anon, authenticated, service_role, app_runtime, app_runtime_grants',
+      );
+      await administrator.query(
+        'GRANT SELECT ON TABLE public."_prisma_migrations" TO app_runtime_grants',
+      );
+    }
     assert.deepEqual(await verifyRuntimeDatabasePrivileges(runtimeDatabaseUrl), []);
   });
 });

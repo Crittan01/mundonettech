@@ -1,5 +1,10 @@
+import { securityPostureManifest } from "./security-posture-manifest.js";
+
 export { createDatabaseClient } from "./client.js";
-export { verifyRuntimeDatabasePrivileges } from "./runtime-privileges.js";
+export { verifyRuntimeDatabasePrivileges, verifyRuntimeRolePosture } from "./runtime-privileges.js";
+export { securityPostureManifest };
+export const REQUIRED_SCHEMA_MIGRATIONS = securityPostureManifest.migrations;
+export const REQUIRED_RUNTIME_FUNCTIONS = securityPostureManifest.runtimeFunctions;
 export { CodRiskError, evaluateCodRiskInTransaction } from "./cod-risk.js";
 export type { CodIdentityHashes, CodIdentitySnapshots, CodRiskEvaluation } from "./cod-risk.js";
 export type { DatabaseClientOptions } from "./client.js";

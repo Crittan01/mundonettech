@@ -29,7 +29,9 @@ import {
   terminateRecoveryProcesses,
   waitForSuccessfulExit,
 } from "./lib/recovery-process.mjs";
+import { REQUIRED_SCHEMA_MIGRATIONS, verifyRuntimeRolePosture } from "../packages/db/dist/index.js";
 import { R2RecoveryStorage } from "./lib/r2-recovery-storage.mjs";
+import { reconcileRuntimeDatabasePosture } from "./lib/runtime-role.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 const maximumBackupAgeMs = 36 * 60 * 60 * 1000;
@@ -304,6 +306,7 @@ export async function runDisasterRecoveryDrill(options = {}) {
 
       restoredClient = createRecoveryPgClient(restoredUrl.toString(), "mundonettech-dr-verify");
       await restoredClient.connect();
+      await reconcileRuntimeDatabasePosture(restoredClient);
       const restoredSchema = await sourceSchemaEvidence(restoredClient);
       if (
         JSON.stringify(restoredSchema.relations) !== JSON.stringify(manifest.relations) ||
@@ -314,6 +317,7 @@ export async function runDisasterRecoveryDrill(options = {}) {
           "The restored public/auth relations or RLS event trigger differ from the backup manifest.",
         );
       }
+      const requiredMigrations = [...REQUIRED_SCHEMA_MIGRATIONS];
       const migrations = await restoredClient.query(
         `SELECT
           (
@@ -321,6 +325,17 @@ export async function runDisasterRecoveryDrill(options = {}) {
             FROM "_prisma_migrations"
             WHERE "finished_at" IS NOT NULL AND "rolled_back_at" IS NULL
           ) AS applied,
+          (
+            SELECT count(*)::int
+            FROM unnest($1::text[]) AS required(name)
+            WHERE NOT EXISTS (
+              SELECT 1
+              FROM "_prisma_migrations" AS applied_row
+              WHERE applied_row."migration_name" = required.name
+                AND applied_row."finished_at" IS NOT NULL
+                AND applied_row."rolled_back_at" IS NULL
+            )
+          ) AS missing,
           (
             SELECT count(*)::int
             FROM "_prisma_migrations" AS m
@@ -338,11 +353,14 @@ export async function runDisasterRecoveryDrill(options = {}) {
                  )
                )
           ) AS unfinished`,
+        [requiredMigrations],
       );
       const applied = migrations.rows[0]?.applied ?? 0;
+      const missing = migrations.rows[0]?.missing ?? requiredMigrations.length;
       const unfinished = migrations.rows[0]?.unfinished ?? 0;
       if (
-        applied < 1 ||
+        applied < requiredMigrations.length ||
+        missing !== 0 ||
         unfinished !== 0 ||
         (manifest.appliedMigrations !== undefined && applied !== manifest.appliedMigrations)
       ) {
@@ -350,6 +368,71 @@ export async function runDisasterRecoveryDrill(options = {}) {
           "DR_MIGRATIONS_INVALID",
           "The restored migration ledger is incomplete.",
         );
+      }
+
+      const postureErrors = await verifyRuntimeRolePosture(restoredClient);
+      if (postureErrors.length > 0) {
+        throw new RecoveryError(
+          "DR_RUNTIME_POSTURE_INVALID",
+          `Restored database failed runtime privilege posture: ${postureErrors[0]}`,
+        );
+      }
+
+      // Prove operational app_runtime recovery and negative security boundaries on the restored DB.
+      await restoredClient.query("BEGIN");
+      try {
+        await restoredClient.query('SET LOCAL ROLE "app_runtime"');
+        const identity = await restoredClient.query(
+          `SELECT current_user AS role_name, rolsuper FROM pg_roles WHERE rolname = current_user`,
+        );
+        if (identity.rows[0]?.role_name !== "app_runtime" || identity.rows[0]?.rolsuper !== false) {
+          throw new RecoveryError(
+            "DR_RUNTIME_RECOVERY_FAILED",
+            "Restored runtime verification did not execute as non-superuser app_runtime.",
+          );
+        }
+        await restoredClient.query('SELECT count(*)::int AS count FROM public."Order"');
+        const runtimeMigrations = await restoredClient.query(
+          `SELECT count(*)::int AS count FROM public."_prisma_migrations"
+           WHERE "finished_at" IS NOT NULL AND "rolled_back_at" IS NULL`,
+        );
+        if (runtimeMigrations.rows[0]?.count !== applied) {
+          throw new RecoveryError(
+            "DR_RUNTIME_RECOVERY_FAILED",
+            "app_runtime could not read the restored migration ledger.",
+          );
+        }
+        const forbiddenStatements = [
+          'CREATE TEMP TABLE "DrTempProbe" (id integer)',
+          "SELECT count(*) FROM auth.users",
+          `INSERT INTO public."_prisma_migrations" ("id", "checksum", "migration_name", "applied_steps_count")
+           VALUES ('dr-probe', '0', 'dr-probe', 0)`,
+          'CREATE TABLE public."DrDdlProbe" (id integer)',
+        ];
+        for (const [index, statement] of forbiddenStatements.entries()) {
+          const savepoint = `dr_probe_${index}`;
+          await restoredClient.query(`SAVEPOINT ${savepoint}`);
+          let denied = false;
+          try {
+            await restoredClient.query(statement);
+          } catch (probeError) {
+            if (probeError && typeof probeError === "object" && probeError.code === "42501") {
+              denied = true;
+            } else {
+              throw probeError;
+            }
+          } finally {
+            await restoredClient.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+          }
+          if (!denied) {
+            throw new RecoveryError(
+              "DR_RUNTIME_POSTURE_INVALID",
+              `app_runtime was not denied forbidden statement #${index + 1} on the restored database.`,
+            );
+          }
+        }
+      } finally {
+        await restoredClient.query("ROLLBACK").catch(() => undefined);
       }
       await restoredClient.end();
       restoredClient = undefined;

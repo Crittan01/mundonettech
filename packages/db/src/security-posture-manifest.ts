@@ -23248,6 +23248,7 @@ export const securityPostureManifest = {
     "20261211030000_runtime_posture_hardening",
     "20261212010000_runtime_pg_temp_hardening",
     "20261212020000_shipping_quote_origin_credential_binding",
+    "20261212030000_runtime_prisma_migrations_guard",
   ],
   signedColumns: [
     {
