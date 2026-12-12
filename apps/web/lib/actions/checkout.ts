@@ -558,6 +558,35 @@ export async function confirmCheckoutAction(
           limit: 6,
           windowSeconds: 900,
         });
+      } catch (error) {
+        if (!(error instanceof OperationRateLimitError)) throw error;
+        await recordSecurityEvent(db, {
+          context: security,
+          eventType: "CHECKOUT_CONFIRM_RATE_LIMITED",
+          metadata: { operation: "checkout_confirm" },
+        }).catch(() => undefined);
+        return {
+          ...actionError(
+            `Realizaste varias confirmaciones seguidas. Inténtalo de nuevo en ${error.retryAfterSeconds} segundos.`,
+            values,
+          ),
+          retryAfterSeconds: error.retryAfterSeconds,
+        };
+      }
+      try {
+        await verifyTurnstileToken(input.turnstileToken, { expectedAction: "checkout_confirm" });
+      } catch {
+        await recordSecurityEvent(db, {
+          context: security,
+          eventType: "CHECKOUT_CONFIRM_CAPTCHA_FAILED",
+          metadata: { action: "checkout_confirm" },
+        }).catch(() => undefined);
+        return actionError(
+          "La validación de seguridad no es válida o no está disponible. Inténtalo de nuevo.",
+          values,
+        );
+      }
+      try {
         await consumeOperationRateLimit(db, {
           operation: "checkout.confirm.cart",
           subject: { type: "SUBJECT", subjectHash },
@@ -586,19 +615,6 @@ export async function confirmCheckoutAction(
           ),
           retryAfterSeconds: error.retryAfterSeconds,
         };
-      }
-      try {
-        await verifyTurnstileToken(input.turnstileToken, { expectedAction: "checkout_confirm" });
-      } catch {
-        await recordSecurityEvent(db, {
-          context: security,
-          eventType: "CHECKOUT_CONFIRM_CAPTCHA_FAILED",
-          metadata: { action: "checkout_confirm" },
-        }).catch(() => undefined);
-        return actionError(
-          "La validación de seguridad no es válida o no está disponible. Inténtalo de nuevo.",
-          values,
-        );
       }
     }
     const [terms, privacy, dataProcessing] = await Promise.all([

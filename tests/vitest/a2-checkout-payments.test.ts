@@ -105,7 +105,8 @@ const moduleMocks: Record<string, unknown> = {
       localDeliveryQuotes: mocks.localDeliveryQuotes,
       prepareShippingQuoteContext: mocks.prepareShippingQuoteContext,
     }),
-    readCheckoutCartReference: async () => ({ accessTokenHash: new Uint8Array(32).fill(2) }),
+    readCheckoutCartReference: async () =>
+      (await mocks.existingCartReference()) ?? { accessTokenHash: new Uint8Array(32).fill(2) },
     receiptTokenForSubmission: () => "r".repeat(43),
   },
   "@/lib/checkout-errors": { checkoutMutationMessage: () => "No pudimos confirmar el pedido." },
@@ -818,6 +819,133 @@ describe("MNT-SEC-001/002 — exploits de confirmación pública", () => {
     expect(limited).toHaveLength(4);
     expect(limited.every((outcome) => outcome.status === "error")).toBe(true);
     expect(limited.some((outcome) => outcome.retryAfterSeconds === 37)).toBe(true);
+  });
+
+  it("MNT-SEC-002: tres CAPTCHA inválidos no agotan checkout.confirm.cart ni identity para la cuarta solicitud legítima", async () => {
+    const counts = new Map<string, number>();
+    mocks.consumeRateLimit.mockImplementation(
+      async (
+        _db: unknown,
+        options: {
+          operation: string;
+          limit: number;
+          subject: { type: "IP" } | { type: "SUBJECT"; subjectHash: Uint8Array };
+          ipHash: Uint8Array;
+        },
+      ) => {
+        const subjectKey =
+          options.subject.type === "IP"
+            ? Buffer.from(options.ipHash).toString("hex")
+            : Buffer.from(options.subject.subjectHash).toString("hex");
+        const bucketKey = `${options.operation}:${subjectKey}`;
+        const next = (counts.get(bucketKey) ?? 0) + 1;
+        counts.set(bucketKey, next);
+        if (next > options.limit) throw new OperationRateLimitError(366, 0);
+        return { allowed: true, retryAfterSeconds: 0, remaining: options.limit - next };
+      },
+    );
+    mocks.verifyTurnstileToken.mockImplementation(async (token: string) => {
+      if (token === "valid-turnstile-token") return { success: true };
+      throw new Error("CAPTCHA_INVALID");
+    });
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const form = checkoutForm();
+      form.set("submissionId", randomUUID());
+      form.set("fulfillmentMethod", "CLICK_COLLECT");
+      form.set("clickCollectLocationId", operationId);
+      form.set("turnstileToken", `bad-token-${attempt}`);
+      const rejected = await confirmCheckoutAction(idle, form);
+      expect(rejected.status).toBe("error");
+      expect(rejected).not.toHaveProperty("retryAfterSeconds");
+    }
+
+    const legitimate = checkoutForm();
+    legitimate.set("submissionId", randomUUID());
+    legitimate.set("fulfillmentMethod", "CLICK_COLLECT");
+    legitimate.set("clickCollectLocationId", operationId);
+    legitimate.set("turnstileToken", "valid-turnstile-token");
+
+    await expect(confirmCheckoutAction(idle, legitimate)).rejects.toMatchObject({
+      digest: expect.stringContaining("NEXT_REDIRECT"),
+    });
+    expect(mocks.verifyTurnstileToken).toHaveBeenCalledTimes(4);
+    expect(mocks.checkout).toHaveBeenCalledTimes(1);
+    const cartCalls = mocks.consumeRateLimit.mock.calls.filter(
+      (call) => (call[1] as { operation?: string }).operation === "checkout.confirm.cart",
+    );
+    const identityCalls = mocks.consumeRateLimit.mock.calls.filter(
+      (call) => (call[1] as { operation?: string }).operation === "checkout.confirm.identity",
+    );
+    expect(cartCalls).toHaveLength(1);
+    expect(identityCalls).toHaveLength(1);
+  });
+
+  it("MNT-SEC-002: cuatro CAPTCHA inválidos desde IPs y carritos externos no bloquean el correo de la víctima", async () => {
+    const counts = new Map<string, number>();
+    mocks.consumeRateLimit.mockImplementation(
+      async (
+        _db: unknown,
+        options: {
+          operation: string;
+          limit: number;
+          subject: { type: "IP" } | { type: "SUBJECT"; subjectHash: Uint8Array };
+          ipHash: Uint8Array;
+        },
+      ) => {
+        const subjectKey =
+          options.subject.type === "IP"
+            ? Buffer.from(options.ipHash).toString("hex")
+            : Buffer.from(options.subject.subjectHash).toString("hex");
+        const bucketKey = `${options.operation}:${subjectKey}`;
+        const next = (counts.get(bucketKey) ?? 0) + 1;
+        counts.set(bucketKey, next);
+        if (next > options.limit) throw new OperationRateLimitError(366, 0);
+        return { allowed: true, retryAfterSeconds: 0, remaining: options.limit - next };
+      },
+    );
+    mocks.verifyTurnstileToken.mockImplementation(async (token: string) => {
+      if (token === "victim-valid-token") return { success: true };
+      throw new Error("CAPTCHA_INVALID");
+    });
+
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      mocks.existingCartReference.mockResolvedValueOnce({
+        accessTokenHash: new Uint8Array(32).fill(20 + attempt),
+      });
+      mocks.getRequestSecurityContext.mockResolvedValueOnce({
+        ipHash: Uint8Array.from({ length: 32 }, (_, idx) => (attempt + 10 + idx) & 255),
+        userAgentHash: new Uint8Array(32).fill(7),
+        ip: `203.0.113.${attempt + 1}`,
+      });
+      const attackerForm = checkoutForm();
+      attackerForm.set("submissionId", randomUUID());
+      attackerForm.set("fulfillmentMethod", "CLICK_COLLECT");
+      attackerForm.set("clickCollectLocationId", operationId);
+      attackerForm.set("turnstileToken", "forged");
+      const res = await confirmCheckoutAction(idle, attackerForm);
+      expect(res.status).toBe("error");
+      expect(res).not.toHaveProperty("retryAfterSeconds");
+    }
+
+    mocks.existingCartReference.mockResolvedValueOnce({
+      accessTokenHash: new Uint8Array(32).fill(88),
+    });
+    mocks.getRequestSecurityContext.mockResolvedValueOnce({
+      ipHash: new Uint8Array(32).fill(99),
+      userAgentHash: new Uint8Array(32).fill(7),
+      ip: "198.51.100.42",
+    });
+    const victimForm = checkoutForm();
+    victimForm.set("submissionId", randomUUID());
+    victimForm.set("fulfillmentMethod", "CLICK_COLLECT");
+    victimForm.set("clickCollectLocationId", operationId);
+    victimForm.set("turnstileToken", "victim-valid-token");
+
+    await expect(confirmCheckoutAction(idle, victimForm)).rejects.toMatchObject({
+      digest: expect.stringContaining("NEXT_REDIRECT"),
+    });
+    expect(mocks.checkout).toHaveBeenCalledTimes(1);
   });
 });
 

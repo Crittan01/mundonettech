@@ -1,7 +1,7 @@
 export { createDatabaseClient } from "./client.js";
 export { verifyRuntimeDatabasePrivileges } from "./runtime-privileges.js";
 export { CodRiskError, evaluateCodRiskInTransaction } from "./cod-risk.js";
-export type { CodIdentityHashes, CodRiskEvaluation } from "./cod-risk.js";
+export type { CodIdentityHashes, CodIdentitySnapshots, CodRiskEvaluation } from "./cod-risk.js";
 export type { DatabaseClientOptions } from "./client.js";
 export {
   AdminRole,

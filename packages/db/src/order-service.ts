@@ -1825,6 +1825,11 @@ export class OrderService {
         if (input.cod) {
           codRisk = await evaluateCodRiskInTransaction(tx, {
             identityHashes: input.cod.identityHashes,
+            identitySnapshots: {
+              email: contact.email,
+              phoneE164: contact.phoneE164,
+              documentNumber: contact.buyerDocumentNumber,
+            },
             totalCents,
             shippingEligible: shippingCodEligible,
             now,
