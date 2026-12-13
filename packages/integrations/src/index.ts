@@ -72,7 +72,11 @@ export type {
   LabelProcessResult,
   PackShipmentResult,
 } from "./shipping-service.js";
-export { computePackedPackage } from "./aveonline-quoting.js";
+export {
+  computePackedPackage,
+  parseAveonlineCodFlag,
+  parseAveonlineQuoteResponse,
+} from "./aveonline-quoting.js";
 export {
   AveonlineShippingProvider,
   FlexShippingProvider,

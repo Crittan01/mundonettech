@@ -94,12 +94,48 @@ async function authenticateAdmin(
 
 const restoredGlobalWholesaleTierIds = new Set<string>();
 const createdCredentialIds = new Set<string>();
+const allSpecCreatedCredentialIds = new Set<string>();
 const createdLocationIds = new Set<string>();
+
+async function revokeCredentialsByIds(ids: readonly string[]) {
+  if (!db || ids.length === 0) return;
+  await db.integrationCredential.updateMany({
+    where: { id: { in: [...ids] }, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+}
+
+async function cleanupSpecResources() {
+  if (!db) return;
+  if (restoredGlobalWholesaleTierIds.size > 0) {
+    const tierIds = [...restoredGlobalWholesaleTierIds];
+    restoredGlobalWholesaleTierIds.clear();
+    await db.wholesaleTier
+      .updateMany({
+        where: { id: { in: tierIds } },
+        data: { deletedAt: null },
+      })
+      .catch(() => undefined);
+  }
+  if (createdCredentialIds.size > 0) {
+    const credentialIds = [...createdCredentialIds];
+    createdCredentialIds.clear();
+    await revokeCredentialsByIds(credentialIds).catch(() => undefined);
+  }
+  if (createdLocationIds.size > 0) {
+    const locationIds = [...createdLocationIds];
+    createdLocationIds.clear();
+    for (const locationId of locationIds) {
+      await retireTemporaryStockLocation(db, locationId).catch(() => undefined);
+    }
+  }
+}
 
 async function seedScenario() {
   await sql.query("BEGIN");
   let scenario: Awaited<ReturnType<typeof seedCatalogFixture>>;
   let checkout: Awaited<ReturnType<typeof seedCheckoutFixture>>;
+  let wompiCredentialId = "";
   try {
     const activeGlobalTiers = await sql.query<{ id: string }>(
       `SELECT "id" FROM "WholesaleTier" WHERE "scope" = 'GLOBAL' AND "deletedAt" IS NULL`,
@@ -121,8 +157,9 @@ async function seedScenario() {
       pricing,
       adminId: admin.id,
     });
-    const wompiCredentialId = randomUUID();
+    wompiCredentialId = randomUUID();
     createdCredentialIds.add(wompiCredentialId);
+    allSpecCreatedCredentialIds.add(wompiCredentialId);
     const wompiAttemptId = randomUUID();
     await sql.query(
       `INSERT INTO "IntegrationCredential" (
@@ -196,6 +233,7 @@ async function seedScenario() {
     checkout: checkout!,
     orderNumber: order.orderNumber,
     paidAt: new Date(),
+    wompiCredentialId,
   };
 }
 
@@ -213,23 +251,20 @@ async function makeScenario() {
   return enqueueScenario(await seedScenario());
 }
 
-async function ensureCredential() {
-  const active = await db.integrationCredential.findFirst({
-    where: { provider: "meta", environment: "LOCAL", revokedAt: null },
-    select: { id: true },
-  });
-  if (active) return;
+async function createSpecMetaCredential(labelPrefix = "Meta E2E") {
   const plaintext = Uint8Array.from(
     new TextEncoder().encode(JSON.stringify({ pixelId, accessToken, testEventCode: "TESTE2E1" })),
   );
   try {
     const createdMeta = await vault.create({
       provider: "meta",
-      accountName: `Meta E2E ${randomUUID().slice(0, 8)}`,
+      accountName: `${labelPrefix} ${randomUUID().slice(0, 8)}`,
       plaintext,
       actorAdminUserId: admin.id,
     });
     createdCredentialIds.add(createdMeta.id);
+    allSpecCreatedCredentialIds.add(createdMeta.id);
+    return createdMeta;
   } finally {
     plaintext.fill(0);
   }
@@ -296,10 +331,6 @@ test.beforeAll(async () => {
       status: "ACTIVE",
     },
   });
-  await db.integrationCredential.updateMany({
-    where: { provider: "meta", revokedAt: null },
-    data: { revokedAt: new Date() },
-  });
   fixture = await startMetaCapiFixture({ port: 54427, onEvent: (call) => behavior?.(call) });
   const keys = process.env.INTEGRATION_CREDENTIAL_KEYS_LOCAL;
   if (!keys) throw new Error("INTEGRATION_CREDENTIAL_KEYS_LOCAL is required for Meta E2E.");
@@ -325,197 +356,347 @@ test.beforeEach(() => {
 
 test.afterAll(async () => {
   if (db) {
-    if (restoredGlobalWholesaleTierIds.size > 0) {
-      await db.wholesaleTier
-        .updateMany({
-          where: { id: { in: [...restoredGlobalWholesaleTierIds] } },
-          data: { deletedAt: null },
-        })
-        .catch(() => undefined);
-    }
-    if (createdCredentialIds.size > 0) {
-      await db.integrationCredential
-        .updateMany({
-          where: { id: { in: [...createdCredentialIds] }, revokedAt: null },
-          data: { revokedAt: new Date() },
-        })
-        .catch(() => undefined);
-    }
-    await db.integrationCredential
-      .updateMany({
-        where: { provider: "meta", environment: "LOCAL", revokedAt: null },
-        data: { revokedAt: new Date() },
-      })
-      .catch(() => undefined);
-    for (const locationId of createdLocationIds) {
-      await retireTemporaryStockLocation(db, locationId).catch(() => undefined);
-    }
+    await cleanupSpecResources();
     await db.$disconnect();
   }
   if (sql) await sql.end();
   if (fixture) await fixture.stop();
 });
 
-test("Meta credential, catalog feed and Purchase dispatch work through the standalone worker", async ({
-  page,
-}) => {
-  test.setTimeout(150_000);
-  const seeded = await seedScenario();
-  await authenticateAdmin(page);
-  await page.goto("/admin/integraciones");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Integraciones y bóveda");
-  const connectMeta = page.getByRole("button", { name: "Conectar Meta CAPI" });
-  await expect(connectMeta).toBeEnabled();
-  await connectMeta.click();
-  const wizard = page.getByTestId("integration-drawer-meta");
-  await expect(
-    wizard.getByRole("button", { name: "Cifrar y guardar credencial", exact: true }),
-  ).toBeEnabled();
-  await wizard.getByLabel("Nombre operativo de la integración").fill("Meta E2E");
-  await wizard.getByLabel("ID numérico del píxel").fill(pixelId);
-  await wizard.getByLabel("Token de acceso del sistema de Meta").fill(accessToken);
-  await wizard.getByLabel(/Código de eventos de prueba/).fill("TESTE2E1");
-  await wizard.getByRole("button", { name: "Cifrar y guardar credencial", exact: true }).click();
-  await expect
-    .poll(async () => {
-      const credential = await db.integrationCredential.findFirst({
-        where: { provider: "meta", environment: "LOCAL", revokedAt: null, accountName: "Meta E2E" },
-        select: { id: true },
+test.describe("Meta Catalog and CAPI workflows", () => {
+  test.afterAll(async () => {
+    await cleanupSpecResources();
+  });
+
+  test("Meta credential, catalog feed and Purchase dispatch work through the standalone worker", async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    const accountName = `Meta E2E ${randomUUID().slice(0, 8)}`;
+    let uiCredentialId: string | null = null;
+    try {
+      const seeded = await seedScenario();
+      await authenticateAdmin(page);
+      await page.goto("/admin/integraciones");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Integraciones y bóveda");
+      const connectMeta = page.getByRole("button", { name: "Conectar Meta CAPI" });
+      await expect(connectMeta).toBeEnabled();
+      await connectMeta.click();
+      const wizard = page.getByTestId("integration-drawer-meta");
+      await expect(
+        wizard.getByRole("button", { name: "Cifrar y guardar credencial", exact: true }),
+      ).toBeEnabled();
+      await wizard.getByLabel("Nombre operativo de la integración").fill(accountName);
+      await wizard.getByLabel("ID numérico del píxel").fill(pixelId);
+      await wizard.getByLabel("Token de acceso del sistema de Meta").fill(accessToken);
+      await wizard.getByLabel(/Código de eventos de prueba/).fill("TESTE2E1");
+      await wizard
+        .getByRole("button", { name: "Cifrar y guardar credencial", exact: true })
+        .click();
+      await expect
+        .poll(async () => {
+          const credential = await db.integrationCredential.findFirst({
+            where: { provider: "meta", environment: "LOCAL", revokedAt: null, accountName },
+            select: { id: true },
+          });
+          return credential !== null;
+        })
+        .toBe(true);
+      const credential = await db.integrationCredential.findFirstOrThrow({
+        where: { provider: "meta", environment: "LOCAL", revokedAt: null, accountName },
       });
-      return credential !== null;
-    })
-    .toBe(true);
-  const credential = await db.integrationCredential.findFirstOrThrow({
-    where: { provider: "meta", environment: "LOCAL", revokedAt: null, accountName: "Meta E2E" },
-  });
-  expect(credential.keyVersion).toBe(1);
-  await expect(page.getByText("Credencial cifrada y registrada en LOCAL.")).toBeVisible();
-  const createAudit = await db.adminActionLog.findFirstOrThrow({
-    where: { targetId: credential.id, action: "INTEGRATION_CREDENTIAL_CREATED" },
-  });
-  expect(createAudit.metadata).not.toHaveProperty("accountName");
-  expect(JSON.stringify(createAudit.metadata)).not.toContain("Meta E2E");
-  expect(JSON.stringify(createAudit.metadata)).not.toContain(accessToken);
-  await page.reload();
-  await page.getByRole("tab", { name: "Credenciales registradas", exact: true }).click();
-  const credentialItem = page.getByRole("listitem").filter({ hasText: credential.id });
-  await expect(credentialItem).toContainText(`Credencial ${credential.id}`);
-  await expect(credentialItem).toContainText("Meta Conversions API · LOCAL");
-  await expect(credentialItem).toContainText("Activa");
-  expect(await page.content()).not.toContain("Meta E2E");
-  expect(await page.content()).not.toContain(accessToken);
+      uiCredentialId = credential.id;
+      createdCredentialIds.add(credential.id);
+      allSpecCreatedCredentialIds.add(credential.id);
+      expect(credential.keyVersion).toBe(1);
+      await expect(page.getByText("Credencial cifrada y registrada en LOCAL.")).toBeVisible();
+      const createAudit = await db.adminActionLog.findFirstOrThrow({
+        where: { targetId: credential.id, action: "INTEGRATION_CREDENTIAL_CREATED" },
+      });
+      expect(createAudit.metadata).not.toHaveProperty("accountName");
+      expect(JSON.stringify(createAudit.metadata)).not.toContain(accountName);
+      expect(JSON.stringify(createAudit.metadata)).not.toContain("Meta E2E");
+      expect(JSON.stringify(createAudit.metadata)).not.toContain(accessToken);
+      await page.reload();
+      await page.getByRole("tab", { name: "Credenciales registradas", exact: true }).click();
+      const credentialItem = page.getByRole("listitem").filter({ hasText: credential.id });
+      await expect(credentialItem).toContainText(`Credencial ${credential.id}`);
+      await expect(credentialItem).toContainText("Meta Conversions API · LOCAL");
+      await expect(credentialItem).toContainText("Activa");
+      expect(await page.content()).not.toContain(accountName);
+      expect(await page.content()).not.toContain("Meta E2E");
+      expect(await page.content()).not.toContain(accessToken);
 
-  const scenario = await enqueueScenario(seeded);
-  await page.getByRole("tab", { name: "Meta y eventos", exact: true }).click();
-  await page.getByRole("button", { name: "Actualizar feed", exact: true }).click();
-  await expect(
-    page.getByText("Feed Meta actualizado con el catálogo e inventario vigentes."),
-  ).toBeVisible();
-  const refreshAudit = await db.adminActionLog.findFirstOrThrow({
-    where: {
-      action: "META_CATALOG_FEED_REFRESHED",
-      targetType: "MetaCatalogFeed",
-      targetId: "LOCAL",
-      actorAdminUserId: admin.id,
-    },
-  });
-  expect(refreshAudit.actorAdminUserId).toBe(admin.id);
-  const feed = await page.request.get("/api/feeds/meta-catalog");
-  expect(feed.status()).toBe(200);
-  expect(feed.headers()["content-type"]).toContain("text/csv");
-  expect(feed.headers()["x-robots-tag"]).toContain("noindex, nofollow, noarchive");
-  expect(feed.headers()["x-content-type-options"]).toBe("nosniff");
-  expect(feed.headers()["cache-control"]).toContain("no-store");
-  const csv = await feed.text();
-  expect(csv).toContain("id,title,description,availability,condition,price,link,image_link");
-  expect(csv).toContain(scenario.catalog.variantId);
-  expect(csv).toContain("1000.00 COP");
-  expect(csv).toContain("e2e/meta/");
-  expect(csv).not.toContain("@example.test");
+      const scenario = await enqueueScenario(seeded);
+      await page.getByRole("tab", { name: "Meta y eventos", exact: true }).click();
+      await page.getByRole("button", { name: "Actualizar feed", exact: true }).click();
+      await expect(
+        page.getByText("Feed Meta actualizado con el catálogo e inventario vigentes."),
+      ).toBeVisible();
+      const refreshAudit = await db.adminActionLog.findFirstOrThrow({
+        where: {
+          action: "META_CATALOG_FEED_REFRESHED",
+          targetType: "MetaCatalogFeed",
+          targetId: "LOCAL",
+          actorAdminUserId: admin.id,
+        },
+      });
+      expect(refreshAudit.actorAdminUserId).toBe(admin.id);
+      const feed = await page.request.get("/api/feeds/meta-catalog");
+      expect(feed.status()).toBe(200);
+      expect(feed.headers()["content-type"]).toContain("text/csv");
+      expect(feed.headers()["x-robots-tag"]).toContain("noindex, nofollow, noarchive");
+      expect(feed.headers()["x-content-type-options"]).toBe("nosniff");
+      expect(feed.headers()["cache-control"]).toContain("no-store");
+      const csv = await feed.text();
+      expect(csv).toContain("id,title,description,availability,condition,price,link,image_link");
+      expect(csv).toContain(scenario.catalog.variantId);
+      expect(csv).toContain("1000.00 COP");
+      expect(csv).toContain("e2e/meta/");
+      expect(csv).not.toContain("@example.test");
 
-  await runWorker(page, scenario.metaEventId, "SENT");
-  const sent = await db.metaCapiEvent.findUniqueOrThrow({ where: { id: scenario.metaEventId } });
-  expect(sent.eventId).toBe(`purchase:${scenario.checkout.orderId}`);
-  expect(sent.externalIdHash).toBeNull();
-  expect(sent.emailHash).toBeNull();
-  expect(sent.phoneHash).toBeNull();
-  const call = fixture.calls.at(-1);
-  expect(call?.authorization).toBe(`Bearer ${accessToken}`);
-  expect(call?.body.test_event_code).toBe("TESTE2E1");
-  expect(call?.body.data[0]?.event_id).toBe(`purchase:${scenario.checkout.orderId}`);
-  expect(call?.body.data[0]?.custom_data.value).toBe(1950);
-  expect(call?.rawBody).not.toContain("@example.test");
-  expect(call?.rawBody).not.toContain("3001234567");
+      await runWorker(page, scenario.metaEventId, "SENT");
+      const sent = await db.metaCapiEvent.findUniqueOrThrow({
+        where: { id: scenario.metaEventId },
+      });
+      expect(sent.eventId).toBe(`purchase:${scenario.checkout.orderId}`);
+      expect(sent.externalIdHash).toBeNull();
+      expect(sent.emailHash).toBeNull();
+      expect(sent.phoneHash).toBeNull();
+      const call = fixture.calls.at(-1);
+      expect(call?.authorization).toBe(`Bearer ${accessToken}`);
+      expect(call?.body.test_event_code).toBe("TESTE2E1");
+      expect(call?.body.data[0]?.event_id).toBe(`purchase:${scenario.checkout.orderId}`);
+      expect(call?.body.data[0]?.custom_data.value).toBe(1950);
+      expect(call?.rawBody).not.toContain("@example.test");
+      expect(call?.rawBody).not.toContain("3001234567");
 
-  await page.goto(`/admin/integraciones?tab=meta&metaRefresh=${randomUUID()}#meta-capi`);
-  const sentItem = page.getByRole("listitem").filter({
-    has: page.getByRole("heading", { name: `Compra · ${scenario.orderNumber}` }),
+      await page.goto(`/admin/integraciones?tab=meta&metaRefresh=${randomUUID()}#meta-capi`);
+      const sentItem = page.getByRole("listitem").filter({
+        has: page.getByRole("heading", { name: `Compra · ${scenario.orderNumber}` }),
+      });
+      await expect(sentItem.getByText("Recibido por Meta", { exact: true })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Abrir feed CSV" })).toHaveAttribute(
+        "href",
+        "/api/feeds/meta-catalog",
+      );
+      const accessibility = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        .analyze();
+      expect(accessibility.violations).toEqual([]);
+    } finally {
+      if (!uiCredentialId) {
+        const orphan = await db.integrationCredential
+          .findFirst({
+            where: { provider: "meta", environment: "LOCAL", revokedAt: null, accountName },
+            select: { id: true },
+          })
+          .catch(() => null);
+        if (orphan) {
+          uiCredentialId = orphan.id;
+          allSpecCreatedCredentialIds.add(orphan.id);
+        }
+      }
+      if (uiCredentialId) {
+        await revokeCredentialsByIds([uiCredentialId]).catch(() => undefined);
+      }
+    }
   });
-  await expect(sentItem.getByText("Recibido por Meta", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Abrir feed CSV" })).toHaveAttribute(
-    "href",
-    "/api/feeds/meta-catalog",
-  );
-  const accessibility = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-    .analyze();
-  expect(accessibility.violations).toEqual([]);
+
+  test("an uncertain Meta result requires audited MFA reconciliation before an identical retry", async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    let firstCall = true;
+    behavior = () => {
+      if (!firstCall) return undefined;
+      firstCall = false;
+      return { destroy: true };
+    };
+    await createSpecMetaCredential("Meta Retry E2E");
+    const scenario = await makeScenario();
+    await runWorker(page, scenario.metaEventId, "UNCERTAIN");
+    expect(fixture.calls).toHaveLength(1);
+
+    await authenticateAdmin(page, 30, analyst);
+    await page.goto("/admin/integraciones?tab=meta#meta-capi");
+    await expect(
+      page.getByRole("heading", { name: `Compra · ${scenario.orderNumber}` }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Actualizar feed" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Conciliar con MFA" })).toHaveCount(0);
+
+    await authenticateAdmin(page);
+    await page.goto(`/admin/integraciones?tab=meta&metaRefresh=${randomUUID()}#meta-capi`);
+    await expect(
+      page.getByRole("heading", { name: `Compra · ${scenario.orderNumber}` }),
+    ).toBeVisible();
+    await expect(page.getByText("Resultado incierto", { exact: true })).toBeVisible();
+    const eventItem = page.getByRole("listitem").filter({
+      has: page.getByRole("heading", { name: `Compra · ${scenario.orderNumber}` }),
+    });
+    await expect(eventItem.getByRole("button", { name: "Conciliar con MFA" })).toBeEnabled();
+    await eventItem.getByLabel("Resolución").selectOption("RETRY");
+    await eventItem.getByLabel("Referencia de conciliación").fill("EM-E2E-REVIEW-1");
+    await eventItem.getByRole("button", { name: "Conciliar con MFA" }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Confirmar reintento", exact: true })
+      .click();
+    await expect
+      .poll(
+        async () =>
+          (await db.metaCapiEvent.findUniqueOrThrow({ where: { id: scenario.metaEventId } }))
+            .version,
+      )
+      .toBe(1);
+    await runWorker(page, scenario.metaEventId, "SENT");
+    await page.goto(`/admin/integraciones?tab=meta&metaRefresh=${randomUUID()}#meta-capi`);
+    await expect(eventItem.getByText("Recibido por Meta", { exact: true })).toBeVisible();
+    expect(fixture.calls).toHaveLength(2);
+    expect(fixture.calls[0]?.body.data[0]?.event_id).toBe(fixture.calls[1]?.body.data[0]?.event_id);
+    const audit = await db.adminActionLog.findFirstOrThrow({
+      where: { targetId: scenario.metaEventId, action: "META_CAPI_RETRY_RECONCILED" },
+    });
+    expect(audit.actorAdminUserId).toBe(admin.id);
+    expect(audit.metadata).toMatchObject({ reference: "EM-E2E-REVIEW-1", resolution: "RETRY" });
+  });
 });
 
-test("an uncertain Meta result requires audited MFA reconciliation before an identical retry", async ({
-  page,
-}) => {
+test("canary: preserves a valid foreign Meta credential after spec cleanup while revoking only spec-owned UUIDs", async () => {
   test.setTimeout(150_000);
-  let firstCall = true;
-  behavior = () => {
-    if (!firstCall) return undefined;
-    firstCall = false;
-    return { destroy: true };
+  // 1. Every credential created by the preceding workflow tests must already be closed by its UUID
+  if (allSpecCreatedCredentialIds.size > 0) {
+    const previousSpecCredentials = await db.integrationCredential.findMany({
+      where: { id: { in: [...allSpecCreatedCredentialIds] } },
+      select: { id: true, revokedAt: true },
+    });
+    expect(previousSpecCredentials).toHaveLength(allSpecCreatedCredentialIds.size);
+    for (const row of previousSpecCredentials) {
+      expect(row.revokedAt).not.toBeNull();
+    }
+  }
+
+  // 2. Self-contained proof that spec-owned Meta credentials are closed by UUID during cleanup
+  //    (unique partial index IntegrationCredential_meta_active_unique enforces 1 active Meta credential per environment)
+  const specMeta = await createSpecMetaCredential("Meta Spec Canary Check");
+  await cleanupSpecResources();
+  const closedSpecMeta = await db.integrationCredential.findUniqueOrThrow({
+    where: { id: specMeta.id },
+    select: { revokedAt: true },
+  });
+  expect(closedSpecMeta.revokedAt).not.toBeNull();
+
+  // 3. Create valid foreign Meta canary credentials (LOCAL and STG) after beforeAll, NOT tracked in createdCredentialIds
+  const keys = process.env.INTEGRATION_CREDENTIAL_KEYS_LOCAL;
+  if (!keys) throw new Error("INTEGRATION_CREDENTIAL_KEYS_LOCAL is required for Meta E2E.");
+  const stgRing = createCredentialKeyRing({
+    environment: IntegrationEnvironment.STG,
+    activeVersion: 1,
+    serializedKeys: keys,
+  });
+  const stgVault = new IntegrationCredentialVault(db, stgRing);
+
+  const canaryLocalPayload = {
+    pixelId: "987654321098765",
+    accessToken: "e2e-meta-canary-local-token-not-production-987654321",
+    testEventCode: "TESTCAN1",
   };
-  await ensureCredential();
-  const scenario = await makeScenario();
-  await runWorker(page, scenario.metaEventId, "UNCERTAIN");
-  expect(fixture.calls).toHaveLength(1);
+  const canaryStgPayload = {
+    pixelId: "112233445566778",
+    accessToken: "e2e-meta-canary-stg-token-not-production-112233445",
+    testEventCode: "TESTCAN2",
+  };
+  const localPlaintext = Uint8Array.from(
+    new TextEncoder().encode(JSON.stringify(canaryLocalPayload)),
+  );
+  const stgPlaintext = Uint8Array.from(new TextEncoder().encode(JSON.stringify(canaryStgPayload)));
 
-  await authenticateAdmin(page, 30, analyst);
-  await page.goto("/admin/integraciones?tab=meta#meta-capi");
-  await expect(
-    page.getByRole("heading", { name: `Compra · ${scenario.orderNumber}` }),
-  ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Actualizar feed" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Conciliar con MFA" })).toHaveCount(0);
+  let canaryLocalId: string | null = null;
+  let canaryStgId: string | null = null;
+  try {
+    try {
+      const canaryLocal = await vault.create({
+        provider: "meta",
+        accountName: `Meta Canary LOCAL ${randomUUID().slice(0, 8)}`,
+        plaintext: localPlaintext,
+        actorAdminUserId: admin.id,
+      });
+      canaryLocalId = canaryLocal.id;
+    } finally {
+      localPlaintext.fill(0);
+    }
+    try {
+      const canaryStg = await stgVault.create({
+        provider: "meta",
+        accountName: `Meta Canary STG ${randomUUID().slice(0, 8)}`,
+        plaintext: stgPlaintext,
+        actorAdminUserId: admin.id,
+      });
+      canaryStgId = canaryStg.id;
+    } finally {
+      stgPlaintext.fill(0);
+    }
 
-  await authenticateAdmin(page);
-  await page.goto(`/admin/integraciones?tab=meta&metaRefresh=${randomUUID()}#meta-capi`);
-  await expect(
-    page.getByRole("heading", { name: `Compra · ${scenario.orderNumber}` }),
-  ).toBeVisible();
-  await expect(page.getByText("Resultado incierto", { exact: true })).toBeVisible();
-  const eventItem = page.getByRole("listitem").filter({
-    has: page.getByRole("heading", { name: `Compra · ${scenario.orderNumber}` }),
-  });
-  await expect(eventItem.getByRole("button", { name: "Conciliar con MFA" })).toBeEnabled();
-  await eventItem.getByLabel("Resolución").selectOption("RETRY");
-  await eventItem.getByLabel("Referencia de conciliación").fill("EM-E2E-REVIEW-1");
-  await eventItem.getByRole("button", { name: "Conciliar con MFA" }).click();
-  await page
-    .getByRole("alertdialog")
-    .getByRole("button", { name: "Confirmar reintento", exact: true })
-    .click();
-  await expect
-    .poll(
-      async () =>
-        (await db.metaCapiEvent.findUniqueOrThrow({ where: { id: scenario.metaEventId } })).version,
-    )
-    .toBe(1);
-  await runWorker(page, scenario.metaEventId, "SENT");
-  await page.goto(`/admin/integraciones?tab=meta&metaRefresh=${randomUUID()}#meta-capi`);
-  await expect(eventItem.getByText("Recibido por Meta", { exact: true })).toBeVisible();
-  expect(fixture.calls).toHaveLength(2);
-  expect(fixture.calls[0]?.body.data[0]?.event_id).toBe(fixture.calls[1]?.body.data[0]?.event_id);
-  const audit = await db.adminActionLog.findFirstOrThrow({
-    where: { targetId: scenario.metaEventId, action: "META_CAPI_RETRY_RECONCILED" },
-  });
-  expect(audit.actorAdminUserId).toBe(admin.id);
-  expect(audit.metadata).toMatchObject({ reference: "EM-E2E-REVIEW-1", resolution: "RETRY" });
+    // Seed a spec-owned credential (tracked in createdCredentialIds) alongside the active foreign Meta canaries
+    const seeded = await seedScenario();
+
+    // Execute the exact cleanup used by afterAll: must revoke ONLY spec-owned UUIDs, never foreign Meta credentials
+    await cleanupSpecResources();
+
+    const closedSpecWompi = await db.integrationCredential.findUniqueOrThrow({
+      where: { id: seeded.wompiCredentialId },
+      select: { revokedAt: true },
+    });
+    expect(closedSpecWompi.revokedAt).not.toBeNull();
+
+    // Both foreign Meta canary credentials must remain active and decryptable
+    const preservedLocal = await db.integrationCredential.findUniqueOrThrow({
+      where: { id: canaryLocalId },
+      select: { id: true, provider: true, environment: true, revokedAt: true },
+    });
+    expect(preservedLocal).toMatchObject({
+      id: canaryLocalId,
+      provider: "meta",
+      environment: "LOCAL",
+      revokedAt: null,
+    });
+    const revealedLocal = await vault.reveal(canaryLocalId);
+    try {
+      expect(JSON.parse(new TextDecoder().decode(revealedLocal))).toEqual(canaryLocalPayload);
+    } finally {
+      revealedLocal.fill(0);
+    }
+
+    const preservedStg = await db.integrationCredential.findUniqueOrThrow({
+      where: { id: canaryStgId },
+      select: { id: true, provider: true, environment: true, revokedAt: true },
+    });
+    expect(preservedStg).toMatchObject({
+      id: canaryStgId,
+      provider: "meta",
+      environment: "STG",
+      revokedAt: null,
+    });
+    const revealedStg = await stgVault.reveal(canaryStgId);
+    try {
+      expect(JSON.parse(new TextDecoder().decode(revealedStg))).toEqual(canaryStgPayload);
+    } finally {
+      revealedStg.fill(0);
+    }
+  } finally {
+    // Explicitly revoke both canary credentials ONLY by their own UUIDs so zero residue remains
+    const canaryIds = [canaryLocalId, canaryStgId].filter((id): id is string => id !== null);
+    if (canaryIds.length > 0) {
+      await revokeCredentialsByIds(canaryIds);
+      const closedCanaries = await db.integrationCredential.findMany({
+        where: { id: { in: canaryIds } },
+        select: { id: true, revokedAt: true },
+      });
+      expect(closedCanaries).toHaveLength(canaryIds.length);
+      for (const row of closedCanaries) {
+        expect(row.revokedAt).not.toBeNull();
+      }
+    }
+  }
 });

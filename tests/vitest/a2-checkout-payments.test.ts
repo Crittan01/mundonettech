@@ -1366,6 +1366,215 @@ describe("MNT-SEC-006 — elegibilidad COD en la acción de cotización", () => 
       expect(session.remainingHttpRequests()).toBe(13 - spy.counts().total);
     }
   });
+
+  it("MNT-SEC-006 A/B: alias codeTransportador=29 contradictorio y contraentrega ambiguo nunca llegan al sello HMAC como COD elegible ni prepago válido", async () => {
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const jwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ exp })).toString("base64url")}.${"s".repeat(48)}`;
+    const encodedCred = new TextEncoder().encode(
+      JSON.stringify({
+        username: "alias-user",
+        password: "alias-password-123",
+        companyId: "88009",
+        companyCode: "COMP88",
+        companyDocument: "900123456",
+        originLegalName: "Bodega Test",
+        originEmail: "envios@example.test",
+        agentId: "77",
+        carrierId: "1009",
+        authUrl: "http://127.0.0.1:4199/auth",
+        labelsUrl: "http://127.0.0.1:4199/labels",
+        lookupUrl: "http://127.0.0.1:4199/lookup/{requestKey}",
+      }),
+    );
+    const quoteNow = new Date("2026-12-12T06:00:00.000Z");
+    const setupQuoteContext = () => {
+      mocks.prepareShippingQuoteContext.mockResolvedValue({
+        cartId: "cart-alias-ab",
+        kind: "STOREFRONT",
+        merchandiseTotalCents: 35_000_000n,
+        standardShippingCents: 0n,
+        deliveryPromiseDays: 2,
+        timeZone: "America/Bogota",
+        codEnabled: true,
+        shippingConfigRaw: {},
+        now: quoteNow,
+        originLocation: {
+          id: operationId,
+          code: "MAIN",
+          municipalityCode: "11001",
+          municipalityName: "Bogotá, D.C.",
+          departmentName: "Bogotá, D.C.",
+        },
+        items: [
+          {
+            sku: "SKU-ALIAS",
+            title: "Producto alias",
+            quantity: 1,
+            weightGrams: 500,
+            lengthMillimeters: 200,
+            widthMillimeters: 150,
+            heightMillimeters: 100,
+            unitDeclaredValueCents: 35_000_000n,
+            lineDeclaredValueCents: 35_000_000n,
+          },
+        ],
+        standardOfferFingerprint: "f".repeat(64),
+        fingerprintForOffer: () => "f".repeat(64),
+      });
+    };
+    const makeRealService = (
+      mode:
+        | "cod-contradictory-alias"
+        | "cod-matching-alias"
+        | "prepaid-contradictory-alias"
+        | "prepaid-ambiguous-yes"
+        | "prepaid-ambiguous-object",
+    ) => {
+      const fetchImpl = vi.fn(async (_url: unknown, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        if (body.tipo === "auth") {
+          return new Response(
+            JSON.stringify({ status: "ok", token: jwt, cuentas: [{ usuarios: [{ id: 88009 }] }] }),
+            { status: 200 },
+          );
+        }
+        const isCod = Number(body.valorrecaudo ?? 0) > 0;
+        if (!isCod) {
+          const prepaidRow: Record<string, unknown> = {
+            numbererror: "-0-",
+            codTransportadora: 1009,
+            idtransportador: 1009,
+            nombreTransportadora: "COORDINADORA MERCANTIL",
+            valoracion: "350000",
+            valorTotal: "14500",
+            valorOtrosRecaudos: "0",
+            total: "14500",
+            diasentrega: 2,
+            ...(mode === "prepaid-contradictory-alias" ? { codeTransportador: 29 } : {}),
+            ...(mode === "prepaid-ambiguous-yes" ? { contraentrega: "yes" } : {}),
+            ...(mode === "prepaid-ambiguous-object" ? { contraentrega: {} } : {}),
+          };
+          return new Response(JSON.stringify({ status: "ok", cotizaciones: [prepaidRow] }), {
+            status: 200,
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            status: "ok",
+            cotizaciones: [
+              {
+                numbererror: "-0-",
+                codTransportadora: 1009,
+                idtransportador: 1009,
+                codeTransportador: mode === "cod-contradictory-alias" ? 29 : 1009,
+                nombreTransportadora: "COORDINADORA MERCANTIL",
+                valoracion: "350000",
+                valorTotal: "14500",
+                valorOtrosRecaudos: "0",
+                total: "14500",
+                contraentrega: true,
+                valorrecaudo: "364500",
+                diasentrega: 2,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }) as unknown as typeof fetch;
+
+      const fakeDb = {
+        integrationCredential: {
+          findFirst: vi.fn(async () => ({ id: credentialId, secretVersion: 1 })),
+        },
+        stockLocation: {
+          findFirst: vi.fn(async () => ({
+            id: operationId,
+            code: "MAIN",
+            type: "LOCAL_MAIN",
+            municipalityCode: "11001",
+            municipality: { name: "Bogotá, D.C.", department: { name: "Bogotá, D.C." } },
+          })),
+        },
+      };
+      const fakeVault = {
+        list: vi.fn(async () => ({
+          items: [{ id: credentialId, provider: "aveonline", revokedAt: null, secretVersion: 1 }],
+        })),
+        reveal: vi.fn(async () => new Uint8Array(encodedCred)),
+      };
+      return new ShippingService(fakeDb as never, {
+        vault: fakeVault,
+        environment: IntegrationEnvironment.LOCAL,
+        fetchImpl,
+      });
+    };
+
+    // A-side: COD quote returns codTransportadora=1009, idtransportador=1009, codeTransportador=29
+    // Must be rejected with INVALID_RESPONSE and NEVER reach the HMAC seal as COD-eligible.
+    setupQuoteContext();
+    const serviceContradictoryCod = makeRealService("cod-contradictory-alias");
+    mocks.quoteAveonlineRates.mockImplementation((req) =>
+      serviceContradictoryCod.quoteAveonlineRates(req),
+    );
+    const resContradictoryCod = await quoteCheckoutShippingAction(idle, quoteForm());
+    expect(resContradictoryCod.status).toBe("success");
+    expect(resContradictoryCod.offers).toHaveLength(1);
+    expect(resContradictoryCod.offers[0]?.codEligible).toBe(false);
+    expect(resContradictoryCod.offers[0]?.codTerms).toBeUndefined();
+    const verifiedContradictory = shippingOffers.verifyShippingOffersToken(
+      resContradictoryCod.offersToken,
+      {
+        cartId: "cart-alias-ab",
+        municipalityCode: "05001",
+        localityCode: "",
+        nowMs: quoteNow.getTime(),
+      },
+      testShippingSecret,
+    );
+    expect(verifiedContradictory?.offers[0]?.codEligible).toBe(false);
+    expect(verifiedContradictory?.offers[0]?.codTerms).toBeUndefined();
+
+    // B-side: matching codeTransportador=1009 IS sealed into the HMAC token as COD-eligible.
+    setupQuoteContext();
+    const serviceMatchingCod = makeRealService("cod-matching-alias");
+    mocks.quoteAveonlineRates.mockImplementation((req) =>
+      serviceMatchingCod.quoteAveonlineRates(req),
+    );
+    const resMatchingCod = await quoteCheckoutShippingAction(idle, quoteForm());
+    expect(resMatchingCod.status).toBe("success");
+    expect(resMatchingCod.offers).toHaveLength(1);
+    expect(resMatchingCod.offers[0]?.codEligible).toBe(true);
+    expect(resMatchingCod.offers[0]?.codTerms?.quoteId).toBe("aveonline:1009:cod:36450000");
+    const verifiedMatching = shippingOffers.verifyShippingOffersToken(
+      resMatchingCod.offersToken,
+      {
+        cartId: "cart-alias-ab",
+        municipalityCode: "05001",
+        localityCode: "",
+        nowMs: quoteNow.getTime(),
+      },
+      testShippingSecret,
+    );
+    expect(verifiedMatching?.offers[0]?.codEligible).toBe(true);
+    expect(verifiedMatching?.offers[0]?.codTerms?.quoteId).toBe("aveonline:1009:cod:36450000");
+
+    // Prepaid fail-closed checks: contradictory alias and ambiguous contraentrega ("yes" / {}) never seal any offer.
+    for (const mode of [
+      "prepaid-contradictory-alias",
+      "prepaid-ambiguous-yes",
+      "prepaid-ambiguous-object",
+    ] as const) {
+      setupQuoteContext();
+      const servicePrepaidInvalid = makeRealService(mode);
+      mocks.quoteAveonlineRates.mockImplementation((req) =>
+        servicePrepaidInvalid.quoteAveonlineRates(req),
+      );
+      const resInvalid = await quoteCheckoutShippingAction(idle, quoteForm());
+      expect(resInvalid.status, mode).toBe("error");
+      expect(resInvalid.offers, mode).toEqual([]);
+      expect(resInvalid.offersToken, mode).toBe("");
+    }
+  });
 });
 
 describe("A2 — identidades COD y autoridad de checkout", () => {

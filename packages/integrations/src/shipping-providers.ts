@@ -4,6 +4,9 @@ import { IntegrationEnvironment } from "@mundonettech/db";
 
 import { fetchWithLimit, IntegrationTransportError, parseHttpJson } from "./integration-http.js";
 import {
+  AVEONLINE_CARRIER_ID_KEYS,
+  AVEONLINE_COD_AMOUNT_KEYS,
+  AVEONLINE_DECLARED_VALUE_KEYS,
   AVEONLINE_MIN_DECLARED_PESOS,
   aveonlineCarrierNames,
   aveonlineKnownAliasesForCarrierId,
@@ -13,14 +16,19 @@ import {
   computePackedPackage,
   declaredValueCentsToAveonlinePesos,
   formatAveonlineQuoteCity,
+  isPresentAveonlineField,
   isQuoteBreakerOpen,
   normalizeAveonlineCarrierName,
   parseAveonlineCarriersResponse,
+  parseAveonlineCodFlag,
   parseAveonlineQuoteResponse,
   readCachedCarriers,
+  readConsistentAveonlineCurrency,
+  readConsistentAveonlineScalar,
   readLastGoodQuotes,
   recordQuoteBreakerFailure,
   recordQuoteBreakerSuccess,
+  resolveConsistentAveonlineCarrierName,
   saveCachedCarriers,
   saveLastGoodQuotes,
 } from "./aveonline-quoting.js";
@@ -104,54 +112,6 @@ function codCentsToExactPesos(amountCents: bigint): bigint {
   return amountCents / 100n;
 }
 
-function isPresentGuideField(value: unknown): boolean {
-  if (value === undefined || value === null) return false;
-  if (typeof value === "string") return value.trim().length > 0;
-  return true;
-}
-
-function hasAsciiControlChars(value: string): boolean {
-  return /[\u0000-\u001f\u007f]/.test(value);
-}
-
-function readConsistentGuideScalar(
-  guide: Record<string, unknown>,
-  keys: readonly string[],
-  label: string,
-  allowNumber = true,
-): string | null {
-  let resolved: string | null = null;
-  for (const key of keys) {
-    const raw = guide[key];
-    if (!isPresentGuideField(raw)) continue;
-    let normalized: string;
-    if (typeof raw === "string") {
-      if (hasAsciiControlChars(raw)) {
-        throw new ShippingProviderError(
-          `Aveonline returned an invalid ${label}.`,
-          "INVALID_RESPONSE",
-        );
-      }
-      normalized = raw.trim();
-    } else if (allowNumber && typeof raw === "number" && Number.isSafeInteger(raw)) {
-      normalized = String(raw);
-    } else {
-      throw new ShippingProviderError(
-        `Aveonline returned an invalid ${label}.`,
-        "INVALID_RESPONSE",
-      );
-    }
-    if (resolved !== null && resolved !== normalized) {
-      throw new ShippingProviderError(
-        `Aveonline returned contradictory ${label} fields.`,
-        "INVALID_RESPONSE",
-      );
-    }
-    resolved = normalized;
-  }
-  return resolved;
-}
-
 function readConsistentGuidePesos(
   guide: Record<string, unknown>,
   keys: readonly string[],
@@ -160,8 +120,9 @@ function readConsistentGuidePesos(
   let present = false;
   let resolved: bigint | null = null;
   for (const key of keys) {
+    if (!Object.hasOwn(guide, key)) continue;
     const raw = guide[key];
-    if (!isPresentGuideField(raw)) continue;
+    if (!isPresentAveonlineField(raw)) continue;
     present = true;
     const parsed = parseAveonlineGuidePesos(raw);
     if (parsed === null) {
@@ -179,17 +140,6 @@ function readConsistentGuidePesos(
     resolved = parsed;
   }
   return { present, value: resolved };
-}
-
-function isGuideTruthyCodFlag(value: unknown): boolean {
-  if (value === true || value === 1) return true;
-  if (typeof value === "string") {
-    const normalized = value.trim().toLowerCase();
-    return (
-      normalized === "1" || normalized === "true" || normalized === "si" || normalized === "sí"
-    );
-  }
-  return false;
 }
 
 function parseAveonlineGuidePesos(value: unknown): bigint | null {
@@ -425,45 +375,11 @@ function resolveGuideCarrier(
   guide: Record<string, unknown>,
   returnedCarrierId: string | null,
 ): { readonly carrier: string; readonly explicitCarrierName: string | null } {
-  let explicitCarrierName: string | null = null;
-  if (isPresentGuideField(guide.transportadora)) {
-    const raw = guide.transportadora;
-    if (
-      typeof raw !== "string" ||
-      hasAsciiControlChars(raw) ||
-      raw.trim().length < 2 ||
-      raw.trim().length > 120
-    ) {
-      throw new ShippingProviderError(
-        "Aveonline returned an invalid carrier name.",
-        "INVALID_RESPONSE",
-      );
-    }
-    explicitCarrierName = raw.trim();
-  }
-  if (returnedCarrierId !== null && explicitCarrierName !== null) {
-    const normalizedExplicit = normalizeAveonlineCarrierName(explicitCarrierName);
-    if (!normalizedExplicit) {
-      throw new ShippingProviderError(
-        "Aveonline returned an invalid carrier name.",
-        "INVALID_RESPONSE",
-      );
-    }
-    const knownAliases = aveonlineKnownAliasesForCarrierId(returnedCarrierId);
-    if (knownAliases.length > 0 && !knownAliases.includes(normalizedExplicit)) {
-      throw new ShippingProviderError(
-        "Aveonline guide carrier name contradicts its carrier identifier.",
-        "INVALID_RESPONSE",
-      );
-    }
-    const mappedCarrierId = aveonlineKnownCarrierIdForName(normalizedExplicit);
-    if (mappedCarrierId !== null && mappedCarrierId !== returnedCarrierId) {
-      throw new ShippingProviderError(
-        "Aveonline guide carrier name belongs to a different carrier identifier.",
-        "INVALID_RESPONSE",
-      );
-    }
-  }
+  const explicitCarrierName = resolveConsistentAveonlineCarrierName(
+    guide,
+    ["transportadora", "nombreTransportadora"],
+    returnedCarrierId,
+  );
   if (explicitCarrierName !== null) {
     return { carrier: explicitCarrierName, explicitCarrierName };
   }
@@ -716,9 +632,23 @@ function parseGuide(
       "Aveonline returned an unsupported status.",
       "INVALID_RESPONSE",
     );
+  const rootCurrency = readConsistentAveonlineCurrency(root);
+  if (rootCurrency !== null && rootCurrency !== "COP") {
+    throw new ShippingProviderError(
+      "Aveonline returned an unsupported currency.",
+      "INVALID_RESPONSE",
+    );
+  }
   const guide = guideRecord(root);
   if (!guide)
     throw new ShippingProviderError("Aveonline omitted the generated guide.", "INVALID_RESPONSE");
+  const guideCurrency = readConsistentAveonlineCurrency(guide);
+  if (guideCurrency !== null && guideCurrency !== "COP") {
+    throw new ShippingProviderError(
+      "Aveonline guide returned an unsupported currency.",
+      "INVALID_RESPONSE",
+    );
+  }
   const rawReference = typeof guide.dsreferencia === "string" ? guide.dsreferencia : undefined;
   const matchesReference =
     rawReference !== undefined &&
@@ -733,16 +663,20 @@ function parseGuide(
   if (guide.codigo !== undefined && String(guide.codigo) !== "0") {
     throw new ShippingProviderError("Aveonline rejected the shipping guide.", "REJECTED");
   }
-  const reference = readConsistentGuideScalar(guide, ["numguia", "guia", "numero"], "guide number");
+  const reference = readConsistentAveonlineScalar(
+    guide,
+    ["numguia", "guia", "numero"],
+    "guide number",
+  );
   if (reference === null || !/^[A-Za-z0-9_-]{3,120}$/.test(reference) || /^0+$/.test(reference)) {
     throw new ShippingProviderError(
       "Aveonline returned an invalid guide number.",
       "INVALID_RESPONSE",
     );
   }
-  const returnedCarrierId = readConsistentGuideScalar(
+  const returnedCarrierId = readConsistentAveonlineScalar(
     guide,
-    ["idtransportador", "codeTransportador", "codTransportadora"],
+    AVEONLINE_CARRIER_ID_KEYS,
     "carrier identifier",
   );
   if (returnedCarrierId !== null && !/^[A-Za-z0-9_-]{1,30}$/.test(returnedCarrierId)) {
@@ -828,12 +762,9 @@ function parseGuide(
       }
     }
   }
+  const guideCodFlag = parseAveonlineCodFlag(guide.contraentrega);
   if (options.expectedCashOnDeliveryPesos !== undefined) {
-    const codField = readConsistentGuidePesos(
-      guide,
-      ["valorrecaudo", "valorRecaudo", "recaudo"],
-      "COD collection",
-    );
+    const codField = readConsistentGuidePesos(guide, AVEONLINE_COD_AMOUNT_KEYS, "COD collection");
     if (options.expectedCashOnDeliveryPesos > 0n) {
       if (!codField.present || codField.value === null) {
         throw new ShippingProviderError(
@@ -848,7 +779,7 @@ function parseGuide(
         );
       }
     } else {
-      if (isGuideTruthyCodFlag(guide.contraentrega)) {
+      if (guideCodFlag === true) {
         throw new ShippingProviderError(
           "Aveonline returned a COD flag on a prepaid guide.",
           "INVALID_RESPONSE",
@@ -865,7 +796,7 @@ function parseGuide(
   if (options.expectedDeclaredValuePesos !== undefined) {
     const declaredField = readConsistentGuidePesos(
       guide,
-      ["valorDeclarado", "valorDeclaradoTotal", "dsvalor_pedido", "valoracion"],
+      AVEONLINE_DECLARED_VALUE_KEYS,
       "declared value",
     );
     if (declaredField.present && declaredField.value !== options.expectedDeclaredValuePesos) {
@@ -875,7 +806,7 @@ function parseGuide(
       );
     }
   }
-  const rawUrl = readConsistentGuideScalar(
+  const rawUrl = readConsistentAveonlineScalar(
     guide,
     ["rutasticker", "rutaguia", "rotulo", "url"],
     "label URL",

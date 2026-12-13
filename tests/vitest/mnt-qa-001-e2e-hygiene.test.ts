@@ -120,5 +120,18 @@ describe("MNT-QA-001 E2E fixture safety, isolation, and restoration", () => {
     expect(channelAccountsSpec).not.toContain("SETTLEMENT-E2E-001");
     expect(channelAccountsSpec).toContain("/__fixture/reset");
     expect(channelAccountsSpec).toContain("scopedLedgerItem");
+
+    const metaSpec = readFileSync("e2e/meta-catalog-capi.spec.ts", "utf8");
+    // Must never globally revoke Meta credentials by provider/environment in beforeAll or afterAll
+    const updateManyMatches = [
+      ...metaSpec.matchAll(/integrationCredential[\s\S]{0,120}?updateMany\(\{[\s\S]{0,220}?\}\)/g),
+    ].map((match) => match[0]);
+    expect(updateManyMatches.length).toBeGreaterThan(0);
+    for (const block of updateManyMatches) {
+      expect(block).toContain("id: { in:");
+      expect(block).not.toContain('provider: "meta"');
+    }
+    expect(metaSpec).toContain("createdCredentialIds.add(credential.id)");
+    expect(metaSpec).toContain("canary: preserves a valid foreign Meta credential");
   });
 });
