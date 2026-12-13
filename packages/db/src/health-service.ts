@@ -11,6 +11,7 @@ import type {
   RecoveryBucketCheckView,
 } from "./health-types.js";
 import { acquireOperationLocks, assertUuid, inInventoryTransaction } from "./inventory-shared.js";
+import { securityPostureManifest } from "./security-posture-manifest.js";
 
 const backupFreshnessMs = 36 * 60 * 60 * 1000;
 const drillMaximumAgeMs = 31 * 24 * 60 * 60 * 1000;
@@ -23,6 +24,7 @@ interface HealthRow {
   readonly capturedAt: Date;
   readonly serverVersion: number;
   readonly appliedMigrations: number;
+  readonly unexpectedMigrations: number;
   readonly unfinishedMigrations: number;
   readonly rlsTriggerEnabled: boolean;
   readonly pendingOutbox: number;
@@ -203,11 +205,32 @@ export class OperationalHealthService {
   async capture(environment: IntegrationEnvironment): Promise<HealthCaptureResult> {
     return inInventoryTransaction(this.db, async (tx) => {
       await acquireOperationLocks(tx, ["operational-health", `operational-health:${environment}`]);
-      const rows = await tx.$queryRaw<HealthRow[]>`
+      const requiredMigrations = [...securityPostureManifest.migrations];
+      const rows = await tx.$queryRaw<
+        Array<HealthRow & { readonly missingRequiredMigrations: number }>
+      >`
         SELECT
           CURRENT_TIMESTAMP AS "capturedAt",
           current_setting('server_version_num')::int AS "serverVersion",
           (SELECT count(*)::int FROM "_prisma_migrations" WHERE "finished_at" IS NOT NULL AND "rolled_back_at" IS NULL) AS "appliedMigrations",
+          (
+            SELECT count(*)::int
+            FROM unnest(${requiredMigrations}::text[]) AS required(name)
+            WHERE NOT EXISTS (
+              SELECT 1
+              FROM "_prisma_migrations" AS applied
+              WHERE applied."migration_name" = required.name
+                AND applied."finished_at" IS NOT NULL
+                AND applied."rolled_back_at" IS NULL
+            )
+          ) AS "missingRequiredMigrations",
+          (
+            SELECT count(*)::int
+            FROM "_prisma_migrations" AS applied
+            WHERE applied."finished_at" IS NOT NULL
+              AND applied."rolled_back_at" IS NULL
+              AND NOT (applied."migration_name" = ANY(${requiredMigrations}::text[]))
+          ) AS "unexpectedMigrations",
           (
             SELECT count(*)::int
             FROM "_prisma_migrations" AS m
@@ -225,7 +248,10 @@ export class OperationalHealthService {
                  )
                )
           ) AS "unfinishedMigrations",
-          EXISTS (SELECT 1 FROM pg_event_trigger WHERE evtname = 'enforce_rls_on_new_table' AND evtenabled IN ('O', 'A')) AS "rlsTriggerEnabled",
+          (
+            EXISTS (SELECT 1 FROM pg_event_trigger WHERE evtname = 'enforce_rls_on_new_table' AND evtenabled IN ('O', 'A'))
+            AND EXISTS (SELECT 1 FROM pg_event_trigger WHERE evtname = 'revoke_postgrest_on_new_function' AND evtenabled IN ('O', 'A'))
+          ) AS "rlsTriggerEnabled",
           (SELECT count(*)::int FROM "DomainOutbox" WHERE "processedAt" IS NULL AND "failedAt" IS NULL) AS "pendingOutbox",
           (SELECT count(*)::int FROM "DomainOutbox" WHERE "failedAt" IS NOT NULL) AS "failedOutbox",
           (SELECT min("availableAt") FROM "DomainOutbox" WHERE "processedAt" IS NULL AND "failedAt" IS NULL) AS "oldestPendingOutboxAt",
@@ -244,7 +270,9 @@ export class OperationalHealthService {
       const databaseReady =
         health.serverVersion >= 170_000 &&
         health.serverVersion < 180_000 &&
-        health.appliedMigrations > 0 &&
+        health.appliedMigrations === requiredMigrations.length &&
+        health.missingRequiredMigrations === 0 &&
+        health.unexpectedMigrations === 0 &&
         health.unfinishedMigrations === 0 &&
         health.rlsTriggerEnabled;
       const now = health.capturedAt.getTime();

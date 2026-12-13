@@ -166,6 +166,14 @@ describe("A2 public funnel metrics", () => {
     current.consumeOperationRateLimit.mockRejectedValue(new Error("database unavailable"));
     expect((await current.route.POST(metricRequest())).status).toBe(503);
     expect(current.recordPublicEvent).not.toHaveBeenCalled();
+
+    current.getDatabase.mockImplementationOnce(() => {
+      throw new Error("DATABASE_URL missing");
+    });
+    const dbInitResponse = await current.route.POST(metricRequest());
+    expect(dbInitResponse.status).toBe(503);
+    expect(await responseBody(dbInitResponse)).toEqual({ error: "Metrics are unavailable." });
+    expect(current.recordPublicEvent).not.toHaveBeenCalled();
   });
 
   it("strictly rejects malformed input, counters, unknown fields and invalid event identifiers", async () => {

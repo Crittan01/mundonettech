@@ -490,6 +490,7 @@ export function CatalogMediaPreviewCard({
           origin={origin}
           productName={`${productName}: ${item.altText}`}
           priorityFirstImage={priority}
+          autoLoadModel={false}
         />
       </div>
       {canWrite && !archived && (item.mediaType === "SPIN_360" || item.mediaType === "MODEL_3D") ? (

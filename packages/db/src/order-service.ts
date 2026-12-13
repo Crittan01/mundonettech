@@ -342,6 +342,10 @@ function fingerprint(input: {
   readonly shippingCarrierCode?: string | null;
   readonly shippingCarrierId?: string | null;
   readonly shippingQuoteId?: string | null;
+  readonly shippingOriginLocationId?: string | null;
+  readonly shippingOriginMunicipalityCode?: string | null;
+  readonly shippingCredentialId?: string | null;
+  readonly shippingCredentialVersion?: number | null;
   readonly deliveryPromiseDays: number;
   readonly reservationMinutes: number;
   readonly taxRegime: StoreTaxRegimeValue;
@@ -397,6 +401,19 @@ function fingerprint(input: {
           shippingCarrierCode: input.shippingCarrierCode,
           shippingCarrierId: input.shippingCarrierId ?? null,
           shippingQuoteId: input.shippingQuoteId ?? null,
+          ...(input.shippingOriginLocationId
+            ? { shippingOriginLocationId: input.shippingOriginLocationId }
+            : {}),
+          ...(input.shippingOriginMunicipalityCode
+            ? { shippingOriginMunicipalityCode: input.shippingOriginMunicipalityCode }
+            : {}),
+          ...(input.shippingCredentialId
+            ? { shippingCredentialId: input.shippingCredentialId }
+            : {}),
+          ...(input.shippingCredentialVersion !== undefined &&
+          input.shippingCredentialVersion !== null
+            ? { shippingCredentialVersion: input.shippingCredentialVersion }
+            : {}),
         }
       : {}),
     deliveryPromiseDays: input.deliveryPromiseDays,
@@ -1130,8 +1147,63 @@ export class OrderService {
           widthMillimeters: item.variant.widthMillimeters,
           heightMillimeters: item.variant.heightMillimeters,
           unitDeclaredValueCents,
+          lineDeclaredValueCents: lineGross,
         };
       });
+      const requiredByVariant = new Map<string, number>();
+      for (const item of cart.items) {
+        requiredByVariant.set(
+          item.variantId,
+          (requiredByVariant.get(item.variantId) ?? 0) + item.quantity,
+        );
+      }
+      const requiredVariantIds = [...requiredByVariant.keys()];
+      const candidateLocations = await tx.stockLocation.findMany({
+        where: {
+          deletedAt: null,
+          type: { notIn: ["QUARANTINE", "MELI_FULL"] },
+          municipalityCode: { not: null },
+        },
+        include: {
+          municipality: { include: { department: true } },
+          stockLevels: {
+            where: { variantId: { in: requiredVariantIds } },
+            select: { variantId: true, onHand: true, committed: true, safetyStock: true },
+          },
+        },
+        orderBy: [{ code: "asc" }, { id: "asc" }],
+      });
+      const eligibleOrigins = candidateLocations
+        .filter((loc) => {
+          if (!loc.municipality || !loc.municipalityCode) return false;
+          const levelByVariant = new Map(
+            loc.stockLevels.map((lvl) => [lvl.variantId, availableStock(lvl)]),
+          );
+          for (const [variantId, requiredQty] of requiredByVariant) {
+            if ((levelByVariant.get(variantId) ?? 0) < requiredQty) return false;
+          }
+          return true;
+        })
+        .sort((left, right) => {
+          const rank = (loc: typeof left) =>
+            loc.code === "MAIN" ? 0 : loc.type === "LOCAL_MAIN" ? 1 : 2;
+          return (
+            rank(left) - rank(right) ||
+            compareStrings(left.code, right.code) ||
+            compareStrings(left.id, right.id)
+          );
+        });
+      const selectedOrigin = eligibleOrigins[0];
+      const originLocation =
+        selectedOrigin?.municipality && selectedOrigin.municipalityCode
+          ? {
+              id: selectedOrigin.id,
+              code: selectedOrigin.code,
+              municipalityCode: selectedOrigin.municipalityCode,
+              municipalityName: selectedOrigin.municipality.name,
+              departmentName: selectedOrigin.municipality.department.name,
+            }
+          : null;
       const standardOfferFingerprint = fingerprint({
         cart,
         taxes,
@@ -1154,6 +1226,7 @@ export class OrderService {
         codEnabled: storedSettings?.codEnabled ?? true,
         shippingConfigRaw: storedSettings?.shippingConfig ?? {},
         now,
+        originLocation,
         items,
         standardOfferFingerprint,
         fingerprintForOffer: (offer) =>
@@ -1166,6 +1239,14 @@ export class OrderService {
             shippingCarrierCode: offer.carrierCode,
             shippingCarrierId: offer.carrierId,
             shippingQuoteId: offer.quoteId,
+            ...(offer.originLocationId ? { shippingOriginLocationId: offer.originLocationId } : {}),
+            ...(offer.originMunicipalityCode
+              ? { shippingOriginMunicipalityCode: offer.originMunicipalityCode }
+              : {}),
+            ...(offer.credentialId ? { shippingCredentialId: offer.credentialId } : {}),
+            ...(offer.credentialVersion !== undefined
+              ? { shippingCredentialVersion: offer.credentialVersion }
+              : {}),
             deliveryPromiseDays: settings.deliveryPromiseDays,
             reservationMinutes: settings.reservationMinutes,
             taxRegime: settings.taxRegime,
@@ -1526,6 +1607,70 @@ export class OrderService {
               "Aveonline COD quotes require a sealed collection total.",
             );
           }
+          const originLocationId = rawQuote.originLocationId?.trim() || undefined;
+          const rawOriginMunicipalityCode = rawQuote.originMunicipalityCode?.trim() || undefined;
+          if (
+            rawOriginMunicipalityCode !== undefined &&
+            !/^[0-9]{5}$/.test(rawOriginMunicipalityCode)
+          ) {
+            throw new OrderValidationError(
+              "Quoted shipping originMunicipalityCode must be a 5-digit DANE code.",
+            );
+          }
+          if (originLocationId !== undefined && rawOriginMunicipalityCode === undefined) {
+            throw new OrderValidationError(
+              "Quoted shipping originLocationId requires a sealed originMunicipalityCode.",
+            );
+          }
+          if (originLocationId !== undefined) {
+            assertUuid(originLocationId, "quotedShipping.originLocationId");
+            const originRecord = await tx.stockLocation.findFirst({
+              where: {
+                id: originLocationId,
+                deletedAt: null,
+                type: { notIn: ["QUARANTINE", "MELI_FULL"] },
+                municipalityCode: { not: null },
+              },
+              select: { id: true, municipalityCode: true },
+            });
+            if (!originRecord?.municipalityCode) {
+              throw new CheckoutReviewRequiredError();
+            }
+            if (originRecord.municipalityCode !== rawOriginMunicipalityCode) {
+              throw new CheckoutReviewRequiredError();
+            }
+          }
+          const credentialId = rawQuote.credentialId?.trim() || undefined;
+          const rawCredentialVersion = rawQuote.credentialVersion;
+          if (
+            rawCredentialVersion !== undefined &&
+            (!Number.isSafeInteger(rawCredentialVersion) || rawCredentialVersion < 1)
+          ) {
+            throw new OrderValidationError(
+              "Quoted shipping credentialVersion must be a positive integer.",
+            );
+          }
+          if (credentialId !== undefined && rawCredentialVersion === undefined) {
+            throw new OrderValidationError(
+              "Quoted shipping credentialId requires a sealed credentialVersion.",
+            );
+          }
+          if (credentialId !== undefined) {
+            assertUuid(credentialId, "quotedShipping.credentialId");
+            const lockedCredential = await tx.$queryRaw<
+              Array<{ id: string; secretVersion: number }>
+            >`
+              SELECT "id", "secretVersion" FROM "IntegrationCredential"
+              WHERE "id" = ${credentialId}::uuid
+                AND "provider" = 'aveonline'
+                AND "revokedAt" IS NULL
+              FOR SHARE
+            `;
+            const activeCredential = lockedCredential[0];
+            if (!activeCredential || activeCredential.secretVersion !== rawCredentialVersion) {
+              throw new CheckoutReviewRequiredError();
+            }
+          }
           quotedShipping = {
             shippingCents: rawQuote.shippingCents,
             carrierCode,
@@ -1533,6 +1678,14 @@ export class OrderService {
             carrierId,
             deliveryDays: rawQuote.deliveryDays,
             quoteId,
+            ...(originLocationId ? { originLocationId } : {}),
+            ...(rawOriginMunicipalityCode
+              ? { originMunicipalityCode: rawOriginMunicipalityCode }
+              : {}),
+            ...(credentialId ? { credentialId } : {}),
+            ...(rawCredentialVersion !== undefined
+              ? { credentialVersion: rawCredentialVersion }
+              : {}),
             codEligible: rawQuote.codEligible === true,
             ...(codCollectionCents !== undefined ? { codCollectionCents } : {}),
             ...(promiseAt ? { deliveryPromiseAt: promiseAt } : {}),
@@ -1595,6 +1748,18 @@ export class OrderService {
                 shippingCarrierCode: quotedShipping.carrierCode,
                 shippingCarrierId: quotedShipping.carrierId,
                 shippingQuoteId: quotedShipping.quoteId,
+                ...(quotedShipping.originLocationId
+                  ? { shippingOriginLocationId: quotedShipping.originLocationId }
+                  : {}),
+                ...(quotedShipping.originMunicipalityCode
+                  ? { shippingOriginMunicipalityCode: quotedShipping.originMunicipalityCode }
+                  : {}),
+                ...(quotedShipping.credentialId
+                  ? { shippingCredentialId: quotedShipping.credentialId }
+                  : {}),
+                ...(quotedShipping.credentialVersion !== undefined
+                  ? { shippingCredentialVersion: quotedShipping.credentialVersion }
+                  : {}),
               }
             : {}),
           shippingCents,
@@ -1716,7 +1881,11 @@ export class OrderService {
           }
         }
         // Acquire StockLevel locks after growth-customer:<id> to match PaymentService/CodReconciliationService (ADR-048).
-        const allocation = await this.planStock(tx, cart, locationId);
+        const allocation = await this.planStock(
+          tx,
+          cart,
+          locationId ?? quotedShipping?.originLocationId ?? null,
+        );
         await new CrmService(this.db).syncCustomerContactInTransaction(tx, customerId, {
           ...(b2bProposal ? { preferredContactId: b2bProposal.opportunity.contactId } : {}),
         });
@@ -1825,6 +1994,11 @@ export class OrderService {
         if (input.cod) {
           codRisk = await evaluateCodRiskInTransaction(tx, {
             identityHashes: input.cod.identityHashes,
+            identitySnapshots: {
+              email: contact.email,
+              phoneE164: contact.phoneE164,
+              documentNumber: contact.buyerDocumentNumber,
+            },
             totalCents,
             shippingEligible: shippingCodEligible,
             now,
@@ -1883,6 +2057,10 @@ export class OrderService {
             shippingCarrierId: quotedShipping?.carrierId ?? null,
             shippingEstimatedDays: quotedShipping?.deliveryDays ?? null,
             shippingQuoteId: quotedShipping?.quoteId ?? null,
+            shippingOriginLocationId: quotedShipping?.originLocationId ?? null,
+            shippingOriginMunicipalityCode: quotedShipping?.originMunicipalityCode ?? null,
+            shippingCredentialId: quotedShipping?.credentialId ?? null,
+            shippingCredentialVersion: quotedShipping?.credentialVersion ?? null,
             shippingCodEligible,
             ...(codRisk
               ? {

@@ -1,3 +1,4 @@
+import { REQUIRED_SCHEMA_MIGRATIONS } from "@mundonettech/db";
 import { connection } from "next/server";
 
 import { getDatabase } from "@/lib/db";
@@ -11,10 +12,14 @@ const headers = {
 interface ReadinessRow {
   readonly serverVersion: number;
   readonly appliedMigrations: number;
+  readonly missingRequiredMigrations: number;
+  readonly unexpectedMigrations: number;
   readonly unfinishedMigrations: number;
   readonly rlsTriggerEnabled: boolean;
   readonly runtimeLeastPrivilege?: boolean;
 }
+
+const requiredMigrations = [...REQUIRED_SCHEMA_MIGRATIONS];
 
 function requiresRuntimeLeastPrivilege(): boolean {
   const environment = process.env.INTEGRATION_ENVIRONMENT?.trim().toUpperCase();
@@ -45,6 +50,24 @@ export async function GET() {
               FROM "_prisma_migrations"
               WHERE "finished_at" IS NOT NULL AND "rolled_back_at" IS NULL
             ) AS "appliedMigrations",
+            (
+              SELECT count(*)::int
+              FROM unnest(${requiredMigrations}::text[]) AS required(name)
+              WHERE NOT EXISTS (
+                SELECT 1
+                FROM "_prisma_migrations" AS applied
+                WHERE applied."migration_name" = required.name
+                  AND applied."finished_at" IS NOT NULL
+                  AND applied."rolled_back_at" IS NULL
+              )
+            ) AS "missingRequiredMigrations",
+            (
+              SELECT count(*)::int
+              FROM "_prisma_migrations" AS applied
+              WHERE applied."finished_at" IS NOT NULL
+                AND applied."rolled_back_at" IS NULL
+                AND NOT (applied."migration_name" = ANY(${requiredMigrations}::text[]))
+            ) AS "unexpectedMigrations",
             (
               SELECT count(*)::int
               FROM "_prisma_migrations" AS m
@@ -98,7 +121,9 @@ export async function GET() {
       !readiness ||
       readiness.serverVersion < 170_000 ||
       readiness.serverVersion >= 180_000 ||
-      readiness.appliedMigrations === 0 ||
+      readiness.appliedMigrations !== requiredMigrations.length ||
+      readiness.missingRequiredMigrations !== 0 ||
+      readiness.unexpectedMigrations !== 0 ||
       readiness.unfinishedMigrations !== 0 ||
       !readiness.rlsTriggerEnabled ||
       (requiresRuntimeLeastPrivilege() && readiness.runtimeLeastPrivilege !== true)

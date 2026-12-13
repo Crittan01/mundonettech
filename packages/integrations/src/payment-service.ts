@@ -335,6 +335,12 @@ export class PaymentService {
           try {
             const evaluation = await evaluateCodRiskInTransaction(tx, {
               identityHashes,
+              identitySnapshots: {
+                email: order.emailSnapshot,
+                phoneE164: order.phoneE164Snapshot,
+                documentNumber: order.buyerDocumentNumberSnapshot,
+              },
+              excludeOrderId: order.id,
               totalCents: order.totalCents,
               shippingEligible:
                 order.shippingCodEligible ||

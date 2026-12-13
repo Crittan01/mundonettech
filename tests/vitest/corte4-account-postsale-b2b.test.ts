@@ -367,7 +367,7 @@ describe("Corte 4 — B2B public actions, NIT Modulo 11, honeypot & replay", () 
     };
   }
 
-  it("silently succeeds when honeypot is populated without calling rate-limit or Turnstile", async () => {
+  it("MNT-SEC-004: consumes rate limit on B2B honeypot submissions without invoking Turnstile or capture", async () => {
     const ctx = makeB2bModule();
     const form = new FormData();
     form.set("website", "https://spam.example");
@@ -376,8 +376,24 @@ describe("Corte 4 — B2B public actions, NIT Modulo 11, honeypot & replay", () 
       form,
     );
     expect(res.status).toBe("success");
-    expect(ctx.consumeOperationRateLimit).not.toHaveBeenCalled();
+    expect(ctx.consumeOperationRateLimit).toHaveBeenCalledTimes(1);
+    expect(ctx.consumeOperationRateLimit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ operation: "b2b.opportunity.capture" }),
+    );
     expect(ctx.verifyTurnstileToken).not.toHaveBeenCalled();
+    expect(ctx.captureOpportunity).not.toHaveBeenCalled();
+
+    ctx.consumeOperationRateLimit.mockRejectedValueOnce(
+      new dbModule.OperationRateLimitError(63, 0),
+    );
+    const limited = await ctx.actions.captureB2bOpportunityAction!(
+      actionState.initialActionState,
+      form,
+    );
+    expect(limited.status).toBe("error");
+    expect(ctx.verifyTurnstileToken).not.toHaveBeenCalled();
+    expect(ctx.captureOpportunity).not.toHaveBeenCalled();
   });
 
   it("rejects invalid DIAN Modulo 11 NIT check digit and enforces rate limit before Turnstile", async () => {

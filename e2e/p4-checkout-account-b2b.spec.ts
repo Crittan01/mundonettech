@@ -1,7 +1,11 @@
 import AxeBuilder from "@axe-core/playwright";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { passCheckoutTurnstile, registerCheckoutTurnstileHooks } from "./checkout-turnstile";
+import {
+  createUniqueColombianIdentity,
+  passCheckoutTurnstile,
+  registerCheckoutTurnstileHooks,
+} from "./checkout-turnstile";
 
 registerCheckoutTurnstileHooks();
 
@@ -463,12 +467,15 @@ test("P4 Cart 2+1 steppers, real cross-sell, focused Checkout (COD + Ley 1480 re
     await expect(page.getByTestId("store-footer")).toHaveCount(0);
     await expect(page.getByTestId("whatsapp-floating-button")).toHaveCount(0);
 
-    await page.getByLabel(/^Correo electrónico(?:\s*\*)?$/).fill("p4-checkout@example.test");
+    const buyerIdentity = createUniqueColombianIdentity();
+    await page
+      .getByLabel(/^Correo electrónico(?:\s*\*)?$/)
+      .fill(`p4-checkout-${randomUUID().slice(0, 8)}@example.test`);
     await page.getByLabel("Nombres").fill("Sofía");
     await page.getByLabel("Apellidos").fill("Giraldo");
     await page.getByLabel("Persona que recibe").fill("Sofía Giraldo");
-    await page.getByLabel(/^Teléfono/).fill("3105550199");
-    await page.getByLabel("Documento de identidad").fill("1098765401");
+    await page.getByLabel(/^Teléfono/).fill(buyerIdentity.phone);
+    await page.getByLabel("Documento de identidad").fill(buyerIdentity.documentNumber);
     const municipality = page.getByLabel("Ciudad o municipio");
     await municipality.fill("bogota");
     await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();

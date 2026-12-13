@@ -4,7 +4,16 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { expect, test, type Page } from "@playwright/test";
-import { passCheckoutTurnstile, registerCheckoutTurnstileHooks } from "./checkout-turnstile";
+import {
+  createUniqueColombianIdentity,
+  passCheckoutTurnstile,
+  registerCheckoutTurnstileHooks,
+} from "./checkout-turnstile";
+import {
+  captureStoreSettingsSnapshot,
+  restoreStoreSettingsSnapshot,
+  type StoreSettingsSnapshot,
+} from "./canonical-state";
 
 registerCheckoutTurnstileHooks();
 
@@ -24,13 +33,12 @@ import {
 
 const databaseUrl =
   process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
-const runSuffix = randomUUID().slice(0, 8).toUpperCase();
-const resendAccount = `Resend E2E ${runSuffix}`;
-const zoneCode = `E2E-${runSuffix}`;
 const dianSigner = createXmlDsigSigner("E2E DIAN Signer");
 let db: ReturnType<typeof createDatabaseClient>;
 let admin: { id: string; authUserId: string; email: string };
 const credentialIds = new Set<string>();
+const createdZoneCodes = new Set<string>();
+let storeSettingsSnapshot: StoreSettingsSnapshot | null = null;
 
 async function authenticateAdmin(page: Page, mfaAgeSeconds = 30) {
   const secret = process.env.SESSION_TIMEOUT_SECRET;
@@ -109,6 +117,7 @@ async function openGeminiConnector(page: Page): Promise<void> {
 
 test.beforeAll(async () => {
   db = createDatabaseClient({ databaseUrl, maxConnections: 6 });
+  storeSettingsSnapshot = await captureStoreSettingsSnapshot(db);
   admin = await db.adminUser.create({
     data: {
       authUserId: randomUUID(),
@@ -148,6 +157,15 @@ test.afterAll(async () => {
         data: { revokedAt: new Date() },
       });
     }
+    if (createdZoneCodes.size > 0) {
+      await db.localDeliveryZone
+        .updateMany({
+          where: { code: { in: [...createdZoneCodes] }, deletedAt: null },
+          data: { active: false, deletedAt: new Date() },
+        })
+        .catch(() => undefined);
+    }
+    await restoreStoreSettingsSnapshot(db, storeSettingsSnapshot).catch(() => undefined);
     await db.$disconnect();
   }
 });
@@ -155,151 +173,166 @@ test.afterAll(async () => {
 test("operational vault, communications and fiscal views stay accessible with MFA", async ({
   page,
 }) => {
-  await authenticateAdmin(page);
-  await page.goto("/admin/integraciones");
-  const connectResend = page.getByRole("button", { name: "Conectar Resend" });
-  await expect(connectResend).toBeEnabled();
-  await connectResend.click();
-  const resendDrawer = page.getByTestId("integration-drawer-resend");
-  const submitCredential = resendDrawer.getByRole("button", {
-    name: "Cifrar y guardar credencial",
-  });
-  await expect(submitCredential).toBeEnabled();
-  await resendDrawer.getByLabel("Nombre operativo de la integración").fill(resendAccount);
-  await resendDrawer
-    .getByLabel("Endpoint de envío")
-    .fill("https://api.resend.com/emails?origen=anterior");
-  await resendDrawer.getByRole("button", { name: "Cerrar panel lateral" }).click();
-  await expect(resendDrawer).toBeHidden();
+  const resendAccount = `Resend E2E ${randomUUID().slice(0, 8).toUpperCase()}`;
+  let createdCredentialId: string | null = null;
+  try {
+    await authenticateAdmin(page);
+    await page.goto("/admin/integraciones");
+    const connectResend = page.getByRole("button", { name: "Conectar Resend" });
+    await expect(connectResend).toBeEnabled();
+    await connectResend.click();
+    const resendDrawer = page.getByTestId("integration-drawer-resend");
+    const submitCredential = resendDrawer.getByRole("button", {
+      name: "Cifrar y guardar credencial",
+    });
+    await expect(submitCredential).toBeEnabled();
+    await resendDrawer.getByLabel("Nombre operativo de la integración").fill(resendAccount);
+    await resendDrawer
+      .getByLabel("Endpoint de envío")
+      .fill("https://api.resend.com/emails?origen=anterior");
+    await resendDrawer.getByRole("button", { name: "Cerrar panel lateral" }).click();
+    await expect(resendDrawer).toBeHidden();
 
-  await openGeminiConnector(page);
-  const geminiDrawer = page.getByTestId("integration-drawer-gemini");
-  await expect(geminiDrawer.getByLabel("Base oficial de modelos")).toHaveValue(
-    "https://generativelanguage.googleapis.com/v1beta/models",
-  );
-  await expect(geminiDrawer.getByLabel("Llave API de Gemini")).toHaveValue("");
-  await geminiDrawer.getByRole("button", { name: "Cerrar panel lateral" }).click();
-  await expect(geminiDrawer).toBeHidden();
+    await openGeminiConnector(page);
+    const geminiDrawer = page.getByTestId("integration-drawer-gemini");
+    await expect(geminiDrawer.getByLabel("Base oficial de modelos")).toHaveValue(
+      "https://generativelanguage.googleapis.com/v1beta/models",
+    );
+    await expect(geminiDrawer.getByLabel("Llave API de Gemini")).toHaveValue("");
+    await geminiDrawer.getByRole("button", { name: "Cerrar panel lateral" }).click();
+    await expect(geminiDrawer).toBeHidden();
 
-  await connectResend.click();
-  await expect(resendDrawer.getByLabel("Endpoint de envío")).toHaveValue(
-    "https://api.resend.com/emails",
-  );
-  await resendDrawer.getByLabel("Nombre operativo de la integración").fill(resendAccount);
-  await resendDrawer.getByLabel("Llave API de Resend").fill("llave-invalida");
-  await resendDrawer.getByLabel("Correo remitente verificado").fill("ventas@example.test");
-  await resendDrawer.getByLabel("Nombre del remitente").fill("Tienda E2E");
-  await resendDrawer
-    .getByLabel("Secreto Svix")
-    .fill("whsec_c2VjcmV0LWV2ZW50b3Mtd2l0aC0zMi1ieXRlcw");
-  await resendDrawer
-    .getByLabel(/Secreto HMAC de baja/)
-    .fill(Buffer.from("unsubscribe-secret-e2e-with-32bytes").toString("base64"));
-  await submitCredential.click();
-  await expect(resendDrawer.locator("#resend-apiKey-new-error")).toContainText(
-    "al menos 20 caracteres",
-  );
-  await expect(resendDrawer.getByLabel("Llave API de Resend")).toBeFocused();
-  await resendDrawer.getByLabel("Llave API de Resend").fill("re_e2e_1234567890abcdef");
-  await submitCredential.click();
-  await expect(resendDrawer.getByText(/Credencial cifrada y registrada en LOCAL/)).toBeVisible();
-  const credential = await db.integrationCredential.findFirstOrThrow({
-    where: { provider: "resend", accountName: resendAccount },
-  });
-  credentialIds.add(credential.id);
-  expect(credential.ciphertext).not.toEqual(Buffer.from("re_e2e_1234567890abcdef"));
-  await page.reload();
-  const resendCard = page.getByTestId("integration-status-resend");
-  await expect(resendCard).toContainText("Conectado");
-  await expect(resendCard.getByRole("button", { name: "Conectar Resend" })).toHaveCount(0);
-  await expect(resendCard.getByRole("button", { name: "Rotar secretos" })).toBeVisible();
-  await openGeminiConnector(page);
-  await expect(
-    page.getByTestId("integration-drawer-gemini").getByLabel("Base oficial de modelos"),
-  ).toHaveValue("https://generativelanguage.googleapis.com/v1beta/models");
-  await page.goto("/admin/comunicaciones");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Comunicaciones transaccionales",
-  );
-  await expect(
-    page
-      .getByText(/Las plantillas predeterminadas están vigentes|Versiones personalizadas/)
-      .first(),
-  ).toBeVisible();
-  await page.goto("/admin/facturacion");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Facturación electrónica DIAN");
-  const fiscalAxe = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-    .analyze();
-  expect(fiscalAxe.violations).toEqual([]);
+    await connectResend.click();
+    await expect(resendDrawer.getByLabel("Endpoint de envío")).toHaveValue(
+      "https://api.resend.com/emails",
+    );
+    await resendDrawer.getByLabel("Nombre operativo de la integración").fill(resendAccount);
+    await resendDrawer.getByLabel("Llave API de Resend").fill("llave-invalida");
+    await resendDrawer.getByLabel("Correo remitente verificado").fill("ventas@example.test");
+    await resendDrawer.getByLabel("Nombre del remitente").fill("Tienda E2E");
+    await resendDrawer
+      .getByLabel("Secreto Svix")
+      .fill("whsec_c2VjcmV0LWV2ZW50b3Mtd2l0aC0zMi1ieXRlcw");
+    await resendDrawer
+      .getByLabel(/Secreto HMAC de baja/)
+      .fill(Buffer.from("unsubscribe-secret-e2e-with-32bytes").toString("base64"));
+    await submitCredential.click();
+    await expect(resendDrawer.locator("#resend-apiKey-new-error")).toContainText(
+      "al menos 20 caracteres",
+    );
+    await expect(resendDrawer.getByLabel("Llave API de Resend")).toBeFocused();
+    await resendDrawer.getByLabel("Llave API de Resend").fill("re_e2e_1234567890abcdef");
+    await submitCredential.click();
+    await expect(resendDrawer.getByText(/Credencial cifrada y registrada en LOCAL/)).toBeVisible();
+    const credential = await db.integrationCredential.findFirstOrThrow({
+      where: { provider: "resend", accountName: resendAccount },
+    });
+    createdCredentialId = credential.id;
+    credentialIds.add(credential.id);
+    expect(credential.ciphertext).not.toEqual(Buffer.from("re_e2e_1234567890abcdef"));
+    await page.reload();
+    const resendCard = page.getByTestId("integration-status-resend");
+    await expect(resendCard).toContainText("Conectado");
+    await expect(resendCard.getByRole("button", { name: "Conectar Resend" })).toHaveCount(0);
+    await expect(resendCard.getByRole("button", { name: "Rotar secretos" })).toBeVisible();
+    await openGeminiConnector(page);
+    await expect(
+      page.getByTestId("integration-drawer-gemini").getByLabel("Base oficial de modelos"),
+    ).toHaveValue("https://generativelanguage.googleapis.com/v1beta/models");
+    await page.goto("/admin/comunicaciones");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "Comunicaciones transaccionales",
+    );
+    await expect(
+      page
+        .getByText(/Las plantillas predeterminadas están vigentes|Versiones personalizadas/)
+        .first(),
+    ).toBeVisible();
+    await page.goto("/admin/facturacion");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "Facturación electrónica DIAN",
+    );
+    const fiscalAxe = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(fiscalAxe.violations).toEqual([]);
 
-  const unsubscribeSecret = Buffer.from("unsubscribe-secret-e2e-with-32bytes").toString("base64");
-  const svixSecret = "whsec_c2VjcmV0LWV2ZW50b3Mtd2l0aC0zMi1ieXRlcw";
-  const resendPlaintext = new TextEncoder().encode(
-    JSON.stringify({
-      apiKey: "re_e2e_1234567890abcdef",
-      fromEmail: "ventas@example.test",
-      fromName: "Tienda E2E",
-      replyTo: null,
-      svixSecret,
-      unsubscribeSecret,
-      apiUrl: "https://api.resend.com/emails",
-    }),
-  );
-  const email = new EmailService(db, {
-    vault: {
-      async list() {
-        return { items: [{ id: credential.id, provider: "resend", revokedAt: null }] };
+    const unsubscribeSecret = Buffer.from("unsubscribe-secret-e2e-with-32bytes").toString("base64");
+    const svixSecret = "whsec_c2VjcmV0LWV2ZW50b3Mtd2l0aC0zMi1ieXRlcw";
+    const resendPlaintext = new TextEncoder().encode(
+      JSON.stringify({
+        apiKey: "re_e2e_1234567890abcdef",
+        fromEmail: "ventas@example.test",
+        fromName: "Tienda E2E",
+        replyTo: null,
+        svixSecret,
+        unsubscribeSecret,
+        apiUrl: "https://api.resend.com/emails",
+      }),
+    );
+    const email = new EmailService(db, {
+      vault: {
+        async list() {
+          return { items: [{ id: credential.id, provider: "resend", revokedAt: null }] };
+        },
+        async reveal() {
+          return resendPlaintext;
+        },
       },
-      async reveal() {
-        return resendPlaintext;
+      publicSiteUrl: "https://mundonettech.co",
+    });
+    const recipient = `unsubscribe-${randomUUID()}@example.test`;
+    const queued = await email.queue({
+      credentialId: credential.id,
+      templateKey: "order.paid",
+      topic: "orders",
+      recipientEmail: recipient,
+      idempotencyKey: `e2e-unsubscribe-${randomUUID()}`,
+      variables: {
+        orderNumber: "MNT-2026-9999",
+        storeName: "MundoNetTech",
+        receiptUrl: "https://mundonettech.co/recibo/token",
       },
-    },
-    publicSiteUrl: "https://mundonettech.co",
-  });
-  const recipient = `unsubscribe-${randomUUID()}@example.test`;
-  const queued = await email.queue({
-    credentialId: credential.id,
-    templateKey: "order.paid",
-    topic: "orders",
-    recipientEmail: recipient,
-    idempotencyKey: `e2e-unsubscribe-${randomUUID()}`,
-    variables: {
-      orderNumber: "MNT-2026-9999",
-      storeName: "MundoNetTech",
-      receiptUrl: "https://mundonettech.co/recibo/token",
-    },
-  });
-  const eventRecord = await db.emailEvent.findUniqueOrThrow({ where: { id: queued.id } });
-  const unsubscribeUrl = String(
-    (eventRecord.variablesSnapshot as Record<string, unknown>).unsubscribeUrl,
-  );
-  await page.context().clearCookies();
-  await page.goto(new URL(unsubscribeUrl).pathname);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Confirmar baja de comunicaciones",
-  );
-  await page.getByRole("button", { name: "Confirmar baja" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Baja confirmada");
-  const suppression = await db.emailSuppression.findFirstOrThrow({
-    where: { sourceEventId: queued.id, topic: "orders" },
-  });
-  expect(suppression.reason).toBe("UNSUBSCRIBE");
-  const unsubscribeAxe = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-    .analyze();
-  expect(unsubscribeAxe.violations).toEqual([]);
+    });
+    const eventRecord = await db.emailEvent.findUniqueOrThrow({ where: { id: queued.id } });
+    const unsubscribeUrl = String(
+      (eventRecord.variablesSnapshot as Record<string, unknown>).unsubscribeUrl,
+    );
+    await page.context().clearCookies();
+    await page.goto(new URL(unsubscribeUrl).pathname);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "Confirmar baja de comunicaciones",
+    );
+    await page.getByRole("button", { name: "Confirmar baja" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Baja confirmada");
+    const suppression = await db.emailSuppression.findFirstOrThrow({
+      where: { sourceEventId: queued.id, topic: "orders" },
+    });
+    expect(suppression.reason).toBe("UNSUBSCRIBE");
+    const unsubscribeAxe = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(unsubscribeAxe.violations).toEqual([]);
 
-  const badDocResponse = await page.request.get(
-    `/api/recibos/token-invalido/documentos/invoice/${randomUUID()}`,
-  );
-  expect(badDocResponse.status()).toBe(404);
+    const badDocResponse = await page.request.get(
+      `/api/recibos/token-invalido/documentos/invoice/${randomUUID()}`,
+    );
+    expect(badDocResponse.status()).toBe(404);
+  } finally {
+    if (createdCredentialId) {
+      await db.integrationCredential.updateMany({
+        where: { id: createdCredentialId, environment: "LOCAL", revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+  }
 });
 
 test("DIAN wizard encrypts the trust anchor and accepts only cryptographically valid XML", async ({
   page,
 }) => {
-  const accountName = `DIAN E2E ${runSuffix}`;
+  const accountName = `DIAN E2E ${randomUUID().slice(0, 8).toUpperCase()}`;
+  let createdDianCredentialId: string | null = null;
   const values = {
     bearerToken: "e2e-secure-provider-token",
     providerUrl: "https://fiscal.example.test",
@@ -326,105 +359,118 @@ test("DIAN wizard encrypts the trust anchor and accepts only cryptographically v
     invoiceResolutionValidTo: "2027-12-31",
     creditNotePrefix: "NC",
   };
-  await authenticateAdmin(page);
-  await page.goto("/admin/integraciones");
-  const connectDian = page.getByRole("button", { name: "Conectar DIAN" });
-  await expect(connectDian).toBeEnabled();
-  await connectDian.click();
-  const region = page.getByTestId("integration-drawer-dian");
-  await expect(region.getByRole("button", { name: "Cifrar y guardar credencial" })).toBeEnabled();
-  await region.getByLabel("Nombre operativo de la integración").fill(accountName);
-  const dane = region.getByLabel("Municipio y departamento DANE del emisor");
-  await dane.fill("bogota");
-  await dane.press("ArrowDown");
-  await dane.press("Enter");
-  await expect(region.locator('input[name="issuerMunicipalityCode"]')).toHaveValue(
-    values.issuerMunicipalityCode,
-  );
-  await expect(region.locator('input[name="issuerDepartmentCode"]')).toHaveValue(
-    values.issuerDepartmentCode,
-  );
-  const fields: readonly (readonly [string, string])[] = [
-    ["Bearer del proveedor DIAN", values.bearerToken],
-    ["URL base del proveedor autorizado", values.providerUrl],
-    ["NIT del emisor", values.issuerNit],
-    ["Dígito de verificación", values.issuerDv],
-    ["Razón social", values.issuerLegalName],
-    ["Correo tributario", values.issuerEmail],
-    ["Teléfono del emisor", values.issuerPhoneE164],
-    ["Dirección registrada", values.issuerAddress],
-    ["Código postal", values.issuerPostalCode],
-    ["ID de software DIAN", values.softwareId],
-    ["PIN de software", values.softwarePin],
-    ["Certificado X.509 del firmante (PEM; obligatorio en PRD)", values.signatureTrustAnchorPem],
-    ["Prefijo autorizado de factura", values.invoicePrefix],
-    ["Número de resolución", values.invoiceResolutionNumber],
-    ["Inicio del rango autorizado", String(values.invoiceResolutionStart)],
-    ["Fin del rango autorizado", String(values.invoiceResolutionEnd)],
-    ["Fecha de resolución", values.invoiceResolutionDate],
-    ["Vigencia desde", values.invoiceResolutionValidFrom],
-    ["Vigencia hasta", values.invoiceResolutionValidTo],
-    ["Prefijo de nota crédito", values.creditNotePrefix],
-  ];
-  for (const [label, value] of fields) {
-    if (label === "Teléfono del emisor") {
-      await region.locator("#dian-issuerPhoneE164-new").fill(value);
-      continue;
+  try {
+    await authenticateAdmin(page);
+    await page.goto("/admin/integraciones");
+    const connectDian = page.getByRole("button", { name: "Conectar DIAN" });
+    await expect(connectDian).toBeEnabled();
+    await connectDian.click();
+    const region = page.getByTestId("integration-drawer-dian");
+    await expect(region.getByRole("button", { name: "Cifrar y guardar credencial" })).toBeEnabled();
+    await region.getByLabel("Nombre operativo de la integración").fill(accountName);
+    const dane = region.getByLabel("Municipio y departamento DANE del emisor");
+    await dane.fill("bogota");
+    await dane.press("ArrowDown");
+    await dane.press("Enter");
+    await expect(region.locator('input[name="issuerMunicipalityCode"]')).toHaveValue(
+      values.issuerMunicipalityCode,
+    );
+    await expect(region.locator('input[name="issuerDepartmentCode"]')).toHaveValue(
+      values.issuerDepartmentCode,
+    );
+    const fields: readonly (readonly [string, string])[] = [
+      ["Bearer del proveedor DIAN", values.bearerToken],
+      ["URL base del proveedor autorizado", values.providerUrl],
+      ["NIT del emisor", values.issuerNit],
+      ["Dígito de verificación", values.issuerDv],
+      ["Razón social", values.issuerLegalName],
+      ["Correo tributario", values.issuerEmail],
+      ["Teléfono del emisor", values.issuerPhoneE164],
+      ["Dirección registrada", values.issuerAddress],
+      ["Código postal", values.issuerPostalCode],
+      ["ID de software DIAN", values.softwareId],
+      ["PIN de software", values.softwarePin],
+      ["Certificado X.509 del firmante (PEM; obligatorio en PRD)", values.signatureTrustAnchorPem],
+      ["Prefijo autorizado de factura", values.invoicePrefix],
+      ["Número de resolución", values.invoiceResolutionNumber],
+      ["Inicio del rango autorizado", String(values.invoiceResolutionStart)],
+      ["Fin del rango autorizado", String(values.invoiceResolutionEnd)],
+      ["Fecha de resolución", values.invoiceResolutionDate],
+      ["Vigencia desde", values.invoiceResolutionValidFrom],
+      ["Vigencia hasta", values.invoiceResolutionValidTo],
+      ["Prefijo de nota crédito", values.creditNotePrefix],
+    ];
+    for (const [label, value] of fields) {
+      if (label === "Teléfono del emisor") {
+        await region.locator("#dian-issuerPhoneE164-new").fill(value);
+        continue;
+      }
+      const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      await region.getByLabel(new RegExp(`^${escaped}(?:\\s*\\*)?$`)).fill(value);
     }
-    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    await region.getByLabel(new RegExp(`^${escaped}(?:\\s*\\*)?$`)).fill(value);
-  }
-  await region.getByRole("button", { name: "Cifrar y guardar credencial" }).click();
-  await expect(page.getByText(/Credencial cifrada y registrada en LOCAL/)).toBeVisible();
-  const credential = await db.integrationCredential.findFirstOrThrow({
-    where: { provider: "dian", accountName },
-  });
-  credentialIds.add(credential.id);
-  expect(credential.ciphertext).not.toEqual(Buffer.from(dianSigner.certificate));
-  expect(JSON.stringify(credential)).not.toContain(dianSigner.certificate);
-  await expect(page.locator("body")).not.toContainText(dianSigner.certificate);
+    await region.getByRole("button", { name: "Cifrar y guardar credencial" }).click();
+    await expect(page.getByText(/Credencial cifrada y registrada en LOCAL/)).toBeVisible();
+    const credential = await db.integrationCredential.findFirstOrThrow({
+      where: { provider: "dian", accountName },
+    });
+    createdDianCredentialId = credential.id;
+    credentialIds.add(credential.id);
+    expect(credential.ciphertext).not.toEqual(Buffer.from(dianSigner.certificate));
+    expect(JSON.stringify(credential)).not.toContain(dianSigner.certificate);
+    await expect(page.locator("body")).not.toContainText(dianSigner.certificate);
 
-  const fiscal = signFiscalDocument({
-    number: "FE1",
-    scheme: "CUFE",
-    privateKey: dianSigner.privateKey,
-    certificate: dianSigner.certificate,
-  });
-  let signedXml = fiscal.xml;
-  const provider = new DianInvoiceProvider(
-    parseDianCredentials(new TextEncoder().encode(JSON.stringify(values)), "LOCAL"),
-    {
-      fetchImpl: async () =>
-        new Response(
-          JSON.stringify({
-            status: "ACCEPTED",
-            providerDocumentId: "e2e-dian-document",
-            documentHash: fiscal.hash,
-            signedXml,
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        ),
-    },
-  );
-  const transmission = {
-    documentId: randomUUID(),
-    idempotencyKey: `fiscal:${randomUUID()}`,
-    documentType: "INVOICE" as const,
-    documentNumber: fiscal.number,
-    documentHash: fiscal.hash,
-    unsignedXml: "<Invoice/>",
-  };
-  await expect(provider.transmit(transmission)).resolves.toEqual({
-    providerDocumentId: "e2e-dian-document",
-    signedXml: fiscal.xml,
-  });
-  signedXml = signedXml.replace("</ds:SignatureValue>", "A</ds:SignatureValue>");
-  await expect(provider.transmit(transmission)).rejects.toMatchObject({
-    code: "INVALID_RESPONSE",
-  });
+    const fiscal = signFiscalDocument({
+      number: "FE1",
+      scheme: "CUFE",
+      privateKey: dianSigner.privateKey,
+      certificate: dianSigner.certificate,
+    });
+    let signedXml = fiscal.xml;
+    const provider = new DianInvoiceProvider(
+      parseDianCredentials(new TextEncoder().encode(JSON.stringify(values)), "LOCAL"),
+      {
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              status: "ACCEPTED",
+              providerDocumentId: "e2e-dian-document",
+              documentHash: fiscal.hash,
+              signedXml,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+      },
+    );
+    const transmission = {
+      documentId: randomUUID(),
+      idempotencyKey: `fiscal:${randomUUID()}`,
+      documentType: "INVOICE" as const,
+      documentNumber: fiscal.number,
+      documentHash: fiscal.hash,
+      unsignedXml: "<Invoice/>",
+    };
+    await expect(provider.transmit(transmission)).resolves.toEqual({
+      providerDocumentId: "e2e-dian-document",
+      signedXml: fiscal.xml,
+    });
+    signedXml = signedXml.replace("</ds:SignatureValue>", "A</ds:SignatureValue>");
+    await expect(provider.transmit(transmission)).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
+    });
+  } finally {
+    if (createdDianCredentialId) {
+      await db.integrationCredential.updateMany({
+        where: { id: createdDianCredentialId, environment: "LOCAL", revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+  }
 });
 
 test("Flex checkout and local fulfillment work end to end", async ({ page }) => {
+  const zoneCode = `E2E-${randomUUID().slice(0, 8).toUpperCase()}`;
+  createdZoneCodes.add(zoneCode);
+  const flexIdentity = createUniqueColombianIdentity();
   await authenticateAdmin(page);
   await page.goto("/admin/logistica");
   await page.getByText("Crear una zona de entrega propia").click();
@@ -453,8 +499,8 @@ test("Flex checkout and local fulfillment work end to end", async ({ page }) => 
   await page.getByLabel("Nombres").fill("Laura");
   await page.getByLabel("Apellidos").fill("Rodríguez");
   await page.getByLabel("Persona que recibe").fill("Laura Rodríguez");
-  await page.getByLabel("Teléfono").fill("3005550101");
-  await page.getByLabel("Documento de identidad").fill("1098765402");
+  await page.getByLabel("Teléfono").fill(flexIdentity.phone);
+  await page.getByLabel("Documento de identidad").fill(flexIdentity.documentNumber);
   const municipality = page.getByLabel("Ciudad o municipio");
   await municipality.fill("bogota");
   await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
@@ -528,10 +574,17 @@ test("Flex checkout and local fulfillment work end to end", async ({ page }) => 
 
 test("Aveonline multi-package UI reconciles timeout without blind reissue", async ({ page }) => {
   test.setTimeout(180_000);
+  const aveonlineRunTag = randomUUID().slice(0, 8).toUpperCase();
+  const aveonlineAccountName = `Aveonline E2E ${aveonlineRunTag}`;
+  const reconciledTracking = `E2E-RECONCILED-${aveonlineRunTag}`;
+  const secondTracking = `E2E-SECOND-${aveonlineRunTag}`;
+  const aveonlineIdentity = createUniqueColombianIdentity();
+  let createdAveonlineCredentialId: string | null = null;
   const createOperations: { reference: string; cashCents: bigint; cashOnDelivery: boolean }[] = [];
   const lookupReferences: string[] = [];
   const token = `e2e-aveonline-${"x".repeat(48)}`;
   let firstRequestKey = "";
+  let firstCashPesos = "0";
   let mainLocation: {
     id: string;
     addressLine1: string | null;
@@ -637,6 +690,7 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
         });
         if (createOperations.length === 1) {
           firstRequestKey = operation.dsreferencia;
+          firstCashPesos = operation.valorrecaudo;
           request.socket.destroy();
           return;
         }
@@ -645,8 +699,10 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
           resultado: {
             guia: {
               codigo: "0",
-              numguia: "E2E-SECOND",
-              transportadora: "SERVIENTREGA",
+              numguia: secondTracking,
+              idtransportador: "29",
+              transportadora: "ENVIA",
+              valorrecaudo: operation.valorrecaudo,
               dsreferencia: operation.dsreferencia,
             },
           },
@@ -668,10 +724,12 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
           resultado: {
             guia: {
               codigo: "0",
-              numguia: "E2E-RECONCILED",
-              transportadora: "SERVIENTREGA",
+              numguia: reconciledTracking,
+              idtransportador: "29",
+              transportadora: "ENVIA",
+              valorrecaudo: firstCashPesos,
               dsreferencia: firstRequestKey,
-              rutaguia: "https://app.aveonline.co/guia/E2E-RECONCILED",
+              rutaguia: `https://app.aveonline.co/guia/${reconciledTracking}`,
             },
           },
         });
@@ -700,7 +758,7 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     const credentialRegion = page.getByTestId("integration-drawer-aveonline");
     await credentialRegion
       .getByLabel("Nombre operativo de la integración")
-      .fill(`Aveonline E2E ${runSuffix}`);
+      .fill(aveonlineAccountName);
     await credentialRegion.getByLabel("Usuario Aveonline").fill("fixture-user");
     await credentialRegion.getByLabel("Contraseña Aveonline").fill("fixture-password");
     await credentialRegion.getByLabel("ID de empresa").fill("6077");
@@ -721,9 +779,10 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     await expect(page.getByText(/Credencial cifrada y registrada en LOCAL/)).toBeVisible();
 
     const aveonlineCredential = await db.integrationCredential.findFirstOrThrow({
-      where: { provider: "aveonline", accountName: `Aveonline E2E ${runSuffix}` },
+      where: { provider: "aveonline", accountName: aveonlineAccountName },
       select: { id: true },
     });
+    createdAveonlineCredentialId = aveonlineCredential.id;
     credentialIds.add(aveonlineCredential.id);
 
     mainLocation = await db.stockLocation.findFirstOrThrow({
@@ -783,8 +842,8 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     await page.getByLabel("Nombres").fill("Laura");
     await page.getByLabel("Apellidos").fill("Rodríguez");
     await page.getByLabel("Persona que recibe").fill("Laura Rodríguez");
-    await page.getByLabel("Teléfono").fill("3005550102");
-    await page.getByLabel("Documento de identidad").fill("1098765403");
+    await page.getByLabel("Teléfono").fill(aveonlineIdentity.phone);
+    await page.getByLabel("Documento de identidad").fill(aveonlineIdentity.documentNumber);
     const municipality = page.getByLabel("Ciudad o municipio");
     await municipality.fill("bogota");
     await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
@@ -857,13 +916,13 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
     expect(actionPayload).toContain("Guía conciliada sin duplicar cobro.");
     await expect(page.getByText("Guía conciliada sin duplicar cobro.")).toBeVisible();
     await expect(firstPackage).toContainText("Con guía");
-    await expect(firstPackage).toContainText("E2E-RECONCILED");
+    await expect(firstPackage).toContainText(reconciledTracking);
     expect(createOperations).toHaveLength(1);
     expect(lookupReferences).toEqual([firstRequestKey]);
 
     await secondPackage.getByRole("button", { name: "Solicitar guía" }).click();
     await expect(secondPackage).toContainText("Con guía");
-    await expect(secondPackage).toContainText("E2E-SECOND");
+    await expect(secondPackage).toContainText(secondTracking);
     expect(createOperations).toHaveLength(2);
     expect(lookupReferences).toHaveLength(1);
     expect(new Set(createOperations.map((operation) => operation.reference)).size).toBe(2);
@@ -904,6 +963,12 @@ test("Aveonline multi-package UI reconciles timeout without blind reissue", asyn
       .analyze();
     expect(axe.violations).toEqual([]);
   } finally {
+    if (createdAveonlineCredentialId) {
+      await db.integrationCredential.updateMany({
+        where: { id: createdAveonlineCredentialId, environment: "LOCAL", revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
     if (mainLocation) {
       const snapshot = mainLocation;
       await db.stockLocation.update({

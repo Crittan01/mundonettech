@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   credentialList: vi.fn(),
   creditGet: vi.fn(),
   fulfillmentFindFirst: vi.fn(),
+  getDatabase: vi.fn(),
   getDatabaseClock: vi.fn(),
   getReceiptByToken: vi.fn(),
   getRequestSecurityContext: vi.fn(),
@@ -51,20 +52,21 @@ vi.mock("@/lib/checkout", () => ({
 }));
 vi.mock("@/lib/database-clock", () => ({ getDatabaseClock: mocks.getDatabaseClock }));
 vi.mock("@/lib/db", () => ({
-  getDatabase: () => ({
-    creditNote: { findFirst: mocks.creditNoteFindFirst },
-    order: { findUnique: mocks.orderFindUnique },
-    orderFulfillment: { findFirst: mocks.fulfillmentFindFirst },
-    paymentAttempt: {
-      findFirst: mocks.paymentAttemptFindFirst,
-      findMany: mocks.paymentAttemptFindMany,
+  getDatabase: () =>
+    mocks.getDatabase() ?? {
+      creditNote: { findFirst: mocks.creditNoteFindFirst },
+      order: { findUnique: mocks.orderFindUnique },
+      orderFulfillment: { findFirst: mocks.fulfillmentFindFirst },
+      paymentAttempt: {
+        findFirst: mocks.paymentAttemptFindFirst,
+        findMany: mocks.paymentAttemptFindMany,
+      },
+      paymentTransaction: { findFirst: mocks.paymentTransactionFindFirst },
+      shipment: { findFirst: mocks.shipmentFindFirst },
+      shipmentPackage: { findFirst: mocks.packageFindFirst },
+      storeSettings: { findUnique: vi.fn(async () => ({ codEnabled: true })) },
+      taxInvoice: { findFirst: mocks.invoiceFindFirst },
     },
-    paymentTransaction: { findFirst: mocks.paymentTransactionFindFirst },
-    shipment: { findFirst: mocks.shipmentFindFirst },
-    shipmentPackage: { findFirst: mocks.packageFindFirst },
-    storeSettings: { findUnique: vi.fn(async () => ({ codEnabled: true })) },
-    taxInvoice: { findFirst: mocks.invoiceFindFirst },
-  }),
 }));
 vi.mock("@/lib/security/request-context", () => ({
   getRequestSecurityContext: mocks.getRequestSecurityContext,
@@ -376,6 +378,14 @@ describe("receipt fiscal XML downloads", () => {
     const unavailable = await documentRequest();
     expect(unavailable.status).toBe(503);
     expectNoStoreNoIndex(unavailable);
+    expect(mocks.getReceiptByToken).not.toHaveBeenCalled();
+
+    mocks.getDatabase.mockImplementationOnce(() => {
+      throw new Error("DATABASE_URL missing");
+    });
+    const dbInitUnavailable = await documentRequest();
+    expect(dbInitUnavailable.status).toBe(503);
+    expectNoStoreNoIndex(dbInitUnavailable);
     expect(mocks.getReceiptByToken).not.toHaveBeenCalled();
   });
 

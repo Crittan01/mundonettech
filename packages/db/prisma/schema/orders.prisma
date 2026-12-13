@@ -113,6 +113,10 @@ model Order {
   shippingCarrierId                   String?                 @db.VarChar(30)
   shippingEstimatedDays               Int?
   shippingQuoteId                     String?                 @db.VarChar(80)
+  shippingOriginLocationId            String?                 @db.Uuid
+  shippingOriginMunicipalityCode      String?                 @db.VarChar(5)
+  shippingCredentialId                String?                 @db.Uuid
+  shippingCredentialVersion           Int?
   shippingCodEligible                 Boolean                 @default(false)
   codRiskStatus                       CodRiskStatus?
   codRiskReason                       CodRiskReason?
@@ -144,7 +148,9 @@ model Order {
   cart                                Cart?                   @relation(fields: [cartId], references: [id], onDelete: Restrict)
   coupon                              Coupon?                 @relation(fields: [couponId], references: [id], onDelete: Restrict)
   municipality                        DaneMunicipality?       @relation(fields: [municipalityCode], references: [code], onDelete: Restrict)
-  clickCollectLocation                StockLocation?          @relation(fields: [clickCollectLocationId], references: [id], onDelete: Restrict)
+  clickCollectLocation                StockLocation?          @relation("OrderClickCollectLocation", fields: [clickCollectLocationId], references: [id], onDelete: Restrict)
+  shippingOriginLocation              StockLocation?          @relation("OrderShippingOriginLocation", fields: [shippingOriginLocationId], references: [id], onDelete: Restrict)
+  shippingCredential                  IntegrationCredential?  @relation(fields: [shippingCredentialId], references: [id], onDelete: Restrict)
   inventoryLedgerEntries              InventoryLedger[]
   serializedUnits                     SerializedUnit[]
   items                               OrderItem[]
@@ -177,6 +183,8 @@ model Order {
   @@index([paymentStatus, reservationExpiresAt])
   @@index([municipalityCode])
   @@index([clickCollectLocationId])
+  @@index([shippingOriginLocationId])
+  @@index([shippingCredentialId])
   @@index([couponId])
   @@map("Order")
 }

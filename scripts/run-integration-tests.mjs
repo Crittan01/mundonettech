@@ -60,7 +60,7 @@ async function startSharedSuiteContainer() {
     "POSTGRES_DB=postgres",
     "--publish",
     `127.0.0.1:${hostPort}:5432`,
-    "docker.io/library/postgres:17.12-alpine@sha256:e80acae3f1109e8e4533618b594918936f2858c63afc7204c4773148a673add8",
+    "docker.io/library/postgres:17.12-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32",
     ...ephemeralPostgresFlags,
   ]);
   if (started.status !== 0) {

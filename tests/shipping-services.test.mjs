@@ -6,6 +6,7 @@ import pg from "pg";
 
 import {
   CartService,
+  CheckoutReviewRequiredError,
   LocalDeliveryService,
   OrderLifecycleService,
   OrderService,
@@ -13,10 +14,14 @@ import {
   createDatabaseClient,
 } from "../packages/db/dist/index.js";
 import {
+  computePackedPackage,
+  CredentialConflictError,
+  IntegrationCredentialVault,
   PaymentService,
   ShippingConflictError,
   ShippingProviderError,
   ShippingService,
+  createCredentialKeyRing,
 } from "../packages/integrations/dist/index.js";
 import { acquireIsolatedTestDatabase } from "../scripts/lib/postgres-test-harness.mjs";
 import { seedCatalogFixture } from "../scripts/lib/catalog-test-fixture.mjs";
@@ -424,7 +429,7 @@ describe("F3.4 Flex quote and checkout conversion", () => {
       orderNumberPadding: 4,
       uvtValueCents: 5_237_400n,
       uvtYear: 2026,
-      standardShippingCents: 1n,
+      standardShippingCents: 100n,
       deliveryPromiseDays: 30,
       reservationMinutes: 120,
       clickAndCollectEnabled: false,
@@ -553,7 +558,10 @@ describe("F3.4 Flex quote and checkout conversion", () => {
       orderBy: { packageNumber: "asc" },
     });
     const firstCollectionBase = sealedPackages[0].declaredValueCents + multiShipment.shippingCents;
-    const expectedFirstCash = (openCash * firstCollectionBase + orderTotal / 2n) / orderTotal;
+    const expectedFirstCash =
+      (((openCash / 100n) * firstCollectionBase + orderTotal / 2n) / orderTotal) * 100n;
+    assert.equal(expectedFirstCash % 100n, 0n);
+    assert.equal((openCash - expectedFirstCash) % 100n, 0n);
     assert.deepEqual(
       packed.packageIds.map((packageId) => cashByPackage.get(packageId)),
       [expectedFirstCash, openCash - expectedFirstCash],
@@ -647,7 +655,7 @@ describe("A5 Aveonline credential environment isolation", () => {
       orderNumberPadding: 4,
       uvtValueCents: 5_237_400n,
       uvtYear: 2026,
-      standardShippingCents: 1n,
+      standardShippingCents: 100n,
       deliveryPromiseDays: 30,
       reservationMinutes: 120,
       clickAndCollectEnabled: false,
@@ -719,5 +727,742 @@ describe("A5 Aveonline credential environment isolation", () => {
       }),
       1,
     );
+  });
+
+  it("MNT-SEC-006: splits COD in whole pesos across 3 packages without drift and binds quote origin and credential end-to-end", async () => {
+    const orders = new OrderService(db, {
+      taxRegime: "NO_RESPONSABLE_IVA",
+      currency: "COP",
+      timeZone: "America/Bogota",
+      orderNumberPrefix: "MNT",
+      orderNumberPadding: 4,
+      uvtValueCents: 5_237_400n,
+      uvtYear: 2026,
+      standardShippingCents: 0n,
+      deliveryPromiseDays: 5,
+      reservationMinutes: 120,
+      clickAndCollectEnabled: false,
+      localDeliveryEnabled: false,
+    });
+    const carts = new CartService(db);
+    const payments = new PaymentService(db, {
+      vault: {
+        async list() {
+          return { items: [] };
+        },
+        async reveal() {
+          throw new Error("Unused");
+        },
+      },
+      environment: "LOCAL",
+    });
+
+    const threePackVariant = await db.productVariant.create({
+      data: {
+        productId: catalog.productId,
+        sku: `COD-3PACK-${randomUUID().slice(0, 8)}`,
+        priceCents: 100_000n,
+        costCents: 50_000n,
+        weightGrams: 500,
+        lengthMillimeters: 200,
+        widthMillimeters: 150,
+        heightMillimeters: 100,
+        status: "ACTIVE",
+      },
+    });
+    await db.stockLevel.create({
+      data: {
+        locationId: inventory.locationId,
+        variantId: threePackVariant.id,
+        onHand: 10,
+        committed: 0,
+        safetyStock: 0,
+        weightedAvgCostCents: 50_000n,
+      },
+    });
+    await db.serializedUnit.createMany({
+      data: Array.from({ length: 10 }, (_, idx) => ({
+        variantId: threePackVariant.id,
+        locationId: inventory.locationId,
+        serial: `SN-3PACK-${idx}-${randomUUID().slice(0, 8)}`,
+        status: "IN_STOCK",
+      })),
+    });
+    const threePackCart = await carts.createStorefrontCart({
+      accessTokenHash: hash(),
+      expiresAt: future(24),
+    });
+    await carts.addVariant({ cartId: threePackCart.id }, threePackVariant.id, 3);
+    const threePackPreview = await orders.preview({ cartId: threePackCart.id });
+    const threePackOrder = await orders.checkout({
+      cart: { cartId: threePackCart.id },
+      contact: contact(`cod-3pack-${randomUUID()}@example.test`),
+      fulfillment: {
+        method: "HOME_DELIVERY",
+        useConfiguredStandardShipping: true,
+        configuredStandardCodEligible: true,
+        departmentCode: "11",
+        municipalityCode: "11001",
+        addressLine1: "Carrera 7 # 71-21",
+      },
+      idempotency: {
+        keyHash: hash(),
+        subjectHash: hash(),
+        requestHash: hash(),
+        expiresAt: future(1),
+      },
+      receiptAccessTokenHash: hash(),
+      receiptDeliveryReference: randomUUID(),
+      expectedReviewFingerprint: threePackPreview.homeDelivery.reviewFingerprint,
+    });
+    const totalThree = BigInt(threePackOrder.totalCents);
+    const bankPart = totalThree - 100_000n;
+    const bankAttempt = await payments.start({
+      orderId: threePackOrder.orderId,
+      provider: PaymentProvider.BANK_TRANSFER,
+      environment: "LOCAL",
+      idempotencyKey: `bank-3pack-${randomUUID()}`,
+      amountCents: bankPart,
+    });
+    const financeAdminId = randomUUID();
+    await db.adminUser.create({
+      data: {
+        id: financeAdminId,
+        authUserId: randomUUID(),
+        email: `finance-sec006-${randomUUID()}@example.test`,
+        displayName: "Operador financiero SEC006",
+        role: "SUPERADMIN",
+        status: "ACTIVE",
+      },
+    });
+    const financeAudit = { ...audit, actorAdminUserId: financeAdminId, requestId: randomUUID() };
+    await payments.confirmBankTransfer({
+      paymentAttemptId: bankAttempt.id,
+      externalReference: `BANK-3PACK-${randomUUID()}`,
+      audit: financeAudit,
+    });
+    await payments.start({
+      orderId: threePackOrder.orderId,
+      provider: PaymentProvider.COD,
+      environment: "LOCAL",
+      idempotencyKey: `cod-3pack-${randomUUID()}`,
+      amountCents: 100_000n,
+      identityHashes: { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() },
+    });
+    const threeShipment = await db.shipment.findFirstOrThrow({
+      where: { orderId: threePackOrder.orderId },
+      include: { items: true },
+    });
+    await shipping.startPicking(threeShipment.id, audit);
+    const threePacked = await shipping.pack(
+      threeShipment.id,
+      [0, 1, 2].map(() => ({
+        weightGrams: 500,
+        lengthMillimeters: 200,
+        widthMillimeters: 150,
+        heightMillimeters: 100,
+        items: [{ shipmentItemId: threeShipment.items[0].id, quantity: 1 }],
+      })),
+      audit,
+    );
+    for (const pkgId of threePacked.packageIds) {
+      const processed = await shipping.processLabel(pkgId, `worker:3pack:${pkgId}`);
+      assert.equal(processed.status, "LABELLED");
+    }
+    const allocatedThree = threePacked.packageIds.map(
+      (pkgId) => createRequests.find((req) => req.packageId === pkgId)?.cashOnDeliveryCents,
+    );
+    assert.deepEqual(allocatedThree, [33_300n, 33_400n, 33_300n]);
+    assert.equal(
+      allocatedThree.reduce((sum, val) => sum + val, 0n),
+      100_000n,
+    );
+    assert.ok(allocatedThree.every((val) => val % 100n === 0n));
+
+    const localKeyRing = createCredentialKeyRing({
+      environment: "LOCAL",
+      activeVersion: 1,
+      serializedKeys: JSON.stringify({ 1: randomBytes(32).toString("base64") }),
+    });
+    const vault = new IntegrationCredentialVault(db, localKeyRing);
+    const duplicateCred = await vault.create({
+      provider: "aveonline",
+      accountName: `aveonline-dup-${randomUUID()}`,
+      plaintext: new TextEncoder().encode(
+        JSON.stringify({
+          username: "dup-user",
+          password: "dup-password",
+          companyId: "999",
+          companyCode: "DUP",
+          companyDocument: "900999999",
+          originLegalName: "Origen Dup",
+          originEmail: "dup@example.test",
+          agentId: "9",
+          carrierId: "29",
+          authUrl: "http://127.0.0.1:54427/auth",
+          labelsUrl: "http://127.0.0.1:54427/labels",
+          lookupUrl: "http://127.0.0.1:54427/labels?dsreferencia={requestKey}",
+        }),
+      ),
+      actorAdminUserId: financeAdminId,
+    });
+    const scopedVault = vault.forSystemProvider("aveonline");
+    const dualShipping = new ShippingService(db, {
+      vault: scopedVault,
+      environment: "LOCAL",
+    });
+    await assert.rejects(
+      dualShipping.quoteAveonlineRates({
+        destination: {
+          municipalityCode: "05001",
+          municipalityName: "Medellín",
+          departmentName: "Antioquia",
+        },
+        items: [
+          {
+            sku: "SKU-1",
+            title: "Item",
+            quantity: 1,
+            weightGrams: 500,
+            lengthMillimeters: 200,
+            widthMillimeters: 150,
+            heightMillimeters: 100,
+            unitDeclaredValueCents: 100_000n,
+          },
+        ],
+        cashOnDelivery: false,
+      }),
+      (error) => error instanceof ShippingConflictError,
+    );
+    await vault.revoke(duplicateCred.id, financeAdminId);
+
+    const medLocation = await db.stockLocation.create({
+      data: {
+        code: `MED-${randomUUID().slice(0, 6).toUpperCase()}`,
+        name: "Bodega Medellín",
+        type: "LOCAL_MAIN",
+        addressLine1: "Calle 10 # 40-20",
+        departmentCode: "05",
+        municipalityCode: "05001",
+        phoneE164: "+573001112233",
+      },
+    });
+    const medOnlyVariant = await db.productVariant.create({
+      data: {
+        productId: catalog.productId,
+        sku: `MED-ONLY-${randomUUID().slice(0, 8)}`,
+        priceCents: 100_000n,
+        costCents: 50_000n,
+        weightGrams: 500,
+        lengthMillimeters: 200,
+        widthMillimeters: 150,
+        heightMillimeters: 100,
+        status: "ACTIVE",
+      },
+    });
+    await db.stockLevel.create({
+      data: {
+        locationId: medLocation.id,
+        variantId: medOnlyVariant.id,
+        onHand: 5,
+        committed: 0,
+        safetyStock: 0,
+        weightedAvgCostCents: 50_000n,
+      },
+    });
+    await db.serializedUnit.createMany({
+      data: Array.from({ length: 5 }, (_, idx) => ({
+        variantId: medOnlyVariant.id,
+        locationId: medLocation.id,
+        serial: `SN-MED-${idx}-${randomUUID().slice(0, 8)}`,
+        status: "IN_STOCK",
+      })),
+    });
+    const boundCart = await carts.createStorefrontCart({
+      accessTokenHash: hash(),
+      expiresAt: future(24),
+    });
+    await carts.addVariant({ cartId: boundCart.id }, medOnlyVariant.id, 1);
+    const quoteCtx = await orders.prepareShippingQuoteContext({ cartId: boundCart.id });
+    assert.ok(quoteCtx);
+    assert.equal(quoteCtx.originLocation?.id, medLocation.id);
+    assert.equal(quoteCtx.originLocation?.municipalityCode, "05001");
+
+    const activeCreds = (
+      await scopedVault.list({ includeRevoked: false, limit: 100 })
+    ).items.filter((item) => !item.revokedAt);
+    assert.equal(activeCreds.length, 1);
+    const quotedCredentialId = activeCreds[0].id;
+    const quotedCredentialVersion = activeCreds[0].secretVersion;
+    assert.equal(quotedCredentialVersion, 1);
+    const boundQuote = {
+      shippingCents: 1_500_000n,
+      carrierCode: "envia",
+      carrierName: "ENVIA",
+      carrierId: "29",
+      deliveryDays: 2,
+      quoteId: "aveonline:29",
+      originLocationId: medLocation.id,
+      originMunicipalityCode: "05001",
+      credentialId: quotedCredentialId,
+      credentialVersion: quotedCredentialVersion,
+      codEligible: false,
+    };
+    const boundOrder = await orders.checkout({
+      cart: { cartId: boundCart.id },
+      contact: contact(`bound-origin-${randomUUID()}@example.test`),
+      fulfillment: {
+        method: "HOME_DELIVERY",
+        departmentCode: "11",
+        municipalityCode: "11001",
+        addressLine1: "Carrera 7 # 71-21",
+        quotedShipping: boundQuote,
+      },
+      idempotency: {
+        keyHash: hash(),
+        subjectHash: hash(),
+        requestHash: hash(),
+        expiresAt: future(1),
+      },
+      receiptAccessTokenHash: hash(),
+      receiptDeliveryReference: randomUUID(),
+      expectedReviewFingerprint: quoteCtx.fingerprintForOffer(boundQuote),
+    });
+    const persistedBoundOrder = await db.order.findUniqueOrThrow({
+      where: { id: boundOrder.orderId },
+      include: { shipments: true },
+    });
+    assert.equal(persistedBoundOrder.shippingOriginLocationId, medLocation.id);
+    assert.equal(persistedBoundOrder.shippingCredentialId, quotedCredentialId);
+    assert.equal(persistedBoundOrder.shipments.length, 1);
+    assert.equal(persistedBoundOrder.shipments[0].originLocationId, medLocation.id);
+
+    await assert.rejects(
+      db.order.update({
+        where: { id: boundOrder.orderId },
+        data: { shippingOriginLocationId: inventory.locationId },
+      }),
+      /Order fiscal and delivery coordinates are immutable/,
+    );
+
+    const boundBank = await payments.start({
+      orderId: boundOrder.orderId,
+      provider: PaymentProvider.BANK_TRANSFER,
+      environment: "LOCAL",
+      idempotencyKey: `bank-bound-${randomUUID()}`,
+    });
+    await payments.confirmBankTransfer({
+      paymentAttemptId: boundBank.id,
+      externalReference: `BANK-BOUND-${randomUUID()}`,
+      audit: { ...financeAudit, requestId: randomUUID() },
+    });
+    await assert.rejects(
+      shipping.ensureFulfillments(boundOrder.orderId, duplicateCred.id, audit),
+      (error) =>
+        error instanceof ShippingConflictError &&
+        /does not match the sealed Aveonline quote credential/.test(error.message),
+    );
+    const fulfillments = await shipping.ensureFulfillments(boundOrder.orderId, undefined, audit);
+    assert.equal(fulfillments.length, 1);
+
+    // MNT-SEC-006 follow-up: create a real AES-GCM encrypted Aveonline credential so rotation/reconciliation/tampering tests run real vault crypto.
+    await vault.revoke(quotedCredentialId, financeAdminId);
+    const realAveCred = await vault.create({
+      provider: "aveonline",
+      accountName: `aveonline-real-${randomUUID().slice(0, 8)}`,
+      plaintext: new TextEncoder().encode(JSON.stringify(aveonline)),
+      actorAdminUserId: financeAdminId,
+    });
+    const realCredentialId = realAveCred.id;
+    const realCredentialVersion = realAveCred.secretVersion;
+    assert.equal(realCredentialVersion, 1);
+
+    const nonSerializedProduct = await db.product.create({
+      data: {
+        name: "Accesorio promocional 1000u",
+        slug: `acc-promo-${randomUUID().slice(0, 8)}`,
+        brandId: catalog.brandId,
+        categoryId: catalog.categoryId,
+        taxGroupId: catalog.taxGroupId,
+        status: "ACTIVE",
+        authenticity: "ORIGINAL",
+        warrantyMonths: 12,
+        trackSerial: false,
+      },
+    });
+    const discountedVariant = await db.productVariant.create({
+      data: {
+        productId: nonSerializedProduct.id,
+        sku: `DISC-1000-${randomUUID().slice(0, 8)}`,
+        priceCents: 1_100n,
+        costCents: 500n,
+        weightGrams: 10,
+        lengthMillimeters: 10,
+        widthMillimeters: 10,
+        heightMillimeters: 10,
+        status: "ACTIVE",
+      },
+    });
+    await db.stockLevel.create({
+      data: {
+        locationId: medLocation.id,
+        variantId: discountedVariant.id,
+        onHand: 1_000,
+        committed: 0,
+        safetyStock: 0,
+        weightedAvgCostCents: 500n,
+      },
+    });
+    const discountCoupon = await db.coupon.create({
+      data: {
+        name: "Descuento 999 COP",
+        code: `DISC999-${randomUUID().slice(0, 6).toUpperCase()}`,
+        discountType: "FIXED_AMOUNT",
+        amountCents: 99_900n,
+        maximumUsages: 10,
+        perCustomerUsages: 10,
+        startsAt: new Date(Date.now() - 60_000),
+        endsAt: future(24),
+        status: "ACTIVE",
+      },
+    });
+    const valuationCart = await carts.createStorefrontCart({
+      accessTokenHash: hash(),
+      expiresAt: future(24),
+    });
+    await carts.addVariant({ cartId: valuationCart.id }, discountedVariant.id, 1_000);
+    await carts.applyCoupon({ cartId: valuationCart.id }, discountCoupon.code);
+    const valuationCtx = await orders.prepareShippingQuoteContext({ cartId: valuationCart.id });
+    assert.ok(valuationCtx);
+    assert.equal(valuationCtx.merchandiseTotalCents, 1_000_100n);
+    const packedQuote = computePackedPackage(valuationCtx.items);
+    assert.equal(packedQuote.declaredValuePesos, 10_001);
+
+    // Mutating origin municipality in-place (same UUID!) invalidates checkout review before creating an order
+    const staleOriginQuote = {
+      shippingCents: 1_500_000n,
+      carrierCode: "envia",
+      carrierName: "ENVIA",
+      carrierId: "29",
+      deliveryDays: 2,
+      quoteId: "aveonline:29",
+      originLocationId: medLocation.id,
+      originMunicipalityCode: "05001",
+      credentialId: realCredentialId,
+      credentialVersion: realCredentialVersion,
+      codEligible: false,
+    };
+    await db.stockLocation.update({
+      where: { id: medLocation.id },
+      data: { departmentCode: "11", municipalityCode: "11001" },
+    });
+    try {
+      await assert.rejects(
+        orders.checkout({
+          cart: { cartId: valuationCart.id },
+          contact: contact(`origin-drift-${randomUUID()}@example.test`),
+          fulfillment: {
+            method: "HOME_DELIVERY",
+            departmentCode: "11",
+            municipalityCode: "11001",
+            addressLine1: "Carrera 7 # 71-21",
+            quotedShipping: staleOriginQuote,
+          },
+          idempotency: {
+            keyHash: hash(),
+            subjectHash: hash(),
+            requestHash: hash(),
+            expiresAt: future(1),
+          },
+          receiptAccessTokenHash: hash(),
+          receiptDeliveryReference: randomUUID(),
+          expectedReviewFingerprint: valuationCtx.fingerprintForOffer(staleOriginQuote),
+        }),
+        CheckoutReviewRequiredError,
+      );
+    } finally {
+      await db.stockLocation.update({
+        where: { id: medLocation.id },
+        data: { departmentCode: "05", municipalityCode: "05001" },
+      });
+    }
+
+    // Complete checkout with exact valuation and pack: packed declared value matches quoted 10,001 pesos exactly
+    const valuationOrder = await orders.checkout({
+      cart: { cartId: valuationCart.id },
+      contact: contact(`val-exact-${randomUUID()}@example.test`),
+      fulfillment: {
+        method: "HOME_DELIVERY",
+        departmentCode: "11",
+        municipalityCode: "11001",
+        addressLine1: "Carrera 7 # 71-21",
+        quotedShipping: staleOriginQuote,
+      },
+      idempotency: {
+        keyHash: hash(),
+        subjectHash: hash(),
+        requestHash: hash(),
+        expiresAt: future(1),
+      },
+      receiptAccessTokenHash: hash(),
+      receiptDeliveryReference: randomUUID(),
+      expectedReviewFingerprint: valuationCtx.fingerprintForOffer(staleOriginQuote),
+    });
+    const valBank = await payments.start({
+      orderId: valuationOrder.orderId,
+      provider: PaymentProvider.BANK_TRANSFER,
+      environment: "LOCAL",
+      idempotencyKey: `bank-val-${randomUUID()}`,
+    });
+    await payments.confirmBankTransfer({
+      paymentAttemptId: valBank.id,
+      externalReference: `BANK-VAL-${randomUUID()}`,
+      audit: { ...financeAudit, requestId: randomUUID() },
+    });
+    const [valFulfillmentId] = await shipping.ensureFulfillments(
+      valuationOrder.orderId,
+      undefined,
+      audit,
+    );
+    void valFulfillmentId;
+    const valShipment = await db.shipment.findFirstOrThrow({
+      where: { orderId: valuationOrder.orderId },
+      include: { items: true },
+    });
+    await shipping.startPicking(valShipment.id, audit);
+    const valPacked = await shipping.pack(
+      valShipment.id,
+      [
+        {
+          weightGrams: 10_000,
+          lengthMillimeters: 300,
+          widthMillimeters: 200,
+          heightMillimeters: 150,
+          items: valShipment.items.map((item) => ({
+            shipmentItemId: item.id,
+            quantity: item.quantity,
+          })),
+        },
+      ],
+      audit,
+    );
+    const valPkg = await db.shipmentPackage.findUniqueOrThrow({
+      where: { id: valPacked.packageIds[0] },
+    });
+    assert.equal(valPkg.declaredValueCents, 1_000_100n);
+    assert.equal(Number((valPkg.declaredValueCents + 50n) / 100n), packedQuote.declaredValuePesos);
+    assert.equal(valPkg.credentialVersion, realCredentialVersion);
+
+    // Timeout during createLabel enters RECONCILING and seals credentialVersion + credentialFingerprint
+    let findLabelCalls = 0;
+    const reconcilingShipping = new ShippingService(db, {
+      vault: scopedVault,
+      environment: "LOCAL",
+      providerFactory: () => ({
+        async createLabel() {
+          throw new ShippingProviderError("Simulated Aveonline timeout", "NETWORK_UNCERTAIN");
+        },
+        async findLabel() {
+          findLabelCalls += 1;
+          return null;
+        },
+      }),
+    });
+    const timedOut = await reconcilingShipping.processLabel(valPkg.id, "worker-reconcile", audit);
+    assert.equal(timedOut.status, "RECONCILING");
+    const reconcilingPkg = await db.shipmentPackage.findUniqueOrThrow({ where: { id: valPkg.id } });
+    assert.equal(reconcilingPkg.credentialVersion, realCredentialVersion);
+    assert.match(reconcilingPkg.credentialFingerprint ?? "", /^[0-9a-f]{64}$/);
+
+    // Rotating or revoking the Aveonline credential while RECONCILING must be blocked by the vault
+    await assert.rejects(
+      vault.rotate({
+        credentialId: realCredentialId,
+        expectedProvider: "aveonline",
+        plaintext: new TextEncoder().encode(JSON.stringify({ ...aveonline, companyId: "9999" })),
+        actorAdminUserId: financeAdminId,
+      }),
+      CredentialConflictError,
+    );
+    await assert.rejects(vault.revoke(realCredentialId, financeAdminId), CredentialConflictError);
+
+    // Even if credential content were rotated/swapped out-of-band in DB (keeping UUID!), reconcileLabel fails closed before calling findLabel!
+    const savedCredRow = await db.integrationCredential.findUniqueOrThrow({
+      where: { id: realCredentialId },
+    });
+    const { encryptIntegrationCredential } = await import("../packages/integrations/dist/index.js");
+    const tampered = encryptIntegrationCredential({
+      credentialId: realCredentialId,
+      environment: savedCredRow.environment,
+      provider: savedCredRow.provider,
+      accountName: savedCredRow.accountName,
+      plaintext: new TextEncoder().encode(JSON.stringify({ ...aveonline, companyId: "7777" })),
+      ring: localKeyRing,
+    });
+    await db.integrationCredential.update({
+      where: { id: realCredentialId },
+      data: {
+        nonce: tampered.nonce,
+        ciphertext: tampered.ciphertext,
+        authTag: tampered.authTag,
+      },
+    });
+    try {
+      await assert.rejects(
+        reconcilingShipping.reconcileLabel(valPkg.id, "worker-reconcile", audit),
+        (error) =>
+          error instanceof ShippingConflictError &&
+          /credential content changed/.test(error.message),
+      );
+      assert.equal(findLabelCalls, 0);
+      assert.equal(
+        (await db.shipmentPackage.findUniqueOrThrow({ where: { id: valPkg.id } })).status,
+        "RECONCILING",
+      );
+    } finally {
+      await db.integrationCredential.update({
+        where: { id: realCredentialId },
+        data: {
+          nonce: savedCredRow.nonce,
+          ciphertext: savedCredRow.ciphertext,
+          authTag: savedCredRow.authTag,
+        },
+      });
+    }
+
+    // Reconcile legitimately (returns null -> SEALED), then rotate in-place (secretVersion 1 -> 2) and prove processLabel fails closed!
+    const reconciled = await reconcilingShipping.reconcileLabel(
+      valPkg.id,
+      "worker-reconcile",
+      audit,
+    );
+    assert.equal(reconciled.status, "SEALED");
+    assert.equal(findLabelCalls, 1);
+
+    const rotatedDescriptor = await vault.rotate({
+      credentialId: realCredentialId,
+      expectedProvider: "aveonline",
+      plaintext: new TextEncoder().encode(JSON.stringify({ ...aveonline, companyId: "8888" })),
+      actorAdminUserId: financeAdminId,
+    });
+    assert.equal(rotatedDescriptor.secretVersion, realCredentialVersion + 1);
+    await assert.rejects(
+      reconcilingShipping.processLabel(valPkg.id, "worker-after-rotate", audit),
+      (error) =>
+        error instanceof ShippingConflictError && /credential version changed/.test(error.message),
+    );
+
+    // Concurrency test: concurrent vault.rotate vs processLabel on a fresh bound package must serialize without deadlock
+    const raceCart = await carts.createStorefrontCart({
+      accessTokenHash: hash(),
+      expiresAt: future(24),
+    });
+    await carts.addVariant({ cartId: raceCart.id }, medOnlyVariant.id, 1);
+    const raceCtx = await orders.prepareShippingQuoteContext({ cartId: raceCart.id });
+    assert.ok(raceCtx);
+    const raceQuote = {
+      shippingCents: 1_500_000n,
+      carrierCode: "envia",
+      carrierName: "ENVIA",
+      carrierId: "29",
+      deliveryDays: 2,
+      quoteId: "aveonline:29",
+      originLocationId: medLocation.id,
+      originMunicipalityCode: "05001",
+      credentialId: realCredentialId,
+      credentialVersion: rotatedDescriptor.secretVersion,
+      codEligible: false,
+    };
+    const raceOrder = await orders.checkout({
+      cart: { cartId: raceCart.id },
+      contact: contact(`race-rot-${randomUUID()}@example.test`),
+      fulfillment: {
+        method: "HOME_DELIVERY",
+        departmentCode: "11",
+        municipalityCode: "11001",
+        addressLine1: "Carrera 7 # 71-21",
+        quotedShipping: raceQuote,
+      },
+      idempotency: {
+        keyHash: hash(),
+        subjectHash: hash(),
+        requestHash: hash(),
+        expiresAt: future(1),
+      },
+      receiptAccessTokenHash: hash(),
+      receiptDeliveryReference: randomUUID(),
+      expectedReviewFingerprint: raceCtx.fingerprintForOffer(raceQuote),
+    });
+    const raceBank = await payments.start({
+      orderId: raceOrder.orderId,
+      provider: PaymentProvider.BANK_TRANSFER,
+      environment: "LOCAL",
+      idempotencyKey: `bank-race-${randomUUID()}`,
+    });
+    await payments.confirmBankTransfer({
+      paymentAttemptId: raceBank.id,
+      externalReference: `BANK-RACE-${randomUUID()}`,
+      audit: { ...financeAudit, requestId: randomUUID() },
+    });
+    await shipping.ensureFulfillments(raceOrder.orderId, undefined, audit);
+    const raceShipment = await db.shipment.findFirstOrThrow({
+      where: { orderId: raceOrder.orderId },
+      include: { items: true },
+    });
+    await shipping.startPicking(raceShipment.id, audit);
+    const racePacked = await shipping.pack(
+      raceShipment.id,
+      [
+        {
+          weightGrams: 500,
+          lengthMillimeters: 200,
+          widthMillimeters: 150,
+          heightMillimeters: 100,
+          items: raceShipment.items.map((item) => ({
+            shipmentItemId: item.id,
+            quantity: item.quantity,
+          })),
+        },
+      ],
+      audit,
+    );
+    const raceShipping = new ShippingService(db, {
+      vault: scopedVault,
+      environment: "LOCAL",
+      providerFactory: () => ({
+        async createLabel(req) {
+          return {
+            providerReference: `RACE-${req.requestKey.slice(-6)}`,
+            trackingCode: `RACE-${randomUUID().slice(0, 8)}`,
+            carrier: "ENVIA",
+            labelUrl: null,
+          };
+        },
+        async findLabel() {
+          return null;
+        },
+      }),
+    });
+    const [labelOutcome, rotateOutcome] = await Promise.allSettled([
+      raceShipping.processLabel(racePacked.packageIds[0], "worker-race", audit),
+      vault.rotate({
+        credentialId: realCredentialId,
+        expectedProvider: "aveonline",
+        plaintext: new TextEncoder().encode(JSON.stringify({ ...aveonline, companyId: "8889" })),
+        actorAdminUserId: financeAdminId,
+      }),
+    ]);
+    // Either label won and rotation blocked/succeeded after LABELLED, or rotation won first and label rejected with ShippingConflictError — zero deadlocks!
+    if (labelOutcome.status === "rejected") {
+      assert.ok(labelOutcome.reason instanceof ShippingConflictError);
+      assert.equal(rotateOutcome.status, "fulfilled");
+    } else {
+      assert.equal(labelOutcome.value.status, "LABELLED");
+      assert.ok(
+        rotateOutcome.status === "fulfilled" ||
+          (rotateOutcome.status === "rejected" &&
+            rotateOutcome.reason instanceof CredentialConflictError),
+      );
+    }
   });
 });

@@ -67,8 +67,16 @@ export type {
   WompiTransactionEvent,
 } from "./payment-types.js";
 export { ShippingService } from "./shipping-service.js";
-export type { LabelProcessResult, PackShipmentResult } from "./shipping-service.js";
-export { computePackedPackage } from "./aveonline-quoting.js";
+export type {
+  AveonlineQuoteSession,
+  LabelProcessResult,
+  PackShipmentResult,
+} from "./shipping-service.js";
+export {
+  computePackedPackage,
+  parseAveonlineCodFlag,
+  parseAveonlineQuoteResponse,
+} from "./aveonline-quoting.js";
 export {
   AveonlineShippingProvider,
   FlexShippingProvider,
@@ -76,6 +84,7 @@ export {
   parseAveonlineCredentials,
   resolveDaneFromAveonlineCity,
 } from "./shipping-providers.js";
+export type { AveonlineHttpBudget } from "./shipping-providers.js";
 export {
   ShippingAuthorizationError,
   ShippingConflictError,

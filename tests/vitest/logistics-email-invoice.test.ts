@@ -279,8 +279,9 @@ describe("F3.4 provider HTTP contracts", () => {
                 guia: {
                   codigo: "0",
                   numguia: 21027846356,
-                  idtransportador: "1009",
-                  codeTransportador: "1009",
+                  idtransportador: "29",
+                  codeTransportador: "29",
+                  valorrecaudo: "123456",
                   rutaguia: "https://app.aveonline.co/guia/21027846356",
                 },
               },
@@ -306,7 +307,7 @@ describe("F3.4 provider HTTP contracts", () => {
     };
     const label = await provider.createLabel(request);
     expect(label.trackingCode).toBe("21027846356");
-    expect(label.carrier).toBe("COORDINADORA MERCANTIL");
+    expect(label.carrier).toBe("ENVIA");
     const generated = JSON.parse(requests[1]!.body);
     expect(generated.productos[0].valorDeclarado).toBe("10000");
     expect(generated.dsvalor_pedido).toBe("10000");
@@ -322,6 +323,311 @@ describe("F3.4 provider HTTP contracts", () => {
     expect(generated.dsreferencia).toBe(request.requestKey);
     expect(generated.enviarcorreos).toBe("0");
     expect(requests[1]!.body).not.toContain(aveonline.password);
+  });
+
+  it("MNT-SEC-006: rejects fractional/negative COD rounding and contrasts carrier and valorrecaudo in guide responses", async () => {
+    const expiration = Math.floor(Date.now() / 1000) + 3600;
+    const token = `${Buffer.from("{}").toString("base64url")}.${Buffer.from(JSON.stringify({ exp: expiration })).toString("base64url")}.signature-with-enough-length`;
+    const baseRequest: ShippingLabelRequest = {
+      packageId: randomUUID(),
+      requestKey: `shipment:${randomUUID()}:package:1:v1`,
+      orderNumber: "MNT-2026-0099",
+      carrierId: "29",
+      origin: { ...party, name: "Bodega MundoNetTech" },
+      destination: { ...party, name: "Laura Cliente", municipalityCode: "05001" },
+      declaredValueCents: 1_500_000n,
+      weightGrams: 1000,
+      lengthMillimeters: 200,
+      widthMillimeters: 150,
+      heightMillimeters: 100,
+      cashOnDeliveryCents: 12_345_600n,
+      contents: [{ sku: "SKU-1", title: "Producto", quantity: 1, declaredValueCents: 1_500_000n }],
+    };
+    const makeProvider = (guideOverride: Record<string, unknown>) =>
+      new AveonlineShippingProvider(parseAveonlineCredentials(encodedCredentials(aveonline)), {
+        fetchImpl: async (_input, init) => {
+          const body = String(init?.body ?? "");
+          if (body.includes('"tipo":"auth"')) {
+            return new Response(JSON.stringify({ status: "ok", token }), { status: 200 });
+          }
+          return new Response(
+            JSON.stringify({
+              status: "ok",
+              resultado: {
+                guia: {
+                  codigo: "0",
+                  numguia: 21027846999,
+                  idtransportador: "29",
+                  valorrecaudo: "123456",
+                  rutaguia: "https://app.aveonline.co/guia/21027846999",
+                  ...guideOverride,
+                },
+              },
+            }),
+            { status: 200 },
+          );
+        },
+      });
+
+    // Fractional COD cents must be rejected instead of rounded half-up or down to 0
+    await expect(
+      makeProvider({}).createLabel({ ...baseRequest, cashOnDeliveryCents: 12_345_650n }),
+    ).rejects.toMatchObject({ code: "REJECTED" });
+    await expect(
+      makeProvider({}).createLabel({ ...baseRequest, cashOnDeliveryCents: 49n }),
+    ).rejects.toMatchObject({ code: "REJECTED" });
+    await expect(
+      makeProvider({}).createLabel({ ...baseRequest, cashOnDeliveryCents: -100n }),
+    ).rejects.toMatchObject({ code: "REJECTED" });
+
+    // Carrier mismatch in response must be rejected
+    await expect(
+      makeProvider({ idtransportador: "1009", codeTransportador: "1009" }).createLabel(baseRequest),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+
+    // Missing or mismatched valorrecaudo on COD guide must be rejected
+    await expect(
+      makeProvider({ valorrecaudo: undefined }).createLabel(baseRequest),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    await expect(
+      makeProvider({ valorrecaudo: "100000" }).createLabel(baseRequest),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+
+    // Unexpected non-zero valorrecaudo on prepaid guide must be rejected
+    await expect(
+      makeProvider({ valorrecaudo: "50000" }).createLabel({
+        ...baseRequest,
+        cashOnDeliveryCents: 0n,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+
+    // Reconciliation findLabel must also contrast expected carrier and COD collection
+    await expect(
+      makeProvider({
+        dsreferencia: baseRequest.requestKey,
+        idtransportador: "1009",
+        valorrecaudo: "123456",
+      }).findLabel(baseRequest.requestKey, {
+        carrierId: "29",
+        cashOnDeliveryCents: 12_345_600n,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    await expect(
+      makeProvider({
+        dsreferencia: baseRequest.requestKey,
+        idtransportador: "29",
+        valorrecaudo: "99999",
+      }).findLabel(baseRequest.requestKey, {
+        carrierId: "29",
+        cashOnDeliveryCents: 12_345_600n,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    const reconciledMatch = await makeProvider({
+      dsreferencia: baseRequest.requestKey,
+      idtransportador: "29",
+      valorrecaudo: "123456",
+    }).findLabel(baseRequest.requestKey, {
+      carrierId: "29",
+      cashOnDeliveryCents: 12_345_600n,
+    });
+    expect(reconciledMatch?.carrier).toBe("ENVIA");
+
+    // MNT-SEC-006 follow-up: reject contradictory carrier ID + carrier name (29 + SERVIENTREGA)
+    await expect(
+      makeProvider({
+        idtransportador: "29",
+        transportadora: "SERVIENTREGA",
+        valorrecaudo: "123456",
+      }).createLabel(baseRequest),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+
+    // Reject unknown carrier ID (999999) when response omits ID and returns only unverified name (OTRA)
+    await expect(
+      makeProvider({
+        idtransportador: undefined,
+        codeTransportador: undefined,
+        transportadora: "OTRA",
+        valorrecaudo: "123456",
+      }).createLabel({ ...baseRequest, carrierId: "999999" }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+
+    // Reject unknown carrier ID (999999) with a known name belonging to another carrier (SERVIENTREGA -> 33)
+    await expect(
+      makeProvider({
+        idtransportador: "999999",
+        transportadora: "SERVIENTREGA",
+        valorrecaudo: "123456",
+      }).createLabel({ ...baseRequest, carrierId: "999999" }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+
+    // Accept unknown carrier ID when explicit carrierName matches the requested carrierName
+    const customCarrierLabel = await makeProvider({
+      idtransportador: undefined,
+      transportadora: "Mi Transportadora Regional",
+      valorrecaudo: "123456",
+    }).createLabel({
+      ...baseRequest,
+      carrierId: "999999",
+      carrierName: "Mi Transportadora Regional",
+    });
+    expect(customCarrierLabel.carrier).toBe("Mi Transportadora Regional");
+
+    // Reject contradictory carrier ID aliases, empty-string-masked COD, prepaid contraentrega, and wrong declared value
+    await expect(
+      makeProvider({
+        idtransportador: "29",
+        codeTransportador: "1009",
+        valorrecaudo: "123456",
+      }).createLabel(baseRequest),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    await expect(
+      makeProvider({
+        idtransportador: "29",
+        valorrecaudo: "",
+        valorRecaudo: "50000",
+      }).createLabel({ ...baseRequest, cashOnDeliveryCents: 0n }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    await expect(
+      makeProvider({
+        idtransportador: "29",
+        valorrecaudo: "0",
+        contraentrega: true,
+      }).createLabel({ ...baseRequest, cashOnDeliveryCents: 0n }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    await expect(
+      makeProvider({
+        idtransportador: "29",
+        valorrecaudo: "123456",
+        valorDeclarado: "10000",
+      }).createLabel({ ...baseRequest, declaredValueCents: 1_500_000n }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+
+    // MNT-SEC-006 A/B: carrier ID aliases (contradictory vs matching vs absent) on guides
+    await expect(
+      makeProvider({
+        codTransportadora: 1009,
+        idtransportador: 1009,
+        codeTransportador: 29,
+        valorrecaudo: "123456",
+      }).createLabel({ ...baseRequest, carrierId: "1009" }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    const matchingAliasGuide = await makeProvider({
+      codTransportadora: 1009,
+      idtransportador: "1009",
+      codeTransportador: 1009,
+      transportadora: "COORDINADORA MERCANTIL",
+      nombreTransportadora: "COORDINADORA",
+      valorrecaudo: "123456",
+      valorRecaudo: 123456,
+      moneda: "COP",
+      currency: "cop",
+    }).createLabel({ ...baseRequest, carrierId: "1009" });
+    expect(matchingAliasGuide.carrier).toBe("COORDINADORA MERCANTIL");
+
+    // Documented false COD flags and absent flag are accepted on prepaid guides
+    for (const allowedPrepaidFlag of [
+      undefined,
+      null,
+      false,
+      0,
+      "0",
+      "false",
+      "FALSE",
+      "no",
+      "NO",
+    ] as const) {
+      const prepaidGuide = await makeProvider({
+        idtransportador: "29",
+        valorrecaudo: "0",
+        contraentrega: allowedPrepaidFlag,
+      }).createLabel({ ...baseRequest, cashOnDeliveryCents: 0n });
+      expect(prepaidGuide.carrier).toBe("ENVIA");
+    }
+
+    // Documented true COD flags are rejected on prepaid guides
+    for (const forbiddenPrepaidFlag of [
+      true,
+      1,
+      "1",
+      "true",
+      "TRUE",
+      "si",
+      "SI",
+      "sí",
+      "SÍ",
+    ] as const) {
+      await expect(
+        makeProvider({
+          idtransportador: "29",
+          valorrecaudo: "0",
+          contraentrega: forbiddenPrepaidFlag,
+        }).createLabel({ ...baseRequest, cashOnDeliveryCents: 0n }),
+      ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    }
+
+    // Ambiguous, unknown, or object contraentrega values MUST be rejected on both prepaid and COD guides (createLabel & findLabel)
+    for (const ambiguousFlag of [
+      "yes",
+      "YES",
+      {},
+      { cod: false },
+      [],
+      "",
+      "   ",
+      "on",
+      "off",
+      2,
+      -1,
+      "false\n",
+    ] as const) {
+      await expect(
+        makeProvider({
+          idtransportador: "29",
+          valorrecaudo: "0",
+          contraentrega: ambiguousFlag,
+        }).createLabel({ ...baseRequest, cashOnDeliveryCents: 0n }),
+      ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+      await expect(
+        makeProvider({
+          idtransportador: "29",
+          valorrecaudo: "123456",
+          contraentrega: ambiguousFlag,
+        }).createLabel(baseRequest),
+      ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+      await expect(
+        makeProvider({
+          dsreferencia: baseRequest.requestKey,
+          idtransportador: "29",
+          valorrecaudo: "0",
+          contraentrega: ambiguousFlag,
+        }).findLabel(baseRequest.requestKey, { carrierId: "29", cashOnDeliveryCents: 0n }),
+      ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    }
+
+    // Currency and carrier name alias coherence on guides
+    await expect(
+      makeProvider({
+        idtransportador: "29",
+        valorrecaudo: "123456",
+        moneda: "USD",
+      }).createLabel(baseRequest),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    await expect(
+      makeProvider({
+        idtransportador: "29",
+        valorrecaudo: "123456",
+        moneda: "COP",
+        currency: "USD",
+      }).createLabel(baseRequest),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    await expect(
+      makeProvider({
+        idtransportador: "29",
+        transportadora: "ENVIA",
+        nombreTransportadora: "SERVIENTREGA",
+        valorrecaudo: "123456",
+      }).createLabel(baseRequest),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
   });
 
   it("rejects Aveonline auth when status is ok but cuentas is empty and verifies connection and tracking", async () => {

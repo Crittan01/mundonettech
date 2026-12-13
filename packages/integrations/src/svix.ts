@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-import { EmailValidationError } from "./email-types.js";
+import { EmailProviderError, EmailValidationError } from "./email-types.js";
 import { recordValue } from "./integration-utils.js";
 
 export interface VerifiedSvixEvent {
@@ -40,14 +40,25 @@ export function verifySvixWebhook(options: {
   const encodedSecret = options.secret.startsWith("whsec_")
     ? options.secret.slice(6)
     : options.secret;
-  let key: Buffer;
-  try {
-    key = Buffer.from(encodedSecret, "base64");
-  } catch {
-    throw new EmailValidationError("Svix secret is invalid.");
+  if (!/^[A-Za-z0-9+/=_-]+$/.test(encodedSecret)) {
+    throw new EmailProviderError("Svix secret is invalid.", "INVALID_CREDENTIAL");
   }
+  const normalizedSecret = encodedSecret.replaceAll("-", "+").replaceAll("_", "/");
+  const remainder = normalizedSecret.length % 4;
+  if (remainder === 1) {
+    throw new EmailProviderError("Svix secret is invalid.", "INVALID_CREDENTIAL");
+  }
+  const paddedSecret =
+    remainder === 0 ? normalizedSecret : `${normalizedSecret}${"=".repeat(4 - remainder)}`;
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(paddedSecret)) {
+    throw new EmailProviderError("Svix secret is invalid.", "INVALID_CREDENTIAL");
+  }
+  const key = Buffer.from(paddedSecret, "base64");
   if (key.length < 16 || key.length > 128)
-    throw new EmailValidationError("Svix secret must decode to between 16 and 128 bytes.");
+    throw new EmailProviderError(
+      "Svix secret must decode to between 16 and 128 bytes.",
+      "INVALID_CREDENTIAL",
+    );
   const expected = createHmac("sha256", key)
     .update(`${options.id}.${options.timestamp}.${options.body}`, "utf8")
     .digest();

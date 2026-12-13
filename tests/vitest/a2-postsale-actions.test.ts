@@ -27,6 +27,7 @@ const mocks = {
   verifyCode: vi.fn(),
   revokeSession: vi.fn(),
   getGuestOrderAccess: vi.fn(),
+  getGuestOrderTrackingAccess: vi.fn(),
   establishGuestOrderSession: vi.fn(),
   clearGuestOrderSession: vi.fn(),
   requireCustomerPage: vi.fn(),
@@ -68,6 +69,7 @@ const actions = loadActionModule<Record<string, ServerAction>>("postsale", {
     clearGuestOrderSession: mocks.clearGuestOrderSession,
     establishGuestOrderSession: mocks.establishGuestOrderSession,
     getGuestOrderAccess: mocks.getGuestOrderAccess,
+    getGuestOrderTrackingAccess: mocks.getGuestOrderTrackingAccess,
   },
   "@/lib/security/request-context": {
     getRequestSecurityContext: mocks.getRequestSecurityContext,
@@ -300,6 +302,54 @@ describe("A2 — titularidad y validación de acciones de posventa", () => {
     expect(replyLimited).toMatchObject({ status: "error", retryAfterSeconds: 27 });
     expect(replyLimited.message).toContain("27 segundos");
     expect(mocks.replySupportTicket).not.toHaveBeenCalled();
+  });
+
+  it("MNT-SEC-004: aplica la cuota IP de PQR antes de resolver sesión o pedido (cuenta, invitado y rastreo)", async () => {
+    mocks.consumeRateLimit.mockRejectedValueOnce(new OperationRateLimitError(51, 0));
+    const accountCreate = accountForm("");
+    accountCreate.set("kind", "QUERY");
+    accountCreate.set("subject", "Consulta bloqueada antes de sesión");
+    accountCreate.set("message", "Mensaje de prueba");
+    const accountRes = (await createSupportTicketAction(idle, accountCreate)) as ActionState & {
+      retryAfterSeconds?: number;
+    };
+    expect(accountRes).toMatchObject({ status: "error", retryAfterSeconds: 51 });
+    expect(mocks.requireCustomerPage).not.toHaveBeenCalled();
+    expect(mocks.getGuestOrderAccess).not.toHaveBeenCalled();
+    expect(mocks.getGuestOrderTrackingAccess).not.toHaveBeenCalled();
+    expect(mocks.createSupportTicket).not.toHaveBeenCalled();
+
+    mocks.consumeRateLimit.mockRejectedValueOnce(new OperationRateLimitError(39, 0));
+    const guestReply = new FormData();
+    guestReply.set("channel", "guest");
+    guestReply.set("token", token);
+    guestReply.set("orderId", orderId);
+    guestReply.set("ticketId", ticketId);
+    guestReply.set("body", "Respuesta bloqueada antes de resolver invitado");
+    guestReply.set("idempotencyKey", "pqr-reply-rate-limited");
+    guestReply.set("expectedVersion", "1");
+    const guestRes = (await replySupportTicketAction(idle, guestReply)) as ActionState & {
+      retryAfterSeconds?: number;
+    };
+    expect(guestRes).toMatchObject({ status: "error", retryAfterSeconds: 39 });
+    expect(mocks.getGuestOrderAccess).not.toHaveBeenCalled();
+    expect(mocks.replySupportTicket).not.toHaveBeenCalled();
+
+    mocks.consumeRateLimit.mockRejectedValueOnce(new OperationRateLimitError(29, 0));
+    const trackCreate = new FormData();
+    trackCreate.set("channel", "guest-track");
+    trackCreate.set("token", "");
+    trackCreate.set("orderId", "");
+    trackCreate.set("kind", "COMPLAINT");
+    trackCreate.set("subject", "Consulta desde rastreo bloqueada");
+    trackCreate.set("message", "Mensaje desde rastreo");
+    trackCreate.set("idempotencyKey", "pqr-track-rate-limited");
+    const trackRes = (await createSupportTicketAction(idle, trackCreate)) as ActionState & {
+      retryAfterSeconds?: number;
+    };
+    expect(trackRes).toMatchObject({ status: "error", retryAfterSeconds: 29 });
+    expect(mocks.getGuestOrderTrackingAccess).not.toHaveBeenCalled();
+    expect(mocks.createSupportTicket).not.toHaveBeenCalled();
   });
 });
 

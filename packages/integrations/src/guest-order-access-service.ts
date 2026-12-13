@@ -167,27 +167,12 @@ export class GuestOrderAccessService {
     const receiptHash = tokenHash(input.token);
     const ipHash = hash32(input.ipHash);
     const idempotencyKey = normalizeOperationKey(input.idempotencyKey, "idempotencyKey");
-    const [preExisting, preReceipt] = await Promise.all([
-      this.db.guestOrderChallenge.findUnique({ where: { idempotencyKey } }),
-      this.db.orderReceipt.findFirst({
-        where: { accessTokenHash: receiptHash },
-        select: { orderId: true },
-      }),
-    ]);
-    const isVerifiedReplay = Boolean(
-      preExisting &&
-      preReceipt &&
-      preExisting.orderId === preReceipt.orderId &&
-      timingSafeEqual(Uint8Array.from(preExisting.requestIpHash), ipHash),
+    await this.enforceIpRateLimit(
+      "guest-order-code",
+      ipHash,
+      20,
+      "Too many guest access codes were requested.",
     );
-    if (!isVerifiedReplay) {
-      await this.enforceIpRateLimit(
-        "guest-order-code",
-        ipHash,
-        20,
-        "Too many guest access codes were requested.",
-      );
-    }
     let prepared: {
       challengeId: string;
       orderId: string;

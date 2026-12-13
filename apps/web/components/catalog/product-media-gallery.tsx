@@ -104,6 +104,7 @@ function MediaItem({
   zoomLevel = 1,
   zoomOrigin = "50% 50%",
   inLightbox = false,
+  autoLoadModel = true,
   onToggleZoom,
 }: {
   readonly media: CatalogMedia;
@@ -112,6 +113,7 @@ function MediaItem({
   readonly zoomLevel?: number;
   readonly zoomOrigin?: string;
   readonly inLightbox?: boolean;
+  readonly autoLoadModel?: boolean;
   readonly onToggleZoom?: () => void;
 }) {
   const src = resolveCatalogMediaUrl(media.storageKey, origin);
@@ -265,7 +267,7 @@ function MediaItem({
         {...(posterSrc ? { posterSrc, posterWidth: width, posterHeight: height } : {})}
         {...(usdzSrc ? { usdzSrc } : {})}
         alt={media.altText}
-        autoLoad
+        autoLoad={autoLoadModel}
         embedded
         displayScale={framing.displayScale}
         focalX={framing.focalX}
@@ -314,6 +316,7 @@ export function ProductMediaGallery({
   productName,
   selectedVariantId = null,
   priorityFirstImage = true,
+  autoLoadModel = true,
   topRightAction,
 }: {
   media: readonly CatalogMedia[];
@@ -321,6 +324,7 @@ export function ProductMediaGallery({
   productName: string;
   selectedVariantId?: string | null;
   priorityFirstImage?: boolean;
+  autoLoadModel?: boolean;
   topRightAction?: ReactNode;
 }) {
   const visibleMedia = selectedVariantId
@@ -637,7 +641,12 @@ export function ProductMediaGallery({
                   data-media-type={activeItem.mediaType}
                   className="h-full w-full"
                 >
-                  <MediaItem media={activeItem} origin={origin} priority={false} />
+                  <MediaItem
+                    media={activeItem}
+                    origin={origin}
+                    priority={false}
+                    autoLoadModel={autoLoadModel}
+                  />
                 </div>
               )}
             </div>

@@ -5,6 +5,7 @@ import type { PrismaClient } from "@mundonettech/db";
 import { recordSecurityEvent, type RequestSecurityContext } from "@/lib/security/request-context";
 
 type WebhookProvider = "wompi" | "resend" | "mercado-libre";
+type DatabaseSource = PrismaClient | (() => PrismaClient);
 
 const signatureEvents = {
   wompi: "WEBHOOK_WOMPI_SIGNATURE_REJECTED",
@@ -19,21 +20,22 @@ const rateLimitEvents = {
 } as const;
 
 async function record(
-  db: PrismaClient,
+  db: DatabaseSource,
   context: RequestSecurityContext,
   provider: WebhookProvider,
   eventType: string,
   metadata: Record<string, unknown>,
 ): Promise<void> {
   try {
-    await recordSecurityEvent(db, { context, eventType, metadata });
+    const client = typeof db === "function" ? db() : db;
+    await recordSecurityEvent(client, { context, eventType, metadata });
   } catch {
     console.error("Webhook security event could not be persisted.", { provider, eventType });
   }
 }
 
 export async function recordWebhookSignatureRejection(
-  db: PrismaClient,
+  db: DatabaseSource,
   context: RequestSecurityContext,
   provider: WebhookProvider,
 ): Promise<void> {
@@ -44,7 +46,7 @@ export async function recordWebhookSignatureRejection(
 }
 
 export async function recordWebhookRateLimit(
-  db: PrismaClient,
+  db: DatabaseSource,
   context: RequestSecurityContext,
   provider: WebhookProvider,
   retryAfterSeconds: number,
@@ -57,7 +59,7 @@ export async function recordWebhookRateLimit(
 }
 
 export async function recordWebhookServerError(
-  db: PrismaClient,
+  db: DatabaseSource,
   context: RequestSecurityContext,
   provider: WebhookProvider,
 ): Promise<void> {

@@ -14,6 +14,8 @@ import {
 import {
   AveonlineShippingProvider,
   computePackedPackage,
+  parseAveonlineCodFlag,
+  parseAveonlineQuoteResponse,
   ShippingProviderError,
   type AveonlineCredentials,
   type AveonlineQuoteRequest,
@@ -91,6 +93,43 @@ describe("PR2 — computePackedPackage (Aveonline cotizarDoble 1-box packer)", (
 
   it("rechaza carrito vacío fail-closed", () => {
     expect(() => computePackedPackage([])).toThrow(ShippingProviderError);
+  });
+
+  it("MNT-SEC-006 A/B: mantiene paridad exacta de valor declarado con 1.000 unidades con descuento (10.001 pesos vs 10.000 redondeado por unidad)", () => {
+    // 1,000 discounted units with exact gross line total = 1,000,100 cents ($10,001.00 COP)
+    const exactLineGrossCents = 1_000_100n;
+    const roundedUnitCents = (exactLineGrossCents + 500n) / 1_000n; // 1,000 cents/unit (drifts -100 cents when multiplied by 1,000)
+
+    // A-side (legacy unit-rounded input): drifts down to 10,000 pesos
+    const legacyPacked = computePackedPackage([
+      {
+        sku: "DISC-1000",
+        title: "Accesorio promocional",
+        quantity: 1_000,
+        weightGrams: 10,
+        lengthMillimeters: 10,
+        widthMillimeters: 10,
+        heightMillimeters: 10,
+        unitDeclaredValueCents: roundedUnitCents,
+      },
+    ]);
+    expect(legacyPacked.declaredValuePesos).toBe(10_000);
+
+    // B-side (production exact lineDeclaredValueCents): matches packing/createLabel exact 10,001 pesos
+    const exactPacked = computePackedPackage([
+      {
+        sku: "DISC-1000",
+        title: "Accesorio promocional",
+        quantity: 1_000,
+        weightGrams: 10,
+        lengthMillimeters: 10,
+        widthMillimeters: 10,
+        heightMillimeters: 10,
+        unitDeclaredValueCents: roundedUnitCents,
+        lineDeclaredValueCents: exactLineGrossCents,
+      },
+    ]);
+    expect(exactPacked.declaredValuePesos).toBe(10_001);
   });
 });
 
@@ -692,6 +731,465 @@ describe("MNT-SEC-006 — cotización COD exacta y fallback fail-closed", () => 
       seenBodies.filter((body) => body.tipo === "cotizarDoble").map((body) => body.valorrecaudo),
     ).toEqual(["365400", "365500", "365500", "365400", "365400"]);
   });
+
+  it("MNT-SEC-006: rechaza cotizaciones duplicadas, contradictorias o prepago con flags COD", async () => {
+    const basePrepaidReq = {
+      origin: {
+        municipalityCode: "11001",
+        municipalityName: "Bogotá, D.C.",
+        departmentName: "Bogotá, D.C.",
+      },
+      destination: {
+        municipalityCode: "05001",
+        municipalityName: "Medellín",
+        departmentName: "Antioquia",
+      },
+      items: [
+        {
+          sku: "SSD-1TB",
+          title: "SSD NVMe 1TB",
+          quantity: 1,
+          weightGrams: 300,
+          lengthMillimeters: 180,
+          widthMillimeters: 120,
+          heightMillimeters: 40,
+          unitDeclaredValueCents: 35_000_000n,
+          lineDeclaredValueCents: 35_000_000n,
+        },
+      ],
+      cashOnDelivery: false,
+    };
+
+    const cases = [
+      {
+        name: "filas duplicadas para la misma transportadora",
+        companyId: "99201",
+        cotizaciones: [
+          {
+            numbererror: "-0-",
+            codTransportadora: "29",
+            nombreTransportadora: "ENVIA",
+            total: 12000,
+            diasentrega: 2,
+          },
+          {
+            numbererror: "-0-",
+            codTransportadora: "29",
+            nombreTransportadora: "ENVIA",
+            total: 18000,
+            diasentrega: 2,
+          },
+        ],
+      },
+      {
+        name: "nombre de transportadora contradictorio con su ID",
+        companyId: "99202",
+        cotizaciones: [
+          {
+            numbererror: "-0-",
+            codTransportadora: "29",
+            nombreTransportadora: "SERVIENTREGA",
+            total: 12000,
+            diasentrega: 2,
+          },
+        ],
+      },
+      {
+        name: "tarifa contraentrega en cotización prepago",
+        companyId: "99203",
+        cotizaciones: [
+          {
+            numbererror: "-0-",
+            codTransportadora: "29",
+            nombreTransportadora: "ENVIA",
+            total: 12000,
+            diasentrega: 2,
+            contraentrega: true,
+          },
+        ],
+      },
+      {
+        name: "valoración declarada divergente en cotización prepago",
+        companyId: "99204",
+        cotizaciones: [
+          {
+            numbererror: "-0-",
+            codTransportadora: "29",
+            nombreTransportadora: "ENVIA",
+            total: 12000,
+            diasentrega: 2,
+            valoracion: 10000,
+          },
+        ],
+      },
+    ];
+    for (const testCase of cases) {
+      const { provider } = makeProviderHarness(testCase.companyId, () =>
+        makeJsonResponse({ status: "ok", cotizaciones: testCase.cotizaciones }),
+      );
+      await expect(provider.quoteRates(basePrepaidReq), testCase.name).rejects.toMatchObject({
+        code: "INVALID_RESPONSE",
+      });
+    }
+  });
+
+  it("MNT-SEC-006 A/B: rechaza alias codeTransportador contradictorio (1009/1009/29), acepta coincidentes y ausentes", async () => {
+    const codContext = {
+      cashOnDelivery: true,
+      cashOnDeliveryCents: exactCashOnDeliveryCents,
+      merchandiseTotalCents,
+      declaredValuePesos: 350_000,
+      carrierId: "1009",
+    } as const;
+    const prepaidContext = {
+      cashOnDelivery: false,
+      cashOnDeliveryCents: 0n,
+      merchandiseTotalCents: 0n,
+      declaredValuePesos: 350_000,
+      carrierId: null,
+    } as const;
+
+    // A-side (contradictory alias): codTransportadora=1009, idtransportador=1009, codeTransportador=29
+    const contradictoryRows: ReadonlyArray<{ name: string; row: Record<string, unknown> }> = [
+      {
+        name: "numeric codTransportadora=1009, idtransportador=1009, codeTransportador=29",
+        row: validCodRow({
+          codTransportadora: 1009,
+          idtransportador: 1009,
+          codeTransportador: 29,
+        }),
+      },
+      {
+        name: "string codTransportadora='1009', idtransportador='1009', codeTransportador='29'",
+        row: validCodRow({
+          codTransportadora: "1009",
+          idtransportador: "1009",
+          codeTransportador: "29",
+        }),
+      },
+      {
+        name: "codTransportadora='1009' con codeTransportador='29' sin idtransportador",
+        row: validCodRow({
+          codTransportadora: "1009",
+          idtransportador: undefined,
+          codeTransportador: "29",
+        }),
+      },
+      {
+        name: "idtransportador='1009' con codeTransportador='29' sin codTransportadora",
+        row: validCodRow({
+          codTransportadora: undefined,
+          idtransportador: "1009",
+          codeTransportador: "29",
+        }),
+      },
+      {
+        name: "codeTransportador objeto malformado",
+        row: validCodRow({
+          codTransportadora: "1009",
+          idtransportador: "1009",
+          codeTransportador: { id: 1009 },
+        }),
+      },
+      {
+        name: "codeTransportador decimal no entero",
+        row: validCodRow({
+          codTransportadora: "1009",
+          codeTransportador: 1009.5,
+        }),
+      },
+      {
+        name: "codeTransportador con caracter de control",
+        row: validCodRow({
+          codTransportadora: "1009",
+          codeTransportador: "1009\n",
+        }),
+      },
+    ];
+
+    for (const testCase of contradictoryRows) {
+      expect(
+        () =>
+          parseAveonlineQuoteResponse({ status: "ok", cotizaciones: [testCase.row] }, codContext),
+        `COD ${testCase.name}`,
+      ).toThrow(ShippingProviderError);
+      try {
+        parseAveonlineQuoteResponse({ status: "ok", cotizaciones: [testCase.row] }, codContext);
+      } catch (error) {
+        expect(error).toMatchObject({ code: "INVALID_RESPONSE" });
+      }
+
+      const prepaidRow = {
+        ...testCase.row,
+        contraentrega: false,
+        valorrecaudo: "0",
+      };
+      try {
+        parseAveonlineQuoteResponse({ status: "ok", cotizaciones: [prepaidRow] }, prepaidContext);
+        expect.unreachable(`Expected INVALID_RESPONSE for prepaid ${testCase.name}`);
+      } catch (error) {
+        expect(error).toMatchObject({ code: "INVALID_RESPONSE" });
+      }
+    }
+
+    // Provider-level reproduction of exact case codTransportadora=1009, idtransportador=1009, codeTransportador=29
+    const { provider: contradictoryProvider } = makeProviderHarness("99210", () =>
+      makeJsonResponse({
+        status: "ok",
+        cotizaciones: [
+          validCodRow({
+            codTransportadora: 1009,
+            idtransportador: 1009,
+            codeTransportador: 29,
+          }),
+        ],
+      }),
+    );
+    await expect(
+      contradictoryProvider.quoteRates(makeCodRequest(exactCashOnDeliveryCents)),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+
+    // B-side (matching aliases across all three keys, mixed string/number)
+    const matchingCodQuotes = parseAveonlineQuoteResponse(
+      {
+        status: "ok",
+        cotizaciones: [
+          validCodRow({
+            codTransportadora: 1009,
+            idtransportador: "1009",
+            codeTransportador: 1009,
+            transportadora: "COORDINADORA",
+            valorDeclarado: 350_000,
+            valorRecaudo: 365_400,
+            moneda: "COP",
+            currency: "cop",
+          }),
+        ],
+      },
+      codContext,
+    );
+    expect(matchingCodQuotes).toHaveLength(1);
+    expect(matchingCodQuotes[0]).toMatchObject({
+      carrierId: "1009",
+      codEligible: true,
+      shippingCents: 1_540_000n,
+    });
+
+    // Allowed absent alias fields (undefined, null, empty string on carrier aliases; undefined/null on contraentrega)
+    const absentAliasQuotes = parseAveonlineQuoteResponse(
+      {
+        status: "ok",
+        cotizaciones: [
+          {
+            numbererror: "-0-",
+            codTransportadora: "1009",
+            idtransportador: undefined,
+            codeTransportador: null,
+            nombreTransportadora: "COORDINADORA MERCANTIL",
+            total: 14_500,
+            diasentrega: 2,
+          },
+          {
+            numbererror: "-0-",
+            codTransportadora: "29",
+            idtransportador: "",
+            codeTransportador: "   ",
+            nombreTransportadora: "ENVIA",
+            total: 12_900,
+            contraentrega: null,
+            diasentrega: 3,
+          },
+        ],
+      },
+      prepaidContext,
+    );
+    expect(absentAliasQuotes).toHaveLength(2);
+    expect(absentAliasQuotes.map((quote) => quote.carrierId)).toEqual(["1009", "29"]);
+  });
+
+  it("MNT-SEC-006 A/B: parseAveonlineCodFlag y cotizaciones aceptan solo booleanos documentados y rechazan 'yes', {} y valores ambiguos", () => {
+    const prepaidContext = {
+      cashOnDelivery: false,
+      cashOnDeliveryCents: 0n,
+      merchandiseTotalCents: 0n,
+      declaredValuePesos: 350_000,
+      carrierId: null,
+    } as const;
+    const codContext = {
+      cashOnDelivery: true,
+      cashOnDeliveryCents: exactCashOnDeliveryCents,
+      merchandiseTotalCents,
+      declaredValuePesos: 350_000,
+      carrierId: "1009",
+    } as const;
+
+    // Absent allowed
+    expect(parseAveonlineCodFlag(undefined)).toBeNull();
+    expect(parseAveonlineCodFlag(null)).toBeNull();
+
+    // Explicitly documented true values
+    for (const truthy of [true, 1, "1", " 1 ", "true", "TRUE", "si", "SI", "sí", "SÍ"] as const) {
+      expect(parseAveonlineCodFlag(truthy)).toBe(true);
+      try {
+        parseAveonlineQuoteResponse(
+          {
+            status: "ok",
+            cotizaciones: [
+              {
+                numbererror: "-0-",
+                codTransportadora: "1009",
+                nombreTransportadora: "COORDINADORA MERCANTIL",
+                total: 14_500,
+                contraentrega: truthy,
+                diasentrega: 2,
+              },
+            ],
+          },
+          prepaidContext,
+        );
+        expect.unreachable(`Expected INVALID_RESPONSE for prepaid contraentrega=${String(truthy)}`);
+      } catch (error) {
+        expect(error).toMatchObject({ code: "INVALID_RESPONSE" });
+      }
+    }
+
+    // Explicitly documented false values accepted on prepaid quotes
+    for (const falsy of [false, 0, "0", " 0 ", "false", "FALSE", "no", "NO"] as const) {
+      expect(parseAveonlineCodFlag(falsy)).toBe(false);
+      const quotes = parseAveonlineQuoteResponse(
+        {
+          status: "ok",
+          cotizaciones: [
+            {
+              numbererror: "-0-",
+              codTransportadora: "1009",
+              nombreTransportadora: "COORDINADORA MERCANTIL",
+              total: 14_500,
+              contraentrega: falsy,
+              diasentrega: 2,
+            },
+          ],
+        },
+        prepaidContext,
+      );
+      expect(quotes).toHaveLength(1);
+      expect(quotes[0]?.codEligible).toBe(false);
+    }
+
+    // Undocumented, ambiguous, or object values MUST fail closed (never accepted as prepaid or COD)
+    const ambiguousValues: readonly unknown[] = [
+      "yes",
+      "YES",
+      {},
+      { value: false },
+      [],
+      [0],
+      "",
+      "   ",
+      "y",
+      "n",
+      "s",
+      "on",
+      "off",
+      "enabled",
+      "contraentrega",
+      2,
+      -1,
+      0.5,
+      Number.NaN,
+      "false\n",
+    ];
+    for (const ambiguous of ambiguousValues) {
+      expect(() => parseAveonlineCodFlag(ambiguous)).toThrow(ShippingProviderError);
+      for (const [label, context, row] of [
+        [
+          "prepaid",
+          prepaidContext,
+          {
+            numbererror: "-0-",
+            codTransportadora: "1009",
+            nombreTransportadora: "COORDINADORA MERCANTIL",
+            total: 14_500,
+            contraentrega: ambiguous,
+            diasentrega: 2,
+          },
+        ],
+        ["cod", codContext, validCodRow({ contraentrega: ambiguous })],
+      ] as const) {
+        try {
+          parseAveonlineQuoteResponse({ status: "ok", cotizaciones: [row] }, context);
+          expect.unreachable(
+            `Expected INVALID_RESPONSE for ${label} contraentrega=${JSON.stringify(ambiguous)}`,
+          );
+        } catch (error) {
+          expect(error).toMatchObject({ code: "INVALID_RESPONSE" });
+        }
+      }
+    }
+  });
+
+  it("MNT-SEC-006: preserva coherencia de transportadora, recaudo, valoración y moneda en cotizaciones", () => {
+    const codContext = {
+      cashOnDelivery: true,
+      cashOnDeliveryCents: exactCashOnDeliveryCents,
+      merchandiseTotalCents,
+      declaredValuePesos: 350_000,
+      carrierId: "1009",
+    } as const;
+
+    const invalidPayloads: ReadonlyArray<{ name: string; payload: Record<string, unknown> }> = [
+      {
+        name: "moneda USD en raíz",
+        payload: { status: "ok", moneda: "USD", cotizaciones: [validCodRow()] },
+      },
+      {
+        name: "moneda EUR en fila",
+        payload: { status: "ok", cotizaciones: [validCodRow({ currency: "EUR" })] },
+      },
+      {
+        name: "alias de moneda contradictorios (COP vs USD)",
+        payload: {
+          status: "ok",
+          cotizaciones: [validCodRow({ moneda: "COP", currency: "USD" })],
+        },
+      },
+      {
+        name: "alias de nombre de transportadora contradictorios",
+        payload: {
+          status: "ok",
+          cotizaciones: [
+            validCodRow({
+              nombreTransportadora: "COORDINADORA MERCANTIL",
+              transportadora: "ENVIA",
+            }),
+          ],
+        },
+      },
+      {
+        name: "alias de recaudo contradictorios",
+        payload: {
+          status: "ok",
+          cotizaciones: [validCodRow({ valorrecaudo: "365400", valorRecaudo: "100000" })],
+        },
+      },
+      {
+        name: "alias de valoración contradictorios",
+        payload: {
+          status: "ok",
+          cotizaciones: [validCodRow({ valoracion: "350000", valorDeclarado: "10000" })],
+        },
+      },
+    ];
+
+    for (const testCase of invalidPayloads) {
+      try {
+        parseAveonlineQuoteResponse(testCase.payload, codContext);
+        expect.unreachable(`Expected INVALID_RESPONSE for ${testCase.name}`);
+      } catch (error) {
+        expect(error).toMatchObject({ code: "INVALID_RESPONSE" });
+      }
+    }
+  });
 });
 
 describe("PR2 — Envío propio por localidades y reglas de transportadoras (@mundonettech/core)", () => {
@@ -821,12 +1319,18 @@ describe("PR2 — Envío propio por localidades y reglas de transportadoras (@mu
 
 describe("PR2 — Sello HMAC offersToken (anti-manipulación de tarifa y transportadora)", () => {
   const secret = randomBytes(32);
+  const sampleOriginId = "11111111-1111-4111-8111-111111111111";
+  const sampleCredentialId = "22222222-2222-4222-8222-222222222222";
   const sampleOffers: SerializedShippingOffer[] = [
     {
       quoteId: "aveonline:1009",
       carrierCode: "coordinadora-mercantil",
       carrierName: "Coordinadora Mercantil",
       carrierId: "1009",
+      originLocationId: sampleOriginId,
+      originMunicipalityCode: "11001",
+      credentialId: sampleCredentialId,
+      credentialVersion: 1,
       shippingCents: "1450000",
       totalCents: "36450000",
       deliveryDays: 2,
@@ -938,6 +1442,8 @@ describe("PR2 — Sello HMAC offersToken (anti-manipulación de tarifa y transpo
       carrierCode: sampleOffers[0]!.carrierCode,
       carrierName: sampleOffers[0]!.carrierName,
       carrierId: sampleOffers[0]!.carrierId,
+      originLocationId: sampleOriginId,
+      credentialId: sampleCredentialId,
       shippingCents: sampleOffers[0]!.shippingCents,
       totalCents: sampleOffers[0]!.totalCents,
       deliveryDays: sampleOffers[0]!.deliveryDays,
@@ -1020,5 +1526,63 @@ describe("PR2 — Sello HMAC offersToken (anti-manipulación de tarifa y transpo
       secret,
     );
     expect(verifyShippingOffersToken(mismatchedCodQuoteId, target, secret)).toBeNull();
+
+    const unboundAveonlineOffer: SerializedShippingOffer = {
+      quoteId: sampleOffers[0]!.quoteId,
+      carrierCode: sampleOffers[0]!.carrierCode,
+      carrierName: sampleOffers[0]!.carrierName,
+      carrierId: sampleOffers[0]!.carrierId,
+      shippingCents: sampleOffers[0]!.shippingCents,
+      totalCents: sampleOffers[0]!.totalCents,
+      deliveryDays: sampleOffers[0]!.deliveryDays,
+      deliveryPromiseAt: sampleOffers[0]!.deliveryPromiseAt,
+      codEligible: sampleOffers[0]!.codEligible,
+      ...(sampleOffers[0]!.codTerms ? { codTerms: sampleOffers[0]!.codTerms } : {}),
+      isOwnCarrier: sampleOffers[0]!.isOwnCarrier,
+      estimated: sampleOffers[0]!.estimated,
+      cutoffHour: sampleOffers[0]!.cutoffHour,
+      note: sampleOffers[0]!.note,
+      reviewFingerprint: sampleOffers[0]!.reviewFingerprint,
+    };
+    const unboundAveonline = signShippingOffersToken(
+      {
+        ...target,
+        offers: [unboundAveonlineOffer],
+      },
+      secret,
+    );
+    expect(verifyShippingOffersToken(unboundAveonline, target, secret)).toBeNull();
+
+    const missingVersionAveonline = signShippingOffersToken(
+      {
+        ...target,
+        offers: [
+          {
+            ...unboundAveonlineOffer,
+            originLocationId: sampleOriginId,
+            originMunicipalityCode: "11001",
+            credentialId: sampleCredentialId,
+          },
+        ],
+      },
+      secret,
+    );
+    expect(verifyShippingOffersToken(missingVersionAveonline, target, secret)).toBeNull();
+
+    const missingOriginCityAveonline = signShippingOffersToken(
+      {
+        ...target,
+        offers: [
+          {
+            ...unboundAveonlineOffer,
+            originLocationId: sampleOriginId,
+            credentialId: sampleCredentialId,
+            credentialVersion: 1,
+          },
+        ],
+      },
+      secret,
+    );
+    expect(verifyShippingOffersToken(missingOriginCityAveonline, target, secret)).toBeNull();
   });
 });

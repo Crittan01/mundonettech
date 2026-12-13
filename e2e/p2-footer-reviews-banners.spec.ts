@@ -9,6 +9,7 @@ import {
   createSupabaseFixtureSession,
   encodeSupabaseFixtureCookie,
 } from "../scripts/lib/supabase-auth-fixture.mjs";
+import { retireTemporaryStockLocation } from "./canonical-state";
 
 const databaseUrl =
   process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
@@ -19,6 +20,7 @@ let adminProfile: { id: string; authUserId: string; email: string };
 let seededProductSlug = "";
 let seededCategorySlug = "";
 let seededReviewId = "";
+let seededLocationId = "";
 
 async function authenticateAdmin(page: Page, profile: { authUserId: string; email: string }) {
   const secret = process.env.SESSION_TIMEOUT_SECRET;
@@ -164,6 +166,7 @@ test.beforeAll(async () => {
         type: "LOCAL_MAIN",
       },
     });
+    seededLocationId = location.id;
     const orderItem = await db.orderItem.create({
       data: {
         orderId: order.id,
@@ -223,8 +226,14 @@ test.afterAll(async () => {
   if (!db) return;
   if (seededReviewId) {
     await db.review
-      .update({ where: { id: seededReviewId }, data: { featured: false } })
+      .update({
+        where: { id: seededReviewId },
+        data: { status: "REJECTED", featured: false },
+      })
       .catch(() => undefined);
+  }
+  if (seededLocationId) {
+    await retireTemporaryStockLocation(db, seededLocationId).catch(() => undefined);
   }
   await db.$disconnect();
 });

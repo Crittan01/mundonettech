@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { chmod, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -11,7 +11,10 @@ import pg from "pg";
 import { createDatabaseClient, OperationalHealthService } from "../packages/db/dist/index.js";
 import { runBackup } from "../scripts/backup-r2.mjs";
 import { runDisasterRecoveryDrill } from "../scripts/dr-drill.mjs";
-import { acquireIsolatedTestDatabase } from "../scripts/lib/postgres-test-harness.mjs";
+import {
+  acquireIsolatedTestDatabase,
+  startFreshEmptyPostgresContainer,
+} from "../scripts/lib/postgres-test-harness.mjs";
 import { R2RecoveryStorage } from "../scripts/lib/r2-recovery-storage.mjs";
 import { createR2RecoveryFixture } from "./helpers/r2-recovery-fixture.mjs";
 
@@ -596,6 +599,189 @@ describe("F5.3 — streaming encrypted backups, real DR and actionable health", 
       (error) => error.code === "R2_MULTIPART_UPLOAD_FAILED",
     );
   });
+
+  it("MNT-SEC-007: proves --no-owner --no-privileges restore breaks app_runtime until reconcileRuntimeDatabasePosture restores operational access and least privilege", async () => {
+    const { reconcileRuntimeDatabasePosture, provisionRuntimeRole } =
+      await import("../scripts/lib/runtime-role.mjs");
+    const { verifyRuntimeDatabasePrivileges } = await import("../packages/db/dist/index.js");
+    const { spawnPostgresRecoveryProcess, waitForSuccessfulExit } =
+      await import("../scripts/lib/recovery-process.mjs");
+    const { postgresProcessEnvironment } = await import("../scripts/lib/recovery-config.mjs");
+    const restoreDbName = `mnt_dr_rt_${randomBytes(6).toString("hex")}`;
+    await sql.query(`CREATE DATABASE "${restoreDbName}"`);
+    const restoredUrl = new URL(harness.databaseUrl);
+    restoredUrl.pathname = `/${restoreDbName}`;
+    let restoredAdmin;
+    let runtimeBefore;
+    let runtimeAfter;
+    try {
+      const dumpProc = spawnPostgresRecoveryProcess(
+        "pg_dump",
+        ["--format=custom", "--compress=1", "--no-owner", "--no-privileges"],
+        {
+          runner: environment.RECOVERY_POSTGRES_RUNNER,
+          ci: process.env.CI === "true",
+          env: {
+            ...process.env,
+            ...postgresProcessEnvironment(harness.databaseUrl, "mnt-test-dump"),
+          },
+        },
+      );
+      const restoreProc = spawnPostgresRecoveryProcess(
+        "pg_restore",
+        [
+          "--format=custom",
+          "--exit-on-error",
+          "--single-transaction",
+          "--no-owner",
+          "--no-privileges",
+          "--dbname",
+          restoreDbName,
+        ],
+        {
+          runner: environment.RECOVERY_POSTGRES_RUNNER,
+          ci: process.env.CI === "true",
+          env: {
+            ...process.env,
+            ...postgresProcessEnvironment(restoredUrl.toString(), "mnt-test-restore"),
+          },
+        },
+      );
+      dumpProc.stdout.pipe(restoreProc.stdin);
+      await Promise.all([
+        waitForSuccessfulExit(dumpProc, "PG_DUMP_FAILED"),
+        waitForSuccessfulExit(restoreProc, "PG_RESTORE_FAILED"),
+      ]);
+
+      // Before reconciliation, a raw --no-owner --no-privileges restore leaves app_runtime denied (42501) on Order
+      const runtimePassword = `DrRuntime-${randomBytes(24).toString("base64url")}`;
+      const quotedPassword = (
+        await sql.query("SELECT quote_literal($1) AS value", [runtimePassword])
+      ).rows[0].value;
+      await sql.query(`ALTER ROLE "app_runtime" WITH LOGIN PASSWORD ${quotedPassword}`);
+      const rawRuntimeUrl = new URL(restoredUrl.toString());
+      rawRuntimeUrl.username = "app_runtime";
+      rawRuntimeUrl.password = runtimePassword;
+      runtimeBefore = new pg.Client({ connectionString: rawRuntimeUrl.toString() });
+      await runtimeBefore.connect();
+      await assert.rejects(runtimeBefore.query('SELECT count(*)::int FROM public."Order"'), {
+        code: "42501",
+      });
+      await runtimeBefore.end();
+      runtimeBefore = undefined;
+
+      // Reconcile runtime posture (the exact same path executed by scripts/dr-drill.mjs and db:provision-runtime)
+      restoredAdmin = new pg.Client({ connectionString: restoredUrl.toString() });
+      await restoredAdmin.connect();
+      await reconcileRuntimeDatabasePosture(restoredAdmin);
+      await restoredAdmin.end();
+      restoredAdmin = undefined;
+
+      const provisionedUrl = await provisionRuntimeRole(restoredUrl.toString(), runtimePassword);
+      assert.deepEqual(await verifyRuntimeDatabasePrivileges(provisionedUrl), []);
+
+      runtimeAfter = new pg.Client({ connectionString: provisionedUrl });
+      await runtimeAfter.connect();
+      const orderCount = await runtimeAfter.query(
+        'SELECT count(*)::int AS count FROM public."Order"',
+      );
+      assert.equal(typeof orderCount.rows[0].count, "number");
+      await assert.rejects(runtimeAfter.query("SELECT * FROM auth.users"), { code: "42501" });
+      await assert.rejects(runtimeAfter.query('CREATE TEMP TABLE "DrExploit" (id int)'), {
+        code: "42501",
+      });
+      await assert.rejects(
+        runtimeAfter.query(
+          `INSERT INTO public."_prisma_migrations" ("id", "checksum", "migration_name", "applied_steps_count")
+           VALUES ('dr-exploit', '0', 'dr-exploit', 0)`,
+        ),
+        { code: "42501" },
+      );
+    } finally {
+      await runtimeBefore?.end().catch(() => undefined);
+      await runtimeAfter?.end().catch(() => undefined);
+      await restoredAdmin?.end().catch(() => undefined);
+      await sql.query(`DROP DATABASE IF EXISTS "${restoreDbName}" WITH (FORCE)`);
+    }
+  });
+
+  it(
+    "MNT-SEC-007: rejects extra migrations in OperationalHealthService and DR, rejects dropped revoke_postgrest_on_new_function, and restores onto a brand-new PG17 cluster with zero pre-existing roles",
+    async () => {
+      // 1. Extra unknown migration row must mark OperationalHealthService.capture() NOT ready (CRITICAL)
+      const extraMigrationId = randomUUID();
+      await sql.query(
+        `INSERT INTO public."_prisma_migrations" ("id", "checksum", "finished_at", "migration_name", "applied_steps_count")
+         VALUES ($1, '0000000000000000000000000000000000000000000000000000000000000000', CURRENT_TIMESTAMP, '99999999999999_rogue_extra_migration', 1)`,
+        [extraMigrationId],
+      );
+      try {
+        const extraHealth = await health.capture("LOCAL");
+        assert.equal(extraHealth.snapshot.databaseReady, false);
+        assert.equal(extraHealth.snapshot.status, "CRITICAL");
+      } finally {
+        await sql.query('DELETE FROM public."_prisma_migrations" WHERE "id" = $1', [
+          extraMigrationId,
+        ]);
+      }
+
+      // 2. Dropped revoke_postgrest_on_new_function must fail backup sourceSchemaEvidence
+      await sql.query("DROP EVENT TRIGGER revoke_postgrest_on_new_function");
+      try {
+        await assert.rejects(
+          runBackup({ env: environment }),
+          (error) => error.code === "DATABASE_RLS_TRIGGER_MISSING",
+        );
+      } finally {
+        await sql.query(`
+          CREATE EVENT TRIGGER revoke_postgrest_on_new_function
+          ON ddl_command_end
+          WHEN TAG IN ('CREATE FUNCTION', 'CREATE PROCEDURE', 'CREATE AGGREGATE')
+          EXECUTE FUNCTION public.revoke_postgrest_on_new_function()
+        `);
+      }
+
+      // 3. Brand-new empty PostgreSQL 17 cluster with ZERO pre-existing roles (anon, authenticated, service_role, app_runtime, app_runtime_grants absent)
+      const freshCluster = await startFreshEmptyPostgresContainer({
+        containerName: "mnt-sec-007-dr-fresh-cluster_mundonettech",
+        port: 54427,
+        runner: environment.RECOVERY_POSTGRES_RUNNER,
+      });
+      let freshClient;
+      try {
+        freshClient = new pg.Client({ connectionString: freshCluster.databaseUrl });
+        await freshClient.connect();
+        const preExistingRoles = await freshClient.query(
+          `SELECT rolname FROM pg_roles
+           WHERE rolname = ANY(ARRAY['anon', 'authenticated', 'service_role', 'app_runtime', 'app_runtime_grants'])`,
+        );
+        assert.deepEqual(preExistingRoles.rows, []);
+        await freshClient.end();
+        freshClient = undefined;
+
+        // Run a real backup and DR drill targeting the completely independent empty cluster
+        const freshBackup = await runBackup({ env: environment });
+        assert.equal(freshBackup.status, "SUCCEEDED");
+        const freshDrill = await runDisasterRecoveryDrill({
+          env: { ...environment, DR_DATABASE_URL: freshCluster.databaseUrl },
+          force: true,
+        });
+        assert.equal(freshDrill.status, "SUCCEEDED");
+
+        // Verify temporary DR database was cleaned up on the fresh cluster
+        freshClient = new pg.Client({ connectionString: freshCluster.databaseUrl });
+        await freshClient.connect();
+        const remainingTempDbs = await freshClient.query(
+          "SELECT count(*)::int AS count FROM pg_database WHERE datname LIKE 'mnt_dr_%'",
+        );
+        assert.equal(remainingTempDbs.rows[0].count, 0);
+      } finally {
+        await freshClient?.end().catch(() => undefined);
+        await freshCluster.stop();
+      }
+    },
+    { timeout: 240_000 },
+  );
 
   it("refuses to create a backup when the required auth schema is incomplete", async () => {
     await sql.query("DROP TABLE auth.users");

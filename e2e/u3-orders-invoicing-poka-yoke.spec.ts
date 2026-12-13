@@ -3,6 +3,12 @@ import { randomBytes, randomUUID } from "node:crypto";
 
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { passCheckoutTurnstile, registerCheckoutTurnstileHooks } from "./checkout-turnstile";
+import {
+  captureStoreSettingsSnapshot,
+  restoreStoreSettingsSnapshot,
+  retireTemporaryStockLocation,
+  type StoreSettingsSnapshot,
+} from "./canonical-state";
 
 registerCheckoutTurnstileHooks();
 
@@ -136,8 +142,12 @@ function uniqueValidImei(): string {
   throw new Error("Unable to generate a valid IMEI fixture.");
 }
 
+let storeSettingsSnapshot: StoreSettingsSnapshot | null = null;
+let tempLocationId: string | null = null;
+
 test.beforeAll(async () => {
   db = createDatabaseClient({ databaseUrl, maxConnections: 4 });
+  storeSettingsSnapshot = await captureStoreSettingsSnapshot(db);
   adminProfile = await db.adminUser.create({
     data: {
       authUserId: randomUUID(),
@@ -163,6 +173,7 @@ test.beforeAll(async () => {
       pickupInstructions: "Presenta tu documento y el número de pedido.",
     },
   });
+  tempLocationId = location.id;
   await db.stockLevel.create({
     data: {
       locationId: location.id,
@@ -224,7 +235,11 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (db) await db.$disconnect();
+  if (db) {
+    await retireTemporaryStockLocation(db, tempLocationId).catch(() => undefined);
+    await restoreStoreSettingsSnapshot(db, storeSettingsSnapshot).catch(() => undefined);
+    await db.$disconnect();
+  }
 });
 
 test("U3 blocks invalid refunds and persists serial assignment and exact refund through real actions", async ({

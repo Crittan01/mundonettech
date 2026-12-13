@@ -60,6 +60,35 @@ export async function POST(request: Request) {
     );
   }
 
+  let security: Awaited<ReturnType<typeof getRequestSecurityContext>>;
+  try {
+    security = await getRequestSecurityContext();
+    await consumeOperationRateLimit(getDatabase(), {
+      operation: "catalog.back-in-stock",
+      subject: { type: "IP" },
+      ipHash: security.ipHash,
+      limit: RATE_LIMIT_MAX_PER_WINDOW,
+      windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
+    });
+  } catch (error) {
+    if (error instanceof OperationRateLimitError) {
+      return Response.json(
+        { ok: false, error: "Demasiados intentos. Espera un momento e inténtalo de nuevo." },
+        {
+          status: 429,
+          headers: {
+            ...privateApiResponseHeaders,
+            "Retry-After": String(error.retryAfterSeconds),
+          },
+        },
+      );
+    }
+    return Response.json(
+      { ok: false, error: "No pudimos registrar tu aviso en este momento." },
+      { status: 503, headers: privateApiResponseHeaders },
+    );
+  }
+
   const bodyResult = await readBoundedTextBody(request, 4096);
   if (!bodyResult.ok) {
     return Response.json(
@@ -95,48 +124,11 @@ export async function POST(request: Request) {
     );
   }
 
-  // Silent honeypot rejection to avoid signaling bots
+  // Silent honeypot rejection after quota enforcement to avoid bypassing rate limits or signaling bots
   if (parsed.data.website && parsed.data.website.trim().length > 0) {
     return Response.json(
       { ok: true, status: "SUBSCRIBED" },
       { status: 200, headers: privateApiResponseHeaders },
-    );
-  }
-
-  let security: Awaited<ReturnType<typeof getRequestSecurityContext>>;
-  try {
-    security = await getRequestSecurityContext();
-  } catch {
-    return Response.json(
-      { ok: false, error: "No pudimos registrar tu aviso en este momento." },
-      { status: 503, headers: privateApiResponseHeaders },
-    );
-  }
-
-  try {
-    await consumeOperationRateLimit(getDatabase(), {
-      operation: "catalog.back-in-stock",
-      subject: { type: "IP" },
-      ipHash: security.ipHash,
-      limit: RATE_LIMIT_MAX_PER_WINDOW,
-      windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
-    });
-  } catch (error) {
-    if (error instanceof OperationRateLimitError) {
-      return Response.json(
-        { ok: false, error: "Demasiados intentos. Espera un momento e inténtalo de nuevo." },
-        {
-          status: 429,
-          headers: {
-            ...privateApiResponseHeaders,
-            "Retry-After": String(error.retryAfterSeconds),
-          },
-        },
-      );
-    }
-    return Response.json(
-      { ok: false, error: "No pudimos registrar tu aviso en este momento." },
-      { status: 503, headers: privateApiResponseHeaders },
     );
   }
 

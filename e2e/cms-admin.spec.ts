@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
 import { createDatabaseClient } from "../packages/db/dist/index.js";
+import { captureAdminUserSnapshot, restoreAdminUserSnapshot } from "./canonical-state";
 
 const schedulerSecret = process.env.CMS_CRON_SECRET ?? "e2e-cms-scheduler-secret-32-chars-ok";
 const schedulerActorId = process.env.CMS_JOB_ACTOR_ID ?? "00000000-0000-4000-8000-00000000c201";
@@ -39,6 +40,7 @@ test("CMS scheduler enforces bearer/RBAC and publishes scheduled pages and versi
   expect(invalid.status()).toBe(401);
 
   const db = createDatabaseClient({ databaseUrl, maxConnections: 4 });
+  const schedulerActorSnapshot = await captureAdminUserSnapshot(db, schedulerActorId);
   const readyPageId = randomUUID();
   const readyBlockId = randomUUID();
   const readyVersionId = randomUUID();
@@ -165,6 +167,13 @@ test("CMS scheduler enforces bearer/RBAC and publishes scheduled pages and versi
     });
     expect(auditCount).toBe(2);
   } finally {
+    await db.cmsPage
+      .updateMany({
+        where: { id: { in: [readyPageId, emptyPageId] } },
+        data: { status: "ARCHIVED", scheduledFor: null, deletedAt: new Date() },
+      })
+      .catch(() => undefined);
+    await restoreAdminUserSnapshot(db, schedulerActorSnapshot).catch(() => undefined);
     await db.$disconnect();
   }
 });

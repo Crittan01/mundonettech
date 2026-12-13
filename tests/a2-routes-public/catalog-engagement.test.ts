@@ -324,7 +324,7 @@ describe("back-in-stock route (POST /api/catalog/back-in-stock)", () => {
     }
   });
 
-  it("silently accepts honeypot submissions without touching rate limit or DB", async () => {
+  it("MNT-SEC-004: consumes rate limit on honeypot submissions and returns 429 when exhausted without touching subscription DB", async () => {
     const response = await backInStockRoute.POST(
       makePostRequest(
         "/api/catalog/back-in-stock",
@@ -338,7 +338,27 @@ describe("back-in-stock route (POST /api/catalog/back-in-stock)", () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true, status: "SUBSCRIBED" });
-    expect(mocks.consumeOperationRateLimit).not.toHaveBeenCalled();
+    expect(mocks.consumeOperationRateLimit).toHaveBeenCalledTimes(1);
+    expect(mocks.consumeOperationRateLimit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ operation: "catalog.back-in-stock" }),
+    );
+    expect(mocks.subscribeBackInStock).not.toHaveBeenCalled();
+
+    mocks.consumeOperationRateLimit.mockRejectedValueOnce(new OperationRateLimitError(48, 0));
+    const throttled = await backInStockRoute.POST(
+      makePostRequest(
+        "/api/catalog/back-in-stock",
+        JSON.stringify({
+          variantId: VALID_VARIANT_ID,
+          email: "bot@example.test",
+          consentAccepted: true,
+          website: "https://spam.invalid",
+        }),
+      ),
+    );
+    expect(throttled.status).toBe(429);
+    expect(throttled.headers.get("retry-after")).toBe("48");
     expect(mocks.subscribeBackInStock).not.toHaveBeenCalled();
   });
 

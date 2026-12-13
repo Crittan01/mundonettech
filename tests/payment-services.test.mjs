@@ -15,6 +15,7 @@ import {
   OrderService,
   PaymentProvider,
   createDatabaseClient,
+  evaluateCodRiskInTransaction,
   markPurchaseOrderOrdered,
   receivePurchaseOrder,
 } from "../packages/db/dist/index.js";
@@ -144,7 +145,7 @@ async function makeOrder(
 ) {
   const cart = await carts.createStorefrontCart({
     accessTokenHash: hash(),
-    customerId: customer.id,
+    customerId: customer?.id ?? null,
     expiresAt: future(24 * 30),
   });
   await carts.addVariant({ cartId: cart.id }, catalog.variantId, 1);
@@ -179,13 +180,13 @@ async function makeOrder(
   const result = await orders.checkout({
     cart: { cartId: cart.id },
     contact: {
-      email: customer.email,
+      email: options.contact?.email ?? customer?.email ?? customerEmail,
       givenName: "Laura",
       familyName: "Rodríguez",
       recipientName: "Laura Rodríguez",
-      phoneE164: "3001234567",
+      phoneE164: options.contact?.phoneE164 ?? "3001234567",
       buyerDocumentType: "13",
-      buyerDocumentNumber: "1020304050",
+      buyerDocumentNumber: options.contact?.buyerDocumentNumber ?? "1020304050",
       termsVersion: "2026-01",
       privacyPolicyVersion: "2026-01",
       acceptanceProofHash: hash(),
@@ -585,8 +586,20 @@ describe("MNT-SEC-002 — COD risk review and fulfillment gate", () => {
   });
 
   it("backfills already-sealed legacy COD orders as APPROVED even after reservation expiry", async () => {
-    const sealedOrderId = await makeOrder();
-    const unsealedExpiredOrderId = await makeOrder();
+    const sealedOrderId = await makeOrder(null, "100000", {
+      contact: {
+        email: `legacy-backfill-sealed-${randomUUID()}@example.test`,
+        phoneE164: "+573009911001",
+        buyerDocumentNumber: "9011001001",
+      },
+    });
+    const unsealedExpiredOrderId = await makeOrder(null, "100000", {
+      contact: {
+        email: `legacy-backfill-unsealed-${randomUUID()}@example.test`,
+        phoneE164: "+573009911002",
+        buyerDocumentNumber: "9011001002",
+      },
+    });
     try {
       for (const orderId of [sealedOrderId, unsealedExpiredOrderId]) {
         await payments.start({
@@ -648,6 +661,304 @@ describe("MNT-SEC-002 — COD risk review and fulfillment gate", () => {
         (await new OrderLifecycleService(db).releaseExpiredOrderReservations()).releasedOrders,
         2,
       );
+    }
+  });
+
+  it("MNT-SEC-002: rejects borrowed COD trust across mismatched identifiers while keeping exact-identity trust", async () => {
+    const victimHashes = { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() };
+    const createdOrderIds = [];
+    try {
+      for (let index = 0; index < 2; index += 1) {
+        const reconciledId = await makeOrder();
+        createdOrderIds.push(reconciledId);
+        const attempt = await payments.start({
+          orderId: reconciledId,
+          provider: PaymentProvider.COD,
+          environment: "LOCAL",
+          idempotencyKey: `cod-trust-seed:${randomUUID()}`,
+          identityHashes: victimHashes,
+        });
+        const reconciled = await cod.reconcile({
+          carrier: "Transportadora CO",
+          reference: `REM-TRUST-${randomUUID()}`,
+          items: [
+            {
+              paymentAttemptId: attempt.id,
+              collectedCents: 100_000n,
+              remittedCents: 100_000n,
+              carrierReference: `GUIA-TRUST-${randomUUID()}`,
+            },
+          ],
+          audit,
+        });
+        assert.equal(reconciled.status, "RECONCILED");
+        await db.order.update({
+          where: { id: reconciledId },
+          data: {
+            orderStatus: "COMPLETED",
+            completedAt: new Date(),
+            fulfillmentStatus: "FULFILLED",
+          },
+        });
+      }
+
+      // Direct risk checks before creating open orders that would trip OPEN_ORDER_LIMIT / NEGATIVE_HISTORY
+      const directBorrowedEmailPhoneWrongDoc = await db.$transaction((tx) =>
+        evaluateCodRiskInTransaction(tx, {
+          identityHashes: {
+            EMAIL: victimHashes.EMAIL,
+            PHONE: victimHashes.PHONE,
+            DOCUMENT: hash(),
+          },
+          totalCents: 100_100_000n,
+          shippingEligible: true,
+          now: new Date(),
+        }),
+      );
+      assert.equal(directBorrowedEmailPhoneWrongDoc.successfulOrderCount, 0);
+      assert.equal(directBorrowedEmailPhoneWrongDoc.status, "PENDING_REVIEW");
+      assert.equal(directBorrowedEmailPhoneWrongDoc.reason, "HIGH_VALUE");
+
+      const directWithoutDoc = await db.$transaction((tx) =>
+        evaluateCodRiskInTransaction(tx, {
+          identityHashes: { EMAIL: victimHashes.EMAIL, PHONE: victimHashes.PHONE },
+          totalCents: 100_100_000n,
+          shippingEligible: true,
+          now: new Date(),
+        }),
+      );
+      assert.equal(directWithoutDoc.successfulOrderCount, 0);
+      assert.equal(directWithoutDoc.status, "PENDING_REVIEW");
+      assert.equal(directWithoutDoc.reason, "HIGH_VALUE");
+
+      // Exact-identity victim still receives trusted tier (2 reconciled orders, 0 negative)
+      const legitimateTrustedOrderId = await makeOrder(undefined, "100100000", { highValue: true });
+      createdOrderIds.push(legitimateTrustedOrderId);
+      await payments.start({
+        orderId: legitimateTrustedOrderId,
+        provider: PaymentProvider.COD,
+        environment: "LOCAL",
+        idempotencyKey: `cod-exact-trusted:${randomUUID()}`,
+        identityHashes: victimHashes,
+      });
+      const legitimateTrustedOrder = await db.order.findUniqueOrThrow({
+        where: { id: legitimateTrustedOrderId },
+      });
+      assert.equal(legitimateTrustedOrder.codSuccessfulOrderCount, 2);
+      assert.equal(legitimateTrustedOrder.codRiskStatus, "APPROVED");
+      assert.equal(legitimateTrustedOrder.codRiskReason, "NONE");
+
+      // Attacker borrowing only victim's phone cannot inherit trust even on a live payments.start
+      const borrowedPhoneOrderId = await makeOrder(undefined, "100100000", { highValue: true });
+      createdOrderIds.push(borrowedPhoneOrderId);
+      await assert.rejects(
+        payments.start({
+          orderId: borrowedPhoneOrderId,
+          provider: PaymentProvider.COD,
+          environment: "LOCAL",
+          idempotencyKey: `cod-borrowed-phone-open-limit:${randomUUID()}`,
+          identityHashes: { EMAIL: hash(), PHONE: victimHashes.PHONE, DOCUMENT: hash() },
+        }),
+        (error) => error instanceof PaymentConflictError && error.code === "COD_OPEN_ORDER_LIMIT",
+      );
+
+      // Even after victim's open order is reconciled, borrowing phone still has successfulOrderCount=0
+      const trustedAttempt = await db.paymentAttempt.findFirstOrThrow({
+        where: { orderId: legitimateTrustedOrderId, provider: "COD" },
+      });
+      await cod.reconcile({
+        carrier: "Transportadora CO",
+        reference: `REM-TRUST-3-${randomUUID()}`,
+        items: [
+          {
+            paymentAttemptId: trustedAttempt.id,
+            collectedCents: 100_100_000n,
+            remittedCents: 100_100_000n,
+            carrierReference: `GUIA-TRUST-3-${randomUUID()}`,
+          },
+        ],
+        audit,
+      });
+      await db.order.update({
+        where: { id: legitimateTrustedOrderId },
+        data: { orderStatus: "COMPLETED", completedAt: new Date(), fulfillmentStatus: "FULFILLED" },
+      });
+      await payments.start({
+        orderId: borrowedPhoneOrderId,
+        provider: PaymentProvider.COD,
+        environment: "LOCAL",
+        idempotencyKey: `cod-borrowed-phone:${randomUUID()}`,
+        identityHashes: { EMAIL: hash(), PHONE: victimHashes.PHONE, DOCUMENT: hash() },
+      });
+      const borrowedPhoneOrder = await db.order.findUniqueOrThrow({
+        where: { id: borrowedPhoneOrderId },
+      });
+      assert.equal(borrowedPhoneOrder.codSuccessfulOrderCount, 0);
+      assert.equal(borrowedPhoneOrder.codRiskStatus, "PENDING_REVIEW");
+      assert.equal(borrowedPhoneOrder.codRiskReason, "HIGH_VALUE");
+    } finally {
+      await db.order.updateMany({
+        where: { id: { in: createdOrderIds }, orderStatus: "CONFIRMED", paymentStatus: "UNPAID" },
+        data: { reservationExpiresAt: new Date(Date.now() - 60_000) },
+      });
+      await new OrderLifecycleService(db).releaseExpiredOrderReservations();
+    }
+  });
+
+  it("MNT-SEC-002: counts fulfilling/READY COD orders in openOrderCount even after reservation expiry", async () => {
+    const identityHashes = { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() };
+    const firstOrderId = await makeOrder();
+    const secondOrderId = await makeOrder();
+    try {
+      await payments.start({
+        orderId: firstOrderId,
+        provider: PaymentProvider.COD,
+        environment: "LOCAL",
+        idempotencyKey: `cod-ready-open:${randomUUID()}`,
+        identityHashes,
+      });
+      await db.shipment.updateMany({
+        where: { orderId: firstOrderId },
+        data: { status: "READY", readyAt: new Date() },
+      });
+      await db.order.update({
+        where: { id: firstOrderId },
+        data: { reservationExpiresAt: new Date(Date.now() - 2 * 3_600_000) },
+      });
+      await assert.rejects(
+        payments.start({
+          orderId: secondOrderId,
+          provider: PaymentProvider.COD,
+          environment: "LOCAL",
+          idempotencyKey: `cod-ready-second:${randomUUID()}`,
+          identityHashes,
+        }),
+        (error) => error instanceof PaymentConflictError && error.code === "COD_OPEN_ORDER_LIMIT",
+      );
+    } finally {
+      await db.shipment.updateMany({
+        where: { orderId: firstOrderId },
+        data: { status: "CANCELLED", cancelledAt: new Date() },
+      });
+      await db.order.updateMany({
+        where: { id: { in: [firstOrderId, secondOrderId] } },
+        data: { reservationExpiresAt: new Date(Date.now() - 60_000) },
+      });
+      await new OrderLifecycleService(db).releaseExpiredOrderReservations();
+    }
+  });
+
+  it("MNT-SEC-002: enforces identity limits and negative history against unhashed LEGACY COD orders", async () => {
+    const legacyEmail = `legacy-cod-${randomUUID()}@example.test`;
+    const legacyPhone = "+573007778899";
+    const legacyDoc = "987654321";
+    const legacyOrderId = await makeOrder(null, "100000", {
+      contact: {
+        email: legacyEmail,
+        phoneE164: legacyPhone,
+        buyerDocumentNumber: "987.654.321",
+      },
+    });
+    const secondOrderId = await makeOrder(null, "100000", {
+      contact: {
+        email: `other-${randomUUID()}@example.test`,
+        phoneE164: "+573001119999",
+        buyerDocumentNumber: legacyDoc,
+      },
+    });
+    const thirdOrderId = await makeOrder(null, "100000", {
+      contact: {
+        email: legacyEmail.toUpperCase(),
+        phoneE164: "+573002229999",
+        buyerDocumentNumber: "1122334455",
+      },
+    });
+    try {
+      await payments.start({
+        orderId: legacyOrderId,
+        provider: PaymentProvider.COD,
+        environment: "LOCAL",
+        idempotencyKey: `cod-legacy-vis:${randomUUID()}`,
+        identityHashes: { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() },
+      });
+      await db.shipment.updateMany({
+        where: { orderId: legacyOrderId },
+        data: { status: "READY", readyAt: new Date() },
+      });
+      await db.order.update({
+        where: { id: legacyOrderId },
+        data: {
+          reservationExpiresAt: new Date(Date.now() - 10 * 24 * 3_600_000),
+          codRiskStatus: null,
+          codRiskReason: null,
+          codOpenOrderCount: null,
+          codSuccessfulOrderCount: null,
+          codNegativeOrderCount: null,
+          codEmailHash: null,
+          codPhoneHash: null,
+          codDocumentHash: null,
+          codRiskReviewedByAdminUserId: null,
+          codRiskReviewedAt: null,
+        },
+      });
+      const migrationSql = readFileSync(
+        new URL(
+          "../packages/db/prisma/migrations/20261210040000_cod_risk_controls/migration.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      );
+      await sql.query(migrationSql.slice(migrationSql.indexOf('UPDATE "Order" AS "order"')));
+
+      // Share only the formatted document number with the unhashed LEGACY order
+      await assert.rejects(
+        payments.start({
+          orderId: secondOrderId,
+          provider: PaymentProvider.COD,
+          environment: "LOCAL",
+          idempotencyKey: `cod-legacy-blocked:${randomUUID()}`,
+          identityHashes: { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() },
+        }),
+        (error) => error instanceof PaymentConflictError && error.code === "COD_OPEN_ORDER_LIMIT",
+      );
+
+      // Release the legacy order cleanly (cancels order and frees stock) and verify negative history is visible by email snapshot
+      await db.shipment.updateMany({
+        where: { orderId: legacyOrderId },
+        data: { status: "CANCELLED", cancelledAt: new Date() },
+      });
+      await db.order.update({
+        where: { id: legacyOrderId },
+        data: { reservationExpiresAt: new Date(Date.now() - 60_000) },
+      });
+      assert.equal(
+        (await new OrderLifecycleService(db).releaseExpiredOrderReservations()).releasedOrders,
+        1,
+      );
+      await payments.start({
+        orderId: thirdOrderId,
+        provider: PaymentProvider.COD,
+        environment: "LOCAL",
+        idempotencyKey: `cod-legacy-negative:${randomUUID()}`,
+        identityHashes: { EMAIL: hash(), PHONE: hash(), DOCUMENT: hash() },
+      });
+      const thirdOrder = await db.order.findUniqueOrThrow({ where: { id: thirdOrderId } });
+      assert.equal(thirdOrder.codNegativeOrderCount, 1);
+      assert.equal(thirdOrder.codRiskStatus, "PENDING_REVIEW");
+      assert.equal(thirdOrder.codRiskReason, "NEGATIVE_HISTORY");
+    } finally {
+      await db.shipment.updateMany({
+        where: { orderId: legacyOrderId, status: { not: "CANCELLED" } },
+        data: { status: "CANCELLED", cancelledAt: new Date() },
+      });
+      await db.order.updateMany({
+        where: {
+          id: { in: [legacyOrderId, secondOrderId, thirdOrderId] },
+          orderStatus: "CONFIRMED",
+        },
+        data: { reservationExpiresAt: new Date(Date.now() - 60_000) },
+      });
+      await new OrderLifecycleService(db).releaseExpiredOrderReservations();
     }
   });
 });
@@ -758,7 +1069,7 @@ describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
     assert.equal(replay.status, "RECONCILED");
   });
 
-  it("allows partial COD before fulfillment but rejects a new attempt after label processing wins the race", async () => {
+  it("blocks under-covered COD before fulfillment, allows fully-covered split COD, and rejects a new attempt after label processing wins the race", async () => {
     const orderId = await makeOrder();
     const firstInput = {
       orderId,
@@ -773,6 +1084,32 @@ describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
     assert.equal(first.amountCents, "60000");
     const shipping = await makeShippingGateway();
     const shipment = await db.shipment.findFirstOrThrow({ where: { orderId } });
+
+    // MNT-SEC-006: 60.000 open COD on a 100.000 order must NOT pass the default fulfillment guard
+    await assert.rejects(
+      shipping.ensureFulfillments(orderId),
+      /Only paid orders or open cash-on-delivery/,
+    );
+    await assert.rejects(
+      shipping.startPicking(shipment.id, audit),
+      /Only paid orders or open cash-on-delivery/,
+    );
+    assert.equal(await db.orderFulfillment.count({ where: { orderId } }), 0);
+
+    // Cover the remaining 40.000 via bank transfer so captured (40.000) + open COD (60.000) === 100.000
+    const bank = await payments.start({
+      orderId,
+      provider: PaymentProvider.BANK_TRANSFER,
+      environment: "LOCAL",
+      idempotencyKey: `bank-cover-before-picking:${randomUUID()}`,
+      amountCents: 40000n,
+    });
+    await payments.confirmBankTransfer({
+      paymentAttemptId: bank.id,
+      externalReference: `BANK-${randomUUID()}`,
+      audit,
+    });
+
     const blocker = await openAdvisoryBarrier([`order-payment:${orderId}`]);
     let competing;
     let packed;
@@ -821,7 +1158,7 @@ describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
       await blocker.query("ROLLBACK").catch(() => undefined);
       await blocker.end();
     }
-    assert.equal(await db.paymentAttempt.count({ where: { orderId } }), 1);
+    assert.equal(await db.paymentAttempt.count({ where: { orderId } }), 2);
     assert.equal(
       (await db.orderFulfillment.findUniqueOrThrow({ where: { shipmentId: shipment.id } })).status,
       "LABELLED",
@@ -844,17 +1181,6 @@ describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
           carrierReference: `GUIA-${randomUUID()}`,
         },
       ],
-      audit,
-    });
-    const bank = await payments.start({
-      orderId,
-      provider: PaymentProvider.BANK_TRANSFER,
-      environment: "LOCAL",
-      idempotencyKey: `bank-after-picking:${randomUUID()}`,
-    });
-    await payments.confirmBankTransfer({
-      paymentAttemptId: bank.id,
-      externalReference: `BANK-${randomUUID()}`,
       audit,
     });
     assert.equal(
@@ -883,6 +1209,18 @@ describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
       idempotencyKey: `cod-open-before-picking:${randomUUID()}`,
       amountCents: 60000n,
       identityHashes,
+    });
+    const bankCover = await payments.start({
+      orderId,
+      provider: PaymentProvider.BANK_TRANSFER,
+      environment: "LOCAL",
+      idempotencyKey: `bank-cover-void-race:${randomUUID()}`,
+      amountCents: 40000n,
+    });
+    await payments.confirmBankTransfer({
+      paymentAttemptId: bankCover.id,
+      externalReference: `BANK-VOID-${randomUUID()}`,
+      audit,
     });
     const shipping = await makeShippingGateway();
     const shipment = await db.shipment.findFirstOrThrow({ where: { orderId } });
@@ -945,17 +1283,6 @@ describe("F3.3 — persistent payment providers on PostgreSQL 17", () => {
           carrierReference: `GUIA-${randomUUID()}`,
         },
       ],
-      audit,
-    });
-    const bank = await payments.start({
-      orderId,
-      provider: PaymentProvider.BANK_TRANSFER,
-      environment: "LOCAL",
-      idempotencyKey: `bank-after-void-blocked:${randomUUID()}`,
-    });
-    await payments.confirmBankTransfer({
-      paymentAttemptId: bank.id,
-      externalReference: `BANK-${randomUUID()}`,
       audit,
     });
     assert.equal(

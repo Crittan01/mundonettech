@@ -1,8 +1,8 @@
 # Auditoría Profunda de Seguridad — MundoNetTech
 
-> Documento de hallazgos y remediación. Alcance revisado: commit `049d34c` (`develop`). Las afirmaciones de seguridad se validan contra código y pruebas, no contra la documentación. Los estados son **Abierto**, **En corrección**, **Resuelto** o **Refutado con evidencia**.
+> Documento de hallazgos y remediación. Alcance original: commit `049d34c` (`develop`). Certificación independiente final de Kimi: commit `8e431d895c494c27076191418d2fb24de0d05de9` (`fix/security-audit-followup`). Las afirmaciones de seguridad se validan contra código y pruebas, no contra la documentación. Los estados son **Abierto**, **En corrección**, **Resuelto** o **Refutado con evidencia**.
 >
-> **Remediación certificada:** `MNT-SEC-001`..`012` y `MNT-QA-001` están certificados (`[x]`) tras auditoría independiente con reproducciones adversarias en vivo y cierre de brechas residuales. Los bloqueos de infraestructura externa de la sección 6 siguen pendientes antes de habilitar STG/PRD.
+> **Cierre certificado:** `MNT-SEC-001`..`012` y `MNT-QA-001` están `[x]` **Resueltos**. Kimi certificó de forma independiente `MNT-SEC-006` y `MNT-QA-001` sobre ese SHA mediante evidencias A/B de validación estricta Aveonline y aislamiento de credenciales Meta, y comprobó que los demás IDs no presentaban regresiones. Los bloqueos de infraestructura externa de la sección 6 permanecen pendientes antes de habilitar STG/PRD; el despliegue STG/PRD no está certificado.
 
 ## 1. Resumen ejecutivo
 
@@ -15,7 +15,7 @@ También se identifican riesgos medios y bajos en exposición a terceros, rate l
 
 El proyecto tiene controles fuertes de MFA/RBAC/RLS, validación de pagos, manejo de dinero `BigInt`, idempotencia, uploads, cabeceras y pruebas de concurrencia. No se confirmó ejecución remota de código, inyección SQL, bypass de MFA ni IDOR directo en las rutas revisadas. Estos resultados positivos **no eliminan** los hallazgos de negocio: las suites actuales no ejercitan los escenarios abusivos descritos aquí.
 
-**Prioridad actual:** `MNT-SEC-001`..`012` y `MNT-QA-001` están certificados (`[x]`) en código y compuertas CI. No habilitar STG/PRD sin evidencia real de los bloqueos de infraestructura de la sección 6.
+**Cierre de auditoría:** `MNT-SEC-001`..`012` y `MNT-QA-001` quedan `[x]` certificados. La evidencia A/B final de `MNT-SEC-006` y `MNT-QA-001` y la comprobación de ausencia de regresiones se registran en las remediaciones y en la sección 7. Los bloqueos de infraestructura externa de la sección 6 permanecen pendientes y condicionan STG/PRD; este cierre no certifica su despliegue.
 
 ## 2. Método, evidencia y límites
 
@@ -30,7 +30,7 @@ Trabajo realizado:
 Límites:
 
 - No se ejecutó pentesting activo contra `mundonettech.co`, STG, proveedores reales ni cargas reales de pago/guía. STG y PRD no estaban aprovisionados según `docs/STATE.md` y `docs/PLAN.md`.
-- No se leyeron archivos `.env` ni secretos. La búsqueda estática no encontró secretos productivos evidentes, pero **no equivale a un escaneo completo de historial con Gitleaks**, herramienta que no está instalada en el equipo.
+- No se leyeron archivos `.env` ni secretos. La búsqueda estática inicial no equivalía a un escaneo completo; posteriormente Gitleaks `v8.30.1` se ejecutó en contenedor sobre el historial Git completo con `0` hallazgos y controles A/B de detección. Esto no sustituye la rotación ante una filtración posterior.
 - La configuración de DNS, CDN/WAF, red de origen, Supabase PRD, IAM, buckets, schedulers y alertas externas requiere evidencia del proveedor.
 - Los exploits de negocio se demuestran mediante la cadena exacta de código y escenarios reproducibles; no se crearon órdenes fraudulentas reales.
 
@@ -38,7 +38,7 @@ Límites:
 
 ### MNT-SEC-001 — Alta: omisión de cotización permite envío gratuito
 
-**Estado:** Resuelto · **Clase:** manipulación de precio / lógica de negocio.
+**Estado:** [x] Resuelto · **Clase:** manipulación de precio / lógica de negocio.
 
 **Evidencia**
 
@@ -85,7 +85,7 @@ Límites:
 
 ### MNT-SEC-002 — Alta: checkout automatizable agota stock y genera órdenes COD/correos falsos
 
-**Estado:** Resuelto · **Clase:** abuso de función, inventario y fraude operativo.
+**Estado:** [x] Resuelto · **Clase:** abuso de función, inventario y fraude operativo.
 
 **Evidencia**
 
@@ -126,13 +126,20 @@ Un script puede crear carritos invitados y confirmar pedidos con `submissionId` 
 - Las migraciones `58`–`59` y `packages/db/src/cod-risk.ts` limitan COD abierto por hashes HMAC de email/teléfono/documento bajo locks ordenados, con confianza derivada de entregas reconciliadas e historial negativo. El backfill `LEGACY` de la migración `59` cubre también órdenes COD ya selladas en alistamiento o envío (`OrderFulfillment`/`Shipment` fuera de `PENDING`/`CANCELLED`) aun tras expirar `reservationExpiresAt`, evitando bloquear despachos en tránsito. Exceso rechaza antes de reservar; riesgo alto queda `PENDING_REVIEW` sin extensión a siete días y `PaymentService.reviewCodRisk`, `/admin/pedidos/[id]`, alertas `payments.review` y `assertPaidOrder` bloquean fulfillment/picking/guía hasta `APPROVED`.
 - Evidencia ejecutable: pruebas unitarias en `tests/vitest/a2-checkout-payments.test.ts` y `tests/vitest/a2-postsale-actions.test.ts`; integración PG17 (replays, expiración de `IdempotencyKey`, backfill `LEGACY`, concurrencia de admisión COD y buckets compartidos entre dos procesos Node) en `tests/checkout-orders.test.mjs`, `tests/payment-services.test.mjs`, `tests/a3-order-concurrency.test.mjs` y `tests/a2-admin-rate-limit.test.mjs`; y E2E real sobre standalone (`e2e/checkout-orders.spec.ts` verificando rechazo de Turnstile vacío y acción incorrecta contra `/siteverify` con 0 órdenes creadas, más `e2e/payment-providers.spec.ts` en verde tras aislar hooks en `e2e/checkout-turnstile.ts`).
 
-**Riesgo residual:** las cuotas requieren IP de proxy verificada y origen no accesible directamente; NAT compartido puede producir falsos positivos que deben vigilarse sin desactivar defensas. COD previo sin avance queda en revisión `LEGACY` al migrar. No se generaron correos, cobros ni guías reales.
+- **Seguimiento `fix/security-audit-followup`:**
+  - `packages/db/src/cod-risk.ts` elimina la confianza prestada exigiendo coincidencia estricta `AND` en `successfulOrderCount` sobre todas las dimensiones suministradas (`EMAIL`, `PHONE` y `DOCUMENT` cuando se envía; `codDocumentHash: null` cuando no).
+  - `openOrderCount` incluye órdenes COD `CONFIRMED` impagas aunque `reservationExpiresAt` haya vencido si tienen avance logístico o conciliación activa (`fulfillmentStatus IN ('PARTIALLY_FULFILLED','FULFILLED')`, `fulfillments`/`shipments` fuera de `PENDING`/`CANCELLED`, bultos en envío activo o `codReconciliations` en `COLLECTED`/`REMITTED`/`DISCREPANCY`).
+  - Las órdenes `LEGACY` sin hashes (`codRiskReason = 'LEGACY'`, `anonymizedAt IS NULL`) se enlazan bajo advisory locks `cod-legacy:<KIND>:<sha256>` y SQL parametrizado sobre snapshots normalizados de correo, teléfono E.164/CO y documento, sumando a `openOrderCount` y `negativeOrderCount` (nunca a `successfulOrderCount`); `OrderService` y `PaymentService` pasan `identitySnapshots` (y `excludeOrderId` en `PaymentService.start`).
+  - `apps/web/lib/actions/checkout.ts` reordena la confirmación no-replay a `checkout.confirm.ip` → `verifyTurnstileToken` → `checkout.confirm.cart` + `checkout.confirm.identity`, de modo que tres CAPTCHAs inválidos no envenenan los buckets del carrito ni de un correo legítimo.
+  - Pruebas de reproducción y regresión en `tests/vitest/a2-checkout-payments.test.ts` (`42/42`), `tests/payment-services.test.mjs` (`34/34`), `tests/checkout-orders.test.mjs` y `tests/a3-order-concurrency.test.mjs`.
+
+**Riesgo residual:** las cuotas requieren IP de proxy verificada y origen no accesible directamente; NAT compartido puede producir falsos positivos que deben vigilarse sin desactivar defensas. Órdenes `LEGACY` anonimizadas no conservan snapshots para correlación. No se generaron correos, cobros ni guías reales.
 
 **Refutaciones que no serían válidas:** “ya existe Turnstile en login”, “Origin está validado”, “la expiración libera stock”, “k6 pasa” o “PRD aún no está activa”. Origin no autentica a un script y la expiración no evita el abuso repetido.
 
 ### MNT-SEC-003 — Media: JavaScript de Wompi se ejecuta en una página con PII y token de recibo
 
-**Estado:** Resuelto · **Clase:** exposición a terceros / cadena de suministro.
+**Estado:** [x] Resuelto · **Clase:** exposición a terceros / cadena de suministro.
 
 **Evidencia**
 
@@ -163,7 +170,7 @@ Un script puede crear carritos invitados y confirmar pedidos con `submissionId` 
 
 ### MNT-SEC-004 — Media: rate limiting incompleto en webhooks y APIs públicas
 
-**Estado:** Resuelto · **Clase:** agotamiento de recursos y diferencia documento-código.
+**Estado:** [x] Resuelto · **Clase:** agotamiento de recursos y diferencia documento-código.
 
 **Evidencia**
 
@@ -190,11 +197,18 @@ Un script puede crear carritos invitados y confirmar pedidos con `submissionId` 
 - `searchQuickCatalog` añade `'use cache'` sobre la consulta normalizada ≤100 caracteres con tags de catálogo/inventario; DANE y ambos feeds conservan su caché de datos etiquetada. No se incluye IP, cookie ni sesión en claves ni se crea caché HTTP pública para respuestas dinámicas. El manifiesto de superficie (`guard:security-surface`) exige `consumeOperationRateLimit` en todos estos handlers (incluidos `webhooks/mercado-libre`, `GET /api/wishlist` y descargas de recibo).
 - La auditoría independiente reprodujo en vivo contra standalone + PG17 las brechas residuales iniciales (webhook `mercado-libre` sin cuota, ventanas en memoria `globalThis` en `GET /api/wishlist` y `POST /api/consent/cookies` con DoS a IPs inocentes, y `Retry-After` ausente en `recibos/[token]/descargar`) y verificó su bloqueo definitivo: 20 admisiones + 20 `429` en `mercado-libre`, `6.251/6.251` llamadas PG17 en `wishlist` (`200` a IP inocente), `3.000/3.000` antes de parsear en `consent/cookies` (`202` a IP inocente), `Retry-After` dinámico en todos los `429` (incluido `receipt.download.ip`) y filas reales en `OperationRateLimit`. Cobertura permanente en `tests/vitest/mnt-security-scoped.test.ts`, `tests/vitest/a2-routes-events/webhooks.test.ts`, `tests/a2-routes-public/{catalog-engagement,cookie-consent,receipts,growth}.test.ts` y `tests/a2-admin-rate-limit.test.mjs`.
 
+- **Seguimiento `fix/security-audit-followup`:**
+  - `packages/integrations/src/guest-order-access-service.ts` elimina las dos lecturas previas a la cuota (`guestOrderChallenge.findUnique` y `orderReceipt.findFirst`) en `requestCode`, ejecutando `enforceIpRateLimit` antes de tocar BD (`0` lecturas con bucket agotado, manteniendo replay idempotente dentro de la transacción).
+  - `apps/web/lib/actions/postsale.ts` aplica `consumeSupportIpRateLimit` antes de resolver sesión/pedido (`orderActor`) en `createSupportTicketAction` y `replySupportTicketAction`, conservando luego la cuota `.subject`.
+  - `apps/web/app/api/catalog/back-in-stock/route.ts`, `apps/web/app/api/newsletter/subscribe/route.ts` y `apps/web/lib/actions/b2b-public.ts` consumen su cuota distribuida incluso en ramas honeypot (manteniendo respuesta silenciosa dentro de cuota y `429` cuando se agota).
+  - `apps/web/app/api/consent/cookies/route.ts`, `apps/web/app/api/metrics/funnel/route.ts` y `apps/web/app/api/recibos/[token]/documentos/[kind]/[id]/route.ts` mueven `getDatabase()` dentro del bloque `try` que promete `503`.
+  - Verificado con `pnpm guard:security-surface`, suites Vitest públicas/acciones y `tests/postsale-account.test.mjs` (`29/29`).
+
 **Riesgo residual:** las cuotas dependen de IP de proxy verificada y de que el origen no sea accesible directamente; NAT compartido puede producir falsos positivos. La protección WAF/DDoS de borde sigue siendo evidencia de infraestructura obligatoria, no sustituida por estos buckets.
 
 ### MNT-SEC-005 — Media: telemetría pública permite contaminar analítica
 
-**Estado:** Resuelto · **Clase:** integridad de datos / escritura anónima.
+**Estado:** [x] Resuelto · **Clase:** integridad de datos / escritura anónima.
 
 **Evidencia**
 
@@ -221,7 +235,7 @@ Un script puede crear carritos invitados y confirmar pedidos con `submissionId` 
 
 ### MNT-SEC-006 — Media: integridad incompleta de cotizaciones Aveonline
 
-**Estado:** Resuelto · **Clase:** precio y elegibilidad logística.
+**Estado:** [x] Resuelto · **Clase:** precio y elegibilidad logística.
 
 **A. La caché omite el valor declarado**
 
@@ -253,11 +267,28 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 - `quoteCheckoutShippingAction` ya no sobrescribe con `context.codEnabled`: cotiza por transportadora hasta cuatro iteraciones y solo añade `codTerms` si converge `recaudo = mercancía + envío`. `verifyShippingOffersToken` valida `codTerms.quoteId === aveonline:<carrierId>:cod:<totalCents>`, `totalCents >= shippingCents` y prohíbe `codEligible` en `STANDARD_CARRIER_CODE`; `confirmCheckoutAction` compara `reviewFingerprint` contra `codTerms.reviewFingerprint` en tiempo constante y reenvía `codCollectionCents` a `OrderService.checkout`, que vuelve a exigir `codCollectionCents === totalCents` antes de crear la orden (bloqueando expansión de carrito 1×→6× incluso con huella pública recalculada). `Order.shippingCodEligible` impide cambios posteriores no sellados desde recibo.
 - Verificado con pruebas unitarias (`tests/vitest/shipping-live-quoting.test.ts`, `tests/vitest/a2-checkout-payments.test.ts`), integración PG17 (`tests/checkout-orders.test.mjs`, `tests/payment-services.test.mjs`), prueba de exploit en vivo 1B/6A sobre PG17 y E2E Aveonline (`e2e/logistics-email-invoice.spec.ts` + `e2e/u3-logistics-poka-yoke.spec.ts`).
 
+- **Seguimiento `fix/security-audit-followup`:**
+  - `packages/integrations/src/shipping-providers.ts` sustituye el redondeo COD en `createLabel` por `codCentsToExactPesos` (rechaza centavos no enteros `% 100n !== 0n`), y `shipping-service.ts` asigna el recaudo COD entre envíos y bultos en unidades exactas de `100n` centavos sin deriva.
+  - Migración `64` (`20261212020000_shipping_quote_origin_credential_binding`) añade `shippingOriginLocationId` y `shippingCredentialId` (FKs UUID e inmutables tras `PENDING` en `enforce_order_f3_4_snapshots()`); `OrderService.prepareShippingQuoteContext`/`checkout`, `verifyShippingOffersToken`, `ShippingService.quoteAveonlineRates`/`ensureFulfillments`/`labelRequest` y `syncOriginFromAveonlineAction` atan cotización, reserva de stock (`planStock`), credencial activa única y emisión de guía al mismo origen y credencial (fallando cerrado ante múltiples credenciales activas o cambio posterior).
+  - `parseGuide` en `shipping-providers.ts` contrasta transportadora (`idtransportador`/`codeTransportador`/nombre canónico) y `valorrecaudo` exacto tanto en `createLabel` como en `findLabel` (`reconcileLabel`), rechazando sustituciones de transportadora o recaudos divergentes/omitidos.
+  - `packages/integrations/src/shipping-shared.ts` exige cobertura exacta `capturedNetCents + openCodCents === order.totalCents` en `assertPaidOrder`, bloqueando efectos logísticos cuando un COD parcial (p. ej. `60.000` sobre `100.000`) no cubre el saldo total.
+  - `apps/web/lib/actions/checkout.ts` acota el fan-out de cotización Aveonline (`≤ 8` ofertas, `≤ 6` transportadoras COD, `≤ 3` iteraciones y presupuesto global `≤ 12` recotizaciones COD → máximo `13` llamadas totales en vez de `101`); `parseAveonlineQuoteResponse` acota a `50` cotizaciones.
+  - **Ronda 2 `fix/security-audit-followup` (rechazo Kimi):**
+    - `parseGuide` (`shipping-providers.ts`) y `parseAveonlineQuoteResponse` (`aveonline-quoting.ts`) pasan a validación estricta *fail-closed*: exigen coherencia entre `idtransportador`/`codeTransportador` y el nombre canónico/alias de la transportadora, rechazan contradicciones (p. ej. ID Envía `29` + `SERVIENTREGA`), rechazan IDs desconocidos sin ID devuelto o sin nombre esperado (p. ej. `999999` + `OTRA`), rechazan filas duplicadas por transportadora, `contraentrega: true` o `valorrecaudo > 0` en prepago y discrepancias de `valoracion`.
+    - Migración `66` (`20261212040000_aveonline_credential_version_origin_binding`) añade `IntegrationCredential.secretVersion` (monotónico en `rotate()`, no alterado en `reencryptWithActiveKey()`, bloqueando `rotate()`/`revoke()` mientras existan `ShipmentPackage` en `CLAIMED`/`RECONCILING`), `Order.shippingOriginMunicipalityCode` + `Order.shippingCredentialVersion` (inmutables en `enforce_order_f3_4_snapshots()`) y `ShipmentPackage.credentialVersion` + `credentialFingerprint` (sellados antes de `createLabel` y verificados *fail-closed* antes de `findLabel` en `reconcileLabel`, cerrando rotaciones in-place bajo el mismo UUID y mutaciones de municipio de origen).
+    - `computePackedPackage` y `OrderService.prepareShippingQuoteContext` pasan `lineDeclaredValueCents` exacto por línea (`declaredValueCentsToAveonlinePesos`) para paridad exacta entre cotización y empaquetado (`1.000` unidades con descuento = `10.001` COP en ambas rutas, sin deriva de `10.000` por redondeo unitario).
+    - `ShippingService.openAveonlineQuoteSession` impone un presupuesto estricto de **peticiones HTTP salientes** (`maxHttpRequests = 13`, contando `authenticateSession`, `cotizarDoble` y reintentos) y reutiliza un único token JWT durante toda la cotización.
+  - **Ronda 3 `fix/security-audit-followup` (seguimiento Kimi sobre parser Aveonline):**
+    - `parseAveonlineQuoteResponse` (`aveonline-quoting.ts`) y `parseGuide` (`shipping-providers.ts`) comparten ahora el mismo validador de alias escalares (`readConsistentAveonlineScalar` sobre `AVEONLINE_CARRIER_ID_KEYS = ["codTransportadora", "idtransportador", "codeTransportador"]` con `Object.hasOwn`), validador de alias de nombre (`resolveConsistentAveonlineCarrierName`), validador de alias de recaudo/valoración (`AVEONLINE_COD_AMOUNT_KEYS`, `AVEONLINE_DECLARED_VALUE_KEYS`) y coherencia de moneda `COP` (`readConsistentAveonlineCurrency`). El caso reproducido `codTransportadora=1009`, `idtransportador=1009`, `codeTransportador=29` falla cerrado con `INVALID_RESPONSE` y nunca alcanza el sello HMAC `offersToken` como `codEligible: true`.
+    - Se reemplazan `isTruthyCodFlag` e `isGuideTruthyCodFlag` por `parseAveonlineCodFlag` *fail-closed*: admite solo ausencia (`undefined`/`null`), verdaderos documentados (`true`, `1`, `"1"`, `"true"`, `"si"`, `"sí"`) y falsos documentados (`false`, `0`, `"0"`, `"false"`, `"no"`), rechazando con `INVALID_RESPONSE` objetos (`{}`), arreglos, cadenas vacías y valores ambiguos/desconocidos (incluido `contraentrega: "yes"` y `contraentrega: {}`) en cotizaciones y guías prepago/COD.
+  - Verificado con pruebas A/B en `tests/vitest/{shipping-live-quoting,logistics-email-invoice,a2-checkout-payments,corte3-cart-checkout-payments,aveonline-origin-sync-action}.test.ts`, `tests/payment-services.test.mjs`, `tests/shipping-services.test.mjs`, `tests/checkout-orders.test.mjs`, `tests/a3-shipping-concurrency.test.mjs` y `tests/database-security.test.mjs`.
+  - **Dictamen independiente final (Kimi, `8e431d8`):** la cara A reprodujo la aceptación de aliases contradictorios (`codTransportadora=1009`, `idtransportador=1009`, `codeTransportador=29`) y de `contraentrega: "yes"`/`{}` como prepago; la cara B rechaza ambos casos con `INVALID_RESPONSE` en cotización y guía, sin emitir el sello HMAC de la oferta inválida. Las regresiones de checkout, pagos, envíos, concurrencia y base de datos permanecieron verdes: `MNT-SEC-006` queda `[x]` certificado.
+
 **Riesgo residual:** no se contactó Aveonline real/sandbox. Antes de habilitar una cuenta o transportadora COD debe comprobarse que devuelve la evidencia exigida; si no, permanece no elegible por diseño. La caché estimada solo conserva disponibilidad prepagada, no certifica cobertura COD.
 
 ### MNT-SEC-007 — Media: no se certifica mínimo privilegio del runtime PostgreSQL
 
-**Estado:** Resuelto · **Clase:** brecha de control de autorización y despliegue.
+**Estado:** [x] Resuelto · **Clase:** brecha de control de autorización y despliegue.
 
 **Evidencia**
 
@@ -282,11 +313,22 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 - La configuración Prisma y de recuperación separa `DIRECT_URL` para migraciones/respaldos; `pnpm db:provision-runtime` fija contraseña y revoca `TEMP`/`CREATE` por conexión administrativa sin imprimir secretos. `release:verify` exige usuario runtime y migrador distinto por configuración y comprueba en vivo `current_user`, flags, membresías, ownership y ACL mediante `verifyRuntimeDatabasePrivileges`; `/api/health/ready` exige además identidad `app_runtime` no superusuario en `STG`/`PRD`.
 - La auditoría independiente reprodujo una escalación completa `app_runtime → SUPERUSER` vía `TEMP ON DATABASE` (`pg_temp."Product"` + `refresh_product_search_vector`), ejecución bajo `postgres` vía `CREATE TEMP VIEW "Category"` + `Category_maintain_tree` y bypass `GRANT REFERENCES ("id") ON "Customer"`, además de los 4 bypasses previos (`_prisma_migrations`, `vault`, vista pública, `pg_net`). Todo quedó bloqueado y certificado en `tests/database-security.test.mjs`, `tests/mnt-security-runtime.test.mjs` (incluida ejecución real de `OperationsService.synchronizeNotifications` sin `TEMP`), Supabase local (`:54422`, `63` mig., `runtime_temp=false`, `public_temp=false`, `definer_without_pg_temp=0`) y las `2.377` denegaciones RLS/Data API.
 
-**Riesgo residual:** `BYPASSRLS` es una decisión explícita porque no existen políticas para el backend; una credencial runtime comprometida conserva acceso a los datos aplicativos permitidos. Deben protegerse la URL, el origen y la identidad migradora, y repetir la verificación real en cada STG/PRD. El fallback `postgres` queda limitado al desarrollo local y no supera el release. Supabase puede asignar al migrador `postgres`/`supabase_admin` una membresía con `ADMIN OPTION`; se admite solo por su privilegio previo y cualquier otro miembro falla la postura.
+- **Seguimiento `fix/security-audit-followup`:**
+  - `packages/db/src/health-service.ts` y `apps/web/app/api/health/ready/route.ts` comparan `REQUIRED_SCHEMA_MIGRATIONS` (`65` migraciones en HEAD) vía `unnest(...)` y rechazan con `503` cualquier esquema atrasado (`appliedMigrations < 65` o `missingRequiredMigrations > 0`) o sin `revoke_postgrest_on_new_function`.
+  - Migración `65` (`20261212030000_runtime_prisma_migrations_guard`) refuerza `enforce_rls_on_new_table()` para revocar `ALL` y `MAINTAIN` también al recrear `_prisma_migrations` bajo privilegios por defecto `ALL`, concediendo solo `SELECT` a `app_runtime_grants`; `verify-security-posture.ts` audita además `pg_default_acl`.
+  - `scripts/lib/runtime-role.mjs` incorpora `reconcileRuntimeDatabasePosture(client)` (invocada en `provisionRuntimeRole` y en `scripts/dr-drill.mjs` tras `pg_restore --no-owner --no-privileges`), y `dr-drill.mjs` verifica las 65 migraciones, `verifyRuntimeRolePosture === []` y acceso operativo real como `SET LOCAL ROLE "app_runtime"` (`SELECT` en `"Order"` y `"_prisma_migrations"` exitosos; `TEMP`, `auth.users`, `INSERT` en `"_prisma_migrations"` y DDL bloqueados con `42501`).
+  - `tests/mnt-security-runtime.test.mjs` reemplaza la prueba `pg_temp` por una demostración A/B real con todas las columnas leídas/escritas por `refresh_product_search_vector` (A-side vulnerable escala `app_runtime` a `rolsuper=true`; B-side productiva con `pg_temp` al final mantiene `rolsuper=false`) y verifica recreación de `_prisma_migrations` bajo `ALTER DEFAULT PRIVILEGES ... GRANT ALL`. `tests/recovery-health.test.mjs` (`11/11`) demuestra el fallo `42501` tras `--no-owner --no-privileges` y su recuperación completa tras `reconcileRuntimeDatabasePosture`.
+  - **Ronda 2 `fix/security-audit-followup` (rechazo Kimi):**
+    - `apps/web/app/api/health/ready/route.ts`, `packages/db/src/health-service.ts` y `scripts/dr-drill.mjs` exigen el conjunto exacto de `66` migraciones (`appliedMigrations === requiredMigrations.length && missingRequiredMigrations === 0 && unexpectedMigrations === 0 && unfinishedMigrations === 0`), devolviendo `503` / `CRITICAL` / `DR_MIGRATIONS_INVALID` ante migraciones extra, desconocidas o duplicadas.
+    - `packages/db/src/runtime-privileges.ts` detecta `WITH GRANT OPTION` en BD, esquemas, tablas, columnas, secuencias, funciones y tipos (vía `has_*_privilege(..., '... WITH GRANT OPTION')` y `aclexplode(...) WHERE is_grantable`), audita `pg_default_acl` global (`defaclnamespace = 0`) y por esquema mediante `LEFT JOIN pg_namespace` (incluyendo `is_grantable`), y exige ambos event triggers (`enforce_rls_on_new_table` y `revoke_postgrest_on_new_function` en modo `'O'`). `packages/db/src/verify-security-posture.ts` aplica igualmente `LEFT JOIN pg_namespace` e `is_grantable` sobre `pg_default_acl`, y normaliza casts `ARRAY[...::character varying]::text[]` en roundtrip `pg_dump`/`pg_restore`.
+    - `scripts/lib/recovery-evidence.mjs` exige `revoke_postgrest_on_new_function` en `sourceSchemaEvidence`; `scripts/lib/runtime-role.mjs` crea roles base PostgREST (`anon`/`authenticated`/`service_role`) si faltan en un clúster vacío, usa `REVOKE ... CASCADE` y limpia `ALTER DEFAULT PRIVILEGES` globales y de `public`; `scripts/dr-drill.mjs` ejecuta `verifySecurityPosture` completo y la sonda viva de no-redelegación `GRANT SELECT ON public."Order" TO anon` bajo `app_runtime`.
+    - Verificado con pruebas A/B reales en `tests/a2-routes-public/seo-feeds-health.test.ts` (`33/33`), `tests/mnt-security-runtime.test.mjs` (`7/7`: redelegación A/B `WITH GRANT OPTION`, `ALTER DEFAULT PRIVILEGES` global y drop de `revoke_postgrest_on_new_function`), `tests/database-security.test.mjs` (`26/26`) y `tests/recovery-health.test.mjs` (`12/12`: incluyendo restauración DR real sobre un segundo clúster PostgreSQL 17 vacío en `:54427` sin roles preexistentes).
+
+**Riesgo residual:** `BYPASSRLS` es una decisión explícita porque no existen políticas para el backend; una credencial runtime comprometida conserva acceso a los datos aplicativos permitidos. Deben protegerse la URL, el origen y la identidad migradora, ejecutar `pnpm db:provision-runtime` tras cualquier restauración `--no-owner --no-privileges` (documentado en Runbook 5) y repetir la verificación real en cada STG/PRD. El fallback `postgres` queda limitado al desarrollo local y no supera el release. Supabase puede asignar al migrador `postgres`/`supabase_admin` una membresía con `ADMIN OPTION`; se admite solo por su privilegio previo y cualquier otro miembro falla la postura.
 
 ### MNT-SEC-008 — Media: eventos de ataque sin canal de alerta y webhooks rechazados sin traza prometida
 
-**Estado:** Resuelto · **Clase:** detección y respuesta.
+**Estado:** [x] Resuelto · **Clase:** detección y respuesta.
 
 **Evidencia**
 
@@ -309,11 +351,18 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 - `getSecurityAlertChannel` valida la URL en origen mediante `validateSecurityAlertChannelUrl` y `domainEventWorker` aísla errores de configuración del canal de alertas para no detener el resto del outbox. `SecurityAlertDispatcher` entrega JSON HTTPS firmado HMAC-SHA256 con timestamp, `Idempotency-Key`, `alertId` estable y `redirect: "error"`. `scripts/lib/release-readiness.mjs` clasifica IPs por bytes con paridad exacta frente a `integration-utils.ts` (bloqueando `192.88.99.0/24`, `2001:db8::/32`, `fec0::/10`, `::ffff:0:0/96`, etc.), exige `RELEASE_ALERT_CHANNEL_VERIFIED`, envía una sonda `CHANNEL_PROBE` real y reencola dead-letters con auditoría `SECURITY_ALERT_RECOVERY_QUEUED`.
 - La auditoría independiente reprodujo 3 evasiones adicionales en standalone (Wompi `?credentialId=<random-uuid>`, Mercado Libre `topic` no soportado `401`, Resend con `0` credenciales `401`) y la deriva de `release-readiness.mjs`; tras la corrección, las 3 evasiones registraron `6/6` eventos en vivo sobre standalone (`:4110`, `app_runtime`) y las suites `mnt-security-008`, `release-readiness` y `mnt-security-alerts` pasaron al 100 %.
 
+- **Seguimiento `fix/security-audit-followup`:**
+  - `apps/web/app/api/webhooks/mercado-libre/route.ts` separa `INVALID_INPUT` de `INVALID_SIGNATURE`, devolviendo `400` sin emitir `WEBHOOK_MERCADO_LIBRE_SIGNATURE_REJECTED` ante JSON malformado o payload inválido previo a validar HMAC.
+  - `packages/integrations/src/svix.ts` clasifica secretos almacenados malformados como `EmailProviderError("INVALID_CREDENTIAL")` y `packages/integrations/src/email-service.ts` separa `this.credentials()` de `verifySvixWebhook()`, relanzando de inmediato `EmailValidationError("INVALID_INPUT")` una vez autenticado el HMAC para que un segundo secreto Resend no sobrescriba el resultado con `INVALID_SIGNATURE` ni dispare alertas falsas.
+  - `apps/web/lib/security/scheduler-events.ts` y `webhook-events.ts` aceptan `PrismaClient | (() => PrismaClient)` y resuelven `getDatabase()` dentro de su `try/catch`; los cinco schedulers `/api/jobs/*` (incluido el bloque `finally` de `domain-events`) y los tres webhooks pasan `getDatabase` de forma diferida para aislar fallos de inicialización del cliente BD.
+  - **Ronda 2 `fix/security-audit-followup` (rechazo Kimi):** `packages/integrations/src/email-service.ts` separa `operationalError` de `signatureFailure` en `processWebhook`: si ninguna credencial verifica el HMAC y al menos una credencial activa falla operativamente (JSON corrupto, descifrado de bóveda o `svixSecret` malformado, o tope de listado `100`), relanza el error operativo (`EmailProviderError: INVALID_CREDENTIAL` / error de bóveda → HTTP `500` + `APPLICATION_ERROR`, sin `WEBHOOK_RESEND_SIGNATURE_REJECTED`), sin impedir que otra credencial sana coincidente procese el webhook ni suprimir `INVALID_SIGNATURE` (`401` + evento de firma) cuando todas las credenciales activas están sanas y ninguna coincide. `packages/integrations/src/svix.ts` valida base64/base64url estricto antes de decodificar `svixSecret`.
+  - Verificado con pruebas A/B en ambos órdenes en `tests/vitest/mnt-security-008.test.ts` (`16/16`), `tests/vitest/a2-routes-events/{webhooks,jobs,signatures,svix-replay,email-template-idempotency}.test.ts`, `tests/mnt-security-alerts.test.mjs` y `tests/channel-orders.test.mjs`.
+
 **Riesgo residual:** se probó un receptor HTTP local real, no un proveedor on-call comercial. STG/PRD deben configurar un receptor HTTPS compatible, comprobar la sonda y confirmar recepción humana antes de `RELEASE_ALERT_CHANNEL_VERIFIED=YES`. El receptor debe deduplicar por `alertId`; la disponibilidad de los schedulers y del canal sigue siendo un control operativo. Una anomalía persistente puede generar un recordatorio por ventana. El catch-up cubre 24 h; una interrupción mayor exige revisar los eventos históricos manualmente.
 
 ### MNT-SEC-009 — Media/baja: CSP permite scripts inline y el nonce no participa en la política
 
-**Estado:** Resuelto · **Clase:** defensa en profundidad XSS / cadena de suministro.
+**Estado:** [x] Resuelto · **Clase:** defensa en profundidad XSS / cadena de suministro.
 
 **Evidencia**
 
@@ -338,7 +387,7 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 
 ### MNT-SEC-010 — Baja: validación SSRF no resuelve ni fija direcciones IP
 
-**Estado:** Resuelto · **Clase:** SSRF por DNS/rebinding desde credenciales administrativas.
+**Estado:** [x] Resuelto · **Clase:** SSRF por DNS/rebinding desde credenciales administrativas.
 
 **Evidencia**
 
@@ -364,7 +413,7 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 
 ### MNT-SEC-011 — Baja: nuevas mutaciones logísticas no revalidan actor dentro de transacción
 
-**Estado:** Resuelto · **Clase:** TOCTOU de autorización / regresión del invariante.
+**Estado:** [x] Resuelto · **Clase:** TOCTOU de autorización / regresión del invariante.
 
 **Evidencia**
 
@@ -385,7 +434,7 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 
 ### MNT-SEC-012 — Baja: huecos de higiene de entrada y cadena de suministro
 
-**Estado:** Resuelto.
+**Estado:** [x] Resuelto.
 
 - `apps/web/lib/actions/b2b-public.ts:230` y `:307` usan `Object.fromEntries(formData)` y esquemas no estrictos, en vez de `closedFormObject`; duplicados/campos desconocidos no se rechazan de forma homogénea. `verifyWompiPaymentAction` (`apps/web/lib/actions/payments.ts:330-338`) tampoco cierra el formulario. No se demostró escalación por esta vía, pero contradice el invariante de entrada y debe unificarse.
 - `.gitleaks.toml` existe, pero `.github/workflows/ci.yml` no ejecuta Gitleaks ni otra herramienta de secretos. No se certificó el historial completo.
@@ -400,11 +449,17 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 - CI añade `secret-scan` con permisos mínimos explícitos (`permissions: contents: read, pull-requests: read` — requerido por `gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e` v3.0.0 para `GET /pulls/{n}/commits`), `GITLEAKS_VERSION: "8.30.1"`, `GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"`, `fetch-depth: 0`, historial completo en PR (`gitleaks git`) y ejecución semanal dentro de `verify`. `.gitleaks.toml` usa `[[allowlists]]` con `targetRules = ["generic-api-key", "jwt"]` y `condition = "AND"` acotado a fixtures.
 - `minimatch` quedó en `11.0.12` mediante override (`>=11.0.10`), sin `11.0.9`; `pnpm audit --audit-level=low` devuelve cero vulnerabilidades. PostgreSQL `17.12-alpine` y k6 `1.3.0` fijan tag + digest `@sha256:` en CI, integración, recuperación y k6. `tests/vitest/mnt-security-012-supply-chain.test.ts` pasa `5/5` y `tests/foundation.test.mjs` `21/21`.
 
+- **Seguimiento `fix/security-audit-followup`:**
+  - `.gitleaks.toml` elimina la exención de archivo completo sobre `.env.example`, retira todo `regexTarget = "line"` y reemplaza prefijos no anclados por allowlists estrictas con `regexTarget = "secret"`, `condition = "AND"` y expresiones ancladas `^...$`: `.env.example` admite solo placeholders `^REPLACE_WITH_[A-Z0-9_]+$` bajo `generic-api-key`; Turnstile admite solo las llaves documentadas de prueba bajo `generic-api-key`; y la regla `jwt` queda aislada al único JWT RFC 7519 de `tests/auth-security.test.mjs`.
+  - Verificación real con `ghcr.io/gitleaks/gitleaks:v8.30.1`: los cuatro JWT sintéticos (control, `.env.example`, línea Turnstile y fixture en `tests/`) pasan de `1/4` (configuración anterior) a **`4/4` detectados**, mientras el escaneo completo de historial Git (`gitleaks git .`) devuelve **`0` hallazgos**.
+  - Los digests de contenedor en `.github/workflows/ci.yml`, `scripts/lib/postgres-test-harness.mjs`, `scripts/lib/recovery-process.mjs`, `scripts/run-integration-tests.mjs`, `scripts/test-k6.mjs` y `docs/OPERATIONS.md` se actualizan a los índices OCI multi-arquitectura verificados con `podman manifest inspect`: `postgres:17.12-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32` y `grafana/k6:1.3.0@sha256:3ddc8b1a33a2c3d8edc6e99b6a762ae36cba08788463458f5e6a7703e14eb77d`.
+  - **Ronda 2 `fix/security-audit-followup` (rechazo Kimi):** `.github/workflows/ci.yml` elimina el `if: github.event_name == 'pull_request'` del paso CLI de Gitleaks para ejecutar `test ! -e .gitleaksignore` y `gitleaks git --config .gitleaks.toml --ignore-gitleaks-allow --redact --verbose .` en **todos** los eventos (`pull_request`, `push`, `schedule`); `scripts/check-git-hygiene.mjs` prohíbe `.gitleaksignore` y directivas inline de omisión `gitleaks:allow` en archivos rastreados fuera de `docs/`. Demostrado A/B con `ghcr.io/gitleaks/gitleaks:v8.30.1` sobre 5 JWT sintéticos (incluyendo `// gitleaks:allow`): `4/5` sin bandera vs. **`5/5` detectados** con `--ignore-gitleaks-allow`, `0` falsos positivos sobre fixtures permitidos y `0` filtraciones en los `166` commits del historial. Cubierto en `tests/vitest/mnt-security-012-supply-chain.test.ts` (`6/6`).
+
 **Riesgo residual:** repositorios bajo una organización requieren `GITLEAKS_LICENSE`; la certificación final exige observar `secret-scan` y `verify` en verde en GitHub Actions en el PR. El escaneo no reemplaza rotación si un secreto se filtra después.
 
 ### MNT-QA-001 — Baja: aislamiento deficiente de la compuerta E2E
 
-**Estado:** Resuelto · **Clase:** integridad de pruebas, no vulnerabilidad productiva confirmada.
+**Estado:** [x] Resuelto · **Clase:** integridad de pruebas, no vulnerabilidad productiva confirmada.
 
 La ejecución completa reveló tres fallos con solo dos causas, cuyas trazas descartan una brecha de seguridad en el comportamiento revisado:
 
@@ -422,17 +477,31 @@ La ejecución completa reveló tres fallos con solo dos causas, cuyas trazas des
 - La auditoría independiente detectó además dos regresiones reales bajo ejecución compartida: (1) desbordamiento horizontal `385 > 375 px` en `/admin/auditoria` al quedar en página 1 el código no mapeado `STOCK_LOCATION_ORIGIN_SYNCED_AVEONLINE`, resuelto mapeando el 100 % de acciones/entidades faltantes en `governance-validation.ts` y aplicando `min-w-0` + `wrap-anywhere` en `AdminDataTable` y `AuditLogTable`; y (2) pérdida intermitente de entradas en formularios rápidos (causa del reintento previo en shard 3) por cierre obsoleto en `onBlur` de `DurationInput` y `StrictIntegerInput`, corregida leyendo `event.currentTarget.value` en `numeric-inputs.tsx`.
 - La secuencia compartida `b2b-channel + channel-accounts + logistics-email-invoice + u4-governance` pasó **13/13** en `1.4m` (`0` overflow en `375/1440 px`), la secuencia de 6 specs con `payment-providers` y `admin-operations` pasó **18/18**, `u4-growth-poka-yoke` pasó `3/3` repeticiones, `--shard=3/4` pasó **47/47** y los 4 shards de CI validan la matriz completa sin relajar afirmaciones de seguridad.
 
-**Riesgo residual:** otros fixtures comparten la base desechable y pueden introducir dependencias nuevas; deben conservar namespaces/UUID propios y selectores acotados.
+- **Seguimiento `fix/security-audit-followup`:**
+  - `apps/web/components/admin/ui/admin-tabs.tsx` añade `useHydrated()` (`data-hydrated`, `disabled={!hydrated && !active}` para conservar foco accesible en el tab activo y evitar `scrollable-region-focusable`, y habilitación inmediata de foco en `focusAndSelect`) eliminando clics perdidos previos a la hidratación en la pestaña **Medios** y el resto de pestañas `/admin`. Asimismo, `apps/web/components/orders/checkout-form.tsx` guarda `#saved-address-selector` con `disabled={!hydrated || pending}` y `data-hydrated` (verificado en `tests/vitest/u5-checkout-forms.test.ts` y `e2e/ux-navigation-a11y.spec.ts --repeat-each=2` `2/2`) para impedir la pérdida de selección de dirección guardada durante la hidratación SSR.
+  - `e2e/checkout-turnstile.ts` instala la ruta simulada sobre `context` y envuelve idempotentemente `browser.newContext()` para cubrir también contextos secundarios (verificado en `e2e/u3-logistics-poka-yoke.spec.ts` bloqueando explícitamente `https://challenges.cloudflare.com/**` antes del mock y exigiendo `^e2e_` en `passCheckoutTurnstile`), añade identidades colombianas únicas (`createUniqueColombianIdentity`), generador de IMEI con dígito Luhn válido (`createUniqueValidImei`) y reposición de `SONY-WH1000XM5-BLACK` a `6 disponibles` entre ejecuciones.
+  - `e2e/channel-accounts.spec.ts` (y `scripts/lib/mercado-libre-fixture.mjs`), `e2e/logistics-email-invoice.spec.ts`, `e2e/b2b-channel.spec.ts`, `e2e/admin-operations.spec.ts`, `e2e/p7-production-certification.spec.ts`, `e2e/catalog-media.spec.ts` y `e2e/p4-checkout-account-b2b.spec.ts` eliminan estado persistente entre repeticiones (serialización explícita de cuenta/lectura en canales + `sellerId` configurable y cierre `SUPERSEDED` válido en `ChannelSyncJob`, revocación en `finally`, `trackingCode` único y contraste `ENVIA`/`valorrecaudo` en Aveonline, `SerializedUnit` con UUIDs ordenados e IMEI Luhn único, anchos PNG únicos por repetición y posiciones dinámicas en medios).
+  - **Ronda 2 `fix/security-audit-followup` (rechazo Kimi):**
+    - `apps/web/components/catalog/product-media-gallery.tsx` añade `autoLoadModel` (por defecto `true` en tienda; `false` desde `CatalogMediaPreviewCard` en `apps/web/components/admin/catalog-media-forms.tsx`) y `e2e/catalog-media.spec.ts` abandona `/admin/catalogo/[id]` vía `about:blank` antes de instalar el observador `page.on("request")` (desconectándolo con `page.off` en `finally`), eliminando la carrera de red en `:324`; además captura y restaura los `ProductMedia` canónicos previos en `afterAll` y rastrea todos los sufijos/IDs `CmsMedia`.
+    - `e2e/canonical-state.ts` y `e2e/checkout-turnstile.ts` eliminan la inflación sin kárdex de `StockLevel.onHand` en `clearCheckoutRateLimits`, restauran `browser.newContext` en `afterAll` y restauran stock canónico con liberación real de reservas (`OrderLifecycleService`/`releaseStock`) + asientos `InventoryLedger` `ADJUSTMENT` (100 % paridad de kárdex).
+    - `scripts/lib/mercado-libre-fixture.mjs` valida `sellerId` y todos los IDs de recursos/URL como enteros seguros positivos (`parsePositiveSafeInteger`, rechazando `0` y valores `> Number.MAX_SAFE_INTEGER` con `400`) y expone `POST /__fixture/reset` (preservando secuencia monotónica de IDs remotos). `e2e/channel-accounts.spec.ts` usa referencia de evidencia única por corrida (`SETTLEMENT-E2E-<runTag>`), afirma el `<li>` exacto del ledger por `Pedido` + `Evidencia` (sin `.first()` global) y desvincula/revoca atómicamente cuentas/credenciales + retira ubicaciones temporales.
+    - Se restaura todo estado canónico mutado (`StoreSettings`, `SHOWROOM`, `AdminUser ...c201`, `CmsPage`/`CmsMedia`, `LocalDeliveryZone`, `WholesaleTier`, `DomainOutbox`, `Review`, `ChannelAccount`/`IntegrationCredential`, ubicaciones temporales) en `cms-admin`, `cms-storefront`, `admin-operations`, `u3-orders-invoicing-poka-yoke`, `checkout-orders`, `logistics-email-invoice`, `meta-catalog-capi`, `u2-commercial-poka-yoke`, `p2-footer-reviews-banners` y `b2b-channel`.
+  - **Ronda 3 `fix/security-audit-followup` (seguimiento Kimi sobre aislamiento Meta):**
+    - `e2e/meta-catalog-capi.spec.ts` elimina toda revocación global por `provider: "meta"` / `environment` en `beforeAll` y `afterAll`, rastrea el UUID de cada credencial creada (incluida la creada vía UI en `/admin/integraciones` con `accountName` único y limpieza por UUID en `finally`), y concentra el cierre únicamente en `revokeCredentialsByIds` (`id: { in: [...] }`).
+    - Añade prueba canaria real (`canary: preserves a valid foreign Meta credential after spec cleanup while revoking only spec-owned UUIDs`) que verifica el cierre por UUID de las credenciales del spec, crea credenciales Meta válidas ajenas (`LOCAL` y `STG`) tras `beforeAll` (respetando el índice único parcial `IntegrationCredential_meta_active_unique`), comprueba tras `cleanupSpecResources()` que permanecen activas y descifrables mientras los UUID del spec quedan revocados, y las revoca explícitamente por sus UUID en `finally`; cubierto además por guardia en `tests/vitest/mnt-qa-001-e2e-hygiene.test.ts` (`3/3`), `e2e/meta-catalog-capi.spec.ts --repeat-each=2` (`6/6`) y **suite completa `pnpm test:e2e`: `182/182` pasadas en `20.1m` (`0` fallos, `0` omitidas, sin reintentos)**.
+    - **Dictamen independiente final (Kimi, `8e431d8`):** la cara A reprodujo la revocación global por `provider: "meta"`/`environment` y la omisión de la credencial creada por UI en el registro de limpieza; la cara B revoca únicamente UUID propios, incluida la credencial UI, y las canarias ajenas `LOCAL`/`STG` permanecen activas y descifrables tras la limpieza. Con la guardia `3/3`, la repetición Meta `6/6` y la E2E completa `182/182`, `MNT-QA-001` queda `[x]` certificado sin regresiones en los demás IDs.
+
+**Riesgo residual:** otros fixtures comparten la base desechable y pueden introducir dependencias nuevas; deben conservar namespaces/UUID propios, identidades COD únicas y selectores acotados.
 
 ## 4. Matriz de la checklist A–G
 
 | Área | Evaluación | Resultado |
 | --- | --- | --- |
 | **A. Infraestructura/red** | Parcial y pendiente de evidencia | HSTS, nosniff, frame deny, COOP/CORP/OAC, referrer y permisos están en `proxy.ts`; OWASP pasó con nonce en rutas dinámicas y excepción PPR explícita. No hay evidencia de WAF/DDoS, redirección HTTP real, certificado PRD ni restricción de acceso directo al origen. No se halló ACAO `*`, Swagger ni debug. Wompi quedó fuera de scripts/conexiones/frames y usa checkout alojado. |
-| **B. Secretos** | Parcial | `.env*` ignorados, cliente admin `server-only`, bóveda AES-GCM y separación de claves verificadas en código. Gitleaks cubre PR/historial periódico y el escaneo local no halló secretos; falta CI real y evidencia de bóvedas PRD/rotación operativa. |
+| **B. Secretos** | Parcial por infraestructura externa | `.env*` ignorados, cliente admin `server-only`, bóveda AES-GCM y separación de claves verificadas en código. Gitleaks cubre PR/historial periódico y el escaneo local no halló secretos; `secret-scan` y `verify` deben permanecer verdes en GitHub, y se requiere evidencia de bóvedas PRD/rotación operativa. |
 | **C. Auth/sesiones/acceso** | Fuerte en código, configuración PRD pendiente | MFA `aal2`, step-up, RBAC, cookies, timeout, recuperación, HIBP y ownership revisados. Hashing delegado a Supabase; su configuración PRD debe comprobarse. No se confirmó IDOR directo. |
 | **D. Datos/RLS/backups** | Parcial | 137 tablas y 2.377 denegaciones reales pasaron. El rol runtime de mínimo privilegio y su gate vivo ya existen; falta evidencia PRD de red/cifrado gestionado/Object Lock y del rol desplegado. Backups GPG AES-256 y DR real pasaron en pruebas. No se almacenan tarjetas; Wompi delega captura. |
-| **E. Entradas/lógica** | Certificado en código (`[x]`) | SQL parametrizado, React/JSON-LD seguros, uploads robustos, redirects allowlist, envío sellado, anti-automatización, B2B, telemetría, SSRF DNS pinning, formularios cerrados y TOCTOU logístico certificados con pruebas negativas y concurrencia real. |
+| **E. Entradas/lógica** | Certificado `[x]` en código | SQL parametrizado, React/JSON-LD seguros, uploads robustos, redirects allowlist, envío sellado, B2B, telemetría, SSRF DNS pinning, formularios cerrados, TOCTOU logístico, confianza/visibilidad COD, orden de cuotas Turnstile y validación estricta/origen/versión/presupuesto Aveonline certificados sobre `8e431d8`; las pruebas con proveedores reales pertenecen a Sandbox local/`M2`. |
 | **F. Pagos/webhooks/APIs** | Parcial por infraestructura externa | Wompi valida firma, ambiente, referencia, moneda y monto exacto, con replay/estado protegido y checkout alojado sin script/PII. Integridad Aveonline/COD y cuotas distribuidas tempranas en webhooks/APIs fueron corregidas; WAF/origen protegido siguen pendientes de evidencia. Svix/Mercado Libre tienen firma y replay revisados. |
 | **G. Errores/logs/monitoreo** | Implementado localmente; PRD pendiente | Errores públicos genéricos, traza de firmas/cuotas/500, exportación idempotente y canal local real verificados. Falta evidencia del destino on-call STG/PRD. |
 
@@ -464,20 +533,21 @@ Estos puntos no se marcan como vulnerabilidades confirmadas; se marcan como **ev
 
 | Comando/verificación | Resultado |
 | --- | --- |
-| Reproducción previa `MNT-SEC-003/004/005` | 12 pruebas rojas por las causas documentadas: widget + seis `customer-data:*`, cero cuotas distribuidas, petición webhook 21 admitida, lote de 2.000 aceptado y evento unitario rechazado. `MNT-QA-001` reprodujo además dos esperas Gemini y la colisión `MAIN`/`MAIN-*` en la E2E completa original. |
-| Reproducción y bloqueo `MNT-SEC-007/008/009/010/011/012` | Auditoría independiente reprodujo escalación `pg_temp` → `SUPERUSER` + `REFERENCES` por columna (`007`), 3 evasiones webhook (`008`), bypass IPv6 `fec0::1`/`::ffff:0:127.0.0.1` + loopback público `LOCAL` + puertos/queries (`010`) y falta de `pull-requests: read` en `secret-scan` (`012`). Todo remediado y verificado en vivo (migración `63`, `6/6` eventos en los 3 webhooks, `0` hits SSRF, `21` rutas CSP nonce exacto, `17/17` TOCTOU PG17, `5/5` supply-chain). |
-| `make check` | Guardas (`1.082` AST, `498` UI, `69` módulos, `196` Server Actions, `238` handlers), ESLint `0` warnings, Prettier y typecheck `15/15` en verde. |
-| `pnpm audit:dependencies` | Sin vulnerabilidades productivas altas/críticas conocidas. |
-| `pnpm audit --audit-level=low` | Sin vulnerabilidades conocidas; `minimatch@11.0.12` corrige GHSA-3924-r96c-gp9w. |
-| `pnpm test` | `120` archivos Vitest (`2.012` pruebas) + `7` archivos/`142` rutas públicas + `700/700` pruebas Node de integración PG17 (`138` suites), todas en verde (`0` fallos). |
-| `pnpm build` | Build productivo y standalone en verde (`8/8` tareas), con migración `63` aplicada en Supabase local (`:54422`). |
-| `verify-security-posture` en PostgreSQL limpio y Supabase local | `137` tablas protegidas, `63` migraciones, `runtime_temp=false`, `public_temp=false`, `search_path=pg_catalog,public,pg_temp` en el 100 % de rutinas `public`, `REFERENCES` por columna verificado y manifiesto exacto en verde. |
+| Reproducción previa `fix/security-audit-followup` (rondas 1–3) | Reproducidas antes de corregir todas las brechas rechazadas: en ronda 3 `parseAveonlineQuoteResponse` aceptando `codTransportadora=1009` + `idtransportador=1009` + `codeTransportador=29` como `codEligible: true`, y tanto `parseAveonlineQuoteResponse` como `parseGuide` aceptando `contraentrega: "yes"` y `contraentrega: {}` como prepago; además de revocación global `provider: "meta"` en `e2e/meta-catalog-capi.spec.ts` (`beforeAll`/`afterAll`) y credencial Meta UI sin registro en `createdCredentialIds`. |
+| `make check` | Guardas (`1.084` AST, `498` UI, `69` módulos, `196` Server Actions, `238` handlers, `guard:git` bloqueando `.gitleaksignore` y directivas inline, `docs` ≤ 13 KiB), ESLint `0` warnings, Prettier y typecheck en verde. |
+| `pnpm audit:dependencies` | `No known vulnerabilities found` (`0` vulnerabilidades productivas altas/críticas). |
+| `pnpm audit --audit-level=low` | `No known vulnerabilities found` (`minimatch@11.0.12`). |
+| `pnpm test` | `121` archivos Vitest (`2.031` pruebas) + `7` archivos/`147` rutas públicas (`2.178` unitarias) + `709/709` pruebas Node de integración PG 17, todas en verde (`0` fallos, `0` omitidas). |
+| `pnpm build` | Build productivo y standalone en verde (`8/8` tareas) sobre PostgreSQL 17 con las `66` migraciones aplicadas. |
+| `verify-security-posture` sobre PostgreSQL 17.12-alpine limpio al HEAD | `137` tablas protegidas, `66` migraciones exactas, `0` errores incluyendo `WITH GRANT OPTION`, `pg_default_acl` global/esquema y ambos event triggers. |
 | `pnpm test:rls` | `2.377` denegaciones reales en verde (`137` tablas: `685` SQL-grant + `1.692` Data API). |
-| `pnpm test:owasp` | CSP con nonce exacto en rutas dinámicas, excepción estática documentada, ausencia de `wompi.co`, aislamiento, HSTS, authn, CSRF/CORS y límites de entrada en verde sobre standalone conectado como `app_runtime`. |
-| `pnpm test:k6` | `919/919` checks (100 %), `76` invariantes BD, `0` deadlocks y `0` resultados inesperados sobre standalone conectado como `app_runtime`. |
-| CI GitHub Actions (`secret-scan` + 4 shards `e2e` + `owasp-and-k6` + `lighthouse` + `verify`) | Validación completa en el PR antes de merge a `develop`. |
+| `pnpm test:owasp` | `OWASP HTTP verification passed: CSP, isolation, HTTPS, authn, CSRF, CORS and input limits.` sobre standalone conectado como `app_runtime`. |
+| `pnpm test:k6` | `1.009/1.009` checks (`100.00%`), `0` deadlocks, `28` éxitos de dominio, `60` rechazos esperados, `0/921` fallos HTTP (`p(95)=356.35ms`, storefront `p(95)=134.5ms`) y `76` invariantes BD en verde. |
+| `pnpm test:e2e` | **`182/182` pasadas en `20.1m`** (`0` fallos, `0` omitidas, sin reintentos), más `e2e/meta-catalog-capi.spec.ts --repeat-each=2` (`6/6` en `19.2s`). |
+| Gitleaks `v8.30.1` (`ghcr.io/gitleaks/gitleaks:v8.30.1`) | A/B sobre 5 JWT sintéticos (incl. `// gitleaks:allow`): `4/5` sin bandera vs. **`5/5` detectados** con `--ignore-gitleaks-allow`; `0` falsos positivos en fixtures permitidos; y `0` filtraciones en `167` commits (`gitleaks git --config .gitleaks.toml --ignore-gitleaks-allow`). |
+| Dictamen independiente final de Kimi sobre `8e431d895c494c27076191418d2fb24de0d05de9` | `MNT-SEC-006` y `MNT-QA-001` `[x]` certificados mediante A/B: aliases/COD ambiguos Aveonline rechazados *fail-closed* y limpieza Meta acotada a UUID propios con canarias ajenas preservadas; `182/182` E2E y sin regresiones en `MNT-SEC-001`..`005`/`007`..`012`. |
 
-Los hallazgos `MNT-SEC-001`..`012` y `MNT-QA-001` quedan certificados (`[x]`) en código y compuertas; los bloqueos de infraestructura externa (sección 6) siguen obligatorios antes de promover a STG/PRD.
+Todos los hallazgos `MNT-SEC-001`..`012` y `MNT-QA-001` quedan `[x]` **Resueltos** y certificados. Los bloqueos de infraestructura externa de la sección 6 siguen pendientes antes de promover a STG/PRD; el despliegue STG/PRD no está certificado.
 
 ## 8. Prompt para el agente de VS Code
 

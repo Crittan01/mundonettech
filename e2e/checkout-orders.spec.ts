@@ -7,6 +7,17 @@ import {
   passCheckoutTurnstile,
   registerCheckoutTurnstileHooks,
 } from "./checkout-turnstile";
+import {
+  captureCanonicalStockSnapshot,
+  captureStockLocationSnapshot,
+  captureStoreSettingsSnapshot,
+  restoreCanonicalStockWithKardex,
+  restoreStockLocationSnapshot,
+  restoreStoreSettingsSnapshot,
+  type CanonicalStockSnapshot,
+  type StockLocationSnapshot,
+  type StoreSettingsSnapshot,
+} from "./canonical-state";
 
 registerCheckoutTurnstileHooks();
 import pg from "pg";
@@ -74,8 +85,15 @@ async function acceptAndConfirm(page: import("@playwright/test").Page) {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tu pedido quedó registrado");
 }
 
+let showroomSnapshot: StockLocationSnapshot | null = null;
+let showroomStockSnapshot: CanonicalStockSnapshot | null = null;
+let storeSettingsSnapshot: StoreSettingsSnapshot | null = null;
+
 test.beforeAll(async () => {
   db = createDatabaseClient({ databaseUrl, maxConnections: 6 });
+  storeSettingsSnapshot = await captureStoreSettingsSnapshot(db);
+  showroomSnapshot = await captureStockLocationSnapshot(db, "SHOWROOM");
+  showroomStockSnapshot = await captureCanonicalStockSnapshot(db, sku, "SHOWROOM");
   const variant = await db.productVariant.findFirstOrThrow({ where: { sku, deletedAt: null } });
   variantId = variant.id;
   const showroom = await db.stockLocation.findFirstOrThrow({
@@ -142,7 +160,12 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (db) await db.$disconnect();
+  if (db) {
+    await restoreCanonicalStockWithKardex(db, showroomStockSnapshot).catch(() => undefined);
+    await restoreStockLocationSnapshot(db, showroomSnapshot).catch(() => undefined);
+    await restoreStoreSettingsSnapshot(db, storeSettingsSnapshot).catch(() => undefined);
+    await db.$disconnect();
+  }
 });
 
 test("home delivery checkout persists DANE, totals, receipt and an accessible three-step flow", async ({
@@ -288,10 +311,13 @@ test("order scheduler rejects anonymous callers and processes abandonment and ex
   });
   await carts.addVariant({ cartId: cart.id }, variantId, 1);
   await db.$executeRaw`ALTER TABLE "Cart" DISABLE TRIGGER "Cart_set_updated_at"`;
-  await db.$executeRaw`
-    UPDATE "Cart" SET "updatedAt" = CURRENT_TIMESTAMP - INTERVAL '2 hours' WHERE "id" = ${cart.id}::uuid
-  `;
-  await db.$executeRaw`ALTER TABLE "Cart" ENABLE TRIGGER "Cart_set_updated_at"`;
+  try {
+    await db.$executeRaw`
+      UPDATE "Cart" SET "updatedAt" = CURRENT_TIMESTAMP - INTERVAL '2 hours' WHERE "id" = ${cart.id}::uuid
+    `;
+  } finally {
+    await db.$executeRaw`ALTER TABLE "Cart" ENABLE TRIGGER "Cart_set_updated_at"`;
+  }
   const unauthorized = await page.request.post("/api/jobs/orders");
   expect(unauthorized.status()).toBe(401);
   const secret = process.env.ORDER_CRON_SECRET ?? "e2e-order-scheduler-secret-32-chars-ok";

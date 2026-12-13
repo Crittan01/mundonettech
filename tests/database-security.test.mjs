@@ -13,6 +13,7 @@ import {
   createDatabaseClient,
   IdempotencyStatus,
   IntegrationEnvironment,
+  REQUIRED_SCHEMA_MIGRATIONS,
   purgeExpiredIdempotencyKeys,
   retryDomainOutbox,
 } from "../packages/db/dist/index.js";
@@ -205,7 +206,7 @@ describe("F0.3 — PostgreSQL 17 migration and security posture", () => {
     const migrations = await admin.query(
       "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL",
     );
-    assert.equal(migrations.rows.length, 63);
+    assert.equal(migrations.rows.length, REQUIRED_SCHEMA_MIGRATIONS.length);
   });
 
   it("forces RLS on every application table and denies rows even with SQL grants", async () => {
@@ -773,6 +774,28 @@ describe("F0.3 — PostgreSQL 17 migration and security posture", () => {
         ],
         expected:
           "Runtime role app_runtime must not own routine public.available_stock(integer,integer,integer).",
+      },
+      {
+        statements: ['GRANT SELECT ON public."Order" TO app_runtime WITH GRANT OPTION'],
+        expected:
+          "Runtime role app_runtime retains WITH GRANT OPTION (SELECT) on table public.Order.",
+      },
+      {
+        statements: [
+          "ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT ALL ON TABLES TO app_runtime",
+        ],
+        expected: "Default privilege in <global> from postgres exposes r (SELECT) to app_runtime.",
+      },
+      {
+        statements: ["ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT ALL ON TABLES TO anon"],
+        expected: "Default privilege in <global> from postgres exposes r (SELECT) to anon.",
+      },
+      {
+        statements: [
+          "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT ON TABLES TO app_runtime_grants WITH GRANT OPTION",
+        ],
+        expected:
+          "Default privilege in public from postgres exposes r (SELECT WITH GRANT OPTION) to app_runtime_grants.",
       },
     ];
 

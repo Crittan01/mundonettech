@@ -22,7 +22,9 @@ import {
   PaymentNotFoundError,
   PaymentProviderError,
   PaymentValidationError,
+  ShippingConflictError,
   ShippingProviderError,
+  ShippingService,
 } from "../../packages/integrations/dist/index.js";
 import * as shippingOffers from "../../apps/web/lib/shipping-offers";
 import {
@@ -85,6 +87,7 @@ const moduleMocks: Record<string, unknown> = {
     PaymentNotFoundError,
     PaymentProviderError,
     PaymentValidationError,
+    ShippingConflictError,
     ShippingProviderError,
   },
   "next/cache": { revalidatePath: mocks.revalidatePath, updateTag: mocks.updateTag },
@@ -105,7 +108,8 @@ const moduleMocks: Record<string, unknown> = {
       localDeliveryQuotes: mocks.localDeliveryQuotes,
       prepareShippingQuoteContext: mocks.prepareShippingQuoteContext,
     }),
-    readCheckoutCartReference: async () => ({ accessTokenHash: new Uint8Array(32).fill(2) }),
+    readCheckoutCartReference: async () =>
+      (await mocks.existingCartReference()) ?? { accessTokenHash: new Uint8Array(32).fill(2) },
     receiptTokenForSubmission: () => "r".repeat(43),
   },
   "@/lib/checkout-errors": { checkoutMutationMessage: () => "No pudimos confirmar el pedido." },
@@ -251,6 +255,14 @@ function validShippingOffersToken(
           carrierCode: standard ? core.STANDARD_CARRIER_CODE : "coordinadora-mercantil",
           carrierName: standard ? "Envío estándar nacional" : "Coordinadora Mercantil",
           carrierId: standard ? core.STANDARD_CARRIER_CODE : "1009",
+          ...(standard
+            ? {}
+            : {
+                originLocationId: operationId,
+                originMunicipalityCode: "11001",
+                credentialId,
+                credentialVersion: 1,
+              }),
           shippingCents: "1450000",
           totalCents: "1590000",
           deliveryDays: 2,
@@ -626,6 +638,10 @@ describe("MNT-SEC-001/002 — exploits de confirmación pública", () => {
             carrierCode: "coordinadora-mercantil",
             carrierName: "Coordinadora Mercantil",
             carrierId: "1009",
+            originLocationId: operationId,
+            originMunicipalityCode: "11001",
+            credentialId,
+            credentialVersion: 1,
             shippingCents: "1300000",
             totalCents: "6300000",
             deliveryDays: 2,
@@ -819,6 +835,133 @@ describe("MNT-SEC-001/002 — exploits de confirmación pública", () => {
     expect(limited.every((outcome) => outcome.status === "error")).toBe(true);
     expect(limited.some((outcome) => outcome.retryAfterSeconds === 37)).toBe(true);
   });
+
+  it("MNT-SEC-002: tres CAPTCHA inválidos no agotan checkout.confirm.cart ni identity para la cuarta solicitud legítima", async () => {
+    const counts = new Map<string, number>();
+    mocks.consumeRateLimit.mockImplementation(
+      async (
+        _db: unknown,
+        options: {
+          operation: string;
+          limit: number;
+          subject: { type: "IP" } | { type: "SUBJECT"; subjectHash: Uint8Array };
+          ipHash: Uint8Array;
+        },
+      ) => {
+        const subjectKey =
+          options.subject.type === "IP"
+            ? Buffer.from(options.ipHash).toString("hex")
+            : Buffer.from(options.subject.subjectHash).toString("hex");
+        const bucketKey = `${options.operation}:${subjectKey}`;
+        const next = (counts.get(bucketKey) ?? 0) + 1;
+        counts.set(bucketKey, next);
+        if (next > options.limit) throw new OperationRateLimitError(366, 0);
+        return { allowed: true, retryAfterSeconds: 0, remaining: options.limit - next };
+      },
+    );
+    mocks.verifyTurnstileToken.mockImplementation(async (token: string) => {
+      if (token === "valid-turnstile-token") return { success: true };
+      throw new Error("CAPTCHA_INVALID");
+    });
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const form = checkoutForm();
+      form.set("submissionId", randomUUID());
+      form.set("fulfillmentMethod", "CLICK_COLLECT");
+      form.set("clickCollectLocationId", operationId);
+      form.set("turnstileToken", `bad-token-${attempt}`);
+      const rejected = await confirmCheckoutAction(idle, form);
+      expect(rejected.status).toBe("error");
+      expect(rejected).not.toHaveProperty("retryAfterSeconds");
+    }
+
+    const legitimate = checkoutForm();
+    legitimate.set("submissionId", randomUUID());
+    legitimate.set("fulfillmentMethod", "CLICK_COLLECT");
+    legitimate.set("clickCollectLocationId", operationId);
+    legitimate.set("turnstileToken", "valid-turnstile-token");
+
+    await expect(confirmCheckoutAction(idle, legitimate)).rejects.toMatchObject({
+      digest: expect.stringContaining("NEXT_REDIRECT"),
+    });
+    expect(mocks.verifyTurnstileToken).toHaveBeenCalledTimes(4);
+    expect(mocks.checkout).toHaveBeenCalledTimes(1);
+    const cartCalls = mocks.consumeRateLimit.mock.calls.filter(
+      (call) => (call[1] as { operation?: string }).operation === "checkout.confirm.cart",
+    );
+    const identityCalls = mocks.consumeRateLimit.mock.calls.filter(
+      (call) => (call[1] as { operation?: string }).operation === "checkout.confirm.identity",
+    );
+    expect(cartCalls).toHaveLength(1);
+    expect(identityCalls).toHaveLength(1);
+  });
+
+  it("MNT-SEC-002: cuatro CAPTCHA inválidos desde IPs y carritos externos no bloquean el correo de la víctima", async () => {
+    const counts = new Map<string, number>();
+    mocks.consumeRateLimit.mockImplementation(
+      async (
+        _db: unknown,
+        options: {
+          operation: string;
+          limit: number;
+          subject: { type: "IP" } | { type: "SUBJECT"; subjectHash: Uint8Array };
+          ipHash: Uint8Array;
+        },
+      ) => {
+        const subjectKey =
+          options.subject.type === "IP"
+            ? Buffer.from(options.ipHash).toString("hex")
+            : Buffer.from(options.subject.subjectHash).toString("hex");
+        const bucketKey = `${options.operation}:${subjectKey}`;
+        const next = (counts.get(bucketKey) ?? 0) + 1;
+        counts.set(bucketKey, next);
+        if (next > options.limit) throw new OperationRateLimitError(366, 0);
+        return { allowed: true, retryAfterSeconds: 0, remaining: options.limit - next };
+      },
+    );
+    mocks.verifyTurnstileToken.mockImplementation(async (token: string) => {
+      if (token === "victim-valid-token") return { success: true };
+      throw new Error("CAPTCHA_INVALID");
+    });
+
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      mocks.existingCartReference.mockResolvedValueOnce({
+        accessTokenHash: new Uint8Array(32).fill(20 + attempt),
+      });
+      mocks.getRequestSecurityContext.mockResolvedValueOnce({
+        ipHash: Uint8Array.from({ length: 32 }, (_, idx) => (attempt + 10 + idx) & 255),
+        userAgentHash: new Uint8Array(32).fill(7),
+        ip: `203.0.113.${attempt + 1}`,
+      });
+      const attackerForm = checkoutForm();
+      attackerForm.set("submissionId", randomUUID());
+      attackerForm.set("fulfillmentMethod", "CLICK_COLLECT");
+      attackerForm.set("clickCollectLocationId", operationId);
+      attackerForm.set("turnstileToken", "forged");
+      const res = await confirmCheckoutAction(idle, attackerForm);
+      expect(res.status).toBe("error");
+      expect(res).not.toHaveProperty("retryAfterSeconds");
+    }
+
+    mocks.existingCartReference.mockResolvedValueOnce({
+      accessTokenHash: new Uint8Array(32).fill(88),
+    });
+    mocks.getRequestSecurityContext.mockResolvedValueOnce({
+      ipHash: new Uint8Array(32).fill(99),
+      userAgentHash: new Uint8Array(32).fill(7),
+      ip: "198.51.100.42",
+    });
+    const victimForm = checkoutForm();
+    victimForm.set("submissionId", randomUUID());
+    victimForm.set("fulfillmentMethod", "CLICK_COLLECT");
+    victimForm.set("clickCollectLocationId", operationId);
+    victimForm.set("turnstileToken", "victim-valid-token");
+
+    await expect(confirmCheckoutAction(idle, victimForm)).rejects.toMatchObject({
+      digest: expect.stringContaining("NEXT_REDIRECT"),
+    });
+    expect(mocks.checkout).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("MNT-SEC-006 — elegibilidad COD en la acción de cotización", () => {
@@ -838,6 +981,10 @@ describe("MNT-SEC-006 — elegibilidad COD en la acción de cotización", () => 
         carrierId?: string;
       }) => ({
         configured: true,
+        credentialId,
+        credentialVersion: 1,
+        originLocationId: operationId,
+        originMunicipalityCode: "11001",
         result: {
           estimated: false,
           packed: computePackedPackage([
@@ -951,6 +1098,482 @@ describe("MNT-SEC-006 — elegibilidad COD en la acción de cotización", () => 
       codEligible: false,
       estimated: true,
     });
+  });
+
+  it("MNT-SEC-006: limita el fan-out de cotizaciones COD aunque Aveonline devuelva 25 transportadoras", async () => {
+    mocks.prepareShippingQuoteContext.mockResolvedValue({
+      cartId: "cart-fanout",
+      kind: "STOREFRONT",
+      merchandiseTotalCents: 10_000_000n,
+      standardShippingCents: 0n,
+      deliveryPromiseDays: 2,
+      timeZone: "America/Bogota",
+      codEnabled: true,
+      shippingConfigRaw: {},
+      now: new Date("2026-12-12T06:00:00.000Z"),
+      originLocation: {
+        id: operationId,
+        code: "MAIN",
+        municipalityCode: "11001",
+        municipalityName: "Bogotá, D.C.",
+        departmentName: "Bogotá, D.C.",
+      },
+      items: [
+        {
+          sku: "SKU-FANOUT",
+          title: "Producto fanout",
+          quantity: 1,
+          weightGrams: 500,
+          lengthMillimeters: 200,
+          widthMillimeters: 150,
+          heightMillimeters: 100,
+          unitDeclaredValueCents: 10_000_000n,
+        },
+      ],
+      standardOfferFingerprint: "f".repeat(64),
+      fingerprintForOffer: () => "f".repeat(64),
+    });
+    const twentyFiveQuotes = Array.from({ length: 25 }, (_, index) => ({
+      quoteId: `aveonline:${2000 + index}`,
+      carrierCode: `carrier-${index}`,
+      carrierName: `Transportadora ${index}`,
+      carrierId: String(2000 + index),
+      shippingCents: BigInt(1_000_000 + index * 100_000),
+      deliveryDays: 2,
+      codEligible: false,
+      estimated: false,
+      note: null,
+    }));
+    let iteration = 0;
+    mocks.quoteAveonlineRates.mockImplementation(
+      async (request: { cashOnDelivery: boolean; carrierId?: string }) => {
+        if (!request.cashOnDelivery) {
+          return {
+            configured: true,
+            credentialId,
+            credentialVersion: 1,
+            originLocationId: operationId,
+            originMunicipalityCode: "11001",
+            result: {
+              estimated: false,
+              quotes: twentyFiveQuotes,
+              packed: {
+                weightKg: 0.5,
+                lengthCm: 20,
+                widthCm: 15,
+                heightCm: 10,
+                declaredValuePesos: 100_000,
+              },
+            },
+          };
+        }
+        iteration += 1;
+        return {
+          configured: true,
+          credentialId,
+          credentialVersion: 1,
+          originLocationId: operationId,
+          originMunicipalityCode: "11001",
+          result: {
+            estimated: false,
+            quotes: [
+              {
+                quoteId: `aveonline:${request.carrierId}:cod:${10_000_000 + iteration * 10_000}`,
+                carrierCode: `carrier-${request.carrierId}`,
+                carrierName: `Transportadora ${request.carrierId}`,
+                carrierId: request.carrierId ?? "2000",
+                shippingCents: BigInt(1_000_000 + iteration * 10_000),
+                deliveryDays: 2,
+                codEligible: true,
+                estimated: false,
+                note: null,
+              },
+            ],
+          },
+        };
+      },
+    );
+
+    const response = await quoteCheckoutShippingAction(idle, quoteForm());
+
+    expect(response.status).toBe("success");
+    expect(mocks.quoteAveonlineRates.mock.calls.length).toBeLessThanOrEqual(12);
+    expect(response.offers.length).toBeLessThanOrEqual(8);
+  });
+
+  it("MNT-SEC-006 A/B: acota el total real de llamadas HTTP salientes (auth + cotizarDoble + reintentos) a <= 13 con 25 transportadoras", async () => {
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const jwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ exp })).toString("base64url")}.${"s".repeat(48)}`;
+    const encodedCred = new TextEncoder().encode(
+      JSON.stringify({
+        username: "budget-user",
+        password: "budget-password-123",
+        companyId: "88001",
+        companyCode: "COMP88",
+        companyDocument: "900123456",
+        originLegalName: "Bodega Test",
+        originEmail: "envios@example.test",
+        agentId: "77",
+        carrierId: "29",
+        authUrl: "http://127.0.0.1:4199/auth",
+        labelsUrl: "http://127.0.0.1:4199/labels",
+        lookupUrl: "http://127.0.0.1:4199/lookup/{requestKey}",
+      }),
+    );
+
+    const makeFetchSpy = (injectPrepaidTransient503: boolean) => {
+      let authCalls = 0;
+      let quoteCalls = 0;
+      let codIteration = 0;
+      let failedOnce = false;
+      const fetchImpl = vi.fn(async (_url: unknown, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        if (body.tipo === "auth") {
+          authCalls += 1;
+          return new Response(
+            JSON.stringify({ status: "ok", token: jwt, cuentas: [{ usuarios: [{ id: 88001 }] }] }),
+            { status: 200 },
+          );
+        }
+        quoteCalls += 1;
+        if (injectPrepaidTransient503 && !failedOnce && Number(body.valorrecaudo ?? 0) === 0) {
+          failedOnce = true;
+          return new Response(JSON.stringify({ status: "error" }), { status: 503 });
+        }
+        if (Number(body.valorrecaudo ?? 0) === 0) {
+          return new Response(
+            JSON.stringify({
+              status: "ok",
+              cotizaciones: Array.from({ length: 25 }, (_, index) => ({
+                numbererror: "-0-",
+                codTransportadora: String(2000 + index),
+                nombreTransportadora: `Transportadora ${index}`,
+                total: 10_000 + index * 1_000,
+                diasentrega: 2,
+              })),
+            }),
+            { status: 200 },
+          );
+        }
+        codIteration += 1;
+        return new Response(
+          JSON.stringify({
+            status: "ok",
+            cotizaciones: [
+              {
+                numbererror: "-0-",
+                codTransportadora: String(body.idtransportador ?? "2000"),
+                nombreTransportadora: `Transportadora ${String(body.idtransportador ?? "2000")}`,
+                total: 10_000 + codIteration * 100,
+                valorTotal: 10_000 + codIteration * 100,
+                valorOtrosRecaudos: 0,
+                valoracion: 100_000,
+                contraentrega: true,
+                valorrecaudo: String(body.valorrecaudo),
+                diasentrega: 2,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }) as unknown as typeof fetch;
+      return {
+        fetchImpl,
+        counts: () => ({ authCalls, quoteCalls, total: authCalls + quoteCalls }),
+      };
+    };
+
+    const fakeDb = {
+      integrationCredential: {
+        findFirst: vi.fn(async () => ({ id: credentialId, secretVersion: 1 })),
+      },
+      stockLocation: {
+        findFirst: vi.fn(async () => ({
+          id: operationId,
+          code: "MAIN",
+          type: "LOCAL_MAIN",
+          municipalityCode: "11001",
+          municipality: { name: "Bogotá, D.C.", department: { name: "Bogotá, D.C." } },
+        })),
+      },
+    };
+    const fakeVault = {
+      list: vi.fn(async () => ({
+        items: [{ id: credentialId, provider: "aveonline", revokedAt: null, secretVersion: 1 }],
+      })),
+      reveal: vi.fn(async () => new Uint8Array(encodedCred)),
+    };
+
+    const destination = {
+      municipalityCode: "05001",
+      municipalityName: "Medellín",
+      departmentName: "Antioquia",
+    };
+    const items = [
+      {
+        sku: "SKU-BUDGET",
+        title: "Producto presupuesto",
+        quantity: 1,
+        weightGrams: 500,
+        lengthMillimeters: 200,
+        widthMillimeters: 150,
+        heightMillimeters: 100,
+        unitDeclaredValueCents: 10_000_000n,
+        lineDeclaredValueCents: 10_000_000n,
+      },
+    ];
+
+    for (const inject503 of [false, true]) {
+      const spy = makeFetchSpy(inject503);
+      const realShipping = new ShippingService(fakeDb as never, {
+        vault: fakeVault,
+        environment: IntegrationEnvironment.LOCAL,
+        fetchImpl: spy.fetchImpl,
+      });
+      const session = await realShipping.openAveonlineQuoteSession({
+        originLocationId: operationId,
+        maxHttpRequests: 13,
+      });
+      const prepaid = await realShipping.quoteAveonlineRates({
+        destination,
+        items,
+        cashOnDelivery: false,
+        session,
+      });
+      expect(prepaid.result?.quotes.length).toBe(25);
+      const carriers = (prepaid.result?.quotes ?? []).slice(0, 6);
+      for (const carrier of carriers) {
+        let candidateShipping = carrier.shippingCents;
+        for (let attempt = 0; attempt < 3 && session.remainingHttpRequests() > 0; attempt += 1) {
+          const cod = await realShipping.quoteAveonlineRates({
+            destination,
+            items,
+            cashOnDelivery: true,
+            cashOnDeliveryCents: 10_000_000n + candidateShipping,
+            merchandiseTotalCents: 10_000_000n,
+            carrierId: carrier.carrierId,
+            session,
+          });
+          const next = cod.result?.quotes[0];
+          if (!next || next.shippingCents === candidateShipping) break;
+          candidateShipping = next.shippingCents;
+        }
+      }
+      // Single authentication across the entire quote session and strict <= 13 total HTTP calls even with 503 retry!
+      expect(spy.counts().authCalls).toBe(1);
+      expect(spy.counts().total).toBeLessThanOrEqual(13);
+      expect(session.httpRequestsUsed()).toBe(spy.counts().total);
+      expect(session.remainingHttpRequests()).toBe(13 - spy.counts().total);
+    }
+  });
+
+  it("MNT-SEC-006 A/B: alias codeTransportador=29 contradictorio y contraentrega ambiguo nunca llegan al sello HMAC como COD elegible ni prepago válido", async () => {
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const jwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ exp })).toString("base64url")}.${"s".repeat(48)}`;
+    const encodedCred = new TextEncoder().encode(
+      JSON.stringify({
+        username: "alias-user",
+        password: "alias-password-123",
+        companyId: "88009",
+        companyCode: "COMP88",
+        companyDocument: "900123456",
+        originLegalName: "Bodega Test",
+        originEmail: "envios@example.test",
+        agentId: "77",
+        carrierId: "1009",
+        authUrl: "http://127.0.0.1:4199/auth",
+        labelsUrl: "http://127.0.0.1:4199/labels",
+        lookupUrl: "http://127.0.0.1:4199/lookup/{requestKey}",
+      }),
+    );
+    const quoteNow = new Date("2026-12-12T06:00:00.000Z");
+    const setupQuoteContext = () => {
+      mocks.prepareShippingQuoteContext.mockResolvedValue({
+        cartId: "cart-alias-ab",
+        kind: "STOREFRONT",
+        merchandiseTotalCents: 35_000_000n,
+        standardShippingCents: 0n,
+        deliveryPromiseDays: 2,
+        timeZone: "America/Bogota",
+        codEnabled: true,
+        shippingConfigRaw: {},
+        now: quoteNow,
+        originLocation: {
+          id: operationId,
+          code: "MAIN",
+          municipalityCode: "11001",
+          municipalityName: "Bogotá, D.C.",
+          departmentName: "Bogotá, D.C.",
+        },
+        items: [
+          {
+            sku: "SKU-ALIAS",
+            title: "Producto alias",
+            quantity: 1,
+            weightGrams: 500,
+            lengthMillimeters: 200,
+            widthMillimeters: 150,
+            heightMillimeters: 100,
+            unitDeclaredValueCents: 35_000_000n,
+            lineDeclaredValueCents: 35_000_000n,
+          },
+        ],
+        standardOfferFingerprint: "f".repeat(64),
+        fingerprintForOffer: () => "f".repeat(64),
+      });
+    };
+    const makeRealService = (
+      mode:
+        | "cod-contradictory-alias"
+        | "cod-matching-alias"
+        | "prepaid-contradictory-alias"
+        | "prepaid-ambiguous-yes"
+        | "prepaid-ambiguous-object",
+    ) => {
+      const fetchImpl = vi.fn(async (_url: unknown, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        if (body.tipo === "auth") {
+          return new Response(
+            JSON.stringify({ status: "ok", token: jwt, cuentas: [{ usuarios: [{ id: 88009 }] }] }),
+            { status: 200 },
+          );
+        }
+        const isCod = Number(body.valorrecaudo ?? 0) > 0;
+        if (!isCod) {
+          const prepaidRow: Record<string, unknown> = {
+            numbererror: "-0-",
+            codTransportadora: 1009,
+            idtransportador: 1009,
+            nombreTransportadora: "COORDINADORA MERCANTIL",
+            valoracion: "350000",
+            valorTotal: "14500",
+            valorOtrosRecaudos: "0",
+            total: "14500",
+            diasentrega: 2,
+            ...(mode === "prepaid-contradictory-alias" ? { codeTransportador: 29 } : {}),
+            ...(mode === "prepaid-ambiguous-yes" ? { contraentrega: "yes" } : {}),
+            ...(mode === "prepaid-ambiguous-object" ? { contraentrega: {} } : {}),
+          };
+          return new Response(JSON.stringify({ status: "ok", cotizaciones: [prepaidRow] }), {
+            status: 200,
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            status: "ok",
+            cotizaciones: [
+              {
+                numbererror: "-0-",
+                codTransportadora: 1009,
+                idtransportador: 1009,
+                codeTransportador: mode === "cod-contradictory-alias" ? 29 : 1009,
+                nombreTransportadora: "COORDINADORA MERCANTIL",
+                valoracion: "350000",
+                valorTotal: "14500",
+                valorOtrosRecaudos: "0",
+                total: "14500",
+                contraentrega: true,
+                valorrecaudo: "364500",
+                diasentrega: 2,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }) as unknown as typeof fetch;
+
+      const fakeDb = {
+        integrationCredential: {
+          findFirst: vi.fn(async () => ({ id: credentialId, secretVersion: 1 })),
+        },
+        stockLocation: {
+          findFirst: vi.fn(async () => ({
+            id: operationId,
+            code: "MAIN",
+            type: "LOCAL_MAIN",
+            municipalityCode: "11001",
+            municipality: { name: "Bogotá, D.C.", department: { name: "Bogotá, D.C." } },
+          })),
+        },
+      };
+      const fakeVault = {
+        list: vi.fn(async () => ({
+          items: [{ id: credentialId, provider: "aveonline", revokedAt: null, secretVersion: 1 }],
+        })),
+        reveal: vi.fn(async () => new Uint8Array(encodedCred)),
+      };
+      return new ShippingService(fakeDb as never, {
+        vault: fakeVault,
+        environment: IntegrationEnvironment.LOCAL,
+        fetchImpl,
+      });
+    };
+
+    // A-side: COD quote returns codTransportadora=1009, idtransportador=1009, codeTransportador=29
+    // Must be rejected with INVALID_RESPONSE and NEVER reach the HMAC seal as COD-eligible.
+    setupQuoteContext();
+    const serviceContradictoryCod = makeRealService("cod-contradictory-alias");
+    mocks.quoteAveonlineRates.mockImplementation((req) =>
+      serviceContradictoryCod.quoteAveonlineRates(req),
+    );
+    const resContradictoryCod = await quoteCheckoutShippingAction(idle, quoteForm());
+    expect(resContradictoryCod.status).toBe("success");
+    expect(resContradictoryCod.offers).toHaveLength(1);
+    expect(resContradictoryCod.offers[0]?.codEligible).toBe(false);
+    expect(resContradictoryCod.offers[0]?.codTerms).toBeUndefined();
+    const verifiedContradictory = shippingOffers.verifyShippingOffersToken(
+      resContradictoryCod.offersToken,
+      {
+        cartId: "cart-alias-ab",
+        municipalityCode: "05001",
+        localityCode: "",
+        nowMs: quoteNow.getTime(),
+      },
+      testShippingSecret,
+    );
+    expect(verifiedContradictory?.offers[0]?.codEligible).toBe(false);
+    expect(verifiedContradictory?.offers[0]?.codTerms).toBeUndefined();
+
+    // B-side: matching codeTransportador=1009 IS sealed into the HMAC token as COD-eligible.
+    setupQuoteContext();
+    const serviceMatchingCod = makeRealService("cod-matching-alias");
+    mocks.quoteAveonlineRates.mockImplementation((req) =>
+      serviceMatchingCod.quoteAveonlineRates(req),
+    );
+    const resMatchingCod = await quoteCheckoutShippingAction(idle, quoteForm());
+    expect(resMatchingCod.status).toBe("success");
+    expect(resMatchingCod.offers).toHaveLength(1);
+    expect(resMatchingCod.offers[0]?.codEligible).toBe(true);
+    expect(resMatchingCod.offers[0]?.codTerms?.quoteId).toBe("aveonline:1009:cod:36450000");
+    const verifiedMatching = shippingOffers.verifyShippingOffersToken(
+      resMatchingCod.offersToken,
+      {
+        cartId: "cart-alias-ab",
+        municipalityCode: "05001",
+        localityCode: "",
+        nowMs: quoteNow.getTime(),
+      },
+      testShippingSecret,
+    );
+    expect(verifiedMatching?.offers[0]?.codEligible).toBe(true);
+    expect(verifiedMatching?.offers[0]?.codTerms?.quoteId).toBe("aveonline:1009:cod:36450000");
+
+    // Prepaid fail-closed checks: contradictory alias and ambiguous contraentrega ("yes" / {}) never seal any offer.
+    for (const mode of [
+      "prepaid-contradictory-alias",
+      "prepaid-ambiguous-yes",
+      "prepaid-ambiguous-object",
+    ] as const) {
+      setupQuoteContext();
+      const servicePrepaidInvalid = makeRealService(mode);
+      mocks.quoteAveonlineRates.mockImplementation((req) =>
+        servicePrepaidInvalid.quoteAveonlineRates(req),
+      );
+      const resInvalid = await quoteCheckoutShippingAction(idle, quoteForm());
+      expect(resInvalid.status, mode).toBe("error");
+      expect(resInvalid.offers, mode).toEqual([]);
+      expect(resInvalid.offersToken, mode).toBe("");
+    }
   });
 });
 

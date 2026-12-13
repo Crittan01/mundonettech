@@ -53,7 +53,7 @@ export async function POST(request: Request) {
   if (auth === "UNCONFIGURED") {
     console.error("Order scheduler secret is not configured.");
     if (!authorization) {
-      await recordSchedulerAuthFailure(getDatabase(), "orders");
+      await recordSchedulerAuthFailure(getDatabase, "orders");
       return Response.json({ error: "Unauthorized." }, { status: 401, headers: noStoreHeaders });
     }
     return Response.json(
@@ -62,7 +62,7 @@ export async function POST(request: Request) {
     );
   }
   if (auth === "UNAUTHORIZED") {
-    await recordSchedulerAuthFailure(getDatabase(), "orders");
+    await recordSchedulerAuthFailure(getDatabase, "orders");
     return Response.json({ error: "Unauthorized." }, { status: 401, headers: noStoreHeaders });
   }
   const actorId = process.env.CRM_JOB_ACTOR_ID?.trim() ?? "";
@@ -192,7 +192,7 @@ export async function POST(request: Request) {
       "Order scheduler execution failed.",
       error instanceof Error ? error.name : "UnknownError",
     );
-    await recordSchedulerServerError(getDatabase(), "orders");
+    await recordSchedulerServerError(getDatabase, "orders");
     return Response.json(
       { error: "Order scheduler execution failed." },
       { status: 500, headers: noStoreHeaders },

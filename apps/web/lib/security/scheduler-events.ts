@@ -12,6 +12,7 @@ import {
 } from "@/lib/security/request-context";
 
 type SchedulerJob = "orders" | "cms-publish" | "domain-events" | "health" | "channels";
+type DatabaseSource = PrismaClient | (() => PrismaClient);
 
 async function resolveSchedulerContext(): Promise<RequestSecurityContext> {
   try {
@@ -27,21 +28,22 @@ async function resolveSchedulerContext(): Promise<RequestSecurityContext> {
 }
 
 async function record(
-  db: PrismaClient,
+  db: DatabaseSource,
   job: SchedulerJob,
   eventType: string,
   metadata: Record<string, unknown>,
 ): Promise<void> {
   try {
+    const client = typeof db === "function" ? db() : db;
     const context = await resolveSchedulerContext();
-    await recordSecurityEvent(db, { context, eventType, metadata });
+    await recordSecurityEvent(client, { context, eventType, metadata });
   } catch {
     console.error("Scheduler security event could not be persisted.", { job, eventType });
   }
 }
 
 export async function recordSchedulerAuthFailure(
-  db: PrismaClient,
+  db: DatabaseSource,
   job: SchedulerJob,
 ): Promise<void> {
   await record(db, job, "SCHEDULER_AUTH_FAILED", {
@@ -52,7 +54,7 @@ export async function recordSchedulerAuthFailure(
 }
 
 export async function recordSchedulerServerError(
-  db: PrismaClient,
+  db: DatabaseSource,
   job: SchedulerJob,
 ): Promise<void> {
   await record(db, job, "APPLICATION_ERROR", {

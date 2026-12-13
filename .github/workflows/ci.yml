@@ -48,9 +48,10 @@ jobs:
           GITLEAKS_CONFIG: ".gitleaks.toml"
           GITLEAKS_ENABLE_COMMENTS: "false"
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
-      - name: Scan complete Git history in pull requests
-        if: github.event_name == 'pull_request'
-        run: gitleaks git --config .gitleaks.toml --redact --verbose .
+      - name: Scan complete Git history without inline allowlist bypasses
+        run: |
+          test ! -e .gitleaksignore
+          gitleaks git --config .gitleaks.toml --ignore-gitleaks-allow --redact --verbose .
 
   checks-and-domain:
     if: github.event_name != 'schedule'
@@ -58,7 +59,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:17.12-alpine@sha256:e80acae3f1109e8e4533618b594918936f2858c63afc7204c4773148a673add8
+        image: postgres:17.12-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -119,7 +120,7 @@ jobs:
         shard: [1, 2, 3, 4]
     services:
       postgres:
-        image: postgres:17.12-alpine@sha256:e80acae3f1109e8e4533618b594918936f2858c63afc7204c4773148a673add8
+        image: postgres:17.12-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -198,7 +199,7 @@ jobs:
     timeout-minutes: 25
     services:
       postgres:
-        image: postgres:17.12-alpine@sha256:e80acae3f1109e8e4533618b594918936f2858c63afc7204c4773148a673add8
+        image: postgres:17.12-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -267,7 +268,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:17.12-alpine@sha256:e80acae3f1109e8e4533618b594918936f2858c63afc7204c4773148a673add8
+        image: postgres:17.12-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

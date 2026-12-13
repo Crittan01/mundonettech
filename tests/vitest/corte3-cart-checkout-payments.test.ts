@@ -147,7 +147,7 @@ describe("Corte 3 — Integrations & Sandbox hardening", () => {
         { requireFullCodCoverage: true },
       ),
     ).rejects.toThrow(/Only paid orders or open cash-on-delivery/);
-    // Pre-dispatch packing/sealing still permits partial COD <= totalCents (A5 split-payment race contract).
+    // MNT-SEC-006: default guard MUST also reject under-covered COD (e.g. 60.000 COD on 100.000 order)
     await expect(
       assertPaidOrder(fakeTx, {
         id: "00000000-0000-4000-8000-000000000001",
@@ -156,7 +156,31 @@ describe("Corte 3 — Integrations & Sandbox hardening", () => {
         codRiskStatus: "APPROVED",
         totalCents: 1_000_000n,
       } as Parameters<typeof assertPaidOrder>[1]),
-    ).resolves.toBeUndefined();
+    ).rejects.toThrow(/Only paid orders or open cash-on-delivery/);
+
+    const partialSixtyOnHundredTx = {
+      ...fakeTx,
+      paymentAttempt: {
+        findMany: async () => [
+          {
+            provider: "COD",
+            status: "PENDING",
+            amountCents: 6_000_000n,
+            expiresAt: new Date("2030-01-01T00:00:00Z"),
+            transactions: [],
+          },
+        ],
+      },
+    } as unknown as Parameters<typeof assertPaidOrder>[0];
+    await expect(
+      assertPaidOrder(partialSixtyOnHundredTx, {
+        id: "00000000-0000-4000-8000-000000000002",
+        orderStatus: "CONFIRMED",
+        paymentStatus: "UNPAID",
+        codRiskStatus: "APPROVED",
+        totalCents: 10_000_000n,
+      } as Parameters<typeof assertPaidOrder>[1]),
+    ).rejects.toThrow(/Only paid orders or open cash-on-delivery/);
   });
 
   it("validates decoded byte lengths for Resend svixSecret and unsubscribeSecret (server + client)", () => {

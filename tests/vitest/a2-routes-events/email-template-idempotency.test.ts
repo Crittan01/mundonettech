@@ -396,8 +396,8 @@ describe("A2 email template persistent idempotency and serialized versions", () 
         signature: "v1,unit",
       }),
     ).rejects.toMatchObject({
-      name: "EmailValidationError",
-      message: "No Resend credential accepted the webhook.",
+      name: "EmailProviderError",
+      code: "INVALID_CREDENTIAL",
     });
     expect(reveal).toHaveBeenCalledWith(actorId);
     expect(parseEmailCredentialsMock).toHaveBeenCalledWith(plaintext, IntegrationEnvironment.STG);

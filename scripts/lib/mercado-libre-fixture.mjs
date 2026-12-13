@@ -21,7 +21,22 @@ async function jsonBody(request) {
   return body ? JSON.parse(body) : {};
 }
 
-function defaultGrant(body) {
+export function parsePositiveSafeInteger(raw) {
+  if (typeof raw === "number") {
+    return Number.isSafeInteger(raw) && raw > 0 ? raw : null;
+  }
+  if (typeof raw === "bigint") {
+    if (raw <= 0n || raw > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+    return Number(raw);
+  }
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!/^[1-9][0-9]{0,15}$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function defaultGrant(body, sellerId) {
   if (!["authorization_code", "refresh_token"].includes(body.get("grant_type") ?? "")) {
     return { status: 400, body: { error: "unsupported_grant_type" } };
   }
@@ -32,20 +47,26 @@ function defaultGrant(body) {
       token_type: "bearer",
       expires_in: 3600,
       scope: "offline_access read write",
-      user_id: 8035443,
+      user_id: sellerId,
       refresh_token: `TG-test-${randomUUID()}`,
     },
   };
 }
 
 export async function startMercadoLibreFixture(options = {}) {
+  const defaultSellerId = parsePositiveSafeInteger(options.externalAccountId ?? 8035443);
+  if (defaultSellerId === null) {
+    throw new RangeError(
+      "Mercado Libre fixture externalAccountId must be a positive safe integer.",
+    );
+  }
   const calls = [];
   const items = new Map();
   const stocks = new Map();
   const orders = new Map();
   const packs = new Map();
   const shipments = new Map();
-  const sellerId = String(options.externalAccountId ?? 8035443);
+  let sellerId = defaultSellerId;
   let sequence = 0;
   const server = createServer(async (request, response) => {
     response.setHeader("cache-control", "no-store");
@@ -79,8 +100,27 @@ export async function startMercadoLibreFixture(options = {}) {
         response.end(result.body === undefined ? "" : JSON.stringify(result.body));
         return true;
       };
+      if (method === "POST" && url.pathname === "/__fixture/reset") {
+        calls.length = 0;
+        items.clear();
+        stocks.clear();
+        orders.clear();
+        packs.clear();
+        shipments.clear();
+        sellerId = defaultSellerId;
+        if (await reply({ status: 200, body: { reset: true, sellerId } })) return;
+      }
       if (method === "POST" && url.pathname === "/__fixture/resources") {
         const body = await jsonBody(request);
+        let nextSellerId = sellerId;
+        if (body.sellerId !== undefined) {
+          const parsedSellerId = parsePositiveSafeInteger(body.sellerId);
+          if (parsedSellerId === null) {
+            if (await reply({ status: 400, body: { error: "invalid_seller_id" } })) return;
+          }
+          nextSellerId = parsedSellerId;
+        }
+        const validatedCollections = [];
         for (const [kind, collection] of [
           ["orders", orders],
           ["packs", packs],
@@ -90,20 +130,28 @@ export async function startMercadoLibreFixture(options = {}) {
             if (await reply({ status: 400, body: { error: `invalid_${kind}` } })) return;
           }
           for (const resource of body[kind]) {
-            if (!resource || !/^[0-9]{1,20}$/.test(String(resource.id))) {
+            if (!resource || parsePositiveSafeInteger(resource.id) === null) {
               if (await reply({ status: 400, body: { error: "invalid_resource_id" } })) return;
             }
+          }
+          validatedCollections.push([collection, body[kind]]);
+        }
+        sellerId = nextSellerId;
+        for (const [collection, resources] of validatedCollections) {
+          for (const resource of resources) {
             collection.set(String(resource.id), resource);
           }
         }
-        if (await reply({ status: 200, body: { accepted: true } })) return;
+        if (await reply({ status: 200, body: { accepted: true, sellerId } })) {
+          return;
+        }
       }
       if (method === "POST" && url.pathname === "/oauth/token") {
         const body = await formBody(request);
         recordCall(Object.fromEntries(body));
         const result =
           (options.onToken ? await options.onToken(body, calls.length) : undefined) ??
-          defaultGrant(body);
+          defaultGrant(body, sellerId);
         if (result !== undefined && (await reply(result))) return;
       }
       const revokeMatch = /^\/users\/([0-9]+)\/applications\/([0-9]+)$/.exec(url.pathname);
@@ -117,6 +165,10 @@ export async function startMercadoLibreFixture(options = {}) {
       }
       const searchMatch = /^\/users\/([0-9]+)\/items\/search$/.exec(url.pathname);
       if (method === "GET" && searchMatch) {
+        const requestedSellerId = parsePositiveSafeInteger(searchMatch[1]);
+        if (requestedSellerId === null) {
+          if (await reply({ status: 400, body: { error: "invalid_seller_id" } })) return;
+        }
         recordCall();
         const result = (options.onSearchItems
           ? await options.onSearchItems(url.searchParams, calls.at(-1))
@@ -124,7 +176,11 @@ export async function startMercadoLibreFixture(options = {}) {
           status: 200,
           body: {
             results: [...items.values()]
-              .filter((item) => item.seller_sku === url.searchParams.get("seller_sku"))
+              .filter(
+                (item) =>
+                  item.seller_id === requestedSellerId &&
+                  item.seller_sku === url.searchParams.get("seller_sku"),
+              )
               .map((item) => item.id),
           },
         };
@@ -152,10 +208,14 @@ export async function startMercadoLibreFixture(options = {}) {
       }
       const sellerMatch = /^\/users\/([0-9]+)$/.exec(url.pathname);
       if (method === "GET" && sellerMatch) {
+        const requestedSellerId = parsePositiveSafeInteger(sellerMatch[1]);
+        if (requestedSellerId === null) {
+          if (await reply({ status: 400, body: { error: "invalid_seller_id" } })) return;
+        }
         recordCall();
         const result = (options.onSeller ? await options.onSeller(calls.at(-1)) : undefined) ?? {
           status: 200,
-          body: { id: Number(sellerId), tags: ["user_product_seller", "normal"] },
+          body: { id: requestedSellerId, tags: ["user_product_seller", "normal"] },
         };
         if (result !== undefined && (await reply(result))) return;
       }
@@ -183,7 +243,7 @@ export async function startMercadoLibreFixture(options = {}) {
         const item = {
           id,
           user_product_id: userProductId,
-          seller_id: Number(sellerId),
+          seller_id: sellerId,
           status: "active",
           currency_id: "COP",
           price: body.price,
@@ -196,7 +256,7 @@ export async function startMercadoLibreFixture(options = {}) {
         if (!stocks.has(userProductId)) {
           stocks.set(userProductId, {
             id: userProductId,
-            user_id: Number(sellerId),
+            user_id: sellerId,
             version: 1,
             locations:
               body.shipping?.logistic_type === "fulfillment"

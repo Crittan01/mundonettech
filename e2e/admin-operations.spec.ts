@@ -2,7 +2,18 @@ import AxeBuilder from "@axe-core/playwright";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { expect, test, type Page } from "@playwright/test";
-import { passCheckoutTurnstile, registerCheckoutTurnstileHooks } from "./checkout-turnstile";
+import {
+  createUniqueColombianIdentity,
+  createUniqueValidImei,
+  passCheckoutTurnstile,
+  registerCheckoutTurnstileHooks,
+} from "./checkout-turnstile";
+import {
+  captureStoreSettingsSnapshot,
+  restoreStoreSettingsSnapshot,
+  retireTemporaryStockLocation,
+  type StoreSettingsSnapshot,
+} from "./canonical-state";
 
 registerCheckoutTurnstileHooks();
 
@@ -20,8 +31,6 @@ import {
 
 const databaseUrl =
   process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
-const runSuffix = randomUUID().slice(0, 8).toUpperCase();
-const serial = `E2E-SERIAL-${runSuffix}`;
 let db: ReturnType<typeof createDatabaseClient>;
 let admin: { id: string; authUserId: string; email: string };
 let cmsAdmin: { id: string; authUserId: string; email: string };
@@ -102,8 +111,12 @@ async function expectAccessible(page: Page) {
   expect(report.violations).toEqual([]);
 }
 
+let storeSettingsSnapshot: StoreSettingsSnapshot | null = null;
+const createdTempLocationIds = new Set<string>();
+
 test.beforeAll(async () => {
   db = createDatabaseClient({ databaseUrl, maxConnections: 8 });
+  storeSettingsSnapshot = await captureStoreSettingsSnapshot(db);
   admin = await db.adminUser.create({
     data: {
       authUserId: randomUUID(),
@@ -122,58 +135,6 @@ test.beforeAll(async () => {
       status: "ACTIVE",
     },
   });
-  const variant = await db.productVariant.findFirstOrThrow({
-    where: { sku: "APPLE-MBAIR-M3-13-8-256", deletedAt: null },
-  });
-  const location = await db.stockLocation.create({
-    data: {
-      code: `E2E-OPS-${runSuffix}`,
-      name: "Punto operación E2E",
-      type: "CLICK_COLLECT",
-      addressLine1: "Calle 93 # 13-24",
-      departmentCode: "11",
-      municipalityCode: "11001",
-      phoneE164: "+573001234567",
-      pickupInstructions: "Presenta tu documento y el número de pedido.",
-    },
-  });
-  await db.stockLevel.create({
-    data: {
-      locationId: location.id,
-      variantId: variant.id,
-      onHand: 2,
-      safetyStock: 0,
-      weightedAvgCostCents: 112_000_000n,
-    },
-  });
-  await db.serializedUnit.createMany({
-    data: [
-      {
-        id: "00000000-0000-4000-8000-000000000001",
-        variantId: variant.id,
-        locationId: location.id,
-        serial,
-        imei: "353915105440111",
-      },
-      {
-        id: "00000000-0000-4000-8000-000000000002",
-        variantId: variant.id,
-        locationId: location.id,
-        serial: `${serial}-ALT`,
-      },
-    ],
-  });
-  await db.$executeRaw`
-    INSERT INTO "InventoryLedger" (
-      "locationId", "variantId", "entryType", "quantityDelta", "committedDelta",
-      "onHandAfter", "committedAfter", "safetyStockAfter", "weightedAvgCostAfterCents",
-      "operationKey", "operationHash", "operationSequence", "metadata"
-    ) VALUES (
-      ${location.id}::uuid, ${variant.id}::uuid, 'OPENING', 2, 0, 2, 0, 0, 112000000,
-      ${`e2e-operations-opening-${randomUUID()}`}, ${Uint8Array.from(randomBytes(32))}, 0,
-      '{"source":"admin-operations-e2e"}'::jsonb
-    )
-  `;
   await db.storeSettings.upsert({
     where: { key: "default" },
     update: { clickAndCollectEnabled: true, standardShippingCents: 0n },
@@ -197,13 +158,78 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (db) await db.$disconnect();
+  if (db) {
+    for (const locationId of createdTempLocationIds) {
+      await retireTemporaryStockLocation(db, locationId).catch(() => undefined);
+    }
+    await restoreStoreSettingsSnapshot(db, storeSettingsSnapshot).catch(() => undefined);
+    await db.$disconnect();
+  }
 });
 
 test("operations, serialized dispatch, completed refund and finance work end to end", async ({
   page,
 }) => {
   test.setTimeout(180_000);
+  const runSuffix = randomUUID().slice(0, 8).toUpperCase();
+  const serial = `E2E-SERIAL-${runSuffix}`;
+  const locationName = `Punto operación E2E ${runSuffix}`;
+  const uniqueImei = createUniqueValidImei();
+  const [primaryUnitId, alternateUnitId] = [randomUUID(), randomUUID()].sort() as [string, string];
+  const buyerIdentity = createUniqueColombianIdentity();
+  const variant = await db.productVariant.findFirstOrThrow({
+    where: { sku: "APPLE-MBAIR-M3-13-8-256", deletedAt: null },
+  });
+  const location = await db.stockLocation.create({
+    data: {
+      code: `E2E-OPS-${runSuffix}`,
+      name: locationName,
+      type: "CLICK_COLLECT",
+      addressLine1: "Calle 93 # 13-24",
+      departmentCode: "11",
+      municipalityCode: "11001",
+      phoneE164: "+573001234567",
+      pickupInstructions: "Presenta tu documento y el número de pedido.",
+    },
+  });
+  createdTempLocationIds.add(location.id);
+  await db.stockLevel.create({
+    data: {
+      locationId: location.id,
+      variantId: variant.id,
+      onHand: 2,
+      safetyStock: 0,
+      weightedAvgCostCents: 112_000_000n,
+    },
+  });
+  await db.serializedUnit.createMany({
+    data: [
+      {
+        id: primaryUnitId,
+        variantId: variant.id,
+        locationId: location.id,
+        serial,
+        imei: uniqueImei,
+      },
+      {
+        id: alternateUnitId,
+        variantId: variant.id,
+        locationId: location.id,
+        serial: `${serial}-ALT`,
+      },
+    ],
+  });
+  await db.$executeRaw`
+    INSERT INTO "InventoryLedger" (
+      "locationId", "variantId", "entryType", "quantityDelta", "committedDelta",
+      "onHandAfter", "committedAfter", "safetyStockAfter", "weightedAvgCostAfterCents",
+      "operationKey", "operationHash", "operationSequence", "metadata"
+    ) VALUES (
+      ${location.id}::uuid, ${variant.id}::uuid, 'OPENING', 2, 0, 2, 0, 0, 112000000,
+      ${`e2e-operations-opening-${randomUUID()}`}, ${Uint8Array.from(randomBytes(32))}, 0,
+      '{"source":"admin-operations-e2e"}'::jsonb
+    )
+  `;
   const email = `operations-${randomUUID()}@example.test`;
   await refreshCatalogInventoryCache(page);
   await page.goto("/producto/macbook-air-m3-13-256gb");
@@ -217,11 +243,11 @@ test("operations, serialized dispatch, completed refund and finance work end to 
   await page.getByLabel("Nombres").fill("Laura");
   await page.getByLabel("Apellidos").fill("Rodríguez");
   await page.getByLabel("Persona que recibe").fill("Laura Rodríguez");
-  await page.getByLabel("Teléfono").fill("3001234567");
-  await page.getByLabel("Documento de identidad").fill("1020304050");
+  await page.getByLabel("Teléfono").fill(buyerIdentity.phone);
+  await page.getByLabel("Documento de identidad").fill(buyerIdentity.documentNumber);
   await page.getByRole("button", { name: "Continuar al paso 2" }).click();
   await page.getByRole("radio", { name: /Click & Collect/ }).check();
-  await page.getByRole("radio", { name: /Punto operación E2E/ }).check();
+  await page.getByRole("radio", { name: new RegExp(locationName) }).check();
   await page.getByRole("button", { name: "Continuar al paso 3" }).click();
   await page.getByRole("radio", { name: /Transferencia bancaria/ }).check();
   await page.getByLabel(/Acepto los términos/).check();

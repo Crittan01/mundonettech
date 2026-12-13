@@ -2,7 +2,11 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { passCheckoutTurnstile, registerCheckoutTurnstileHooks } from "./checkout-turnstile";
+import {
+  createUniqueColombianIdentity,
+  passCheckoutTurnstile,
+  registerCheckoutTurnstileHooks,
+} from "./checkout-turnstile";
 
 registerCheckoutTurnstileHooks();
 
@@ -15,7 +19,6 @@ import {
 
 const databaseUrl =
   process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54422/postgres";
-const runSuffix = randomUUID().slice(0, 8).toLowerCase();
 const trackGuestCode = "749205";
 
 let db: ReturnType<typeof createDatabaseClient>;
@@ -105,7 +108,7 @@ test.beforeAll(async () => {
   const created = await db.adminUser.create({
     data: {
       authUserId: randomUUID(),
-      email: `p7-e2e-super-${runSuffix}@example.test`,
+      email: `p7-e2e-super-${randomUUID().slice(0, 8)}@example.test`,
       displayName: "Admin P7 Certificador",
       role: "SUPERADMIN",
       status: "ACTIVE",
@@ -135,6 +138,8 @@ test("P7 Integral Admin ↔ Storefront: live settings, catalog stock, focused CO
     }
   });
 
+  const runSuffix = randomUUID().slice(0, 8).toLowerCase();
+  const buyerIdentity = createUniqueColombianIdentity();
   const previousSettings = await db.storeSettings.findUnique({ where: { key: "default" } });
   const testAnnouncement = `Envío nacional P7 ${runSuffix}`;
   const testDeliveryPromise = `Entrega certificada P7 en ${runSuffix}`;
@@ -246,8 +251,8 @@ test("P7 Integral Admin ↔ Storefront: live settings, catalog stock, focused CO
     await page.getByLabel("Nombres").fill("Camila");
     await page.getByLabel("Apellidos").fill("Restrepo");
     await page.getByLabel("Persona que recibe").fill("Camila Restrepo");
-    await page.getByLabel(/^Teléfono/).fill("3155550142");
-    await page.getByLabel("Documento de identidad").fill("1030405060");
+    await page.getByLabel(/^Teléfono/).fill(buyerIdentity.phone);
+    await page.getByLabel("Documento de identidad").fill(buyerIdentity.documentNumber);
     const municipality = page.getByLabel("Ciudad o municipio");
     await municipality.fill("bogota");
     await page.getByRole("option", { name: /Bogotá, D\.C\./i }).click();

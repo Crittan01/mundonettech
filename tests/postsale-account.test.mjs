@@ -1607,6 +1607,70 @@ describe("A6 — post-sale boundary regressions", () => {
     assert.equal(bucket.count, 20);
   });
 
+  it("MNT-SEC-004: enforces OTP IP rate limit before reading GuestOrderChallenge or OrderReceipt", async () => {
+    const exhaustedIp = bytes();
+    const order = await createDeliveredOrder();
+    const windows = await db.$queryRaw`
+      SELECT date_bin(INTERVAL '1 hour', CURRENT_TIMESTAMP, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS "windowStartedAt"
+    `;
+    const windowStartedAt = windows[0].windowStartedAt;
+    await db.operationRateLimit.create({
+      data: {
+        operation: "guest-order-code",
+        subjectType: "IP",
+        subjectHash: exhaustedIp,
+        ipHash: exhaustedIp,
+        windowStartedAt,
+        count: 20,
+        expiresAt: new Date(windowStartedAt.getTime() + 3_600_000),
+      },
+    });
+    let challengeReads = 0;
+    let receiptReads = 0;
+    const origChallengeFindUnique = db.guestOrderChallenge.findUnique.bind(db.guestOrderChallenge);
+    const origReceiptFindFirst = db.orderReceipt.findFirst.bind(db.orderReceipt);
+    db.guestOrderChallenge.findUnique = (...args) => {
+      challengeReads += 1;
+      return origChallengeFindUnique(...args);
+    };
+    db.orderReceipt.findFirst = (...args) => {
+      receiptReads += 1;
+      return origReceiptFindFirst(...args);
+    };
+    try {
+      await assert.rejects(
+        guestAccess.requestCode({
+          token: order.token,
+          idempotencyKey: `guest-exhausted-${randomUUID()}`,
+          ipHash: exhaustedIp,
+        }),
+        (error) => error instanceof GuestOrderAccessError && error.code === "RATE_LIMIT",
+      );
+      assert.equal(challengeReads, 0);
+      assert.equal(receiptReads, 0);
+    } finally {
+      db.guestOrderChallenge.findUnique = origChallengeFindUnique;
+      db.orderReceipt.findFirst = origReceiptFindFirst;
+    }
+
+    // Legitimate idempotent replay within quota still succeeds without duplicating OTP delivery
+    const freshIp = bytes();
+    const replayKey = `guest-replay-${randomUUID()}`;
+    const first = await guestAccess.requestCode({
+      token: order.token,
+      idempotencyKey: replayKey,
+      ipHash: freshIp,
+    });
+    const replayed = await guestAccess.requestCode({
+      token: order.token,
+      idempotencyKey: replayKey,
+      ipHash: freshIp,
+    });
+    assert.equal(first.delivered, true);
+    assert.equal(replayed.replayed, true);
+    assert.equal(replayed.challengeId, first.challengeId);
+  });
+
   it("applies manual refunds and previous returns FIFO across multiple delivery batches", async () => {
     const order = await createDeliveredOrder({ quantity: 3, shipmentQuantity: 2, deliver: false });
     const secondShipment = await db.shipment.create({

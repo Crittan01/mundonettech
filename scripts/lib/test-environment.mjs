@@ -78,7 +78,7 @@ export function assertSafeTestDatabase(databaseUrl, options = {}) {
     throw new Error("Tests may only connect to loopback or the isolated CI PostgreSQL service.");
   }
   const port = url.port || "5432";
-  if (!new Set(["5432", "54422", "54428"]).has(port)) {
+  if (!new Set(["5432", "54422", "54427", "54428"]).has(port)) {
     throw new Error("Unexpected test database port.");
   }
   const rawPath = url.pathname.replace(/^\/+/, "");

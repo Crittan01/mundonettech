@@ -155,6 +155,7 @@ model IntegrationCredential {
   environment              IntegrationEnvironment
   accountName              String                 @db.VarChar(120)
   keyVersion               Int
+  secretVersion            Int                    @default(1)
   nonce                    Bytes                  @db.ByteA
   ciphertext               Bytes                  @db.ByteA
   authTag                  Bytes                  @db.ByteA
@@ -166,6 +167,7 @@ model IntegrationCredential {
   createdBy                AdminUser              @relation("CredentialCreator", fields: [createdByAdminUserId], references: [id], onDelete: Restrict)
   lastRotatedBy            AdminUser?             @relation("CredentialRotator", fields: [lastRotatedByAdminUserId], references: [id], onDelete: Restrict)
   paymentAttempts          PaymentAttempt[]
+  shippingOrders           Order[]
   fulfillments             OrderFulfillment[]
   shipmentPackages         ShipmentPackage[]
   emailEvents              EmailEvent[]

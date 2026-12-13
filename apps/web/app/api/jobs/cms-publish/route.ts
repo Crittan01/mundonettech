@@ -44,7 +44,7 @@ export async function POST(request: Request) {
   if (auth === "UNCONFIGURED") {
     console.error("CMS scheduler secret is not configured.");
     if (!authorization) {
-      await recordSchedulerAuthFailure(getDatabase(), "cms-publish");
+      await recordSchedulerAuthFailure(getDatabase, "cms-publish");
       return Response.json({ error: "Unauthorized." }, { status: 401, headers: noStoreHeaders });
     }
     return Response.json(
@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     );
   }
   if (auth === "UNAUTHORIZED") {
-    await recordSchedulerAuthFailure(getDatabase(), "cms-publish");
+    await recordSchedulerAuthFailure(getDatabase, "cms-publish");
     return Response.json({ error: "Unauthorized." }, { status: 401, headers: noStoreHeaders });
   }
   const actorId = process.env.CMS_JOB_ACTOR_ID?.trim() ?? "";
@@ -110,7 +110,7 @@ export async function POST(request: Request) {
       "CMS scheduler execution failed.",
       error instanceof Error ? error.name : "UnknownError",
     );
-    await recordSchedulerServerError(getDatabase(), "cms-publish");
+    await recordSchedulerServerError(getDatabase, "cms-publish");
     return Response.json(
       { error: "CMS scheduler execution failed." },
       { status: 500, headers: noStoreHeaders },

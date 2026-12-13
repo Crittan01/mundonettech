@@ -97,7 +97,7 @@ export async function POST(request: Request): Promise<Response> {
     if (error instanceof OperationRateLimitError) {
       if (context) {
         await recordWebhookRateLimit(
-          getDatabase(),
+          getDatabase,
           context,
           "mercado-libre",
           error.retryAfterSeconds,
@@ -131,9 +131,9 @@ export async function POST(request: Request): Promise<Response> {
     if (
       context &&
       error instanceof MercadoLibreCatalogError &&
-      (error.code === "INVALID_INPUT" || error.code === "INVALID_SIGNATURE")
+      error.code === "INVALID_SIGNATURE"
     ) {
-      await recordWebhookSignatureRejection(getDatabase(), context, "mercado-libre");
+      await recordWebhookSignatureRejection(getDatabase, context, "mercado-libre");
     }
     if (error instanceof RangeError) {
       return Response.json({ error: "Payload too large." }, { status: 413, headers });
@@ -141,10 +141,7 @@ export async function POST(request: Request): Promise<Response> {
     if (error instanceof SyntaxError) {
       return Response.json({ error: "Invalid webhook." }, { status: 400, headers });
     }
-    if (
-      error instanceof MercadoLibreCatalogError &&
-      (error.code === "INVALID_INPUT" || error.code === "INVALID_SIGNATURE")
-    ) {
+    if (error instanceof MercadoLibreCatalogError && error.code === "INVALID_SIGNATURE") {
       return Response.json({ error: "Webhook authentication failed." }, { status: 401, headers });
     }
     if (error instanceof MercadoLibreCatalogError) {
@@ -153,13 +150,13 @@ export async function POST(request: Request): Promise<Response> {
     if (error instanceof ChannelOrderError) {
       if (["NOT_FOUND", "FORBIDDEN", "REAUTH_REQUIRED"].includes(error.code)) {
         if (context) {
-          await recordWebhookSignatureRejection(getDatabase(), context, "mercado-libre");
+          await recordWebhookSignatureRejection(getDatabase, context, "mercado-libre");
         }
         return Response.json({ error: "Webhook authentication failed." }, { status: 401, headers });
       }
       return Response.json({ error: "Invalid webhook." }, { status: 400, headers });
     }
-    if (context) await recordWebhookServerError(getDatabase(), context, "mercado-libre");
+    if (context) await recordWebhookServerError(getDatabase, context, "mercado-libre");
     return Response.json({ error: "Webhook processing failed." }, { status: 500, headers });
   }
 }

@@ -5,6 +5,7 @@ import { expectNoStoreNoIndex } from "./test-helpers";
 
 const mocks = vi.hoisted(() => ({
   consumeOperationRateLimit: vi.fn(),
+  getDatabase: vi.fn(() => ({})),
   getRequestSecurityContext: vi.fn(),
   hasCanonicalSameOrigin: vi.fn(),
   optionalCustomerId: vi.fn(),
@@ -24,7 +25,7 @@ vi.mock("@mundonettech/db", async () => {
   };
 });
 vi.mock("@/lib/cart", () => ({ optionalCustomerId: mocks.optionalCustomerId }));
-vi.mock("@/lib/db", () => ({ getDatabase: () => ({}) }));
+vi.mock("@/lib/db", () => ({ getDatabase: () => mocks.getDatabase() }));
 vi.mock("@/lib/env", () => ({
   getSecurityEventPepper: () => Buffer.alloc(32, 7),
 }));
@@ -165,6 +166,14 @@ describe("cookie consent route (POST /api/consent/cookies)", () => {
     mocks.consumeOperationRateLimit.mockRejectedValueOnce(new Error("pg down"));
     const unavailable = await postConsent(validPayload());
     expect(unavailable.status).toBe(503);
+    expect(mocks.recordPreferences).not.toHaveBeenCalled();
+
+    mocks.getDatabase.mockImplementationOnce(() => {
+      throw new Error("DATABASE_URL unavailable");
+    });
+    const dbInitUnavailable = await postConsent(validPayload());
+    expect(dbInitUnavailable.status).toBe(503);
+    expectNoStoreNoIndex(dbInitUnavailable);
     expect(mocks.recordPreferences).not.toHaveBeenCalled();
   });
 

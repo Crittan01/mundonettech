@@ -2,7 +2,12 @@ import AxeBuilder from "@axe-core/playwright";
 import { randomUUID } from "node:crypto";
 
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { passCheckoutTurnstile, registerCheckoutTurnstileHooks } from "./checkout-turnstile";
+import {
+  createUniqueColombianIdentity,
+  installCheckoutTurnstileRoute,
+  passCheckoutTurnstile,
+  registerCheckoutTurnstileHooks,
+} from "./checkout-turnstile";
 
 registerCheckoutTurnstileHooks();
 
@@ -399,7 +404,11 @@ test("PR2 own-carrier localities config in Admin drives live Checkout quoting, C
 
     // 2. Storefront shopper selects Bogotá + Chapinero → Step 2 quotes Own Carrier ($15.000) and Step 3 hides COD
     const shopperContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    // Explicitly enforce zero live Cloudflare dependency on secondary context (abort fallback + local mock)
+    await shopperContext.route("https://challenges.cloudflare.com/**", (route) => route.abort());
+    await installCheckoutTurnstileRoute(shopperContext);
     const shopperPage = await shopperContext.newPage();
+    const shopperIdentity = createUniqueColombianIdentity();
     try {
       await shopperPage.goto("/producto/sony-wh-1000xm5");
       await shopperPage.getByLabel("Cantidad").fill("1");
@@ -413,8 +422,8 @@ test("PR2 own-carrier localities config in Admin drives live Checkout quoting, C
       await shopperPage.getByLabel("Nombres").fill("Camila");
       await shopperPage.getByLabel("Apellidos").fill("Gómez");
       await shopperPage.getByLabel("Persona que recibe").fill("Camila Gómez");
-      await shopperPage.getByLabel("Teléfono").fill("3005554433");
-      await shopperPage.getByLabel("Documento de identidad").fill("1098765404");
+      await shopperPage.getByLabel("Teléfono").fill(shopperIdentity.phone);
+      await shopperPage.getByLabel("Documento de identidad").fill(shopperIdentity.documentNumber);
       await shopperPage.getByLabel("Ciudad o municipio").fill("bogota");
       await shopperPage.getByRole("option", { name: /Bogotá, D\.C\./i }).click();
       await shopperPage.locator("#checkout-via-type").selectOption("Carrera");

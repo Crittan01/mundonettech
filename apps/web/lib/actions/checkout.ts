@@ -27,6 +27,7 @@ import {
 import {
   computePackedPackage,
   PaymentValidationError,
+  ShippingConflictError,
   ShippingProviderError,
 } from "@mundonettech/integrations";
 import { revalidatePath, updateTag } from "next/cache";
@@ -558,6 +559,35 @@ export async function confirmCheckoutAction(
           limit: 6,
           windowSeconds: 900,
         });
+      } catch (error) {
+        if (!(error instanceof OperationRateLimitError)) throw error;
+        await recordSecurityEvent(db, {
+          context: security,
+          eventType: "CHECKOUT_CONFIRM_RATE_LIMITED",
+          metadata: { operation: "checkout_confirm" },
+        }).catch(() => undefined);
+        return {
+          ...actionError(
+            `Realizaste varias confirmaciones seguidas. Inténtalo de nuevo en ${error.retryAfterSeconds} segundos.`,
+            values,
+          ),
+          retryAfterSeconds: error.retryAfterSeconds,
+        };
+      }
+      try {
+        await verifyTurnstileToken(input.turnstileToken, { expectedAction: "checkout_confirm" });
+      } catch {
+        await recordSecurityEvent(db, {
+          context: security,
+          eventType: "CHECKOUT_CONFIRM_CAPTCHA_FAILED",
+          metadata: { action: "checkout_confirm" },
+        }).catch(() => undefined);
+        return actionError(
+          "La validación de seguridad no es válida o no está disponible. Inténtalo de nuevo.",
+          values,
+        );
+      }
+      try {
         await consumeOperationRateLimit(db, {
           operation: "checkout.confirm.cart",
           subject: { type: "SUBJECT", subjectHash },
@@ -586,19 +616,6 @@ export async function confirmCheckoutAction(
           ),
           retryAfterSeconds: error.retryAfterSeconds,
         };
-      }
-      try {
-        await verifyTurnstileToken(input.turnstileToken, { expectedAction: "checkout_confirm" });
-      } catch {
-        await recordSecurityEvent(db, {
-          context: security,
-          eventType: "CHECKOUT_CONFIRM_CAPTCHA_FAILED",
-          metadata: { action: "checkout_confirm" },
-        }).catch(() => undefined);
-        return actionError(
-          "La validación de seguridad no es válida o no está disponible. Inténtalo de nuevo.",
-          values,
-        );
       }
     }
     const [terms, privacy, dataProcessing] = await Promise.all([
@@ -767,6 +784,18 @@ export async function confirmCheckoutAction(
                         input.paymentMethod === "COD"
                           ? (verifiedQuotedOffer.codTerms?.quoteId ?? verifiedQuotedOffer.quoteId)
                           : verifiedQuotedOffer.quoteId,
+                      ...(verifiedQuotedOffer.originLocationId
+                        ? { originLocationId: verifiedQuotedOffer.originLocationId }
+                        : {}),
+                      ...(verifiedQuotedOffer.originMunicipalityCode
+                        ? { originMunicipalityCode: verifiedQuotedOffer.originMunicipalityCode }
+                        : {}),
+                      ...(verifiedQuotedOffer.credentialId
+                        ? { credentialId: verifiedQuotedOffer.credentialId }
+                        : {}),
+                      ...(verifiedQuotedOffer.credentialVersion !== undefined
+                        ? { credentialVersion: verifiedQuotedOffer.credentialVersion }
+                        : {}),
                       codEligible:
                         input.paymentMethod === "COD" &&
                         verifiedQuotedOffer.codEligible &&
@@ -1216,7 +1245,22 @@ export async function quoteCheckoutShippingAction(
     let aveonlineFailed = false;
     if (context.items.length > 0) {
       try {
-        const aveonlineResponse = await shippingService().quoteAveonlineRates({
+        const MAX_AVEONLINE_OFFERS = 8;
+        const MAX_AVEONLINE_COD_CARRIERS = 6;
+        const MAX_AVEONLINE_COD_ITERATIONS = 3;
+        const MAX_AVEONLINE_HTTP_CALLS = 13;
+        const MAX_AVEONLINE_COD_CALLS = 11;
+        const service = shippingService();
+        const quoteSession =
+          typeof service.openAveonlineQuoteSession === "function"
+            ? await service.openAveonlineQuoteSession({
+                ...(context.originLocation !== undefined
+                  ? { originLocationId: context.originLocation?.id ?? null }
+                  : {}),
+                maxHttpRequests: MAX_AVEONLINE_HTTP_CALLS,
+              })
+            : undefined;
+        const aveonlineResponse = await service.quoteAveonlineRates({
           destination: {
             municipalityCode: municipality.code,
             municipalityName: municipality.name,
@@ -1224,9 +1268,28 @@ export async function quoteCheckoutShippingAction(
           },
           items: context.items,
           cashOnDelivery: false,
+          ...(context.originLocation !== undefined
+            ? { originLocationId: context.originLocation?.id ?? null }
+            : {}),
+          ...(quoteSession ? { session: quoteSession } : {}),
         });
         aveonlineConfigured = aveonlineResponse.configured;
-        if (aveonlineResponse.result) {
+        const sealedCredentialId = aveonlineResponse.credentialId ?? undefined;
+        const sealedCredentialVersion =
+          aveonlineResponse.credentialVersion ?? quoteSession?.credentialVersion ?? undefined;
+        const sealedOriginLocationId =
+          aveonlineResponse.originLocationId ?? context.originLocation?.id ?? undefined;
+        const sealedOriginMunicipalityCode =
+          aveonlineResponse.originMunicipalityCode ??
+          context.originLocation?.municipalityCode ??
+          undefined;
+        if (
+          aveonlineResponse.result &&
+          sealedCredentialId &&
+          sealedCredentialVersion !== undefined &&
+          sealedOriginLocationId &&
+          sealedOriginMunicipalityCode
+        ) {
           anyEstimated = aveonlineResponse.result.estimated;
           const packed = aveonlineResponse.result.packed ?? computePackedPackage(context.items);
           const filtered = filterCarrierQuotesByConfig(
@@ -1234,103 +1297,136 @@ export async function quoteCheckoutShippingAction(
             shippingConfig,
             packed.weightKg,
           );
-          const sorted = [...filtered].sort((left, right) => {
-            if (left.shippingCents !== right.shippingCents) {
-              return left.shippingCents < right.shippingCents ? -1 : 1;
-            }
-            return left.deliveryDays - right.deliveryDays;
-          });
-          const aveOffers = await Promise.all(
-            sorted.map(async (quote): Promise<SerializedShippingOffer> => {
-              const displayName = formatCarrierDisplayName(quote.carrierName);
-              const promiseAt = new Date(
-                context.now.getTime() + Math.max(1, quote.deliveryDays) * 86_400_000,
-              );
-              let codTerms: SerializedShippingOffer["codTerms"];
-              if (context.codEnabled && !quote.estimated) {
-                let candidateShippingCents = quote.shippingCents;
-                for (let attempt = 0; attempt < 4; attempt += 1) {
-                  const cashOnDeliveryCents =
-                    context.merchandiseTotalCents + candidateShippingCents;
-                  if (cashOnDeliveryCents % 100n !== 0n) break;
-                  try {
-                    const codResponse = await shippingService().quoteAveonlineRates({
-                      destination: {
-                        municipalityCode: municipality.code,
-                        municipalityName: municipality.name,
-                        departmentName: municipality.department.name,
-                      },
-                      items: context.items,
-                      cashOnDelivery: true,
-                      cashOnDeliveryCents,
-                      merchandiseTotalCents: context.merchandiseTotalCents,
-                      carrierId: quote.carrierId,
-                    });
-                    const codQuote = codResponse.result?.quotes.find(
-                      (candidate) => candidate.carrierId === quote.carrierId,
-                    );
-                    if (
-                      !codResponse.result ||
-                      codResponse.result.estimated ||
-                      !codQuote ||
-                      codQuote.estimated
-                    ) {
-                      break;
-                    }
-                    if (
-                      codQuote.codEligible &&
-                      cashOnDeliveryCents === context.merchandiseTotalCents + codQuote.shippingCents
-                    ) {
-                      const codPromiseAt = new Date(
-                        context.now.getTime() + Math.max(1, codQuote.deliveryDays) * 86_400_000,
-                      );
-                      codTerms = {
-                        quoteId: codQuote.quoteId,
-                        shippingCents: codQuote.shippingCents.toString(),
-                        totalCents: (
-                          context.merchandiseTotalCents + codQuote.shippingCents
-                        ).toString(),
-                        deliveryPromiseAt: codPromiseAt.toISOString(),
-                        reviewFingerprint: context.fingerprintForOffer({
-                          shippingCents: codQuote.shippingCents,
-                          carrierCode: codQuote.carrierCode,
-                          carrierId: codQuote.carrierId,
-                          quoteId: codQuote.quoteId,
-                        }),
-                      };
-                      break;
-                    }
-                    if (codQuote.shippingCents === candidateShippingCents) break;
-                    candidateShippingCents = codQuote.shippingCents;
-                  } catch {
+          const sorted = [...filtered]
+            .sort((left, right) => {
+              if (left.shippingCents !== right.shippingCents) {
+                return left.shippingCents < right.shippingCents ? -1 : 1;
+              }
+              return left.deliveryDays - right.deliveryDays;
+            })
+            .slice(0, MAX_AVEONLINE_OFFERS);
+          let remainingCodCalls = MAX_AVEONLINE_COD_CALLS;
+          const aveOffers: SerializedShippingOffer[] = [];
+          for (const [index, quote] of sorted.entries()) {
+            const displayName = formatCarrierDisplayName(quote.carrierName);
+            const promiseAt = new Date(
+              context.now.getTime() + Math.max(1, quote.deliveryDays) * 86_400_000,
+            );
+            let codTerms: SerializedShippingOffer["codTerms"];
+            if (
+              context.codEnabled &&
+              !quote.estimated &&
+              index < MAX_AVEONLINE_COD_CARRIERS &&
+              remainingCodCalls > 0 &&
+              (!quoteSession || quoteSession.remainingHttpRequests() > 0)
+            ) {
+              let candidateShippingCents = quote.shippingCents;
+              for (
+                let attempt = 0;
+                attempt < MAX_AVEONLINE_COD_ITERATIONS &&
+                remainingCodCalls > 0 &&
+                (!quoteSession || quoteSession.remainingHttpRequests() > 0);
+                attempt += 1
+              ) {
+                const cashOnDeliveryCents = context.merchandiseTotalCents + candidateShippingCents;
+                if (cashOnDeliveryCents % 100n !== 0n) break;
+                remainingCodCalls -= 1;
+                try {
+                  const codResponse = await service.quoteAveonlineRates({
+                    destination: {
+                      municipalityCode: municipality.code,
+                      municipalityName: municipality.name,
+                      departmentName: municipality.department.name,
+                    },
+                    items: context.items,
+                    cashOnDelivery: true,
+                    cashOnDeliveryCents,
+                    merchandiseTotalCents: context.merchandiseTotalCents,
+                    carrierId: quote.carrierId,
+                    originLocationId: sealedOriginLocationId,
+                    originMunicipalityCode: sealedOriginMunicipalityCode,
+                    credentialId: sealedCredentialId,
+                    credentialVersion: sealedCredentialVersion,
+                    ...(quoteSession ? { session: quoteSession } : {}),
+                  });
+                  const codQuote = codResponse.result?.quotes.find(
+                    (candidate) => candidate.carrierId === quote.carrierId,
+                  );
+                  if (
+                    !codResponse.result ||
+                    codResponse.result.estimated ||
+                    !codQuote ||
+                    codQuote.estimated
+                  ) {
                     break;
                   }
+                  if (
+                    codQuote.codEligible &&
+                    cashOnDeliveryCents === context.merchandiseTotalCents + codQuote.shippingCents
+                  ) {
+                    const codPromiseAt = new Date(
+                      context.now.getTime() + Math.max(1, codQuote.deliveryDays) * 86_400_000,
+                    );
+                    codTerms = {
+                      quoteId: codQuote.quoteId,
+                      shippingCents: codQuote.shippingCents.toString(),
+                      totalCents: (
+                        context.merchandiseTotalCents + codQuote.shippingCents
+                      ).toString(),
+                      deliveryPromiseAt: codPromiseAt.toISOString(),
+                      reviewFingerprint: context.fingerprintForOffer({
+                        shippingCents: codQuote.shippingCents,
+                        carrierCode: codQuote.carrierCode,
+                        carrierId: codQuote.carrierId,
+                        quoteId: codQuote.quoteId,
+                        originLocationId: sealedOriginLocationId,
+                        originMunicipalityCode: sealedOriginMunicipalityCode,
+                        credentialId: sealedCredentialId,
+                        credentialVersion: sealedCredentialVersion,
+                      }),
+                    };
+                    break;
+                  }
+                  if (codQuote.shippingCents === candidateShippingCents) break;
+                  candidateShippingCents = codQuote.shippingCents;
+                } catch (codError) {
+                  if (codError instanceof ShippingConflictError) throw codError;
+                  break;
                 }
               }
-              return {
-                quoteId: quote.quoteId,
+            }
+            aveOffers.push({
+              quoteId: quote.quoteId,
+              carrierCode: quote.carrierCode,
+              carrierName: displayName,
+              carrierId: quote.carrierId,
+              originLocationId: sealedOriginLocationId,
+              originMunicipalityCode: sealedOriginMunicipalityCode,
+              credentialId: sealedCredentialId,
+              credentialVersion: sealedCredentialVersion,
+              shippingCents: quote.shippingCents.toString(),
+              totalCents: (context.merchandiseTotalCents + quote.shippingCents).toString(),
+              deliveryDays: quote.deliveryDays,
+              deliveryPromiseAt: promiseAt.toISOString(),
+              codEligible: codTerms !== undefined,
+              ...(codTerms ? { codTerms } : {}),
+              isOwnCarrier: false,
+              estimated: quote.estimated,
+              cutoffHour: null,
+              note: quote.note,
+              reviewFingerprint: context.fingerprintForOffer({
+                shippingCents: quote.shippingCents,
                 carrierCode: quote.carrierCode,
-                carrierName: displayName,
                 carrierId: quote.carrierId,
-                shippingCents: quote.shippingCents.toString(),
-                totalCents: (context.merchandiseTotalCents + quote.shippingCents).toString(),
-                deliveryDays: quote.deliveryDays,
-                deliveryPromiseAt: promiseAt.toISOString(),
-                codEligible: codTerms !== undefined,
-                ...(codTerms ? { codTerms } : {}),
-                isOwnCarrier: false,
-                estimated: quote.estimated,
-                cutoffHour: null,
-                note: quote.note,
-                reviewFingerprint: context.fingerprintForOffer({
-                  shippingCents: quote.shippingCents,
-                  carrierCode: quote.carrierCode,
-                  carrierId: quote.carrierId,
-                  quoteId: quote.quoteId,
-                }),
-              };
-            }),
-          );
+                quoteId: quote.quoteId,
+                originLocationId: sealedOriginLocationId,
+                originMunicipalityCode: sealedOriginMunicipalityCode,
+                credentialId: sealedCredentialId,
+                credentialVersion: sealedCredentialVersion,
+              }),
+            });
+          }
+          await quoteSession?.assertUnchanged();
           offers.push(...aveOffers);
         }
       } catch (error) {
