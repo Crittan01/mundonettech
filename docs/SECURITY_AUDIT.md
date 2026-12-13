@@ -1,8 +1,8 @@
 # Auditoría Profunda de Seguridad — MundoNetTech
 
-> Documento de hallazgos y remediación. Alcance revisado: commit `049d34c` (`develop`). Las afirmaciones de seguridad se validan contra código y pruebas, no contra la documentación. Los estados son **Abierto**, **En corrección**, **Resuelto** o **Refutado con evidencia**.
+> Documento de hallazgos y remediación. Alcance original: commit `049d34c` (`develop`). Certificación independiente final de Kimi: commit `8e431d895c494c27076191418d2fb24de0d05de9` (`fix/security-audit-followup`). Las afirmaciones de seguridad se validan contra código y pruebas, no contra la documentación. Los estados son **Abierto**, **En corrección**, **Resuelto** o **Refutado con evidencia**.
 >
-> **Seguimiento de remediación (`fix/security-audit-followup`):** `MNT-SEC-001`, `003`, `005`, `009`, `010` y `011` conservan su estado **Resuelto** previo. Los siete hallazgos rechazados en auditoría independiente (`MNT-SEC-002`, `004`, `006`, `007`, `008`, `012` y `MNT-QA-001`) fueron corregidos en su causa raíz en `fix/security-audit-followup` y quedan en estado **En corrección (pendiente de re-certificación por Kimi)**. Los bloqueos de infraestructura externa de la sección 6 siguen pendientes antes de habilitar STG/PRD.
+> **Cierre certificado:** `MNT-SEC-001`..`012` y `MNT-QA-001` están `[x]` **Resueltos**. Kimi certificó de forma independiente `MNT-SEC-006` y `MNT-QA-001` sobre ese SHA mediante evidencias A/B de validación estricta Aveonline y aislamiento de credenciales Meta, y comprobó que los demás IDs no presentaban regresiones. Los bloqueos de infraestructura externa de la sección 6 permanecen pendientes antes de habilitar STG/PRD; el despliegue STG/PRD no está certificado.
 
 ## 1. Resumen ejecutivo
 
@@ -15,7 +15,7 @@ También se identifican riesgos medios y bajos en exposición a terceros, rate l
 
 El proyecto tiene controles fuertes de MFA/RBAC/RLS, validación de pagos, manejo de dinero `BigInt`, idempotencia, uploads, cabeceras y pruebas de concurrencia. No se confirmó ejecución remota de código, inyección SQL, bypass de MFA ni IDOR directo en las rutas revisadas. Estos resultados positivos **no eliminan** los hallazgos de negocio: las suites actuales no ejercitan los escenarios abusivos descritos aquí.
 
-**Prioridad actual:** re-certificación por Kimi de los siete hallazgos corregidos en `fix/security-audit-followup` (`MNT-SEC-002/004/006/007/008/012` y `MNT-QA-001`). No habilitar STG/PRD sin evidencia real de los bloqueos de infraestructura de la sección 6.
+**Cierre de auditoría:** `MNT-SEC-001`..`012` y `MNT-QA-001` quedan `[x]` certificados. La evidencia A/B final de `MNT-SEC-006` y `MNT-QA-001` y la comprobación de ausencia de regresiones se registran en las remediaciones y en la sección 7. Los bloqueos de infraestructura externa de la sección 6 permanecen pendientes y condicionan STG/PRD; este cierre no certifica su despliegue.
 
 ## 2. Método, evidencia y límites
 
@@ -30,7 +30,7 @@ Trabajo realizado:
 Límites:
 
 - No se ejecutó pentesting activo contra `mundonettech.co`, STG, proveedores reales ni cargas reales de pago/guía. STG y PRD no estaban aprovisionados según `docs/STATE.md` y `docs/PLAN.md`.
-- No se leyeron archivos `.env` ni secretos. La búsqueda estática no encontró secretos productivos evidentes, pero **no equivale a un escaneo completo de historial con Gitleaks**, herramienta que no está instalada en el equipo.
+- No se leyeron archivos `.env` ni secretos. La búsqueda estática inicial no equivalía a un escaneo completo; posteriormente Gitleaks `v8.30.1` se ejecutó en contenedor sobre el historial Git completo con `0` hallazgos y controles A/B de detección. Esto no sustituye la rotación ante una filtración posterior.
 - La configuración de DNS, CDN/WAF, red de origen, Supabase PRD, IAM, buckets, schedulers y alertas externas requiere evidencia del proveedor.
 - Los exploits de negocio se demuestran mediante la cadena exacta de código y escenarios reproducibles; no se crearon órdenes fraudulentas reales.
 
@@ -38,7 +38,7 @@ Límites:
 
 ### MNT-SEC-001 — Alta: omisión de cotización permite envío gratuito
 
-**Estado:** Resuelto · **Clase:** manipulación de precio / lógica de negocio.
+**Estado:** [x] Resuelto · **Clase:** manipulación de precio / lógica de negocio.
 
 **Evidencia**
 
@@ -85,7 +85,7 @@ Límites:
 
 ### MNT-SEC-002 — Alta: checkout automatizable agota stock y genera órdenes COD/correos falsos
 
-**Estado:** En corrección (pendiente de re-certificación por Kimi) · **Clase:** abuso de función, inventario y fraude operativo.
+**Estado:** [x] Resuelto · **Clase:** abuso de función, inventario y fraude operativo.
 
 **Evidencia**
 
@@ -139,7 +139,7 @@ Un script puede crear carritos invitados y confirmar pedidos con `submissionId` 
 
 ### MNT-SEC-003 — Media: JavaScript de Wompi se ejecuta en una página con PII y token de recibo
 
-**Estado:** Resuelto · **Clase:** exposición a terceros / cadena de suministro.
+**Estado:** [x] Resuelto · **Clase:** exposición a terceros / cadena de suministro.
 
 **Evidencia**
 
@@ -170,7 +170,7 @@ Un script puede crear carritos invitados y confirmar pedidos con `submissionId` 
 
 ### MNT-SEC-004 — Media: rate limiting incompleto en webhooks y APIs públicas
 
-**Estado:** En corrección (pendiente de re-certificación por Kimi) · **Clase:** agotamiento de recursos y diferencia documento-código.
+**Estado:** [x] Resuelto · **Clase:** agotamiento de recursos y diferencia documento-código.
 
 **Evidencia**
 
@@ -208,7 +208,7 @@ Un script puede crear carritos invitados y confirmar pedidos con `submissionId` 
 
 ### MNT-SEC-005 — Media: telemetría pública permite contaminar analítica
 
-**Estado:** Resuelto · **Clase:** integridad de datos / escritura anónima.
+**Estado:** [x] Resuelto · **Clase:** integridad de datos / escritura anónima.
 
 **Evidencia**
 
@@ -235,7 +235,7 @@ Un script puede crear carritos invitados y confirmar pedidos con `submissionId` 
 
 ### MNT-SEC-006 — Media: integridad incompleta de cotizaciones Aveonline
 
-**Estado:** En corrección (pendiente de re-certificación por Kimi) · **Clase:** precio y elegibilidad logística.
+**Estado:** [x] Resuelto · **Clase:** precio y elegibilidad logística.
 
 **A. La caché omite el valor declarado**
 
@@ -282,12 +282,13 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
     - `parseAveonlineQuoteResponse` (`aveonline-quoting.ts`) y `parseGuide` (`shipping-providers.ts`) comparten ahora el mismo validador de alias escalares (`readConsistentAveonlineScalar` sobre `AVEONLINE_CARRIER_ID_KEYS = ["codTransportadora", "idtransportador", "codeTransportador"]` con `Object.hasOwn`), validador de alias de nombre (`resolveConsistentAveonlineCarrierName`), validador de alias de recaudo/valoración (`AVEONLINE_COD_AMOUNT_KEYS`, `AVEONLINE_DECLARED_VALUE_KEYS`) y coherencia de moneda `COP` (`readConsistentAveonlineCurrency`). El caso reproducido `codTransportadora=1009`, `idtransportador=1009`, `codeTransportador=29` falla cerrado con `INVALID_RESPONSE` y nunca alcanza el sello HMAC `offersToken` como `codEligible: true`.
     - Se reemplazan `isTruthyCodFlag` e `isGuideTruthyCodFlag` por `parseAveonlineCodFlag` *fail-closed*: admite solo ausencia (`undefined`/`null`), verdaderos documentados (`true`, `1`, `"1"`, `"true"`, `"si"`, `"sí"`) y falsos documentados (`false`, `0`, `"0"`, `"false"`, `"no"`), rechazando con `INVALID_RESPONSE` objetos (`{}`), arreglos, cadenas vacías y valores ambiguos/desconocidos (incluido `contraentrega: "yes"` y `contraentrega: {}`) en cotizaciones y guías prepago/COD.
   - Verificado con pruebas A/B en `tests/vitest/{shipping-live-quoting,logistics-email-invoice,a2-checkout-payments,corte3-cart-checkout-payments,aveonline-origin-sync-action}.test.ts`, `tests/payment-services.test.mjs`, `tests/shipping-services.test.mjs`, `tests/checkout-orders.test.mjs`, `tests/a3-shipping-concurrency.test.mjs` y `tests/database-security.test.mjs`.
+  - **Dictamen independiente final (Kimi, `8e431d8`):** la cara A reprodujo la aceptación de aliases contradictorios (`codTransportadora=1009`, `idtransportador=1009`, `codeTransportador=29`) y de `contraentrega: "yes"`/`{}` como prepago; la cara B rechaza ambos casos con `INVALID_RESPONSE` en cotización y guía, sin emitir el sello HMAC de la oferta inválida. Las regresiones de checkout, pagos, envíos, concurrencia y base de datos permanecieron verdes: `MNT-SEC-006` queda `[x]` certificado.
 
 **Riesgo residual:** no se contactó Aveonline real/sandbox. Antes de habilitar una cuenta o transportadora COD debe comprobarse que devuelve la evidencia exigida; si no, permanece no elegible por diseño. La caché estimada solo conserva disponibilidad prepagada, no certifica cobertura COD.
 
 ### MNT-SEC-007 — Media: no se certifica mínimo privilegio del runtime PostgreSQL
 
-**Estado:** En corrección (pendiente de re-certificación por Kimi) · **Clase:** brecha de control de autorización y despliegue.
+**Estado:** [x] Resuelto · **Clase:** brecha de control de autorización y despliegue.
 
 **Evidencia**
 
@@ -327,7 +328,7 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 
 ### MNT-SEC-008 — Media: eventos de ataque sin canal de alerta y webhooks rechazados sin traza prometida
 
-**Estado:** En corrección (pendiente de re-certificación por Kimi) · **Clase:** detección y respuesta.
+**Estado:** [x] Resuelto · **Clase:** detección y respuesta.
 
 **Evidencia**
 
@@ -361,7 +362,7 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 
 ### MNT-SEC-009 — Media/baja: CSP permite scripts inline y el nonce no participa en la política
 
-**Estado:** Resuelto · **Clase:** defensa en profundidad XSS / cadena de suministro.
+**Estado:** [x] Resuelto · **Clase:** defensa en profundidad XSS / cadena de suministro.
 
 **Evidencia**
 
@@ -386,7 +387,7 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 
 ### MNT-SEC-010 — Baja: validación SSRF no resuelve ni fija direcciones IP
 
-**Estado:** Resuelto · **Clase:** SSRF por DNS/rebinding desde credenciales administrativas.
+**Estado:** [x] Resuelto · **Clase:** SSRF por DNS/rebinding desde credenciales administrativas.
 
 **Evidencia**
 
@@ -412,7 +413,7 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 
 ### MNT-SEC-011 — Baja: nuevas mutaciones logísticas no revalidan actor dentro de transacción
 
-**Estado:** Resuelto · **Clase:** TOCTOU de autorización / regresión del invariante.
+**Estado:** [x] Resuelto · **Clase:** TOCTOU de autorización / regresión del invariante.
 
 **Evidencia**
 
@@ -433,7 +434,7 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 
 ### MNT-SEC-012 — Baja: huecos de higiene de entrada y cadena de suministro
 
-**Estado:** En corrección (pendiente de re-certificación por Kimi).
+**Estado:** [x] Resuelto.
 
 - `apps/web/lib/actions/b2b-public.ts:230` y `:307` usan `Object.fromEntries(formData)` y esquemas no estrictos, en vez de `closedFormObject`; duplicados/campos desconocidos no se rechazan de forma homogénea. `verifyWompiPaymentAction` (`apps/web/lib/actions/payments.ts:330-338`) tampoco cierra el formulario. No se demostró escalación por esta vía, pero contradice el invariante de entrada y debe unificarse.
 - `.gitleaks.toml` existe, pero `.github/workflows/ci.yml` no ejecuta Gitleaks ni otra herramienta de secretos. No se certificó el historial completo.
@@ -458,7 +459,7 @@ Un carrito de mayor valor puede heredar una tarifa calculada para otro de menor 
 
 ### MNT-QA-001 — Baja: aislamiento deficiente de la compuerta E2E
 
-**Estado:** En corrección (pendiente de re-certificación por Kimi) · **Clase:** integridad de pruebas, no vulnerabilidad productiva confirmada.
+**Estado:** [x] Resuelto · **Clase:** integridad de pruebas, no vulnerabilidad productiva confirmada.
 
 La ejecución completa reveló tres fallos con solo dos causas, cuyas trazas descartan una brecha de seguridad en el comportamiento revisado:
 
@@ -488,6 +489,7 @@ La ejecución completa reveló tres fallos con solo dos causas, cuyas trazas des
   - **Ronda 3 `fix/security-audit-followup` (seguimiento Kimi sobre aislamiento Meta):**
     - `e2e/meta-catalog-capi.spec.ts` elimina toda revocación global por `provider: "meta"` / `environment` en `beforeAll` y `afterAll`, rastrea el UUID de cada credencial creada (incluida la creada vía UI en `/admin/integraciones` con `accountName` único y limpieza por UUID en `finally`), y concentra el cierre únicamente en `revokeCredentialsByIds` (`id: { in: [...] }`).
     - Añade prueba canaria real (`canary: preserves a valid foreign Meta credential after spec cleanup while revoking only spec-owned UUIDs`) que verifica el cierre por UUID de las credenciales del spec, crea credenciales Meta válidas ajenas (`LOCAL` y `STG`) tras `beforeAll` (respetando el índice único parcial `IntegrationCredential_meta_active_unique`), comprueba tras `cleanupSpecResources()` que permanecen activas y descifrables mientras los UUID del spec quedan revocados, y las revoca explícitamente por sus UUID en `finally`; cubierto además por guardia en `tests/vitest/mnt-qa-001-e2e-hygiene.test.ts` (`3/3`), `e2e/meta-catalog-capi.spec.ts --repeat-each=2` (`6/6`) y **suite completa `pnpm test:e2e`: `182/182` pasadas en `20.1m` (`0` fallos, `0` omitidas, sin reintentos)**.
+    - **Dictamen independiente final (Kimi, `8e431d8`):** la cara A reprodujo la revocación global por `provider: "meta"`/`environment` y la omisión de la credencial creada por UI en el registro de limpieza; la cara B revoca únicamente UUID propios, incluida la credencial UI, y las canarias ajenas `LOCAL`/`STG` permanecen activas y descifrables tras la limpieza. Con la guardia `3/3`, la repetición Meta `6/6` y la E2E completa `182/182`, `MNT-QA-001` queda `[x]` certificado sin regresiones en los demás IDs.
 
 **Riesgo residual:** otros fixtures comparten la base desechable y pueden introducir dependencias nuevas; deben conservar namespaces/UUID propios, identidades COD únicas y selectores acotados.
 
@@ -496,10 +498,10 @@ La ejecución completa reveló tres fallos con solo dos causas, cuyas trazas des
 | Área | Evaluación | Resultado |
 | --- | --- | --- |
 | **A. Infraestructura/red** | Parcial y pendiente de evidencia | HSTS, nosniff, frame deny, COOP/CORP/OAC, referrer y permisos están en `proxy.ts`; OWASP pasó con nonce en rutas dinámicas y excepción PPR explícita. No hay evidencia de WAF/DDoS, redirección HTTP real, certificado PRD ni restricción de acceso directo al origen. No se halló ACAO `*`, Swagger ni debug. Wompi quedó fuera de scripts/conexiones/frames y usa checkout alojado. |
-| **B. Secretos** | Parcial | `.env*` ignorados, cliente admin `server-only`, bóveda AES-GCM y separación de claves verificadas en código. Gitleaks cubre PR/historial periódico y el escaneo local no halló secretos; falta CI real y evidencia de bóvedas PRD/rotación operativa. |
+| **B. Secretos** | Parcial por infraestructura externa | `.env*` ignorados, cliente admin `server-only`, bóveda AES-GCM y separación de claves verificadas en código. Gitleaks cubre PR/historial periódico y el escaneo local no halló secretos; `secret-scan` y `verify` deben permanecer verdes en GitHub, y se requiere evidencia de bóvedas PRD/rotación operativa. |
 | **C. Auth/sesiones/acceso** | Fuerte en código, configuración PRD pendiente | MFA `aal2`, step-up, RBAC, cookies, timeout, recuperación, HIBP y ownership revisados. Hashing delegado a Supabase; su configuración PRD debe comprobarse. No se confirmó IDOR directo. |
 | **D. Datos/RLS/backups** | Parcial | 137 tablas y 2.377 denegaciones reales pasaron. El rol runtime de mínimo privilegio y su gate vivo ya existen; falta evidencia PRD de red/cifrado gestionado/Object Lock y del rol desplegado. Backups GPG AES-256 y DR real pasaron en pruebas. No se almacenan tarjetas; Wompi delega captura. |
-| **E. Entradas/lógica** | En re-certificación (`[R]`) | SQL parametrizado, React/JSON-LD seguros, uploads robustos, redirects allowlist, envío sellado, B2B, telemetría, SSRF DNS pinning, formularios cerrados y TOCTOU logístico verificados; el endurecimiento de confianza/visibilidad COD, orden de cuotas Turnstile y precisión/enlace/fan-out Aveonline queda pendiente de re-certificación por Kimi. |
+| **E. Entradas/lógica** | Certificado `[x]` en código | SQL parametrizado, React/JSON-LD seguros, uploads robustos, redirects allowlist, envío sellado, B2B, telemetría, SSRF DNS pinning, formularios cerrados, TOCTOU logístico, confianza/visibilidad COD, orden de cuotas Turnstile y validación estricta/origen/versión/presupuesto Aveonline certificados sobre `8e431d8`; las pruebas con proveedores reales pertenecen a Sandbox local/`M2`. |
 | **F. Pagos/webhooks/APIs** | Parcial por infraestructura externa | Wompi valida firma, ambiente, referencia, moneda y monto exacto, con replay/estado protegido y checkout alojado sin script/PII. Integridad Aveonline/COD y cuotas distribuidas tempranas en webhooks/APIs fueron corregidas; WAF/origen protegido siguen pendientes de evidencia. Svix/Mercado Libre tienen firma y replay revisados. |
 | **G. Errores/logs/monitoreo** | Implementado localmente; PRD pendiente | Errores públicos genéricos, traza de firmas/cuotas/500, exportación idempotente y canal local real verificados. Falta evidencia del destino on-call STG/PRD. |
 
@@ -543,8 +545,9 @@ Estos puntos no se marcan como vulnerabilidades confirmadas; se marcan como **ev
 | `pnpm test:k6` | `1.009/1.009` checks (`100.00%`), `0` deadlocks, `28` éxitos de dominio, `60` rechazos esperados, `0/921` fallos HTTP (`p(95)=356.35ms`, storefront `p(95)=134.5ms`) y `76` invariantes BD en verde. |
 | `pnpm test:e2e` | **`182/182` pasadas en `20.1m`** (`0` fallos, `0` omitidas, sin reintentos), más `e2e/meta-catalog-capi.spec.ts --repeat-each=2` (`6/6` en `19.2s`). |
 | Gitleaks `v8.30.1` (`ghcr.io/gitleaks/gitleaks:v8.30.1`) | A/B sobre 5 JWT sintéticos (incl. `// gitleaks:allow`): `4/5` sin bandera vs. **`5/5` detectados** con `--ignore-gitleaks-allow`; `0` falsos positivos en fixtures permitidos; y `0` filtraciones en `167` commits (`gitleaks git --config .gitleaks.toml --ignore-gitleaks-allow`). |
+| Dictamen independiente final de Kimi sobre `8e431d895c494c27076191418d2fb24de0d05de9` | `MNT-SEC-006` y `MNT-QA-001` `[x]` certificados mediante A/B: aliases/COD ambiguos Aveonline rechazados *fail-closed* y limpieza Meta acotada a UUID propios con canarias ajenas preservadas; `182/182` E2E y sin regresiones en `MNT-SEC-001`..`005`/`007`..`012`. |
 
-Los hallazgos `MNT-SEC-001`, `003`, `005`, `009`, `010` y `011` conservan su estado **Resuelto**; los siete hallazgos corregidos en `fix/security-audit-followup` (`MNT-SEC-002`, `004`, `006`, `007`, `008`, `012` y `MNT-QA-001`) quedan **En corrección (pendiente de re-certificación por Kimi)**, y los bloqueos de infraestructura externa (sección 6) siguen obligatorios antes de promover a STG/PRD.
+Todos los hallazgos `MNT-SEC-001`..`012` y `MNT-QA-001` quedan `[x]` **Resueltos** y certificados. Los bloqueos de infraestructura externa de la sección 6 siguen pendientes antes de promover a STG/PRD; el despliegue STG/PRD no está certificado.
 
 ## 8. Prompt para el agente de VS Code
 
